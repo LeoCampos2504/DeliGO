@@ -92,6 +92,10 @@ export const RATE_LIMITS = {
   upload: { maxRequests: 20, windowMs: 60 * 1000 },              // 20 per min
   operativoInvite: { maxRequests: 10, windowMs: 15 * 60 * 1000 }, // 10 per 15 min
   operativoJoin: { maxRequests: 5, windowMs: 5 * 60 * 1000 },     // 5 per 5 min
+  // T7-F2: PIN personal de Caja (titular: generar/mostrar/reverificar) y terminal (identificar/confirmar).
+  // Además de los límites persistentes por empleado y por terminal de caja-pin.ts.
+  cajaPinTitular: { maxRequests: 20, windowMs: 15 * 60 * 1000 },   // 20 per cuenta/IP per 15 min
+  cajaTerminalPin: { maxRequests: 30, windowMs: 5 * 60 * 1000 },   // 30 per terminal/IP per 5 min
   mozoPushTest: { maxRequests: 3, windowMs: 10 * 60 * 1000 },      // 3 per 10 min
   // P0-C.1: comprobación pública de geocerca de mesa. Generoso a propósito —
   // varias personas de una misma mesa pueden comprobar casi al mismo tiempo,

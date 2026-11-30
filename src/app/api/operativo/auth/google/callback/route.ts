@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import {
   createOperationalSession,
+  deleteOperationalSession,
   findSesionByToken,
   getOperationalAccountFromRequest,
   OPERATIONAL_SESSION_COOKIE_NAME,
@@ -162,7 +163,8 @@ export async function GET(req: NextRequest) {
 
     // mode nunca se lee de la query string — solo de la cookie httpOnly que
     // esta misma ruta puso antes de mandar al usuario a Google.
-    const mode = req.cookies.get(OAUTH_MODE_COOKIE)?.value === "link" ? "link" : "login"
+    const savedMode = req.cookies.get(OAUTH_MODE_COOKIE)?.value
+    const mode = savedMode === "link" ? "link" : savedMode === "reverificar" ? "reverificar" : "login"
 
     if (oauthError) {
       return redirectWithReason("/operaciones/ingresar", "error")
@@ -180,7 +182,7 @@ export async function GET(req: NextRequest) {
     // válida (pudo cerrarse/vencer durante el ida y vuelta a Google).
     let linkingAccountId: string | null = null
     let linkingAccountEmail: string | null = null
-    if (mode === "link") {
+    if (mode === "link" || mode === "reverificar") {
       const account = await getOperationalAccountFromRequest(req)
       if (!account) {
         return redirectWithReason("/operaciones/ingresar", "error")
@@ -224,6 +226,36 @@ export async function GET(req: NextRequest) {
     }
 
     const googleEmail = googleUser.email.toLowerCase().trim()
+
+    // ============================================
+    // T7-F2: mode = reverificar — la MISMA cuenta confirma su identidad con Google
+    // ============================================
+    // Sólo si la cuenta autenticada ya tiene ese mismo googleId: nunca vincula, crea ni cambia
+    // de cuenta. Rota la sesión (la anterior se borra) para que quede «reciente» 10 minutos.
+    if (mode === "reverificar" && linkingAccountId) {
+      const current = await db.cuentaOperativa.findFirst({
+        where: { id: linkingAccountId, activo: true, eliminado: false },
+        select: { id: true, googleId: true },
+      })
+      if (!current?.googleId || current.googleId !== googleUser.sub) {
+        return redirectWithReason("/operaciones/cuenta", "reverificacion-fallida")
+      }
+      const previousToken = req.cookies.get(OPERATIONAL_SESSION_COOKIE_NAME)?.value
+      const sessionToken = await createOperationalSession(current.id)
+      if (previousToken) await deleteOperationalSession(previousToken)
+      await auditLog({
+        userId: current.id,
+        userType: "cuenta_operativa",
+        accion: "operativo.identidad_reverificada",
+        recurso: "cuenta_operativa",
+        recursoId: current.id,
+        detalle: { metodo: "google", motivo: "pin_caja" },
+        ip,
+      })
+      const response = redirectWithReason("/operaciones/cuenta", "reverificado")
+      setOperationalCookie(response, sessionToken)
+      return response
+    }
 
     // ============================================
     // mode = link — vinculación autenticada

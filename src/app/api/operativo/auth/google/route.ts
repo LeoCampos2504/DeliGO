@@ -54,13 +54,16 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url)
-  const mode = searchParams.get("mode") === "link" ? "link" : "login"
+  // T7-F2: mode=reverificar confirma la identidad de la cuenta YA autenticada (para ver o
+  // regenerar el PIN de Caja): exige sesión operativa y en el callback el mismo googleId.
+  const rawMode = searchParams.get("mode")
+  const mode = rawMode === "link" ? "link" : rawMode === "reverificar" ? "reverificar" : "login"
 
   // La vinculación exige sesión operativa personal válida ANTES de mandar al
   // usuario a Google — nunca sesión de Cliente/Negocio/Repartidor, nunca
   // sesión de terminal (getOperationalAccountFromRequest solo lee la cookie
   // deligo_operativo_session).
-  if (mode === "link") {
+  if (mode === "link" || mode === "reverificar") {
     const account = await getOperationalAccountFromRequest(req)
     if (!account) {
       return errorRedirect("error")
@@ -77,7 +80,7 @@ export async function GET(req: NextRequest) {
   googleAuthUrl.searchParams.set("scope", "openid email profile")
   googleAuthUrl.searchParams.set("state", state)
   googleAuthUrl.searchParams.set("access_type", "offline")
-  googleAuthUrl.searchParams.set("prompt", "consent")
+  googleAuthUrl.searchParams.set("prompt", mode === "reverificar" ? "select_account consent" : "consent")
 
   const response = NextResponse.redirect(googleAuthUrl.toString())
 

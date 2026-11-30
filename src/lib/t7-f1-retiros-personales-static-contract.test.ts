@@ -83,7 +83,7 @@ describe("T7-F1 — autenticación y respuestas", () => {
     }
     for (const r of CASHIER_ROUTES) {
       const src = read(r)
-      expect(src).toContain('await resolveOperativoAreaForSlug(req, slug, "caja")')
+      expect(src).toContain('await resolveCajaOperador(req, slug)')
       expect(src).toContain("if (!auth.ok) return cajaAuthFailure(auth)")
       expect(src).toContain('{ tipo: "EMPLEADO", empleadoId: auth.empleado.id }')
       expect(src).not.toMatch(/negocioId:\s*(body|req)/)
@@ -122,11 +122,12 @@ describe("T7-F1 — migración aditiva", () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "decision_recupero_retiro_items_vigente_key" ON "decision_recupero_retiro_items"("retiroId") WHERE "vigente";')
   })
 
-  test("es la migración más reciente y las anteriores siguen siendo 70", () => {
+  test("es la migración 71 (las anteriores siguen siendo 70) y después sólo vienen las de T7-F2", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
-    expect(dirs.length).toBe(71)
-    expect(dirs.at(-1)).toBe("20261127200000_t7_retiros_personales")
-    expect(dirs.at(-2)).toBe("20261127120000_f10_d1_conciliacion_recupero_egresos")
+    expect(dirs[70]).toBe("20261127200000_t7_retiros_personales")
+    expect(dirs[69]).toBe("20261127120000_f10_d1_conciliacion_recupero_egresos")
+    // T7-F2 (2026-11-30) agrega exactamente una migración aditiva posterior.
+    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja"])
   })
 })
 

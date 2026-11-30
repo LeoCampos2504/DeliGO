@@ -190,6 +190,8 @@ model Negocio {
   empleados Empleado[]
   codigosIncorporacionMozo CodigoIncorporacionMozo[]
   terminalesOperativas       TerminalOperativa[]
+  pinesCajaEmpleado          PinCajaEmpleado[] // T7-F2
+  identificacionesCajaTerminal IdentificacionCajaTerminal[] // T7-F2
   vinculacionesTerminalOperativa VinculacionTerminalOperativa[]
 
   // Relations (Caja / Inventario — P2-T56-R1)
@@ -2599,6 +2601,7 @@ model CuentaOperativa {
 
   empleados     Empleado[]
   codigosUsados CodigoIncorporacionMozo[]
+  pinesCaja     PinCajaEmpleado[] // T7-F2
 
   @@index([activo, eliminado])
   @@map("cuentas_operativas")
@@ -2647,6 +2650,8 @@ model Empleado {
   // únicos parciales en su DSL; los lookups operativos filtran eliminado=false.
   retirosComoBeneficiario RetiroPersonal[] @relation("RetiroBeneficiarioEmpleado") // T7-F1
   retirosRegistrados      RetiroPersonal[] @relation("RetiroRegistradoPorEmpleado") // T7-F1
+  pinesCaja               PinCajaEmpleado[] // T7-F2: PIN personal de Caja (generado por DeliGO)
+  identificacionesCajaTerminal IdentificacionCajaTerminal[] // T7-F2
   decisionesRecuperoRetiro DecisionRecuperoRetiro[] // T7-F1: decisiones del dueño sobre sus retiros
   @@unique([negocioId, cuentaOperativaId])
   @@index([cuentaOperativaId])
@@ -2706,6 +2711,7 @@ model TerminalOperativa {
 
   negocio       Negocio                        @relation(fields: [negocioId], references: [id], onDelete: Cascade)
   sesiones      SesionTerminalOperativa[]
+  identificacionesCaja IdentificacionCajaTerminal[] // T7-F2
   vinculaciones VinculacionTerminalOperativa[]
 
   @@index([negocioId, estado])
@@ -2745,6 +2751,7 @@ model SesionTerminalOperativa {
   createdAt       DateTime @default(now())
 
   terminalOperativa TerminalOperativa @relation(fields: [terminalSalonId], references: [id], onDelete: Cascade)
+  identificacionesCaja IdentificacionCajaTerminal[] // T7-F2
 
   @@index([terminalSalonId, revokedAt])
   @@index([expiresAt])
@@ -3364,4 +3371,67 @@ model DecisionRecuperoRetiroItem {
   @@unique([decisionId, retiroId])
   @@index([retiroId])
   @@map("decision_recupero_retiro_items")
+}
+
+// ============================================
+// T7-F2 — TERMINAL DE CAJA: PIN PERSONAL E IDENTIFICACIÓN DEL RESPONSABLE
+// ============================================
+// El PIN lo genera DeliGO (6 dígitos, aleatorio criptográfico). Se guarda:
+//   - pinHash: hash PBKDF2 (formato de hashPassword) para VERIFICAR;
+//   - pinCifrado: AES-256-GCM con la clave CAJA_PIN_ENCRYPTION_KEY (fuera del repositorio) y
+//     datos asociados al empleado y al registro, sólo para que su TITULAR lo vuelva a ver.
+// Nunca en texto plano. Al regenerar o revocar, la fila se marca revocada y se BORRAN hash y
+// cifrado. Un solo PIN vigente por empleado (índice único parcial en la migración).
+model PinCajaEmpleado {
+  id               String    @id @default(cuid())
+  negocioId        String
+  empleadoId       String
+  // Cuenta operativa titular al generarlo: el PIN sólo vale (y sólo se muestra) mientras el empleado
+  // siga vinculado a ESA cuenta; si el puesto se vincula a otra cuenta, el PIN anterior no sirve.
+  cuentaOperativaId String
+  pinHash          String?
+  pinCifrado       String?
+  claveVersion     Int
+  generadoEn       DateTime  @default(now())
+  revocadoEn       DateTime?
+  motivoRevocacion String? // regenerado | revocado_dueno | cuenta_desvinculada
+
+  negocio          Negocio                      @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  empleado         Empleado                     @relation(fields: [empleadoId], references: [id], onDelete: NoAction)
+  cuentaOperativa  CuentaOperativa              @relation(fields: [cuentaOperativaId], references: [id], onDelete: NoAction)
+  identificaciones IdentificacionCajaTerminal[]
+
+  @@index([empleadoId, revocadoEn])
+  @@index([negocioId])
+  @@map("pines_caja_empleado")
+}
+
+// Identificación del responsable en una terminal de Caja: estado en el SERVIDOR, atado a la
+// sesión de terminal (sin cookie ni token nuevos). Una sola activa por sesión de terminal
+// (índice único parcial). Es también el historial de quién operó en qué terminal.
+model IdentificacionCajaTerminal {
+  id                       String    @id @default(cuid())
+  negocioId                String
+  terminalOperativaId      String
+  sesionTerminalId         String?
+  empleadoId               String
+  pinCajaId                String
+  iniciadaEn               DateTime  @default(now())
+  ultimaActividadEn        DateTime  @default(now())
+  confirmacionContexto     String?
+  confirmacionVigenteHasta DateTime?
+  finalizadaEn             DateTime?
+  motivoFin                String? // cambio_responsable | salida | cierre_turno | otra_terminal | terminal_revocada | pin_invalidado | empleado_no_habilitado
+
+  negocio           Negocio                  @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  terminalOperativa TerminalOperativa        @relation(fields: [terminalOperativaId], references: [id], onDelete: NoAction)
+  sesionTerminal    SesionTerminalOperativa? @relation(fields: [sesionTerminalId], references: [id], onDelete: SetNull)
+  empleado          Empleado                 @relation(fields: [empleadoId], references: [id], onDelete: NoAction)
+  pinCaja           PinCajaEmpleado          @relation(fields: [pinCajaId], references: [id], onDelete: NoAction)
+
+  @@index([terminalOperativaId, iniciadaEn])
+  @@index([empleadoId, finalizadaEn])
+  @@index([negocioId, iniciadaEn])
+  @@index([pinCajaId])
+  @@map("identificaciones_caja_terminal")
 }
