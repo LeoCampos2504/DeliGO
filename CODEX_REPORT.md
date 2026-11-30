@@ -6,7 +6,15 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · CORRECCIONES DE LA REVISIÓN INDEPENDIENTE · ESPERANDO REVISIÓN Y AUTORIZACIÓN DE TESTING (2026-11-30)
+=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · REVISIÓN APROBADA · PREPARACIÓN DE TESTING (2026-11-30)
+
+CANDIDATA=945ea408c7450cb666deaaa123b02353d2c32c63 (CI 46502905768 verificado por ChatGPT: 1212 pruebas, 0 fallos, 98/98) · main = testing-codex = f0a04f9d
+SCRIPTS=deligo-dev-local/scripts/qa/testing-respaldo-t7-f2.ps1 (respaldo + huellas por fila) · testing-verificacion-t7-f2.ps1 -Respaldo <dump> · ensayo local aislado: ambos PASS
+CERTIFICACION=codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md sección 14 (10 pasos)
+SIGUIENTE_PASO=operador: crear CAJA_PIN_ENCRYPTION_KEY en TESTING y ejecutar testing-respaldo-t7-f2.ps1 → revisión del resultado → autorización expresa de git push origin 945ea408…:refs/heads/testing-codex
+METODOLOGIA=uso de recursos permanente (DEVELOPMENT_WORKFLOW.md «Pruebas»; CLAUDE.md)
+
+=== PRECEDING HANDOFF — T7-F2 TERMINAL DE CAJA · CORRECCIONES DE LA REVISIÓN INDEPENDIENTE · ESPERANDO REVISIÓN Y AUTORIZACIÓN DE TESTING (2026-11-30)
 
 RAMA=codex/terminal-caja (publicada SÓLO la rama) · main = testing-codex = f0a04f9d (sin cambios) · Production y TESTING intactos
 REVISION_CHATGPT=CI 46497155133 sobre 6d938d24 verificado (1193 pruebas, 0 fallos, 98/98); arquitectura, PIN y migración aprobados con correcciones

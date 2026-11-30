@@ -242,26 +242,30 @@ está).
 
 ## 14. Certificación manual focalizada (TESTING, una sola pasada)
 
-Prerrequisito del operador: `CAJA_PIN_ENCRYPTION_KEY` creada en el servicio de TESTING (Claude no la ve ni la toca).
-Negocio genérico de demostración **sin Salón**, dos empleados de Caja (A y B), una PC con lector USB y un celular:
-1. Dueño: invitaciones → A y B vinculan su cuenta desde el celular (prueba de `unirse` sin Salón).
-2. A: «Mi cuenta» → «PIN de Caja» → Obtener (si la sesión no es reciente, confirmar con contraseña o Google) →
-   Mostrar / Ocultar. Ídem B.
-3. Dueño: Terminales → «Caja (punto de venta)» «Caja principal» → código → la PC se activa en `/operaciones/activar`.
-4. PC → Caja: A con PIN incorrecto (rechazo) y correcto (encabezado «Atiende: A»).
-5. A abre turno; vende con el lector USB (producto con variante; cambiar cantidad) y cobra; otra venta con otro medio;
-   un cobro con la red cortada (intento incierto → reconexión → resolución sin duplicado).
-6. A registra un egreso (pide PIN) y una devolución desde «Ventas anteriores» (pide PIN).
-7. «Cambiar responsable» → B con su PIN: aviso del turno de A; B no puede usar la caja de A; carrito vacío.
-8. A vuelve a identificarse y hace el cierre ciego (pide PIN); la pantalla vuelve a «¿Quién atiende?».
-9. Dueño: ve el responsable en la terminal y el estado de los PIN; revoca el PIN de B (B deja de poder identificarse)
-   y luego revoca la terminal → la PC deja de operar; la Caja del celular de A sigue funcionando.
-10. Sin regresiones: Caja del celular y una terminal de Salón o PyR existente.
+Sólo T7-F2; no se repiten certificaciones de funcionalidades anteriores. URL de TESTING:
+`https://deligo-copy-production.up.railway.app`.
 
-**Evidencia (sólo lectura):** `identificaciones_caja_terminal` (inicios y motivos de fin), `pines_caja_empleado` (sin
-PIN en claro; revocados sin hash ni cifrado), ventas / egresos / devoluciones con actor EMPLEADO correcto, auditorías
-con `origen.terminalOperativaId`, turno con su responsable, movimientos de stock y financieros sin duplicados, ningún
-actor NEGOCIO desde la terminal, bloqueos de PIN auditados.
+**Antes de empezar (operador):** `CAJA_PIN_ENCRYPTION_KEY` creada en el servicio DeliGO Copy de TESTING (Claude no la
+ve, no la pide ni la registra). Datos: un negocio genérico de demostración **sin Salón**, dos empleados de Caja (A y B)
+con cuenta operativa propia, una PC con lector USB de códigos de barras y un celular.
+
+| # | Qué hace el operador | Resultado esperado |
+|---|---|---|
+| 1 | Panel del dueño → Empleados: crear A y B con área **Caja** y generar sus códigos de invitación. En el celular, cada uno entra a `/operaciones/ingresar`, inicia sesión (Google o correo) y canjea su código. | Ambos quedan vinculados aunque el negocio no tenga Salón. |
+| 2 | En el celular de A: «Mi cuenta» → «PIN de Caja» → **Obtener mi PIN** (si la sesión no es reciente, confirmar con contraseña o con Google) → **Mostrar PIN** → **Ocultar PIN**. Repetir con B. | Aparece un PIN de 6 dígitos sólo para su titular; se oculta al tocar «Ocultar» (y sola, al minuto). |
+| 3 | Panel del dueño → Configuración → Terminales operativas → **Nueva terminal** → perfil «Caja (punto de venta)», nombre «Caja principal» → generar código. En la PC: `/operaciones/activar` → ingresar el código. | La PC queda activada sin pedir ninguna cuenta; el inicio de la terminal muestra la tarjeta «Caja». |
+| 4 | PC → «Abrir Caja» → elegir A → escribir un PIN **incorrecto**; después el correcto. | Primero «PIN incorrecto»; después el encabezado dice «Atiende: A». |
+| 5 | A abre su turno en una caja física. Con el lector USB escanea un producto con variante, cambia la cantidad y cobra en efectivo; hace otra venta con otro medio. Para la tercera, desconecta la red justo al tocar «Confirmar», reconecta y confirma de nuevo con el mismo medio. | Ventas registradas; el lector agrega directo al carrito; la tercera queda **una sola vez** (sin duplicado). |
+| 6 | A registra un egreso en «Salidas de Caja» y una devolución desde «Ventas anteriores». | Ambas operaciones piden el PIN de A antes de registrarse. |
+| 7 | **Cambiar responsable** → elegir B → su PIN. Intentar usar la caja física donde A tiene el turno abierto. | Antes del cambio, aviso de que el turno de A sigue siendo de A. La pantalla se recarga con «Atiende: B» y el carrito vacío; B no puede usar esa caja. |
+| 8 | **Cambiar responsable** → A con su PIN → Turno → cierre ciego. | El cierre pide el PIN de A; al terminar, la pantalla vuelve a «¿Quién atiende la Caja?». |
+| 9 | Panel del dueño: ver en Terminales el responsable de «Caja principal» y en «PIN de Caja de los empleados» el estado. Revocar el PIN de B; en la PC, intentar identificar a B. Luego **revocar la terminal**. | El dueño ve sólo «configurado» (nunca el PIN). B ya no puede identificarse. Tras revocar, la PC deja de operar y vuelve a pedir activación. |
+| 10 | En el celular de A: abrir su Caja personal y hacer una venta. Abrir una terminal de Salón o PyR existente. | La Caja personal y las otras terminales funcionan igual que antes. |
+
+**Después (Claude, sólo lectura con el verificador detallado / consultas):** identificaciones y sus motivos de fin;
+PIN guardados sin texto plano y revocados sin hash ni cifrado; ventas, egresos y devoluciones con actor EMPLEADO
+correcto y `origen.terminalOperativaId` en la auditoría; turno con su responsable; stock y movimientos financieros
+sin duplicados; ningún actor NEGOCIO desde la terminal; bloqueos de PIN auditados si los hubo.
 
 ## 15. Plan
 

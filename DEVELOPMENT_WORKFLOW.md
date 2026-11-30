@@ -124,6 +124,24 @@ sencillas.
   de comprobación sin evidencia nueva.
 - Las pruebas nuevas se limitan a la lógica tocada; el CI completo y la regresión se mantienen siempre.
 
+### Uso de recursos de Claude (operador, 2026-11-30 — PERMANENTE)
+
+Mismos prompts detallados, restricciones, análisis de seguridad y garantías; menos trabajo repetido:
+- **En local, sólo** las pruebas nuevas y las directamente relacionadas con los archivos cambiados, más el chequeo de
+  tipos y el lint de lo tocado.
+- **La suite completa y el build los hace el CI de GitHub.** No se repite localmente el workflow completo ni el build
+  salvo una necesidad técnica justificada (p. ej., un fallo del CI que no se puede diagnosticar de otra forma).
+- No se repiten pruebas ya aprobadas sin cambios que lo justifiquen.
+- Los registros detallados del CI se consultan sobre todo cuando hay fallos; la **revisión independiente del CI la
+  hace ChatGPT**.
+- Un solo lugar por información: el detalle en el documento de la funcionalidad; `CODEX_REPORT.md` y
+  `DELIGO_FULL_CONTEXT_LATEST.md` sólo con el estado y el siguiente paso (sin copiar el detalle).
+- Se mantienen: **una** certificación manual focalizada en TESTING, los respaldos, los ensayos de migraciones sobre
+  copias aisladas y las verificaciones de integridad.
+- Nunca se eliminan, desactivan ni debilitan pruebas existentes.
+- Un cambio sólo documental no provoca, por sí solo, un despliegue ni una nueva ejecución completa del CI: se incluye
+  en el siguiente commit de desarrollo que corresponda.
+
 ## Production y recuperación
 
 Cada publicación registra en `codex-reports/GIT_DEPLOY_HISTORY.md`: SHA, fecha, funcionalidad, migraciones, IDs de

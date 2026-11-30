@@ -40,6 +40,14 @@ nada experimental en Production sin certificación y autorización. Estado de la
 GitHub, CI sobre `codex/**`, «Wait for CI»): ver el archivo — distinguir lo activo de lo pendiente. Las metodologías
 del 2026-11-24 y del 2026-11-19 (sección siguiente) quedan como antecedente; sus principios siguen dentro del ciclo.
 
+## Uso de recursos (operador, 2026-11-30 — PERMANENTE) — detalle en `DEVELOPMENT_WORKFLOW.md` («Pruebas»)
+
+En local sólo pruebas nuevas y directamente relacionadas + tipos y lint de lo tocado; suite completa y build en el CI
+de GitHub (no repetir el workflow completo localmente salvo necesidad técnica justificada); no repetir pruebas
+aprobadas sin cambios; logs detallados del CI sobre todo ante fallos; revisión independiente del CI por ChatGPT; sin
+duplicar documentación; se mantienen una certificación manual focalizada en TESTING, respaldos, ensayos de
+migraciones y verificaciones de integridad; nunca eliminar ni debilitar pruebas.
+
 ## Metodología de trabajo vigente (operador, 2026-11-19)
 
 Reemplaza la metodología anterior de baterías automatizadas como condición para avanzar. No reescribe ni invalida
