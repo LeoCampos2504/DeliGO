@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { getUserFromToken, SESSION_COOKIE_NAME } from "@/lib/auth"
 import { auditLog } from "@/lib/audit"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { AREA_CAJA_RUBRO } from "@/lib/area-operativa"
 import { checkRateLimit, createRateLimitKey, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import {
   isOperacionesProfile,
@@ -139,6 +140,13 @@ export async function PATCH(
             : parseStoredScopes(existing.scopes)
           : undefined
       const { areas, scopes } = resolveEffectiveGrant(targetPerfil, areasSource, scopesSource)
+      // T7-F2: el área Caja sólo para negocios genéricos (misma regla que al crear).
+      if (areas.includes("caja")) {
+        const negocio = await db.negocio.findUnique({ where: { id: user.id }, select: { rubro: true } })
+        if (negocio?.rubro !== AREA_CAJA_RUBRO) {
+          return noStore(NextResponse.json({ error: "La Caja en terminal sólo está disponible para negocios genéricos" }, { status: 409 }))
+        }
+      }
       updateData.perfil = targetPerfil
       updateData.areas = JSON.stringify(areas)
       updateData.scopes = JSON.stringify(scopes)

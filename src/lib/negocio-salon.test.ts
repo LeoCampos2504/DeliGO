@@ -499,7 +499,7 @@ describe("Tarea 20 — hasTerminalArea/hasTerminalScope exigen salonActivo solo 
     return {
       sessionId: "s1",
       terminal: { id: "t1", nombre: "T", estado: "activo", perfil: "personalizado", areas, scopes: scopes as never },
-      negocio: { id: "n1", nombre: "N", slug: "n", colorPrincipal: "#000", salonActivo },
+      negocio: { id: "n1", nombre: "N", slug: "n", colorPrincipal: "#000", salonActivo, rubro: "restaurante" },
     }
   }
 

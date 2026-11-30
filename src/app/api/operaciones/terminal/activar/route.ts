@@ -5,6 +5,7 @@ import { auditLog } from "@/lib/audit"
 import { checkRateLimit, createRateLimitKey, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import { parseStoredGrant } from "@/lib/operaciones-terminal-permissions"
 import { tieneSalonHabilitado } from "@/lib/negocio-salon-contract"
+import { AREA_CAJA_RUBRO } from "@/lib/area-operativa"
 import {
   generateOpaqueToken,
   getTerminalSessionExpiry,
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
         // any terminal/session state. Keep the response generic.
         const negocio = await tx.negocio.findUnique({
           where: { id: terminal.negocioId },
-          select: { aprobado: true, suspendido: true },
+          select: { aprobado: true, suspendido: true, rubro: true },
         })
         if (!negocio || !negocio.aprobado || negocio.suspendido) return { ok: false }
 
@@ -115,6 +116,10 @@ export async function POST(req: NextRequest) {
         // de área "pyr" activa igual, sin depender de esta capacidad.
         const grantParaActivar = parseStoredGrant(terminal.areas, terminal.scopes)
         if (grantParaActivar.areas.includes("salon") && !tieneSalonHabilitado(terminal.negocio)) {
+          return { ok: false }
+        }
+        // T7-F2: el área Caja exige rubro genérico (no Salón); mismo rechazo genérico.
+        if (grantParaActivar.areas.includes("caja") && negocio.rubro !== AREA_CAJA_RUBRO) {
           return { ok: false }
         }
 

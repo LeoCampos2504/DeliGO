@@ -1082,7 +1082,7 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
       </ConfigSection>
 
       {/* ===== TERMINALES OPERATIVAS ===== */}
-      <TerminalesOperativasSection negocio={{ id: negocio.id, colorPrincipal: negocio.colorPrincipal }} />
+      <TerminalesOperativasSection negocio={{ id: negocio.id, colorPrincipal: negocio.colorPrincipal, rubro: negocio.rubro }} />
     </div>
   )
 }

@@ -6,13 +6,16 @@
 //
 //   - `areas` + `scopes` son la autorización real (validada server-side en cada API futura).
 //   - `perfil` es solo una etiqueta/preset visual.
-//   - Áreas permitidas en terminales compartidas: salon | pyr. NUNCA `mozo` (exclusivo de
+//   - Áreas permitidas en terminales compartidas: salon | pyr | caja. NUNCA `mozo` (exclusivo de
 //     empleados con cuenta personal) ni delivery de repartidores.
+//   - T7-F2: `caja` (sólo negocios genéricos) autoriza ALOJAR la Caja en la PC; cada
+//     operación la autoriza el empleado identificado con su PIN y SUS permisos individuales
+//     (resolveCajaOperador). La terminal no otorga ningún permiso financiero propio.
 //   - Ninguna terminal recibe permisos de administración, empleados, configuración,
 //     facturación, planes, propietarios ni delivery.
 
 /** Áreas permitidas para terminales compartidas. `mozo` queda explícitamente excluido. */
-export const OPERACIONES_AREAS = ["salon", "pyr"] as const
+export const OPERACIONES_AREAS = ["salon", "pyr", "caja"] as const
 export type OperacionesArea = (typeof OPERACIONES_AREAS)[number]
 
 /** Allowlist de scopes de Salón (orden canónico). */
@@ -38,8 +41,11 @@ const PYR_SCOPES = [
   "pyr.mensajes.responder",
 ] as const
 
-/** Allowlist completo (Salón + PyR), en orden canónico. */
-export const OPERACIONES_SCOPES = [...SALON_SCOPES, ...PYR_SCOPES] as const
+/** T7-F2: allowlist de scopes de Caja. Un solo scope base: la PC puede alojar la Caja. */
+const CAJA_SCOPES = ["caja.ver"] as const
+
+/** Allowlist completo (Salón + PyR + Caja), en orden canónico. */
+export const OPERACIONES_SCOPES = [...SALON_SCOPES, ...PYR_SCOPES, ...CAJA_SCOPES] as const
 export type OperacionesScope = (typeof OPERACIONES_SCOPES)[number]
 
 /** Perfiles persistidos. `personalizado` valida/normaliza áreas+scopes del input. */
@@ -48,6 +54,7 @@ export const OPERACIONES_PROFILES = [
   "cocina",
   "salon_completo",
   "pyr_completo",
+  "caja_completo",
   "personalizado",
 ] as const
 export type OperacionesProfile = (typeof OPERACIONES_PROFILES)[number]
@@ -67,6 +74,7 @@ const FIXED_PROFILES: Record<Exclude<OperacionesProfile, "personalizado">, Opera
   cocina: { areas: ["salon"], scopes: ["salon.ver", "salon.pedidos.ver", "salon.pedidos.cambiar_estado"] },
   salon_completo: { areas: ["salon"], scopes: [...SALON_SCOPES] },
   pyr_completo: { areas: ["pyr"], scopes: [...PYR_SCOPES] },
+  caja_completo: { areas: ["caja"], scopes: [...CAJA_SCOPES] },
 }
 
 const ALLOWED_AREAS = new Set<string>(OPERACIONES_AREAS)
@@ -76,6 +84,7 @@ const ALLOWED_SCOPES = new Set<string>(OPERACIONES_SCOPES)
 const AREA_BASE_SCOPE: Record<OperacionesArea, OperacionesScope> = {
   salon: "salon.ver",
   pyr: "pyr.ver",
+  caja: "caja.ver",
 }
 
 /** Scopes implícitos: habilitar la clave agrega automáticamente el valor (su `*.ver`). */

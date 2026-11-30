@@ -132,6 +132,9 @@ export interface TerminalSessionContext {
     // pueda exigirlo específicamente para el área "salon" — el área "pyr"
     // sigue siendo independiente de esta capacidad.
     salonActivo: boolean
+    // T7-F2: server-only, para que `hasTerminalArea("caja")` exija rubro genérico en
+    // cada request. Nunca viaja en la respuesta de /api/operaciones/terminal/contexto.
+    rubro: string
   }
 }
 
@@ -169,6 +172,7 @@ export async function resolveTerminalSession(req: NextRequest): Promise<Terminal
               slug: true,
               colorPrincipal: true,
               salonActivo: true,
+              rubro: true,
               aprobado: true,
               suspendido: true,
             },

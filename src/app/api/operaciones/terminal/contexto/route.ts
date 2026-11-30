@@ -24,7 +24,8 @@ export async function GET(req: NextRequest) {
     // `salonActivo` (Tarea 20) se resuelve server-only dentro del contexto
     // de sesión para que `requireOperacionesArea` lo revalide en cada
     // request — nunca viaja en esta respuesta JSON.
-    const { salonActivo: _salonActivo, ...negocioSeguro } = ctx.negocio
+    // T7-F2: `rubro` sigue el mismo criterio (server-only, gate del área Caja).
+    const { salonActivo: _salonActivo, rubro: _rubro, ...negocioSeguro } = ctx.negocio
 
     return NextResponse.json(
       {

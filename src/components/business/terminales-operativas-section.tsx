@@ -58,7 +58,7 @@ interface TerminalOperativa {
 }
 
 interface SectionProps {
-  negocio: { id: string; colorPrincipal: string }
+  negocio: { id: string; colorPrincipal: string; rubro?: string }
 }
 
 // ============================================
@@ -67,6 +67,7 @@ interface SectionProps {
 const AREA_LABELS: Record<string, string> = {
   salon: "Salón",
   pyr: "Pedidos y reseñas",
+  caja: "Caja",
 }
 
 const SCOPE_LABELS: Record<string, string> = {
@@ -85,6 +86,7 @@ const SCOPE_LABELS: Record<string, string> = {
   "pyr.resenas.responder": "Responder reseñas",
   "pyr.mensajes.ver": "Ver mensajes",
   "pyr.mensajes.responder": "Responder mensajes",
+  "caja.ver": "Alojar la Caja (cada empleado opera con su PIN y sus permisos)",
 }
 
 const PROFILE_OPTIONS: Array<{ value: OperacionesProfile; label: string; desc: string }> = [
@@ -92,6 +94,7 @@ const PROFILE_OPTIONS: Array<{ value: OperacionesProfile; label: string; desc: s
   { value: "cocina", label: "Cocina", desc: "Consulta pedidos del salón y cambia su estado." },
   { value: "salon_completo", label: "Salón completo", desc: "Gestiona mesas, pedidos, reasignaciones e historial del salón." },
   { value: "pyr_completo", label: "Pedidos y reseñas", desc: "Gestiona pedidos de delivery, reseñas y mensajes." },
+  { value: "caja_completo", label: "Caja (punto de venta)", desc: "PC de mostrador: cada empleado de Caja se identifica con su PIN personal y opera con sus propios permisos." },
   { value: "personalizado", label: "Personalizado", desc: "Permite elegir manualmente áreas y permisos." },
 ]
 
@@ -110,6 +113,12 @@ const SCOPES_BY_AREA: Record<string, string[]> = (() => {
 })()
 
 const areaLabel = (area: string) => AREA_LABELS[area] ?? area
+
+// T7-F2: la Caja en terminal sólo se ofrece a negocios genéricos (el servidor lo vuelve a
+// exigir al crear, editar, activar y en cada request).
+const CAJA_RUBRO = "negocio"
+const perfilDisponible = (perfil: OperacionesProfile, rubro?: string) => perfil !== "caja_completo" || rubro === CAJA_RUBRO
+const areaDisponible = (area: string, rubro?: string) => area !== "caja" || rubro === CAJA_RUBRO
 const scopeLabel = (scope: string) => SCOPE_LABELS[scope] ?? scope
 
 function statusInfo(t: TerminalOperativa): { label: string; cls: string } {
@@ -436,7 +445,7 @@ function TerminalDialog({
   queryKey,
   onClose,
 }: {
-  negocio: { id: string; colorPrincipal: string }
+  negocio: { id: string; colorPrincipal: string; rubro?: string }
   editing: TerminalOperativa | null
   queryKey: (string)[]
   onClose: () => void
@@ -573,7 +582,7 @@ function TerminalDialog({
           <div className="space-y-2">
             <Label className="text-[11px] font-semibold block">Perfil</Label>
             <div className="grid grid-cols-1 gap-2">
-              {PROFILE_OPTIONS.map((p) => {
+              {PROFILE_OPTIONS.filter((p) => perfilDisponible(p.value, negocio.rubro) || editing?.perfil === p.value).map((p) => {
                 const selected = perfil === p.value
                 return (
                   <button
@@ -613,7 +622,7 @@ function TerminalDialog({
               <div>
                 <Label className="text-[11px] font-semibold mb-1.5 block">Áreas habilitadas</Label>
                 <div className="grid grid-cols-2 gap-2">
-                  {OPERACIONES_AREAS.map((area) => {
+                  {OPERACIONES_AREAS.filter((area) => areaDisponible(area, negocio.rubro) || customAreas.has(area)).map((area) => {
                     const active = customAreas.has(area)
                     return (
                       <button
@@ -775,7 +784,7 @@ function VincularDialog({
   queryKey,
   onClose,
 }: {
-  negocio: { id: string; colorPrincipal: string }
+  negocio: { id: string; colorPrincipal: string; rubro?: string }
   terminal: TerminalOperativa
   queryKey: string[]
   onClose: () => void

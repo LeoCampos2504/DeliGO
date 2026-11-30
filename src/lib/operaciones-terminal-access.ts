@@ -23,6 +23,7 @@ import {
   type OperacionesArea,
   type OperacionesScope,
 } from "@/lib/operaciones-terminal-permissions"
+import { AREA_CAJA_RUBRO } from "@/lib/area-operativa"
 
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const
 
@@ -48,6 +49,7 @@ function forbiddenResponse(): NextResponse {
 const AREA_BASE_SCOPE: Record<OperacionesArea, OperacionesScope> = {
   salon: "salon.ver",
   pyr: "pyr.ver",
+  caja: "caja.ver",
 }
 
 /**
@@ -68,6 +70,9 @@ export function hasTerminalArea(context: TerminalSessionContext, area: Operacion
     return false
   }
   if (area === "salon" && context.negocio.salonActivo !== true) return false
+  // T7-F2: Caja exige, en CADA request, que el negocio siga siendo genérico (misma regla
+  // que la Caja personal: areaOperativaDisponibleEnNegocio). NO exige Salón.
+  if (area === "caja" && context.negocio.rubro !== AREA_CAJA_RUBRO) return false
   return true
 }
 
@@ -85,6 +90,7 @@ export function hasTerminalScope(context: TerminalSessionContext, scope: Operaci
   if (!(OPERACIONES_SCOPES as readonly string[]).includes(scope)) return false
   if (!context.terminal.scopes.includes(scope)) return false
   if (scope.startsWith("salon.") && context.negocio.salonActivo !== true) return false
+  if (scope.startsWith("caja.") && context.negocio.rubro !== AREA_CAJA_RUBRO) return false
   return true
 }
 

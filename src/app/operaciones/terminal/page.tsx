@@ -8,6 +8,7 @@ import {
   Monitor,
   UtensilsCrossed,
   ClipboardList,
+  ShoppingCart,
   AlertTriangle,
   ShieldAlert,
   CheckCircle2,
@@ -37,25 +38,29 @@ import { cn } from "@/lib/utils"
 const AREA_LABELS: Record<string, string> = {
   salon: "Salón",
   pyr: "Pedidos y reseñas",
+  caja: "Caja",
 }
 
 const AREA_DESCRIPTIONS: Record<string, string> = {
   salon: "Mesas y pedidos del salón.",
   pyr: "Pedidos de delivery, reseñas y mensajes.",
+  caja: "Punto de venta: cada empleado se identifica con su PIN.",
 }
 
 const AREA_BASE_SCOPE: Record<string, string> = {
   salon: "salon.ver",
   pyr: "pyr.ver",
+  caja: "caja.ver",
 }
 
-const AREA_ORDER = ["salon", "pyr"] as const
+const AREA_ORDER = ["caja", "salon", "pyr"] as const
 
 const PROFILE_LABELS: Record<string, string> = {
   pantalla: "Pantalla",
   cocina: "Cocina",
   salon_completo: "Salón completo",
   pyr_completo: "Pedidos y reseñas",
+  caja_completo: "Caja (punto de venta)",
   personalizado: "Personalizado",
 }
 
@@ -312,15 +317,17 @@ function Shell({ children, wide = false }: { children: React.ReactNode; wide?: b
 const AREA_HREF: Record<string, string> = {
   salon: "/operaciones/salon",
   pyr: "/operaciones/pyr",
+  caja: "/operaciones/caja",
 }
 
 const AREA_CTA: Record<string, string> = {
   salon: "Abrir Salón",
   pyr: "Abrir Pedidos y reseñas",
+  caja: "Abrir Caja",
 }
 
 function AreaCard({ area, accent }: { area: string; accent: string }) {
-  const Icon = area === "salon" ? UtensilsCrossed : ClipboardList
+  const Icon = area === "salon" ? UtensilsCrossed : area === "caja" ? ShoppingCart : ClipboardList
   const href = AREA_HREF[area]
   const navigable = !!href
 

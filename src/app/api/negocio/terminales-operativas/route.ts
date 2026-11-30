@@ -10,6 +10,7 @@ import {
   parseStoredGrant,
 } from "@/lib/operaciones-terminal-permissions"
 import { tieneSalonHabilitado } from "@/lib/negocio-salon-contract"
+import { AREA_CAJA_RUBRO } from "@/lib/area-operativa"
 import { checkRateLimit, createRateLimitKey, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 
 const MAX_NOMBRE_LENGTH = 60
@@ -140,6 +141,15 @@ export async function POST(req: NextRequest) {
         return noStore(
           NextResponse.json({ error: "El negocio no tiene Salón habilitado" }, { status: 409 })
         )
+      }
+    }
+
+    // T7-F2: el área Caja sólo existe para negocios genéricos (misma regla que la Caja
+    // personal). NO exige Salón. `activar` y cada request la vuelven a exigir.
+    if (areas.includes("caja")) {
+      const negocio = await db.negocio.findUnique({ where: { id: user.id }, select: { rubro: true } })
+      if (negocio?.rubro !== AREA_CAJA_RUBRO) {
+        return noStore(NextResponse.json({ error: "La Caja en terminal sólo está disponible para negocios genéricos" }, { status: 409 }))
       }
     }
 
