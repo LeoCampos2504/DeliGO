@@ -19,7 +19,7 @@ import { auditLogWithClient, auditLog } from "@/lib/audit"
 import { resolveAreaOperativaEfectiva } from "@/lib/area-operativa"
 import { nombreVisibleEmpleado } from "@/lib/empleado-identidad"
 import type { TerminalSessionContext } from "@/lib/operaciones-terminal-auth"
-import { intentosPinPermitidos, limpiarFallosPinEmpleado, normalizarPinCaja, pinCoincide, registrarFalloPin } from "@/lib/caja-pin"
+import { cifradoPinDisponible, normalizarPinCaja, PIN_FALLOS_EMPLEADO, PIN_FALLOS_TERMINAL, pinCoincide, reservarIntentoPin } from "@/lib/caja-pin"
 
 export const CONFIRMACION_PIN_VENTANA_MS = 2 * 60 * 1000
 
@@ -157,11 +157,12 @@ export async function identificacionVigente(ctx: TerminalSessionContext): Promis
 
 export type ResultadoPinTerminal =
   | { ok: true }
-  | { ok: false; status: 400 | 401 | 403 | 429; code: string; error: string; reintentarEnMs?: number }
+  | { ok: false; status: 400 | 401 | 403 | 429 | 503; code: string; error: string; reintentarEnMs?: number }
 
 type FalloPin = Extract<ResultadoPinTerminal, { ok: false }>
 
 const PIN_INCORRECTO: FalloPin = { ok: false, status: 401, code: "PIN_INCORRECTO", error: "PIN incorrecto." }
+const PIN_NO_DISPONIBLE: FalloPin = { ok: false, status: 503, code: "PIN_NO_DISPONIBLE", error: "La identificación con PIN no está disponible en este momento." }
 const BLOQUEADO = (ms: number): FalloPin => ({
   ok: false,
   status: 429,
@@ -170,16 +171,27 @@ const BLOQUEADO = (ms: number): FalloPin => ({
   reintentarEnMs: ms,
 })
 
-/** Verifica el PIN de un empleado con los límites por empleado y por terminal. */
-async function verificarPin(ctx: TerminalSessionContext, empleadoId: string, pinHash: string | null, pinRaw: unknown): Promise<ResultadoPinTerminal> {
-  const permitido = await intentosPinPermitidos(empleadoId, ctx.terminal.id)
-  if (!permitido.permitido) return BLOQUEADO(permitido.reintentarEnMs)
+/**
+ * Verifica el PIN de un empleado bajo la autoridad ATÓMICA de intentos: primero RESERVA un intento
+ * (empleado en todas las terminales + terminal; nunca se supera el límite aunque lleguen muchas
+ * peticiones a la vez), después verifica. Correcto → libera la reserva; incorrecto → la reserva queda
+ * como fallo. Sin clave de servidor no se verifica ni se consume nada (fail-closed, 503).
+ */
+async function verificarPin(
+  ctx: TerminalSessionContext,
+  empleadoId: string,
+  pinGuardado: { id: string; pinHash: string | null } | null,
+  pinRaw: unknown
+): Promise<ResultadoPinTerminal> {
+  if (!cifradoPinDisponible()) return PIN_NO_DISPONIBLE
+  const reserva = await reservarIntentoPin(empleadoId, ctx.terminal.id)
+  if (!reserva.ok) return BLOQUEADO(reserva.reintentarEnMs)
   const pin = normalizarPinCaja(pinRaw)
-  if (pin && (await pinCoincide(pin, pinHash))) {
-    await limpiarFallosPinEmpleado(empleadoId)
+  if (pin && pinGuardado && (await pinCoincide(pin, pinGuardado.pinHash, { pinId: pinGuardado.id, empleadoId }))) {
+    await reserva.liberar()
     return { ok: true }
   }
-  const bloqueado = await registrarFalloPin(empleadoId, ctx.terminal.id)
+  const bloqueado = reserva.empleado >= PIN_FALLOS_EMPLEADO || reserva.terminal >= PIN_FALLOS_TERMINAL
   if (bloqueado) {
     await auditLog({
       userId: empleadoId,
@@ -209,7 +221,7 @@ export async function identificarResponsable(ctx: TerminalSessionContext, emplea
   // Mismo error que un PIN incorrecto: no se revela si el empleado existe o está habilitado.
   if (!empleadoHabilitado(empleado, ctx.negocio.id)) return PIN_INCORRECTO
   const vigente = await pinVigente(db, empleado.id, empleado.cuentaOperativaId)
-  const verificado = await verificarPin(ctx, empleado.id, vigente?.pinHash ?? null, pinRaw)
+  const verificado = await verificarPin(ctx, empleado.id, vigente, pinRaw)
   if (!verificado.ok) return verificado
   if (!vigente) return PIN_INCORRECTO
 
@@ -314,8 +326,8 @@ export async function confirmarOperacionSensible(ctx: TerminalSessionContext, id
   if (!vigente || vigente.id !== identificacionId) {
     return { ok: false, status: 401, code: "IDENTIFICACION_REQUERIDA", error: "Volvé a identificarte." }
   }
-  const pin = await db.identificacionCajaTerminal.findUnique({ where: { id: vigente.id }, select: { pinCaja: { select: { pinHash: true, revocadoEn: true } } } })
-  const verificado = await verificarPin(ctx, vigente.empleado.id, pin?.pinCaja.revocadoEn ? null : pin?.pinCaja.pinHash ?? null, pinRaw)
+  const fila = await db.identificacionCajaTerminal.findUnique({ where: { id: vigente.id }, select: { pinCaja: { select: { id: true, pinHash: true, revocadoEn: true } } } })
+  const verificado = await verificarPin(ctx, vigente.empleado.id, fila && !fila.pinCaja.revocadoEn ? fila.pinCaja : null, pinRaw)
   if (!verificado.ok) return verificado
   const hasta = new Date(Date.now() + CONFIRMACION_PIN_VENTANA_MS)
   const res = await db.identificacionCajaTerminal.updateMany({

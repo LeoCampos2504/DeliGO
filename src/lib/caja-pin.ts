@@ -1,5 +1,5 @@
 // ============================================
-// T7-F2 — PIN personal de Caja (primitivas puras + límites de intentos)
+// T7-F2 — PIN personal de Caja (primitivas criptográficas + autoridad atómica de intentos)
 // ============================================
 // El PIN identifica al responsable dentro de una terminal de Caja YA activada por el dueño.
 // No es una credencial de acceso: no crea sesiones, cookies ni tokens y no permite entrar a la
@@ -7,18 +7,19 @@
 //
 // - Lo GENERA DeliGO en el servidor: 6 dígitos con `crypto.randomInt` (aleatorio criptográfico),
 //   descartando secuencias triviales. El empleado no lo elige.
-// - Verificación: hash PBKDF2 versionado (`hashPassword` / `evaluatePasswordHash`, la misma
-//   infraestructura que las contraseñas).
-// - Consulta privada por su titular: AES-256-GCM (cifrado autenticado de Node `crypto`) con la
-//   clave `CAJA_PIN_ENCRYPTION_KEY` (32 bytes en base64), que vive SÓLO en la configuración del
-//   entorno — nunca en el repositorio ni en la base. Los datos asociados (AAD) atan el cifrado a
-//   ESE registro, empleado y cuenta: un cifrado copiado a otra fila no se puede abrir.
-//   Sin clave configurada, generar y mostrar fallan cerrado (503); la verificación sigue
-//   funcionando porque sólo usa el hash.
-// - Nunca se escribe el PIN en logs, auditorías, respuestas administrativas ni en el navegador
-//   de forma persistente.
+// - Secreto de servidor: `CAJA_PIN_ENCRYPTION_KEY` (32 bytes en base64) vive SÓLO en la configuración
+//   del entorno, nunca en el repositorio ni en la base. De él se derivan con HKDF-SHA256 DOS claves
+//   independientes, separadas por propósito (rotular distinto = claves sin relación utilizable):
+//     · cifrado  → AES-256-GCM del PIN para que su TITULAR lo vuelva a ver;
+//     · verificador → HMAC-SHA256 del PIN («pepper») ANTES del hash PBKDF2.
+//   Así, quien obtenga sólo la base no puede probar los 10^6 PIN fuera de línea: le falta la clave.
+// - Datos asociados / entrada del HMAC: registro + empleado (+ cuenta para el cifrado). Un hash o un
+//   cifrado copiado a otra fila no sirve.
+// - Sin una clave válida, TODO lo que necesita el PIN (generar, mostrar, verificar) falla cerrado.
+// - Nunca se escribe el PIN en logs, auditorías, respuestas administrativas ni en el navegador de forma
+//   persistente.
 
-import { createCipheriv, createDecipheriv, randomBytes, randomInt } from "crypto"
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, randomInt } from "crypto"
 import { db } from "@/lib/db"
 import { evaluatePasswordHash, hashPassword } from "@/lib/auth"
 import { safeErrorForLog } from "@/lib/log-safe-error"
@@ -56,18 +57,13 @@ export function generarPinCaja(): string {
   }
 }
 
-export async function hashPinCaja(pin: string): Promise<string> {
-  return hashPassword(pin)
-}
+// ---------- Claves derivadas (HKDF-SHA256, separadas por propósito) ----------
 
-export async function pinCoincide(pin: string, hash: string | null): Promise<boolean> {
-  if (!hash) return false
-  return (await evaluatePasswordHash(pin, hash)).valid
-}
+const HKDF_SALT = Buffer.from("deligo:caja-pin:hkdf-salt:v1", "utf8")
+export const PROPOSITO_CIFRADO = `deligo:caja-pin:aes-256-gcm:v${CAJA_PIN_CLAVE_VERSION}`
+export const PROPOSITO_VERIFICADOR = `deligo:caja-pin:verificador-hmac:v${CAJA_PIN_CLAVE_VERSION}`
 
-// ---------- Cifrado autenticado (consulta privada) ----------
-
-function claveCifrado(): Buffer | null {
+function claveMaestra(): Buffer | null {
   const raw = process.env[CAJA_PIN_CLAVE_ENV]
   if (!raw) return null
   try {
@@ -78,10 +74,46 @@ function claveCifrado(): Buffer | null {
   }
 }
 
-/** true si el entorno tiene una clave válida para guardar PINs consultables. Nunca expone la clave. */
-export function cifradoPinDisponible(): boolean {
-  return claveCifrado() !== null
+function derivar(proposito: string): Buffer | null {
+  const maestra = claveMaestra()
+  if (!maestra) return null
+  return Buffer.from(hkdfSync("sha256", maestra, HKDF_SALT, Buffer.from(proposito, "utf8"), 32))
 }
+
+/** true si el entorno tiene una clave válida. Nunca expone la clave ni sus derivadas. */
+export function cifradoPinDisponible(): boolean {
+  return claveMaestra() !== null
+}
+
+// ---------- Verificador (HMAC con secreto de servidor + PBKDF2) ----------
+
+export interface PinVerificadorContexto {
+  pinId: string
+  empleadoId: string
+}
+
+function pepper(pin: string, ctx: PinVerificadorContexto): string | null {
+  const key = derivar(PROPOSITO_VERIFICADOR)
+  if (!key) return null
+  return createHmac("sha256", key).update(`${PROPOSITO_VERIFICADOR}:${ctx.pinId}:${ctx.empleadoId}:${pin}`, "utf8").digest("hex")
+}
+
+/** Hash para guardar. Lanza si no hay clave (el llamador responde 503). */
+export async function hashPinCaja(pin: string, ctx: PinVerificadorContexto): Promise<string> {
+  const p = pepper(pin, ctx)
+  if (!p) throw new Error("CAJA_PIN_SIN_CLAVE")
+  return hashPassword(p)
+}
+
+/** false ante cualquier problema, incluida la falta de clave (fail-closed). */
+export async function pinCoincide(pin: string, hash: string | null, ctx: PinVerificadorContexto): Promise<boolean> {
+  if (!hash) return false
+  const p = pepper(pin, ctx)
+  if (!p) return false
+  return (await evaluatePasswordHash(p, hash)).valid
+}
+
+// ---------- Cifrado autenticado (consulta privada del titular) ----------
 
 export interface PinCifradoContexto {
   pinId: string
@@ -95,7 +127,7 @@ function aad(ctx: PinCifradoContexto, version: number): Buffer {
 
 /** `v1.<iv>.<tag>.<cifrado>` en base64url. Lanza si no hay clave (el llamador responde 503). */
 export function cifrarPinCaja(pin: string, ctx: PinCifradoContexto): string {
-  const key = claveCifrado()
+  const key = derivar(PROPOSITO_CIFRADO)
   if (!key) throw new Error("CAJA_PIN_SIN_CLAVE")
   const iv = randomBytes(12)
   const cipher = createCipheriv("aes-256-gcm", key, iv)
@@ -108,7 +140,7 @@ export function cifrarPinCaja(pin: string, ctx: PinCifradoContexto): string {
 /** Descifra y valida integridad + contexto. null ante cualquier problema (sin detalles). */
 export function descifrarPinCaja(valor: string | null, ctx: PinCifradoContexto): string | null {
   if (!valor) return null
-  const key = claveCifrado()
+  const key = derivar(PROPOSITO_CIFRADO)
   if (!key) return null
   const partes = valor.split(".")
   if (partes.length !== 4 || partes[0] !== `v${CAJA_PIN_CLAVE_VERSION}`) return null
@@ -123,10 +155,15 @@ export function descifrarPinCaja(valor: string | null, ctx: PinCifradoContexto):
   }
 }
 
-// ---------- Límites de intentos (fallan CERRADO) ----------
-// Se reutiliza la tabla existente `login_throttle` con claves propias. El límite por EMPLEADO es
-// global (todas las terminales del negocio): cambiar de PC no lo reinicia. El límite por TERMINAL
-// corta la enumeración de PINs entre varios empleados desde una misma PC.
+// ---------- Autoridad ATÓMICA de intentos (reserva) ----------
+// Tabla existente `login_throttle`, claves propias. Cada verificación de PIN RESERVA primero un intento
+// en las dos dimensiones dentro de UNA transacción: el incremento y la comprobación del límite son la
+// MISMA sentencia (INSERT … ON CONFLICT DO UPDATE … WHERE count < límite), que toma el bloqueo de la fila.
+// Peticiones simultáneas — en una o varias instancias — se serializan sobre esa fila: nunca pasan más
+// reservas que el límite. Si la segunda dimensión está agotada, la transacción revierte la primera.
+// Un PIN incorrecto CONSERVA su reserva (es el fallo); uno correcto la LIBERA. Todo el tiempo se calcula
+// en SQL en UTC (las columnas TIMESTAMP se leen como UTC), sin depender de la zona horaria de la sesión.
+// Cualquier error del almacenamiento ⇒ no se verifica (fail-closed).
 
 export const PIN_FALLOS_EMPLEADO = 5
 export const PIN_FALLOS_TERMINAL = 20
@@ -135,51 +172,71 @@ export const PIN_VENTANA_MS = 15 * 60 * 1000
 export const claveIntentosEmpleado = (empleadoId: string) => `caja_pin:empleado:${empleadoId}`
 export const claveIntentosTerminal = (terminalId: string) => `caja_pin:terminal:${terminalId}`
 
-export type DecisionIntentosPin = { permitido: true } | { permitido: false; reintentarEnMs: number }
+export type ReservaIntentoPin =
+  | { ok: true; empleado: number; terminal: number; liberar: () => Promise<void> }
+  | { ok: false; reintentarEnMs: number }
 
-/** Sólo lee. Ante un error del almacenamiento NO permite (fail-closed: es atribución de dinero). */
-export async function intentosPinPermitidos(empleadoId: string, terminalId: string): Promise<DecisionIntentosPin> {
-  try {
-    const filas = await db.loginThrottle.findMany({
-      where: { throttleKey: { in: [claveIntentosEmpleado(empleadoId), claveIntentosTerminal(terminalId)] } },
-      select: { throttleKey: true, count: true, resetAt: true },
-    })
-    const ahora = Date.now()
-    for (const fila of filas) {
-      if (fila.resetAt.getTime() <= ahora) continue
-      const limite = fila.throttleKey.startsWith("caja_pin:empleado:") ? PIN_FALLOS_EMPLEADO : PIN_FALLOS_TERMINAL
-      if (fila.count >= limite) return { permitido: false, reintentarEnMs: fila.resetAt.getTime() - ahora }
-    }
-    return { permitido: true }
-  } catch (error) {
-    console.error("[CajaPin] intentos: lectura fallida (se bloquea):", safeErrorForLog(error))
-    return { permitido: false, reintentarEnMs: PIN_VENTANA_MS }
+class LimiteAlcanzado extends Error {
+  constructor(readonly clave: string) {
+    super("CAJA_PIN_LIMITE")
   }
 }
 
-// Las columnas son TIMESTAMP sin zona y Prisma las lee como UTC: todo se calcula en SQL en UTC
-// (independiente de la zona horaria de la sesión de la base), nunca con una fecha del proceso.
-async function sumarFallo(clave: string): Promise<number | null> {
+type RawClient = Pick<typeof db, "$queryRaw">
+
+async function reservarEn(tx: RawClient, clave: string, limite: number): Promise<number> {
   const ventanaSeg = Math.round(PIN_VENTANA_MS / 1000)
-  const filas = await db.$queryRaw<{ count: number }[]>`
+  const filas = await tx.$queryRaw<{ count: number }[]>`
     INSERT INTO "login_throttle" ("throttle_key", "count", "reset_at", "updated_at")
     VALUES (${clave}, 1, (NOW() AT TIME ZONE 'UTC') + make_interval(secs => ${ventanaSeg}), NOW() AT TIME ZONE 'UTC')
     ON CONFLICT ("throttle_key") DO UPDATE SET
       "count" = CASE WHEN "login_throttle"."reset_at" <= (NOW() AT TIME ZONE 'UTC') THEN 1 ELSE "login_throttle"."count" + 1 END,
       "reset_at" = CASE WHEN "login_throttle"."reset_at" <= (NOW() AT TIME ZONE 'UTC') THEN EXCLUDED."reset_at" ELSE "login_throttle"."reset_at" END,
       "updated_at" = NOW() AT TIME ZONE 'UTC'
+    WHERE "login_throttle"."reset_at" <= (NOW() AT TIME ZONE 'UTC') OR "login_throttle"."count" < ${limite}
     RETURNING "count"
   `
-  return filas[0]?.count ?? null
+  if (filas.length !== 1) throw new LimiteAlcanzado(clave)
+  return Number(filas[0].count)
 }
 
-/** Registra un PIN incorrecto en ambas dimensiones. Devuelve true si quedó bloqueado. */
-export async function registrarFalloPin(empleadoId: string, terminalId: string): Promise<boolean> {
-  const [emp, term] = await Promise.all([sumarFallo(claveIntentosEmpleado(empleadoId)), sumarFallo(claveIntentosTerminal(terminalId))])
-  return (emp ?? 0) >= PIN_FALLOS_EMPLEADO || (term ?? 0) >= PIN_FALLOS_TERMINAL
+async function msHastaReinicio(clave: string): Promise<number> {
+  try {
+    const filas = await db.$queryRaw<{ ms: number }[]>`
+      SELECT GREATEST(0, EXTRACT(EPOCH FROM ("reset_at" - (NOW() AT TIME ZONE 'UTC'))) * 1000)::float8 AS ms
+      FROM "login_throttle" WHERE "throttle_key" = ${clave}
+    `
+    return filas[0] ? Math.ceil(Number(filas[0].ms)) : PIN_VENTANA_MS
+  } catch {
+    return PIN_VENTANA_MS
+  }
 }
 
-/** Tras un PIN correcto se limpia sólo el contador del empleado (el de la terminal vence solo). */
-export async function limpiarFallosPinEmpleado(empleadoId: string): Promise<void> {
-  await db.loginThrottle.deleteMany({ where: { throttleKey: claveIntentosEmpleado(empleadoId) } }).catch(() => {})
+async function liberar(claves: string[]): Promise<void> {
+  try {
+    await db.$executeRaw`
+      UPDATE "login_throttle" SET "count" = GREATEST("count" - 1, 0), "updated_at" = NOW() AT TIME ZONE 'UTC'
+      WHERE "throttle_key" = ANY(${claves}) AND "reset_at" > (NOW() AT TIME ZONE 'UTC')
+    `
+  } catch (error) {
+    // Peor caso: la reserva de un PIN correcto queda contada como fallo hasta que vence la ventana.
+    console.error("[CajaPin] liberar reserva:", safeErrorForLog(error))
+  }
+}
+
+/** Reserva un intento (empleado en TODAS las terminales + terminal). Nunca permite superar los límites. */
+export async function reservarIntentoPin(empleadoId: string, terminalId: string): Promise<ReservaIntentoPin> {
+  const claves = [claveIntentosEmpleado(empleadoId), claveIntentosTerminal(terminalId)]
+  try {
+    // Orden fijo de bloqueo (empleado → terminal) en todas las transacciones: sin interbloqueos.
+    const [empleado, terminal] = await db.$transaction(async (tx) => [
+      await reservarEn(tx, claves[0], PIN_FALLOS_EMPLEADO),
+      await reservarEn(tx, claves[1], PIN_FALLOS_TERMINAL),
+    ])
+    return { ok: true, empleado, terminal, liberar: () => liberar(claves) }
+  } catch (error) {
+    if (error instanceof LimiteAlcanzado) return { ok: false, reintentarEnMs: await msHastaReinicio(error.clave) }
+    console.error("[CajaPin] reservar intento (se bloquea):", safeErrorForLog(error))
+    return { ok: false, reintentarEnMs: PIN_VENTANA_MS }
+  }
 }

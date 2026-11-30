@@ -106,13 +106,14 @@ const NO_CORRESPONDE: ResultadoPin = { ok: false, status: 404, error: "No tenés
 export async function generarPinTitular(cuentaOperativaId: string, empleadoId: string): Promise<ResultadoPin> {
   if (!cifradoPinDisponible()) return SIN_CLAVE
   const pin = generarPinCaja()
-  const pinHash = await hashPinCaja(pin)
+  // El id se fija antes: el verificador (HMAC con secreto de servidor) y el cifrado quedan atados a ESTE registro.
+  const id = `pcj_${randomUUID().replace(/-/g, "")}`
+  const pinHash = await hashPinCaja(pin, { pinId: id, empleadoId })
   return db.$transaction(async (tx) => {
     const empleado = await empleadoTitular(tx, cuentaOperativaId, empleadoId)
     if (!empleado) return NO_CORRESPONDE
     const ahora = new Date()
     const anteriores = await revocarVigente(tx, empleado.id, "regenerado", ahora)
-    const id = `pcj_${randomUUID().replace(/-/g, "")}`
     const creado = await tx.pinCajaEmpleado.create({
       data: {
         id,

@@ -12,7 +12,7 @@ import { db } from "@/lib/db"
 import { createOperationalSession, createSession, hashPassword, OPERATIONAL_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/auth"
 import { generateOpaqueToken, getTerminalSessionExpiry, sha256Hex, TERMINAL_SESSION_COOKIE_NAME } from "@/lib/operaciones-terminal-auth"
 import { asegurarCajaPredeterminada, crearCajaFisica } from "@/lib/caja-turnos-service"
-import { claveIntentosEmpleado, claveIntentosTerminal, PIN_FALLOS_EMPLEADO } from "@/lib/caja-pin"
+import { claveIntentosEmpleado, claveIntentosTerminal, PIN_FALLOS_EMPLEADO, PIN_FALLOS_TERMINAL } from "@/lib/caja-pin"
 
 setDefaultTimeout(300_000)
 
@@ -246,24 +246,24 @@ describe("T7-F2 — identificación en la terminal", () => {
   })
 })
 
-describe("T7-F2 — autoridad única de Caja: contexto personal y de terminal", () => {
-  async function preparado() {
-    const e = await escenario()
-    const a = await e.empleado("Ana Vende")
-    const b = await e.empleado("Beto Vende")
-    const pa = (await obtenerPin(a.cookie, a.empleado.id)).body.pin as string
-    const pb = (await obtenerPin(b.cookie, b.empleado.id)).body.pin as string
-    const t = await e.terminal()
-    const idA = (await identificar(t, a.empleado.id, pa)).body.identificacionId as string
-    const venta = async (headers: Record<string, string>, key = randomUUID()) =>
-      json(await ventasRoute.POST(req("POST", `/api/operativo/caja/${e.negocio.slug}/ventas`, { ...headers, "idempotency-key": key }, { metodoPago: "EFECTIVO", items: [{ productoId: e.producto.id, cantidad: 1 }] }), e.slugCtx))
-    const turno = async (headers: Record<string, string>, body: unknown) =>
-      json(await turnoRoute.POST(req("POST", `/api/operativo/caja/${e.negocio.slug}/turno`, { ...headers, "idempotency-key": randomUUID() }, body), e.slugCtx))
-    const egreso = async (headers: Record<string, string>, key = randomUUID()) =>
-      json(await egresosRoute.POST(req("POST", `/api/operativo/caja/${e.negocio.slug}/egresos`, { ...headers, "idempotency-key": key }, { naturaleza: "GASTO", categoria: "INSUMOS", importe: "100", motivo: "Bolsas" }), e.slugCtx))
-    return { e, a, b, pa, pb, t, idA, venta, turno, egreso }
-  }
+async function preparado() {
+  const e = await escenario()
+  const a = await e.empleado("Ana Vende")
+  const b = await e.empleado("Beto Vende")
+  const pa = (await obtenerPin(a.cookie, a.empleado.id)).body.pin as string
+  const pb = (await obtenerPin(b.cookie, b.empleado.id)).body.pin as string
+  const t = await e.terminal()
+  const idA = (await identificar(t, a.empleado.id, pa)).body.identificacionId as string
+  const venta = async (headers: Record<string, string>, key = randomUUID()) =>
+    json(await ventasRoute.POST(req("POST", `/api/operativo/caja/${e.negocio.slug}/ventas`, { ...headers, "idempotency-key": key }, { metodoPago: "EFECTIVO", items: [{ productoId: e.producto.id, cantidad: 1 }] }), e.slugCtx))
+  const turno = async (headers: Record<string, string>, body: unknown) =>
+    json(await turnoRoute.POST(req("POST", `/api/operativo/caja/${e.negocio.slug}/turno`, { ...headers, "idempotency-key": randomUUID() }, body), e.slugCtx))
+  const egreso = async (headers: Record<string, string>, key = randomUUID()) =>
+    json(await egresosRoute.POST(req("POST", `/api/operativo/caja/${e.negocio.slug}/egresos`, { ...headers, "idempotency-key": key }, { naturaleza: "GASTO", categoria: "INSUMOS", importe: "100", motivo: "Bolsas" }), e.slugCtx))
+  return { e, a, b, pa, pb, t, idA, venta, turno, egreso }
+}
 
+describe("T7-F2 — autoridad única de Caja: contexto personal y de terminal", () => {
   ephemeralTest("venta desde la terminal: actor EMPLEADO verificado, auditoría con la terminal, idempotente; sin la identificación vigente no hay venta", async () => {
     const p = await preparado()
     const sinId = await p.venta(terminalHeaders(p.t, null))
@@ -427,5 +427,145 @@ describe("T7-F2 — dueño: terminales de Caja e incorporación sin Salón", () 
     expect((await obtenerPin(caja.cookie, caja.emp.id)).body.pin).toMatch(/^\d{6}$/)
     const mozo = await puesto("mozo")
     expect((await json(await unirseRoute.POST(req("POST", "/api/operativo/mozos/unirse", { cookie: mozo.cookie }, { codigo: mozo.code })))).status).toBe(409)
+  })
+})
+
+describe("T7-F2 — autoridad ATÓMICA de intentos de PIN (concurrencia real sobre PostgreSQL)", () => {
+  const fila = (clave: string) => db.loginThrottle.findUnique({ where: { throttleKey: clave } })
+
+  ephemeralTest("20 PIN incorrectos SIMULTÁNEOS de un empleado desde dos PCs: exactamente 5 se verifican; los demás se rechazan sin verificar", async () => {
+    const e = await escenario()
+    const a = await e.empleado("Ana Concurrente")
+    const pa = (await obtenerPin(a.cookie, a.empleado.id)).body.pin as string
+    const t1 = await e.terminal("PC 1")
+    const t2 = await e.terminal("PC 2")
+    const res = await Promise.all(Array.from({ length: 20 }, (_, i) => identificar(i % 2 ? t1 : t2, a.empleado.id, pinIncorrecto(pa))))
+    const estados = res.map((r) => r.status)
+    expect(estados.filter((s) => s === 401)).toHaveLength(PIN_FALLOS_EMPLEADO - 1)
+    expect(estados.filter((s) => s === 429)).toHaveLength(20 - (PIN_FALLOS_EMPLEADO - 1))
+    expect((await fila(claveIntentosEmpleado(a.empleado.id)))?.count).toBe(PIN_FALLOS_EMPLEADO)
+    const porTerminal = ((await fila(claveIntentosTerminal(t1.terminal.id)))?.count ?? 0) + ((await fila(claveIntentosTerminal(t2.terminal.id)))?.count ?? 0)
+    expect(porTerminal).toBe(PIN_FALLOS_EMPLEADO) // la segunda dimensión revierte con la primera
+    // Ni con el PIN correcto, en ninguna PC, hasta que venza la ventana.
+    expect((await identificar(t1, a.empleado.id, pa)).status).toBe(429)
+    expect((await identificar(t2, a.empleado.id, pa)).status).toBe(429)
+    expect(await db.identificacionCajaTerminal.count({ where: { empleadoId: a.empleado.id } })).toBe(0)
+  })
+
+  ephemeralTest("límite por TERMINAL bajo concurrencia: 6 empleados × 4 intentos simultáneos en una PC → sólo 20 verificaciones", async () => {
+    const e = await escenario()
+    const t = await e.terminal()
+    const emps = await Promise.all(Array.from({ length: 6 }, (_, i) => e.empleado(`Cajero ${i}`)))
+    const pins = await Promise.all(emps.map(async (x) => (await obtenerPin(x.cookie, x.empleado.id)).body.pin as string))
+    const res = await Promise.all(emps.flatMap((x, i) => Array.from({ length: 4 }, () => identificar(t, x.empleado.id, pinIncorrecto(pins[i])))))
+    expect((await fila(claveIntentosTerminal(t.terminal.id)))?.count).toBe(PIN_FALLOS_TERMINAL)
+    const porEmpleado = await Promise.all(emps.map(async (x) => (await fila(claveIntentosEmpleado(x.empleado.id)))?.count ?? 0))
+    expect(porEmpleado.reduce((s, n) => s + n, 0)).toBe(PIN_FALLOS_TERMINAL)
+    expect(res.filter((r) => r.status === 429).length).toBe(24 - PIN_FALLOS_TERMINAL + 1) // 4 sin verificar + el que agotó el límite
+  })
+
+  ephemeralTest("confirmaciones simultáneas con PIN incorrecto: mismo límite atómico; un PIN correcto libera su reserva", async () => {
+    const e = await escenario()
+    const a = await e.empleado("Ana Confirma")
+    const pa = (await obtenerPin(a.cookie, a.empleado.id)).body.pin as string
+    const t = await e.terminal()
+    const id = (await identificar(t, a.empleado.id, pa)).body.identificacionId as string
+    expect((await fila(claveIntentosEmpleado(a.empleado.id)))?.count).toBe(0) // la identificación correcta liberó su reserva
+    expect((await confirmar(t, id, "egreso", pa)).status).toBe(200)
+    expect((await fila(claveIntentosEmpleado(a.empleado.id)))?.count).toBe(0)
+    const res = await Promise.all(Array.from({ length: 10 }, () => confirmar(t, id, "egreso", pinIncorrecto(pa))))
+    expect(res.filter((r) => r.status === 401)).toHaveLength(PIN_FALLOS_EMPLEADO - 1)
+    expect((await fila(claveIntentosEmpleado(a.empleado.id)))?.count).toBe(PIN_FALLOS_EMPLEADO)
+    expect((await confirmar(t, id, "egreso", pa)).status).toBe(429)
+  })
+
+  ephemeralTest("sin la clave del servidor la verificación falla cerrado (503) y no consume intentos", async () => {
+    const e = await escenario()
+    const a = await e.empleado("Ana Sin Clave")
+    const pa = (await obtenerPin(a.cookie, a.empleado.id)).body.pin as string
+    const t = await e.terminal()
+    const clave = process.env.CAJA_PIN_ENCRYPTION_KEY
+    delete process.env.CAJA_PIN_ENCRYPTION_KEY
+    try {
+      const r = await identificar(t, a.empleado.id, pa)
+      expect([r.status, r.body.code]).toEqual([503, "PIN_NO_DISPONIBLE"])
+    } finally {
+      process.env.CAJA_PIN_ENCRYPTION_KEY = clave
+    }
+    expect(await fila(claveIntentosEmpleado(a.empleado.id))).toBeNull()
+    // Con otra clave (rotada o perdida) el PIN guardado deja de verificar: hay que regenerarlo.
+    process.env.CAJA_PIN_ENCRYPTION_KEY = randomBytes(32).toString("base64")
+    try {
+      expect((await identificar(t, a.empleado.id, pa)).status).toBe(401)
+      expect((await obtenerPin(a.cookie, a.empleado.id, "mostrar")).status).toBe(503)
+      const nuevo = (await obtenerPin(a.cookie, a.empleado.id)).body.pin as string
+      expect((await identificar(t, a.empleado.id, nuevo)).status).toBe(200)
+    } finally {
+      process.env.CAJA_PIN_ENCRYPTION_KEY = clave
+    }
+  })
+})
+
+describe("T7-F2 — aislamiento entre responsables (dos empleados, ambas sesiones en el navegador, operaciones en curso)", () => {
+  ephemeralTest("cambio de responsable DURANTE ventas en curso: cada venta es de quien la originó o se rechaza; nunca de B; pestañas viejas rechazadas", async () => {
+    const p = await preparado()
+    // El navegador de la PC tiene la cookie de terminal Y la sesión personal de B.
+    const ambas = `${p.b.cookie}; ${p.t.cookie}`
+    let idA = p.idA
+    const creadas: string[] = []
+    for (let ronda = 0; ronda < 6; ronda++) {
+      const [venta, cambio] = await Promise.all([
+        p.venta({ ...terminalHeaders(p.t, idA), cookie: ambas }),
+        identificar(p.t, p.b.empleado.id, p.pb),
+      ])
+      expect(cambio.status).toBe(200)
+      if (venta.status === 201) creadas.push(venta.body.id)
+      else expect([venta.status, venta.body.estado]).toEqual([401, "responsable_cambiado"])
+      // Petición demorada / pestaña vieja de A después del cambio: rechazada, sin venta.
+      const tarde = await p.venta({ ...terminalHeaders(p.t, idA), cookie: ambas })
+      expect([tarde.status, tarde.body.estado]).toEqual([401, "responsable_cambiado"])
+      idA = (await identificar(p.t, p.a.empleado.id, p.pa)).body.identificacionId as string
+    }
+    const ventas = await db.venta.findMany({ where: { negocioId: p.e.negocio.id }, select: { id: true, empleadoId: true } })
+    expect(ventas.map((v) => v.id).sort()).toEqual([...creadas].sort())
+    expect(ventas.every((v) => v.empleadoId === p.a.empleado.id)).toBe(true)
+    // Con el encabezado de terminal, la sesión personal de B presente nunca se usa.
+    const sinId = await p.venta({ cookie: ambas, "x-deligo-contexto": "terminal" })
+    expect([sinId.status, sinId.body.estado]).toEqual([401, "responsable_cambiado"])
+    expect(await db.venta.count({ where: { negocioId: p.e.negocio.id, empleadoId: p.b.empleado.id } })).toBe(0)
+    // La Caja personal de B (sin el encabezado) sigue siendo independiente y suya.
+    const personal = await p.venta({ cookie: ambas })
+    expect(personal.status).toBe(201)
+    expect((await db.venta.findUniqueOrThrow({ where: { id: personal.body.id } })).empleadoId).toBe(p.b.empleado.id)
+    const audit = await db.auditLog.findFirstOrThrow({ where: { accion: "venta.creada", recursoId: personal.body.id } })
+    expect(JSON.parse(audit.detalle).origen).toBeUndefined()
+  })
+
+  ephemeralTest("confirmación pendiente de A al cambiar a B: no se usa para B ni se completa como A", async () => {
+    const p = await preparado()
+    expect((await p.turno(terminalHeaders(p.t, p.idA), { cajaFisicaId: p.e.cajaA.id, fondoInicial: "1000" })).status).toBe(201)
+    const key = randomUUID()
+    expect((await p.egreso(terminalHeaders(p.t, p.idA), key)).body.code).toBe("CONFIRMACION_PIN_REQUERIDA")
+    // Mientras A tiene el diálogo abierto, B se identifica.
+    const idB = (await identificar(p.t, p.b.empleado.id, p.pb)).body.identificacionId as string
+    // A confirma tarde: su identificación ya terminó.
+    expect((await confirmar(p.t, p.idA, "egreso", p.pa)).status).toBe(401)
+    // El reintento de A (misma clave) no pasa; tampoco con la identificación de B sin confirmación de B.
+    expect((await p.egreso(terminalHeaders(p.t, p.idA), key)).status).toBe(401)
+    expect((await p.egreso(terminalHeaders(p.t, idB), key)).body.code).toBe("CONFIRMACION_PIN_REQUERIDA")
+    expect(await db.egresoCaja.count({ where: { negocioId: p.e.negocio.id } })).toBe(0)
+  })
+
+  ephemeralTest("revocación de la terminal durante una operación en curso: o se registró ANTES como de A, o no se registra", async () => {
+    const p = await preparado()
+    const [venta, rev] = await Promise.all([
+      p.venta(terminalHeaders(p.t, p.idA)),
+      revocarRoute.POST(req("POST", `/api/negocio/terminales-operativas/${p.t.terminal.id}/revocar`, { cookie: p.e.owner.cookie }), { params: Promise.resolve({ id: p.t.terminal.id }) }),
+    ])
+    expect(rev.status).toBe(200)
+    const ventas = await db.venta.findMany({ where: { negocioId: p.e.negocio.id } })
+    if (venta.status === 201) expect(ventas.map((v) => [v.id, v.empleadoId])).toEqual([[venta.body.id, p.a.empleado.id]])
+    else expect([venta.status, ventas.length]).toEqual([401, 0])
+    expect((await p.venta(terminalHeaders(p.t, p.idA))).status).toBe(401)
   })
 })
