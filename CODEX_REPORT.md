@@ -6,7 +6,14 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · REVISIÓN APROBADA · PREPARACIÓN DE TESTING (2026-11-30)
+=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · DESPLEGADA EN TESTING (945ea408) · ESPERANDO EL VERIFICADOR DEL OPERADOR (2026-11-30)
+
+TESTING=testing-codex = 945ea408 (fast-forward desde f0a04f9d, 23:42 UTC) · DeliGO Copy 5e7519c3 SUCCESS (sólo la migración 72 aplicada; 72 encontradas; Ready) · chat 4134c303 · Mesa Cron d2f43394 · Review Expiry d3e4d550 SUCCESS · smoke OK · 0 HTTP 5xx · main = f0a04f9d
+RESPALDO=deligo-testing-pre-t7-f2-20261130T233519Z.dump SHA-256 79e6cce4835fdc1b2f28cbaeef236179321635c85de3d993806277546d66df3d (PASS)
+SIGUIENTE_PASO=operador: testing-verificacion-t7-f2.ps1 -Respaldo <ese dump> → PASS → certificación manual (diseño §14)
+PENDIENTE_LOCAL=commits sólo documentales d0905652 y siguiente: no publicados (van con la próxima funcionalidad)
+
+=== PRECEDING HANDOFF — T7-F2 TERMINAL DE CAJA · REVISIÓN APROBADA · PREPARACIÓN DE TESTING (2026-11-30)
 
 CANDIDATA=945ea408c7450cb666deaaa123b02353d2c32c63 (CI 46502905768 verificado por ChatGPT: 1212 pruebas, 0 fallos, 98/98) · main = testing-codex = f0a04f9d
 SCRIPTS=deligo-dev-local/scripts/qa/testing-respaldo-t7-f2.ps1 (respaldo + huellas por fila) · testing-verificacion-t7-f2.ps1 -Respaldo <dump> · ensayo local aislado: ambos PASS

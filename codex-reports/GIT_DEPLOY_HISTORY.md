@@ -1,5 +1,17 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F2 Terminal de Caja — TESTING deploy (2026-11-30, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F2 — Autorización de despliegue en TESTING»: only 945ea408 to testing-codex (fast-forward)
+BACKUP=deligo-testing-pre-t7-f2-20261130T233519Z.dump SHA-256 79e6cce4835fdc1b2f28cbaeef236179321635c85de3d993806277546d66df3d PASS (71 migrations, T7-F2 tables absent)
+PRECONDITIONS=testing-codex f0a04f9d · ff (15 commits, only migration 72 new) · CI 46502905768 SUCCESS · previous variable redeploy c35036aa SUCCESS
+PUSH=f0a04f9d..945ea408 testing-codex (23:42 UTC) · main untouched (f0a04f9d)
+RAILWAY_TESTING=DeliGO Copy 5e7519c3 SUCCESS commitHash exact (pre-deploy: 72 found, ONLY 20261130120000_t7_f2_terminal_caja applied; Ready in 126 ms) · chat 4134c303 · Mesa Cron d2f43394 · Review Expiry d3e4d550 SUCCESS
+SMOKE=/ 307 · /login /cliente /api/negocios /operaciones/caja /operaciones/activar 200 · new terminal/PIN routes 401 without session · mutating requests without origin 403 · /api/testing/t24-physical-witness 404 · 0 HTTP 5xx
+PENDING=operator read-only verifier testing-verificacion-t7-f2.ps1, then the focused manual certification
+```
+
 ## T7-F1 Retiros personales — Production deploy (2026-11-28, Claude Code)
 
 ```text
