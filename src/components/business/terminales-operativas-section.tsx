@@ -32,6 +32,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
+import { PinesCajaDueno } from "@/components/business/pines-caja-dueno"
 import { toast } from "sonner"
 import {
   OPERACIONES_AREAS,
@@ -55,6 +56,8 @@ interface TerminalOperativa {
   revokedAt: string | null
   createdAt: string
   updatedAt: string
+  // T7-F2: responsable identificado ahora en la Caja de la terminal (sólo nombre y desde cuándo).
+  responsableCaja?: { nombre: string; desde: string } | null
 }
 
 interface SectionProps {
@@ -312,6 +315,13 @@ export function TerminalesOperativasSection({ negocio }: SectionProps) {
                               Último uso: {formatRelative(t.lastUsedAt)}
                             </span>
                           )}
+                          {t.areas.includes("caja") && !isRevoked && (
+                            <span data-testid="terminal-responsable-caja">
+                              {t.responsableCaja
+                                ? `Caja: ${t.responsableCaja.nombre} (desde ${formatRelative(t.responsableCaja.desde)})`
+                                : "Caja: sin responsable identificado"}
+                            </span>
+                          )}
                           {t.createdAt && (
                             <span className="flex items-center gap-1">
                               <Calendar className="h-3 w-3" />
@@ -374,6 +384,7 @@ export function TerminalesOperativasSection({ negocio }: SectionProps) {
               })}
             </div>
           )}
+          {negocio.rubro === CAJA_RUBRO && <PinesCajaDueno />}
         </div>
       </CardContent>
 

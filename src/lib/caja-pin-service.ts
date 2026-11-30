@@ -13,6 +13,7 @@ import { db } from "@/lib/db"
 import { findSesionByToken, OPERATIONAL_SESSION_COOKIE_NAME, OPERATIONAL_SESSION_USER_TYPE } from "@/lib/auth"
 import { auditLogWithClient } from "@/lib/audit"
 import { resolveAreaOperativaEfectiva } from "@/lib/area-operativa"
+import { nombreVisibleEmpleado } from "@/lib/empleado-identidad"
 import { CAJA_PIN_CLAVE_VERSION, cifradoPinDisponible, cifrarPinCaja, descifrarPinCaja, generarPinCaja, hashPinCaja } from "@/lib/caja-pin"
 
 /** Ventana de identidad reciente para ver o regenerar el PIN (inicio de sesión o reverificación). */
@@ -173,17 +174,48 @@ export async function revocarPinPorDueno(negocioId: string, empleadoId: string):
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
 }
 
-/** Estado del PIN por empleado para el dueño: sólo «configurado» y la fecha (nunca el PIN). */
-export async function estadoPinesParaDueno(negocioId: string): Promise<Record<string, { configurado: boolean; generadoEn: Date | null }>> {
-  const vigentes = await db.pinCajaEmpleado.findMany({
-    where: { negocioId, revocadoEn: null },
-    select: { empleadoId: true, generadoEn: true, cuentaOperativaId: true, empleado: { select: { cuentaOperativaId: true } } },
+export interface EstadoPinDueno {
+  empleadoId: string
+  nombre: string
+  vinculado: boolean
+  areaCaja: boolean
+  configurado: boolean
+  generadoEn: Date | null
+}
+
+/**
+ * Estado del PIN para el dueño: empleados del área Caja (y quien todavía tenga un PIN vigente),
+ * sólo «configurado» y la fecha. Nunca el PIN, su hash ni su cifrado.
+ */
+export async function estadoPinesParaDueno(negocioId: string): Promise<EstadoPinDueno[]> {
+  const empleados = await db.empleado.findMany({
+    where: { negocioId, eliminado: false, activo: true },
+    select: {
+      id: true,
+      nombre: true,
+      rol: true,
+      areaOperativa: true,
+      cuentaOperativaId: true,
+      cuentaOperativa: { select: { nombre: true, eliminado: true } },
+      pinesCaja: { where: { revocadoEn: null }, select: { generadoEn: true, cuentaOperativaId: true }, take: 1 },
+    },
+    orderBy: { nombre: "asc" },
   })
-  const out: Record<string, { configurado: boolean; generadoEn: Date | null }> = {}
-  for (const v of vigentes) {
-    // Un PIN de una cuenta que ya no es la vinculada no cuenta como configurado.
-    if (v.empleado.cuentaOperativaId !== v.cuentaOperativaId) continue
-    out[v.empleadoId] = { configurado: true, generadoEn: v.generadoEn }
-  }
-  return out
+  return empleados
+    .map((e) => {
+      const pin = e.pinesCaja[0]
+      // Un PIN emitido para otra cuenta (puesto re-vinculado) no cuenta como configurado.
+      const configurado = Boolean(pin && e.cuentaOperativaId && pin.cuentaOperativaId === e.cuentaOperativaId)
+      return {
+        empleadoId: e.id,
+        nombre: nombreVisibleEmpleado(e),
+        vinculado: Boolean(e.cuentaOperativaId),
+        areaCaja: resolveAreaOperativaEfectiva({ areaOperativa: e.areaOperativa, rol: e.rol }) === "caja",
+        configurado,
+        generadoEn: configurado ? pin!.generadoEn : null,
+        tienePin: Boolean(pin),
+      }
+    })
+    .filter((e) => e.areaCaja || e.tienePin)
+    .map(({ tienePin: _tienePin, ...e }) => e)
 }

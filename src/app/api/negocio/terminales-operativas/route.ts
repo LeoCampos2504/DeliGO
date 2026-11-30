@@ -11,6 +11,7 @@ import {
 } from "@/lib/operaciones-terminal-permissions"
 import { tieneSalonHabilitado } from "@/lib/negocio-salon-contract"
 import { AREA_CAJA_RUBRO } from "@/lib/area-operativa"
+import { nombreVisibleEmpleado } from "@/lib/empleado-identidad"
 import { checkRateLimit, createRateLimitKey, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 
 const MAX_NOMBRE_LENGTH = 60
@@ -87,8 +88,25 @@ export async function GET(req: NextRequest) {
       select: SAFE_SELECT,
     })
 
+    // T7-F2: responsable identificado ahora en la Caja de cada terminal (nombre visible y desde
+    // cuándo). Nunca PINs ni datos de la identificación más allá de eso.
+    const activas = await db.identificacionCajaTerminal.findMany({
+      where: { negocioId: user.id, finalizadaEn: null },
+      select: {
+        terminalOperativaId: true,
+        iniciadaEn: true,
+        empleado: { select: { nombre: true, cuentaOperativaId: true, cuentaOperativa: { select: { nombre: true, eliminado: true } } } },
+      },
+    })
+    const responsablePorTerminal = new Map(
+      activas.map((a) => [a.terminalOperativaId, { nombre: nombreVisibleEmpleado(a.empleado), desde: a.iniciadaEn }])
+    )
+
     return noStore(
-      NextResponse.json({ ok: true, terminales: terminales.map(serializeTerminal) })
+      NextResponse.json({
+        ok: true,
+        terminales: terminales.map((t) => ({ ...serializeTerminal(t), responsableCaja: responsablePorTerminal.get(t.id) ?? null })),
+      })
     )
   } catch (error) {
     console.error("[TerminalesOperativas] Error listing:", safeErrorForLog(error))

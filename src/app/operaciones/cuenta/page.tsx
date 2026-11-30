@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch"
 import { Logo } from "@/components/shared/logo"
 import { toast } from "sonner"
 import { performOperativeLogout } from "@/lib/operativo-logout"
+import { PinCajaCuenta } from "@/components/operativo/pin-caja-cuenta"
 import { usePushNotifications } from "@/hooks/use-push-notifications"
 import { clearPushManualOptOut, setPushManualOptOut } from "@/lib/push-manual-optout"
 
@@ -51,6 +52,9 @@ const GOOGLE_MESSAGES: Record<string, { tone: "success" | "error"; text: string 
     text: "El email de esa cuenta de Google no coincide con el de tu cuenta. Iniciá el proceso desde la cuenta de Google que usa el mismo email.",
   },
   error: { tone: "error", text: "No se pudo vincular la cuenta de Google. Intentá de nuevo." },
+  // T7-F2: reverificación con Google para ver o regenerar el PIN de Caja.
+  reverificado: { tone: "success", text: "Identidad confirmada. Ya podés ver o regenerar tu PIN de Caja." },
+  "reverificacion-fallida": { tone: "error", text: "No se pudo confirmar tu identidad con esa cuenta de Google." },
 }
 
 function CuentaContent() {
@@ -195,6 +199,8 @@ function CuentaContent() {
                   </Button>
                 )}
               </div>
+
+              <PinCajaCuenta />
 
               <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/50 p-4">
                 <div>

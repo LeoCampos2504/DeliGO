@@ -56,6 +56,7 @@ import {
 } from "@/lib/barcode"
 import { primeScanAudio } from "@/lib/scan-feedback"
 import { BarcodeScanner, type ScanFeedback } from "@/components/business/barcode-scanner"
+import { crearDetectorLectorUsb, esElementoEditable } from "@/lib/lector-usb"
 import {
   CajaVentasHistorial,
   CorregidaBadge,
@@ -389,6 +390,11 @@ export interface CajaVenderSource {
    * «Cobrar» only when the server says this person may register withdrawals. It is NOT a payment method.
    */
   retirosUrl?: string | null
+  /**
+   * T7-F2: PC de mostrador (terminal de Caja). Además del Enter en el buscador (siempre), escucha
+   * lecturas de un lector USB cuando el foco NO está en un campo editable ni hay un diálogo abierto.
+   */
+  lectorUsbGlobal?: boolean
 }
 
 interface OwnerSaleAssignment {
@@ -753,6 +759,35 @@ export function VenderView({ negocioId, source: sourceProp, ownerSaleAssignment,
     }
   }
 
+  // T7-F2: lector USB (teclado). Misma búsqueda exacta que el escáner de cámara.
+  const handleScannedCodeRef = useRef(handleScannedCode)
+  handleScannedCodeRef.current = handleScannedCode
+  function leerCodigoUsb(code: string, alTerminar?: (fb: ScanFeedback) => void) {
+    void handleScannedCodeRef.current(code).then((fb) => {
+      announce(fb)
+      alTerminar?.(fb)
+    })
+  }
+  const lectorUsbGlobal = Boolean(source.lectorUsbGlobal && !seleccion)
+  useEffect(() => {
+    if (!lectorUsbGlobal) return
+    const detector = crearDetectorLectorUsb()
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Nunca en campos editables (PIN, cantidades, notas, montos, formularios) ni con un diálogo abierto.
+      if (esElementoEditable(document.activeElement) || document.querySelector('[role="dialog"]')) {
+        detector.reiniciar()
+        return
+      }
+      const code = detector.procesar(e, performance.now())
+      if (code) {
+        e.preventDefault()
+        leerCodigoUsb(code)
+      }
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [lectorUsbGlobal])
+
   function pickScannedVariante(p: CajaProducto, variante: CajaVariante) {
     setScanVarianteSelector(null)
     announce(addScannedLine(p, variante))
@@ -914,7 +949,24 @@ export function VenderView({ negocioId, source: sourceProp, ownerSaleAssignment,
       </Button>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar producto…" className="pl-9 rounded-xl" />
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            // T7-F2: Enter con un código de barras exacto (lector USB o tipeado) lo agrega al carrito con la
+            // misma resolución que el escáner; si no es un código conocido, el texto queda como búsqueda.
+            if (e.key !== "Enter" || seleccion) return
+            const code = search.trim()
+            if (!barcodeLookupKey(code)) return
+            e.preventDefault()
+            leerCodigoUsb(code, (fb) => {
+              if (fb.tone !== "error") setSearch("")
+            })
+          }}
+          placeholder="Buscar producto o escanear código…"
+          className="pl-9 rounded-xl"
+          data-testid="caja-buscar"
+        />
       </div>
       {categorias.length + (hasSinCategoria ? 1 : 0) > 1 && (
         <div className="flex gap-1.5 overflow-x-auto scrollbar-none py-1">

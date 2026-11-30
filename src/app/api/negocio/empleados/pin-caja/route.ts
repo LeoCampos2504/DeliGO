@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const auth = await requireNegocioCajaGenerico(req)
   if (!auth.ok) return auth.response
   try {
-    return noStore(NextResponse.json({ ok: true, pines: await estadoPinesParaDueno(auth.negocioId) }))
+    return noStore(NextResponse.json({ ok: true, empleados: await estadoPinesParaDueno(auth.negocioId) }))
   } catch (error) {
     console.error("[PinCajaDueno] GET:", safeErrorForLog(error))
     return noStore(NextResponse.json({ ok: false, error: "Error interno del servidor" }, { status: 500 }))
