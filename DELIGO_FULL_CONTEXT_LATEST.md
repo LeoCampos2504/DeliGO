@@ -1,4 +1,10 @@
-## LATEST UPDATE — T7-F1 PUBLICADA EN PRODUCTION (2026-11-28)
+## LATEST UPDATE — T7-F2 TERMINAL DE CAJA: DISEÑO v2 PENDIENTE DE APROBACIÓN (2026-11-30)
+
+- Rama local `codex/terminal-caja` (sin push). Diseño en `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`: terminal
+  activada sólo con el código del dueño, sin login personal; responsable verificado con PIN de Caja personal; las 29
+  rutas de Caja con un resolvedor único; una migración aditiva propuesta. Sin implementación hasta la aprobación.
+
+## PRECEDING UPDATE — T7-F1 PUBLICADA EN PRODUCTION (2026-11-28)
 
 - `main` = `testing-codex` = Production = `f0a04f9d`; DeliGO `1f008b22` con sólo la migración 71; servicios sanos;
   CI de `main` verde. Falta el verificador de solo lectura del operador para cerrar T7-F1.

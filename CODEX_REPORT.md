@@ -6,7 +6,16 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F1 RETIROS PERSONALES · PUBLICADA EN PRODUCTION (f0a04f9d) · ESPERANDO EL VERIFICADOR DE PRODUCTION PARA CERRAR (2026-11-28)
+=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · DISEÑO v2 PENDIENTE DE APROBACIÓN (2026-11-30)
+
+RAMA=codex/terminal-caja (local, sin push) desde e5955bad · código base = Production f0a04f9d · main = testing-codex = f0a04f9d (sin cambios)
+DISEÑO=codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md v2: acceso sólo por terminal activada con el código del dueño (misma arquitectura que Salón/PyR; área/perfil/scope caja sin migración); sin login personal en la terminal; responsable identificado con PIN de Caja personal + identificación activa en el servidor; resolveCajaOperador único para las 29 rutas de Caja (origen terminal sólo con X-DeliGO-Contexto: terminal); una migración aditiva propuesta; corrección de /api/operativo/mozos/unirse
+DECISIONES_PENDIENTES=P1 PIN de Caja · P2 confirmación con PIN en operaciones sensibles · P3 migración aditiva · P4 cuenta vinculada requerida para el PIN
+SIGUIENTE_PASO=aprobación del operador → implementación local en codex/terminal-caja
+PROHIBIDO_HASTA_APROBAR=implementar, push a testing-codex o main, Railway, Production, datos de TESTING
+PENDIENTE_T7_F1=verificador de Production diferido por decisión del operador
+
+=== PRECEDING HANDOFF — T7-F1 RETIROS PERSONALES · PUBLICADA EN PRODUCTION (f0a04f9d) · ESPERANDO EL VERIFICADOR DE PRODUCTION PARA CERRAR (2026-11-28)
 
 PRODUCTION=main = testing-codex = f0a04f9d0658de3c246b9cf641d8b482a17c2ef8 · DeliGO 1f008b22 SUCCESS (sólo la migración 71 aplicada sobre la base original) · Review Expiry 08009a6e · Mesa Cron b97c9d3a · chat 3831b1ce · smoke OK · 0 5xx · CI de main 46096212015 92/92
 RESPALDO=deligo-production-pre-t7-f1-20261128T015520Z.dump (vigente al publicar: sin API ni escrituras de crons después del respaldo)
