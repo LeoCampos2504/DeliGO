@@ -4,7 +4,7 @@ import { db } from "@/lib/db"
 import { auditLog } from "@/lib/audit"
 import { getOperationalAccountFromRequest } from "@/lib/auth"
 import { hashMozoInvitationCode, normalizeMozoInvitationCode } from "@/lib/mozo-invitations"
-import { resolveAreaOperativaEfectiva } from "@/lib/area-operativa"
+import { areaOperativaDisponibleEnNegocio, resolveAreaOperativaEfectiva } from "@/lib/area-operativa"
 import {
   checkRateLimit,
   createRateLimitKey,
@@ -114,18 +114,36 @@ export async function POST(req: NextRequest) {
             throw new Error("INVALID_CODE")
           }
 
+          // T7-F2: el negocio sigue debiendo estar aprobado, no suspendido y con
+          // empleados habilitados; la exigencia de Salón ya NO es general: se aplica
+          // la regla única por área (areaOperativaDisponibleEnNegocio) al área
+          // efectiva del empleado objetivo de la invitación. Mozo, Salón y
+          // «sin asignar» siguen exigiendo Salón; PyR no; Caja exige rubro genérico.
           const negocioOperativo = await tx.negocio.findFirst({
             where: {
               id: invitation.negocioId,
               aprobado: true,
               suspendido: false,
-              salonActivo: true,
               empleadosActivos: true,
             },
-            select: { id: true },
+            select: { id: true, salonActivo: true, rubro: true },
           })
 
           if (!negocioOperativo) {
+            throw new Error("NEGOCIO_UNAVAILABLE")
+          }
+
+          const empleadoObjetivo = invitation.empleadoObjetivoId
+            ? await tx.empleado.findFirst({
+                where: { id: invitation.empleadoObjetivoId, negocioId: invitation.negocioId },
+                select: { areaOperativa: true, rol: true },
+              })
+            : null
+          const areaObjetivo = resolveAreaOperativaEfectiva({
+            areaOperativa: empleadoObjetivo?.areaOperativa,
+            rol: empleadoObjetivo?.rol,
+          })
+          if (!areaOperativaDisponibleEnNegocio(areaObjetivo, negocioOperativo)) {
             throw new Error("NEGOCIO_UNAVAILABLE")
           }
 

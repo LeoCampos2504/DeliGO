@@ -28,7 +28,10 @@ type Fixture = {
 
 const fixtures: Fixture[] = []
 
-async function createFixture(prefix: string, options: { areaOperativa?: string; accountSuffix?: string } = {}): Promise<Fixture> {
+async function createFixture(
+  prefix: string,
+  options: { areaOperativa?: string; accountSuffix?: string; salonActivo?: boolean; rubro?: string } = {}
+): Promise<Fixture> {
   const suffix = randomUUID()
   const negocio = await db.negocio.create({
     data: {
@@ -39,7 +42,8 @@ async function createFixture(prefix: string, options: { areaOperativa?: string; 
       password: "fixture",
       aprobado: true,
       suspendido: false,
-      salonActivo: true,
+      salonActivo: options.salonActivo ?? true,
+      ...(options.rubro ? { rubro: options.rubro } : {}),
       empleadosActivos: true,
     },
   })
@@ -213,5 +217,44 @@ describe("P2-T43-R1 — POST /api/operativo/mozos/unirse", () => {
     expect(await db.empleado.count({ where: { negocioId: fixture.negocioId, cuentaOperativaId: fixture.cuentaId } })).toBe(1)
     await db.codigoIncorporacionMozo.delete({ where: { id: secondInvitation.id } })
     await db.empleado.delete({ where: { id: secondEmployee.id } })
+  })
+
+  describe("T7-F2 — la exigencia de Salón depende del área efectiva del empleado objetivo", () => {
+    async function canje(options: { areaOperativa: string; salonActivo: boolean; rubro?: string }) {
+      const fixture = await createFixture(`test-t7f2-unirse-${options.areaOperativa}`, options)
+      const response = await POST(joinRequest(fixture.code, fixture.sessionToken))
+      const empleado = await db.empleado.findUnique({ where: { id: fixture.empleadoId }, select: { cuentaOperativaId: true } })
+      const invitacion = await db.codigoIncorporacionMozo.findUnique({ where: { id: fixture.invitationId }, select: { usedAt: true } })
+      return { status: response.status, vinculado: empleado?.cuentaOperativaId === fixture.cuentaId, usado: Boolean(invitacion?.usedAt) }
+    }
+
+    test("Caja se vincula en un negocio genérico SIN Salón", async () => {
+      expect(await canje({ areaOperativa: "caja", salonActivo: false, rubro: "negocio" })).toEqual({ status: 200, vinculado: true, usado: true })
+    })
+
+    test("Caja en un rubro no genérico sigue rechazada (aunque tenga Salón) y el código no se consume", async () => {
+      expect(await canje({ areaOperativa: "caja", salonActivo: true, rubro: "restaurante" })).toEqual({ status: 409, vinculado: false, usado: false })
+    })
+
+    test("Mozo, Salón y «sin asignar» siguen exigiendo Salón", async () => {
+      for (const areaOperativa of ["mozo", "salon", "sin_asignar"]) {
+        expect(await canje({ areaOperativa, salonActivo: false, rubro: "negocio" })).toEqual({ status: 409, vinculado: false, usado: false })
+      }
+    })
+
+    test("PyR sigue su regla: no exige Salón", async () => {
+      expect(await canje({ areaOperativa: "pyr", salonActivo: false })).toEqual({ status: 200, vinculado: true, usado: true })
+    })
+
+    test("Mozo con Salón habilitado se sigue vinculando igual que antes", async () => {
+      expect(await canje({ areaOperativa: "mozo", salonActivo: true })).toEqual({ status: 200, vinculado: true, usado: true })
+    })
+
+    test("un negocio suspendido sigue rechazado para Caja", async () => {
+      const fixture = await createFixture("test-t7f2-unirse-suspendido", { areaOperativa: "caja", salonActivo: false, rubro: "negocio" })
+      await db.negocio.update({ where: { id: fixture.negocioId }, data: { suspendido: true } })
+      expect((await POST(joinRequest(fixture.code, fixture.sessionToken))).status).toBe(409)
+      expect((await db.codigoIncorporacionMozo.findUnique({ where: { id: fixture.invitationId } }))?.usedAt).toBeNull()
+    })
   })
 })
