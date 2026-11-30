@@ -1,5 +1,14 @@
 # CURRENT TEST AUTHORITY — POST-P2-T02-R6 (2026-09-13)
 
+## T7-F2 review corrections (2026-11-30, branch codex/terminal-caja)
+
+```text
+CONCURRENCY=real simultaneous requests on PostgreSQL: 20 wrong PINs for one employee from two PCs → exactly 5 verified (4×401 + 16×429), employee counter 5, terminal counters sum 5; 6 employees × 4 on one PC → terminal counter exactly 20; 10 simultaneous wrong confirmations → 5; stable over 3 repeated runs
+ISOLATION=server: 6 rounds of a sale racing a responsible change with BOTH session families in the request → every sale belongs to A or is rejected, none to B; stale requests 401; pending confirmation of A unusable after B; revocation racing a sale · client (happy-dom): identity fixed per page, reload on change, local 401 without identification, closed transport after unmount, one dialog for simultaneous confirmations, «Salir» offline does not pretend
+CRYPTO=HKDF-separated keys; HMAC-peppered PBKDF2 verifier not verifiable with the PIN alone; no key / other key → fail closed, no attempt consumed; regenerate recovers
+PRE_EXISTING_EVIDENCE=f10-b2-0-money.integration.test.ts on base f0a04f9d (isolated worktree, fresh DB, 71 migrations): 10 pass / 1 fail, same diff
+```
+
 ## T7-F2 test authority (2026-11-30, branch codex/terminal-caja)
 
 ```text

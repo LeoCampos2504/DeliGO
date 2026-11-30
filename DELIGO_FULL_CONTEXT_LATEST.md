@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F2 TERMINAL DE CAJA IMPLEMENTADA EN LA RAMA (2026-11-30)
+## LATEST UPDATE — T7-F2: CORRECCIONES DE LA REVISIÓN INDEPENDIENTE (2026-11-30)
+
+- En `codex/terminal-caja`: reserva atómica de intentos de PIN (probada con peticiones simultáneas reales),
+  verificador del PIN con secreto de servidor (HKDF separado del cifrado) e identidad fija por carga de página en el
+  transporte de la terminal (cambio de responsable ⇒ recarga). Fallo de `f10-b2-0-money` demostrado preexistente.
+- Sigue: revisión de ChatGPT → autorización de TESTING (con `CAJA_PIN_ENCRYPTION_KEY` creada por el operador).
+
+## PRECEDING UPDATE — T7-F2 TERMINAL DE CAJA IMPLEMENTADA EN LA RAMA (2026-11-30)
 
 - `codex/terminal-caja` publicada sólo como rama (CI); `main` = `testing-codex` = Production = `f0a04f9d`.
 - Terminal de Caja por código de vinculación; responsable identificado con PIN personal generado por DeliGO (hash +

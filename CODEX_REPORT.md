@@ -6,7 +6,18 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · IMPLEMENTADA EN codex/terminal-caja · CI DE LA RAMA · ESPERANDO REVISIÓN DE ChatGPT (2026-11-30)
+=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · CORRECCIONES DE LA REVISIÓN INDEPENDIENTE · ESPERANDO REVISIÓN Y AUTORIZACIÓN DE TESTING (2026-11-30)
+
+RAMA=codex/terminal-caja (publicada SÓLO la rama) · main = testing-codex = f0a04f9d (sin cambios) · Production y TESTING intactos
+REVISION_CHATGPT=CI 46497155133 sobre 6d938d24 verificado (1193 pruebas, 0 fallos, 98/98); arquitectura, PIN y migración aprobados con correcciones
+CORRECCIONES=b1274c8e reserva ATÓMICA de intentos de PIN (5/empleado en todas las terminales, 20/terminal, 15 min; una sentencia INSERT…ON CONFLICT…WHERE count<límite por dimensión en una transacción; fail-closed; UTC) + verificador con secreto de servidor (HMAC con clave HKDF separada de la de AES-256-GCM, antes de PBKDF2; sin clave todo falla cerrado sin consumir intentos) · af7531db transporte de terminal con identidad FIJA por carga de página (cambio de identidad ⇒ recarga del documento; sin identificación no sale ninguna ruta de Caja; transporte cerrado al salir; confirmaciones en cola) · docs
+PRUEBAS_LOCALES=81/81 pasos de prueba del workflow (1212 pruebas, 0 fallos); concurrencia estable en 3 corridas · tsc y ESLint sin errores nuevos
+EVIDENCIA_PREEXISTENTE=f10-b2-0-money.integration.test.ts falla igual sobre f0a04f9d (worktree aislado, base nueva con 71 migraciones: 10/1, mismo diff); no es regresión de T7-F2; motor financiero sin tocar
+PRERREQUISITO_OPERADOR=crear CAJA_PIN_ENCRYPTION_KEY (32 bytes aleatorios, base64) en TESTING antes de desplegar; perderla o cambiarla obliga a regenerar los PIN
+SIGUIENTE_PASO=revisión de ChatGPT de las correcciones → autorización de TESTING (respaldo previo) → certificación manual (sección 14 del diseño)
+PROHIBIDO=push a testing-codex o main, Railway, Production, datos de TESTING, credenciales
+
+=== PRECEDING HANDOFF — T7-F2 TERMINAL DE CAJA · IMPLEMENTADA EN codex/terminal-caja · CI DE LA RAMA · ESPERANDO REVISIÓN DE ChatGPT (2026-11-30)
 
 RAMA=codex/terminal-caja (publicada SÓLO la rama) · base = Production f0a04f9d · main = testing-codex = f0a04f9d (sin cambios) · Production y TESTING intactos
 DISEÑO=codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md (definitivo: v2 aprobado con correcciones del operador)

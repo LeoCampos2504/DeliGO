@@ -23,18 +23,31 @@ definitivas y lo implementado. Riesgo **alto** (atribución de operaciones de di
 - **Lo genera DeliGO** en el servidor: 6 dígitos con `crypto.randomInt`, descartando triviales (repetidos,
   escaleras, pares/tríos repetidos). Permanente hasta regenerarlo o revocarlo. Independiente de la contraseña y del
   método de acceso. **No permite entrar a la cuenta operativa.**
-- **Almacenamiento** (tabla `pines_caja_empleado`):
-  - `pinHash`: PBKDF2 versionado (`hashPassword`, misma infraestructura que las contraseñas) para **verificar**;
-  - `pinCifrado`: **AES-256-GCM** (cifrado autenticado de Node `crypto`) para que **su titular** lo vuelva a ver.
-    Datos asociados (AAD) = registro + empleado + cuenta: un cifrado copiado a otra fila no abre.
+- **Estrategia criptográfica (corrección de la revisión independiente):**
+  - **Secreto de servidor:** `CAJA_PIN_ENCRYPTION_KEY` = 32 bytes aleatorios en base64, sólo en las variables del
+    entorno (nunca en el repositorio ni en la base). No existía infraestructura de cifrado reversible en DeliGO;
+    reutilizar un secreto de otro propósito mezclaría dominios. Es la ÚNICA variable nueva.
+  - **Dos claves separadas por propósito**, derivadas con **HKDF-SHA256** (sal fija de dominio + rótulos distintos):
+    `deligo:caja-pin:aes-256-gcm:v1` y `deligo:caja-pin:verificador-hmac:v1`. La clave maestra nunca se usa
+    directamente; conocer una derivada no da la otra.
+  - **Verificador** (`pinHash`): `PBKDF2( HMAC-SHA256(clave_verificador, rótulo:pinId:empleadoId:PIN) )` con
+    `hashPassword`. Quien obtenga sólo la base **no puede** probar los 10⁶ PIN fuera de línea: necesita el secreto
+    del servidor. El HMAC ata el hash a su registro y empleado (copiarlo a otra fila no sirve).
+  - **Consulta privada** (`pinCifrado`): **AES-256-GCM** con la clave de cifrado derivada; AAD = registro + empleado +
+    cuenta (un cifrado copiado a otra fila no abre).
   - Nunca en texto plano; nunca en logs, auditorías, respuestas del dueño, listados ni almacenamiento del navegador.
   - Al regenerar o revocar: la fila queda revocada **y se borran hash y cifrado** (CHECK en la base), y terminan las
     identificaciones de terminal hechas con ese PIN.
-- **Clave nueva (justificación):** `CAJA_PIN_ENCRYPTION_KEY` = 32 bytes aleatorios en base64. No existía
-  infraestructura de cifrado reversible en DeliGO; reutilizar un secreto de otro propósito mezclaría dominios y su
-  rotación rompería los PIN. Vive **sólo en las variables del entorno** (nunca en el repositorio ni en la base).
-  Sin clave, «obtener / mostrar / regenerar» fallan cerrado (503); la **verificación sigue funcionando** (usa el
-  hash). Si la clave se pierde o rota, el titular regenera su PIN.
+  - **Sin una clave válida** (ausente o mal formada), todo lo que necesita el PIN — obtener, mostrar, regenerar,
+    **identificar y confirmar** — falla cerrado (503 `PIN_NO_DISPONIBLE`) **sin consumir intentos**.
+- **Pérdida o cambio de la clave:** con otra clave (o sin ella) ningún PIN guardado verifica ni se puede mostrar
+  (comprobado en las pruebas). No se pierde ningún otro dato: ventas, turnos, auditorías e identificaciones pasadas
+  quedan intactas. **Recuperación:** cada empleado entra a «Mi cuenta» y **regenera** su PIN (el dueño puede revocar
+  los anteriores). **Rotación futura planificada:** `claveVersion` ya está en cada fila; una rotación sin cortes se
+  haría agregando la clave nueva junto a la anterior (p. ej. `CAJA_PIN_ENCRYPTION_KEY_V2`), verificando con la versión
+  de cada fila y re-emitiendo hash y cifrado con la nueva en el siguiente uso correcto, y retirando la anterior
+  cuando no queden filas vigentes con ella. Hoy no está implementada: cambiar la clave equivale a pedir a todos que
+  regeneren su PIN.
 - **Titular** («Mi cuenta» → sección privada «PIN de Caja», `/api/operativo/pin-caja`): obtener, **Mostrar PIN**,
   **Ocultar** (además se oculta solo al minuto) y **Regenerar**. Requiere cuenta operativa **vinculada** (P4) y área
   efectiva Caja, y una **identidad confirmada en los últimos 10 minutos**: inicio de sesión reciente o
@@ -45,9 +58,15 @@ definitivas y lo implementado. Riesgo **alto** (atribución de operaciones de di
   vincula a otra cuenta, el PIN anterior no vale ni se muestra.
 - **Dueño** (`/api/negocio/empleados/pin-caja`): ve sólo «configurado / sin PIN» y la fecha, y puede **revocar**.
   Nunca consulta, define ni regenera.
-- **Fuerza bruta:** tabla existente `login_throttle`, claves propias: **5 fallos / 15 min por empleado en todas las
-  terminales** (cambiar de PC no lo reinicia) y **20 / 15 min por terminal**; además un límite en memoria por
-  terminal/IP. Falla **cerrado** ante error del almacenamiento. Bloqueo auditado. Ventana calculada en SQL en UTC.
+- **Fuerza bruta — autoridad ATÓMICA (corrección de la revisión independiente):** tabla existente
+  `login_throttle`, claves propias: **5 fallos / 15 min por empleado en todas las terminales** (cambiar de PC no lo
+  reinicia) y **20 / 15 min por terminal**. Cada verificación primero **reserva** un intento en las dos dimensiones
+  dentro de UNA transacción: el incremento y la comprobación del límite son la MISMA sentencia
+  (`INSERT … ON CONFLICT DO UPDATE … WHERE count < límite`, que bloquea la fila), con orden fijo de bloqueo
+  (empleado → terminal); si la segunda dimensión está agotada, se revierte la primera. Así, peticiones simultáneas
+  — en una o varias instancias — nunca superan el límite. PIN incorrecto: la reserva queda como fallo; correcto: se
+  libera. Error del almacenamiento ⇒ no se verifica (fail-closed). Tiempo calculado en SQL en UTC. Bloqueo auditado.
+  El límite adicional en memoria por terminal/IP no reemplaza esta autoridad.
 
 ## 3. Identificación en la terminal
 
@@ -119,9 +138,24 @@ ciego (con PIN), o el dueño usa la recuperación existente.
   detector de ráfagas de teclado que **ignora campos editables** (PIN, cantidades, notas, montos, formularios) y
   diálogos abiertos. Ambos usan `resolveScannedBarcode`.
 - Claro / oscuro y adaptable; en pantallas chicas cae al diseño móvil existente. La Caja del celular no cambia.
-- **Aislamiento entre responsables:** cada identificación monta las pantallas con su **propia caché** de datos
-  (QueryClient nuevo) y alcance de intentos `terminal:<terminal>:<empleado>`: carritos, inicios de venta, intentos y
-  datos nunca se mezclan.
+- **Aislamiento entre responsables (corrección de la revisión independiente):**
+  - **Identidad fija por carga de página.** El transporte de terminal recibe la identificación **por valor** al
+    cargar la página y nunca la vuelve a leer. Toda operación — también las demoradas, los callbacks y los
+    reintentos tras confirmar con PIN — sale con la identificación con la que se originó.
+  - **Cualquier cambio de identidad recarga el documento:** identificar a alguien, «Salir», o descubrir que en el
+    servidor ya es otra (otra pestaña, revocación, cierre de turno). Ninguna promesa del responsable anterior sigue
+    viva con el transporte del nuevo; nunca se adopta una identidad nueva «en caliente».
+  - **Pestañas viejas / peticiones demoradas:** llegan con la identificación anterior y el servidor las rechaza
+    (`responsable_cambiado`); nunca se atribuyen al responsable nuevo.
+  - **Sin identificación, falla cerrado:** las rutas de Caja originadas en la terminal no salen del navegador (401
+    local), así nunca viajan sin encabezados aunque el navegador tenga una sesión personal válida.
+  - **Al salir de la Caja de la terminal** el transporte queda instalado pero CERRADO hasta recargar: bloquea toda
+    petición de Caja posterior y fuerza la recarga.
+  - **Confirmaciones con PIN en cola:** una por vez; las simultáneas del mismo contexto comparten un diálogo.
+  - **«Salir» sin conexión** informa el error: el servidor sigue con el mismo responsable y no se finge la salida.
+  - Cada identificación tiene además su **propia caché** de datos y alcance de intentos `terminal:<terminal>:<empleado>`.
+  - Lo ya confirmado por el servidor no se deshace: si una operación de A llegó antes del cambio, es de A; si
+    llegó después, se rechaza. Nunca queda a nombre de B.
 - Dueño: perfil «Caja (punto de venta)» (sólo genéricos), responsable identificado por terminal y panel «PIN de Caja
   de los empleados» (estado + revocar).
 
@@ -176,24 +210,32 @@ nadie y sin permisos nuevos. Compatible con el código anterior (no la usa). His
 
 ## 12. Pruebas
 
-- `t7-f2-terminal-caja.integration.test.ts` (15, PostgreSQL efímero, rutas reales), `t7-f2-terminal-caja.test.ts`
-  (PIN, cifrado, lector USB, transporte), `t7-f2-terminal-caja-static-contract.test.ts`,
-  `caja-terminal-provider.test.tsx` (happy-dom), `unirse/route.test.ts` (+6 casos por área). Se suman al CI junto con
-  las suites de terminales que tocan el área nueva. Se conservan todas las pruebas anteriores.
+- `t7-f2-terminal-caja.integration.test.ts` (22, PostgreSQL efímero, rutas reales; incluye **concurrencia real**:
+  20 PIN incorrectos simultáneos de un empleado desde dos PCs → exactamente 5 verificaciones; 24 simultáneos de 6
+  empleados en una PC → exactamente 20; 10 confirmaciones simultáneas → 5; y **aislamiento**: dos empleados con
+  ambas sesiones en el navegador y cambios de responsable durante ventas en curso, confirmación pendiente y
+  revocación en curso), `t7-f2-terminal-caja.test.ts` (PIN, verificador con secreto, HKDF, cifrado, lector USB,
+  transporte por valor), `t7-f2-terminal-caja-static-contract.test.ts`, `caja-terminal-provider.test.tsx` (happy-dom:
+  recarga ante cambio de identidad, bloqueo sin identificación, transporte cerrado, confirmaciones simultáneas,
+  salida sin conexión), `unirse/route.test.ts` (+6 casos por área). Se conservan todas las pruebas anteriores.
 
 ## 13. Limitaciones y riesgos residuales
 
 | Tema | Detalle |
 |---|---|
-| PIN de 6 dígitos | si alguien obtuviera la base, el hash PBKDF2 de un PIN de 6 dígitos se puede forzar fuera de línea; la protección real es el límite en línea y que el PIN sólo sirve en una PC activada por el dueño. Con la base y la clave del entorno, los PIN serían legibles |
-| Clave de cifrado | **prerrequisito de despliegue**: el operador debe crear `CAJA_PIN_ENCRYPTION_KEY` (32 bytes aleatorios, base64) en TESTING y, más adelante, en Production, antes de publicar. Sin ella el PIN no se puede obtener (falla cerrado) |
+| PIN de 6 dígitos | con sólo la base NO se puede forzar fuera de línea (el verificador usa el secreto del servidor). Con la base **y** la clave del entorno, los PIN serían recuperables: la clave debe tratarse como secreto de Production |
+| Clave del servidor | **prerrequisito de despliegue**: el operador debe crear `CAJA_PIN_ENCRYPTION_KEY` (32 bytes aleatorios, base64) en TESTING y, más adelante, en Production, antes de publicar. Sin ella el PIN no se puede obtener, mostrar ni verificar (falla cerrado). Perderla o cambiarla obliga a regenerar todos los PIN (sección 2) |
+| Recarga al cambiar de responsable | es deliberada (aislamiento): al identificar, cambiar o salir se recarga la página |
 | Bloqueo de un empleado | cualquiera en una PC activada puede bloquear temporalmente (15 min) a un empleado escribiendo PINs incorrectos; queda auditado |
 | Sin inactividad obligatoria | si el responsable se va sin «Salir», otra persona podría vender a su nombre (no hacer operaciones sensibles); el nombre está siempre visible |
 | Cierre total del navegador | se pierden los intentos inciertos guardados en `sessionStorage` (sección 8) |
 | Transporte de terminal | se instala sobre `fetch` sólo mientras la pantalla de la terminal está montada y sólo para las rutas de Caja del mismo negocio y origen |
 
 **Hallazgos laterales (no corregidos, fuera de alcance):** `src/lib/f10-b2-0-money.integration.test.ts` falla un caso
-del resumen del dueño (claves `totalDevuelto`/`totalNeto`) también sin estos cambios y no está en el CI; ESLint marca un
+del resumen del dueño (el resumen devuelve además `totalDevuelto` y `totalNeto`, que la prueba no espera) y no está en
+el CI. **Evidencia (2026-11-30):** ejecutado sobre la versión base `f0a04f9d` en un worktree aislado, con una base
+nueva con sus 71 migraciones: el mismo caso falla igual (10 aprobadas, 1 fallida, mismo diff), así que no es una
+regresión de T7-F2; no se tocó el motor financiero; ESLint marca un
 `setState` en efecto preexistente en `terminales-operativas-section.tsx` (línea ~191, código no tocado); el limitador del
 login (`recordLoginFailure`) escribe `reset_at` con una fecha del proceso, correcto sólo con la base en UTC (Railway lo
 está).
