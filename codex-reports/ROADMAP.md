@@ -12,6 +12,23 @@
 | T6 Production | **CERRADA** (2026-11-27): `697dfd7e` en Production (DeliGO `94e9cc9e`), 36 migraciones (70/70), verificación de solo lectura `PASS_CON_AVISOS` sin fallas |
 | T7 metodología | **VIGENTE** (operador, 2026-11-27) · `DEVELOPMENT_WORKFLOW.md` · protecciones técnicas preparadas en `codex/t7-metodologia`, activación pendiente (ver allí) |
 
+### T7 — FUNCIONALIDADES (operador, 2026-11-30)
+
+- **T7-F1 Retiros personales** — PUBLICADA EN PRODUCTION (`f0a04f9d`); verificador de base de Production DIFERIDO por
+  decisión del operador.
+- **T7-F2 Terminal de Caja** — EN CURSO en `codex/terminal-caja`: diseño v2 aprobado con correcciones (2026-11-30),
+  implementación local + CI de la rama; pendiente revisión de ChatGPT → TESTING → certificación manual → Production.
+  Diseño: `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`.
+- Hallazgos comerciales en un comercio real (operador, 2026-11-30), **prioridad ALTA**, registrados SIN implementar:
+  - **T7-F3 — Imágenes de productos en Caja:** fotos en la Caja del dueño, la cuenta operativa personal y la Terminal;
+    imagen de la variante cuando corresponda; reutilizar las imágenes del catálogo; carga optimizada.
+  - **T7-F4 — Paridad de carga y edición de productos** (carga operativa del empleado): hoy no permite cargar
+    imágenes, editar bien variantes, agregar variantes después de guardar el producto ni escanear códigos como el
+    formulario del dueño. Corregir reutilizando los componentes del dueño, con permisos individuales, autoridad de
+    inventario y auditoría.
+- Pendientes posteriores: **T7-F5** enlaces y QR de mesas en Terminal y Salón · **T7-F6** correcciones de
+  notificaciones · **T7-F7** mejoras del seguimiento GPS.
+
 ### ORDEN DE PRIORIDADES AL RETOMAR (operador, 2026-11-27)
 
 0. Importar y probar el ruleset de GitHub (procedimiento en `DEVELOPMENT_WORKFLOW.md`); requisito operativo, no funcionalidad.

@@ -1,5 +1,15 @@
 # CURRENT TEST AUTHORITY — POST-P2-T02-R6 (2026-09-13)
 
+## T7-F2 test authority (2026-11-30, branch codex/terminal-caja)
+
+```text
+NEW_SUITES=src/lib/t7-f2-terminal-caja.integration.test.ts (15, ephemeral PostgreSQL, real routes) · src/lib/t7-f2-terminal-caja.test.ts (PIN, AES-GCM, USB reader, terminal transport) · src/lib/t7-f2-terminal-caja-static-contract.test.ts · src/components/operaciones/caja-terminal-provider.test.tsx (happy-dom) · unirse route.test.ts +6 area cases
+CI_ADDED=unirse, T7-F2 integration/unit/static/UI, negocio-salon, p2-t06 terminal hardening, p2-t07 terminal pairing
+CONTRACTS_UPDATED_ON_PURPOSE=f10-b1, f10-c1a, f10-c2a, f4-c5, caja-devoluciones, caja-cambios (resolver → resolveCajaOperador; personal branch still asserted), f10-c2b (receptions page content moved unchanged to a shared component), t7-f1 (migration 71 position; only T7-F2 after it), negocio-salon (context type gains rubro)
+LOCAL_RESULT=81/81 workflow test steps, 1193 tests, 0 failures (PostgreSQL 18 ephemeral) · tsc clean except the 2 known scripts/migrate-sqlite-to-postgres.ts errors
+KNOWN_PRE_EXISTING=src/lib/f10-b2-0-money.integration.test.ts one owner-summary case fails without these changes (not in CI)
+```
+
 ## T7-F1 TESTING certification and Production rehearsal (2026-11-28)
 
 ```text

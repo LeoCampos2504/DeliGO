@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F2 TERMINAL DE CAJA: DISEÑO v2 PENDIENTE DE APROBACIÓN (2026-11-30)
+## LATEST UPDATE — T7-F2 TERMINAL DE CAJA IMPLEMENTADA EN LA RAMA (2026-11-30)
+
+- `codex/terminal-caja` publicada sólo como rama (CI); `main` = `testing-codex` = Production = `f0a04f9d`.
+- Terminal de Caja por código de vinculación; responsable identificado con PIN personal generado por DeliGO (hash +
+  AES-256-GCM, clave `CAJA_PIN_ENCRYPTION_KEY` a crear por el operador); mismas 29 rutas de Caja con un resolver
+  único; confirmación con PIN en operaciones sensibles; migración aditiva 72. Pruebas locales 81/81 pasos.
+- Próximo: revisión de ChatGPT → TESTING. Diseño y certificación: `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`.
+
+## PRECEDING UPDATE — T7-F2 TERMINAL DE CAJA: DISEÑO v2 PENDIENTE DE APROBACIÓN (2026-11-30)
 
 - Rama local `codex/terminal-caja` (sin push). Diseño en `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`: terminal
   activada sólo con el código del dueño, sin login personal; responsable verificado con PIN de Caja personal; las 29

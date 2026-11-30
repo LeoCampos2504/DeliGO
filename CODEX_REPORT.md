@@ -6,7 +6,20 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · DISEÑO v2 PENDIENTE DE APROBACIÓN (2026-11-30)
+=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · IMPLEMENTADA EN codex/terminal-caja · CI DE LA RAMA · ESPERANDO REVISIÓN DE ChatGPT (2026-11-30)
+
+RAMA=codex/terminal-caja (publicada SÓLO la rama) · base = Production f0a04f9d · main = testing-codex = f0a04f9d (sin cambios) · Production y TESTING intactos
+DISEÑO=codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md (definitivo: v2 aprobado con correcciones del operador)
+COMMITS=7341695c unirse por área · a590cf77 área/perfil caja en terminales · 14df7e43 PIN de Caja + migración · 7e793737 identificación + resolveCajaOperador (29 rutas) · a8e0b29f interfaz de terminal + lector USB + pantallas de PIN · 47b2edc8 pruebas + CI · (docs)
+MIGRACION=20261130120000_t7_f2_terminal_caja (72): aditiva, dos tablas nuevas vacías (pines_caja_empleado, identificaciones_caja_terminal); sin PIN para nadie ni permisos
+PRUEBAS_LOCALES=81/81 pasos de prueba del workflow (1193 pruebas, 0 fallos) sobre PostgreSQL 18 efímero · tsc completo sin errores nuevos · ESLint sin errores nuevos
+PRERREQUISITO_OPERADOR=crear CAJA_PIN_ENCRYPTION_KEY (32 bytes aleatorios en base64) en el servicio de TESTING antes de desplegar (y en Production antes de publicar); Claude no la ve ni la toca
+SIGUIENTE_PASO=revisión independiente de ChatGPT → autorización de TESTING (respaldo previo) → certificación manual focalizada (sección 14 del diseño)
+PROHIBIDO=push a testing-codex o main, Railway, Production, datos de TESTING, credenciales sin autorización expresa
+PENDIENTE_T7_F1=verificador de Production diferido por decisión del operador
+ROADMAP=T7-F3 imágenes en Caja y T7-F4 paridad de carga de productos (prioridad ALTA, registradas sin implementar); T7-F5 QR de mesas, T7-F6 notificaciones, T7-F7 GPS
+
+=== PRECEDING HANDOFF — T7-F2 TERMINAL DE CAJA · DISEÑO v2 PENDIENTE DE APROBACIÓN (2026-11-30)
 
 RAMA=codex/terminal-caja (local, sin push) desde e5955bad · código base = Production f0a04f9d · main = testing-codex = f0a04f9d (sin cambios)
 DISEÑO=codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md v2: acceso sólo por terminal activada con el código del dueño (misma arquitectura que Salón/PyR; área/perfil/scope caja sin migración); sin login personal en la terminal; responsable identificado con PIN de Caja personal + identificación activa en el servidor; resolveCajaOperador único para las 29 rutas de Caja (origen terminal sólo con X-DeliGO-Contexto: terminal); una migración aditiva propuesta; corrección de /api/operativo/mozos/unirse
