@@ -157,15 +157,17 @@ export async function intentosPinPermitidos(empleadoId: string, terminalId: stri
   }
 }
 
+// Las columnas son TIMESTAMP sin zona y Prisma las lee como UTC: todo se calcula en SQL en UTC
+// (independiente de la zona horaria de la sesión de la base), nunca con una fecha del proceso.
 async function sumarFallo(clave: string): Promise<number | null> {
-  const reset = new Date(Date.now() + PIN_VENTANA_MS)
+  const ventanaSeg = Math.round(PIN_VENTANA_MS / 1000)
   const filas = await db.$queryRaw<{ count: number }[]>`
     INSERT INTO "login_throttle" ("throttle_key", "count", "reset_at", "updated_at")
-    VALUES (${clave}, 1, ${reset}, NOW())
+    VALUES (${clave}, 1, (NOW() AT TIME ZONE 'UTC') + make_interval(secs => ${ventanaSeg}), NOW() AT TIME ZONE 'UTC')
     ON CONFLICT ("throttle_key") DO UPDATE SET
-      "count" = CASE WHEN "login_throttle"."reset_at" <= NOW() THEN 1 ELSE "login_throttle"."count" + 1 END,
-      "reset_at" = CASE WHEN "login_throttle"."reset_at" <= NOW() THEN EXCLUDED."reset_at" ELSE "login_throttle"."reset_at" END,
-      "updated_at" = NOW()
+      "count" = CASE WHEN "login_throttle"."reset_at" <= (NOW() AT TIME ZONE 'UTC') THEN 1 ELSE "login_throttle"."count" + 1 END,
+      "reset_at" = CASE WHEN "login_throttle"."reset_at" <= (NOW() AT TIME ZONE 'UTC') THEN EXCLUDED."reset_at" ELSE "login_throttle"."reset_at" END,
+      "updated_at" = NOW() AT TIME ZONE 'UTC'
     RETURNING "count"
   `
   return filas[0]?.count ?? null

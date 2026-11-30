@@ -227,6 +227,17 @@ jobs:
       - run: bun --no-env-file test --timeout 60000 src/lib/p2-t41-terminal-cierre-cuenta.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/mesa-pedido-cancelacion.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/p2-t08-operational-account-lifecycle.integration.test.ts
+      # T7-F2: Terminal de Caja — incorporación sin Salón (unirse), PIN personal generado por DeliGO (hash + cifrado
+      # autenticado con una clave aleatoria SÓLO de la prueba), identificación del responsable, autoridad única de las
+      # rutas de Caja (personal y terminal), confirmaciones con PIN, turnos, revocaciones y aislamiento sobre el
+      # postgres:16 efímero; pruebas puras (PIN, lector USB, transporte), contrato estático y la pantalla de la
+      # terminal (happy-dom, mocks de módulo → proceso propio). Más las suites de terminales que tocan el área nueva.
+      - run: bun --no-env-file test src/app/api/operativo/mozos/unirse/route.test.ts
+      - run: bun --no-env-file test src/lib/t7-f2-terminal-caja.integration.test.ts
+      - run: bun --no-env-file test src/lib/t7-f2-terminal-caja.test.ts src/lib/t7-f2-terminal-caja-static-contract.test.ts
+      - run: bun --no-env-file test src/components/operaciones/caja-terminal-provider.test.tsx
+      - run: bun --no-env-file test src/lib/negocio-salon.test.ts src/lib/negocio-salon-static-contract.test.ts
+      - run: bun --no-env-file test src/lib/p2-t06-terminal-hardening.integration.test.ts src/lib/p2-t07-terminal-pairing.integration.test.ts
       # Full project typecheck: diagnostics anywhere must fail the candidate.
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
