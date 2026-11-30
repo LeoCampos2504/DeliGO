@@ -14,6 +14,16 @@
 //   4. Mientras está montado, instala el transporte de terminal (encabezados de contexto e
 //      identificación) y el diálogo de confirmación con PIN para operaciones sensibles.
 // El PIN sólo vive en el estado del formulario mientras se escribe; nunca se guarda en el navegador.
+//
+// Aislamiento entre responsables (revisión independiente):
+//   - La identificación queda FIJA por carga de página («identidad de la página»). El transporte la recibe
+//     por valor. Cualquier cambio de identidad — identificar a alguien, «Salir», o descubrir que en el
+//     servidor ya es otra (otra pestaña, revocación, cierre de turno) — RECARGA el documento: ninguna
+//     operación asincrónica del responsable anterior sobrevive con el transporte del nuevo.
+//   - Sin identificación, las rutas de Caja no salen de la terminal (el transporte responde 401 local).
+//   - Al desmontarse, el transporte queda CERRADO hasta recargar (nunca vuelve a viajar sin encabezados).
+//   - Confirmaciones con PIN en cola: una por vez; pedidos simultáneos del MISMO contexto comparten la
+//     misma confirmación.
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
@@ -32,7 +42,7 @@ export interface CajaTerminalContexto {
   responsable: { identificacionId: string; empleadoId: string; nombre: string; desde: string }
   /** Alcance de intentos pendientes: terminal + empleado (nunca se mezcla entre responsables). */
   attemptScope: string
-  /** Vuelve a leer el contexto (p. ej. tras un 401 de una ruta de Caja). */
+  /** Vuelve a leer el contexto (p. ej. tras un 401 de una ruta de Caja); si la identidad cambió, recarga. */
   recargar: () => void
 }
 
@@ -51,7 +61,7 @@ interface Contexto {
   empleados: Array<{ id: string; nombre: string }>
 }
 
-type Estado = { tipo: "cargando" } | { tipo: "no_disponible"; mensaje: string } | { tipo: "listo"; ctx: Contexto }
+type Estado = { tipo: "cargando" } | { tipo: "recargando" } | { tipo: "no_disponible"; mensaje: string } | { tipo: "listo"; ctx: Contexto }
 
 const CONTEXTO_TEXTO: Record<string, string> = {
   cierre_turno: "Cerrar tu turno",
@@ -64,12 +74,29 @@ const CONTEXTO_TEXTO: Record<string, string> = {
 
 export const scopeIntentosTerminal = (terminalId: string, empleadoId: string) => `terminal:${terminalId}:${empleadoId}`
 
-export function CajaTerminalProvider({ children }: { children: ReactNode }) {
+/** Recarga del documento: corta toda operación asincrónica de la identidad anterior. */
+const recargarDocumento = () => window.location.reload()
+
+type PedidoConfirmacion = { contexto: string; resolver: (ok: boolean) => void }
+
+export function CajaTerminalProvider({ children, recargarPagina = recargarDocumento }: { children: ReactNode; recargarPagina?: () => void }) {
   const router = useRouter()
   const [estado, setEstado] = useState<Estado>({ tipo: "cargando" })
   const [cambiando, setCambiando] = useState(false)
-  const [confirmacion, setConfirmacion] = useState<{ contexto: string; resolver: (ok: boolean) => void } | null>(null)
-  const identificacionRef = useRef<string | null>(null)
+  const [errorSalida, setErrorSalida] = useState<string | null>(null)
+  const [confirmacion, setConfirmacion] = useState<PedidoConfirmacion | null>(null)
+  // Identidad de la página: se fija con la PRIMERA lectura del contexto y no cambia sin recargar.
+  // undefined = todavía no leída; null = nadie identificado al cargar.
+  const [identidadPagina, setIdentidadPagina] = useState<string | null | undefined>(undefined)
+  const identidadRef = useRef<string | null | undefined>(undefined)
+  const recargandoRef = useRef(false)
+
+  const recargar = useCallback(() => {
+    if (recargandoRef.current) return
+    recargandoRef.current = true
+    setEstado({ tipo: "recargando" })
+    recargarPagina()
+  }, [recargarPagina])
 
   const cargar = useCallback(async () => {
     try {
@@ -83,11 +110,20 @@ export function CajaTerminalProvider({ children }: { children: ReactNode }) {
         setEstado({ tipo: "no_disponible", mensaje: data?.error || "La Caja no está habilitada en esta terminal." })
         return
       }
+      const actual: string | null = data.responsable?.identificacionId ?? null
+      if (identidadRef.current === undefined) {
+        identidadRef.current = actual
+        setIdentidadPagina(actual)
+      } else if (identidadRef.current !== actual) {
+        // Otra identidad en el servidor (otra pestaña, revocación, cierre de turno…): recargar, nunca adoptarla.
+        recargar()
+        return
+      }
       setEstado({ tipo: "listo", ctx: { negocio: data.negocio, terminal: data.terminal, responsable: data.responsable, empleados: data.empleados } })
     } catch {
       setEstado((prev) => (prev.tipo === "listo" ? prev : { tipo: "no_disponible", mensaje: "Sin conexión. Reintentá en unos segundos." }))
     }
-  }, [router])
+  }, [router, recargar])
 
   useEffect(() => {
     let vigente = true
@@ -99,34 +135,49 @@ export function CajaTerminalProvider({ children }: { children: ReactNode }) {
     }
   }, [cargar])
 
-  const ctx = estado.tipo === "listo" ? estado.ctx : null
-  const identificacionActual = ctx?.responsable?.identificacionId ?? null
-  const slug = ctx?.negocio.slug ?? null
+  // Confirmaciones con PIN: en cola, una a la vez; el mismo contexto en curso se comparte.
+  const colaRef = useRef<Promise<unknown>>(Promise.resolve())
+  const enCursoRef = useRef(new Map<string, Promise<boolean>>())
+  const confirmar = useCallback((contexto: string) => {
+    const existente = enCursoRef.current.get(contexto)
+    if (existente) return existente
+    const pedido = colaRef.current.then(() => new Promise<boolean>((resolver) => setConfirmacion({ contexto, resolver })))
+    enCursoRef.current.set(contexto, pedido)
+    colaRef.current = pedido.catch(() => false)
+    void pedido.finally(() => enCursoRef.current.delete(contexto))
+    return pedido
+  }, [])
 
-  // Layout effects: corren ANTES de los efectos normales de las pantallas hijas (donde arrancan sus
-  // pedidos), así ninguna petición de Caja sale sin el contexto de terminal ni con otra identificación.
-  useLayoutEffect(() => {
-    identificacionRef.current = identificacionActual
-  }, [identificacionActual])
+  const slug = estado.tipo === "listo" ? estado.ctx.negocio.slug : null
 
-  // Transporte de terminal: sólo mientras haya negocio (y por lo tanto rutas de Caja que adaptar).
+  // Layout effect: corre ANTES de los efectos de las pantallas hijas (donde arrancan sus pedidos), así ninguna
+  // petición de Caja sale sin el contexto de terminal. La identidad viaja por VALOR (fija para esta página).
   useLayoutEffect(() => {
-    if (!slug) return
-    return instalarFetchCajaTerminal({
-      slug,
-      identificacionId: () => identificacionRef.current,
-      confirmar: (contexto) => new Promise<boolean>((resolver) => setConfirmacion({ contexto, resolver })),
-    })
-  }, [slug])
+    if (!slug || identidadPagina === undefined) return
+    const transporte = instalarFetchCajaTerminal({ slug, identificacionId: identidadPagina, confirmar, alCerrado: recargar })
+    if (!transporte) {
+      // Ya hubo una Caja de terminal en este documento (navegación interna): empezar limpio.
+      recargar()
+      return
+    }
+    return () => transporte.cerrar()
+  }, [slug, identidadPagina, confirmar, recargar])
 
   const salir = useCallback(async () => {
-    await fetch("/api/operaciones/caja/identificacion", { method: "DELETE", cache: "no-store" }).catch(() => null)
-    setCambiando(false)
-    void cargar()
-  }, [cargar])
+    setErrorSalida(null)
+    try {
+      const res = await fetch("/api/operaciones/caja/identificacion", { method: "DELETE", cache: "no-store" })
+      if (!res.ok) throw new Error("salir")
+      recargar()
+    } catch {
+      // Sin conexión: el servidor sigue con el mismo responsable; no se finge una salida.
+      setErrorSalida("No se pudo salir: sin conexión. El responsable sigue identificado; reintentá.")
+    }
+  }, [recargar])
 
+  const ctx = estado.tipo === "listo" ? estado.ctx : null
   const valor = useMemo<CajaTerminalContexto | null>(() => {
-    if (!ctx?.responsable) return null
+    if (!ctx?.responsable || !identidadPagina || ctx.responsable.identificacionId !== identidadPagina) return null
     return {
       negocio: ctx.negocio,
       terminal: ctx.terminal,
@@ -134,11 +185,11 @@ export function CajaTerminalProvider({ children }: { children: ReactNode }) {
       attemptScope: scopeIntentosTerminal(ctx.terminal.id, ctx.responsable.empleadoId),
       recargar: () => void cargar(),
     }
-  }, [ctx, cargar])
+  }, [ctx, identidadPagina, cargar])
 
-  if (estado.tipo === "cargando") {
+  if (estado.tipo === "cargando" || estado.tipo === "recargando") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background">
+      <main className="flex min-h-screen items-center justify-center bg-background" data-testid="terminal-caja-cargando">
         <Loader2 className="h-7 w-7 animate-spin text-muted-foreground" />
       </main>
     )
@@ -157,34 +208,31 @@ export function CajaTerminalProvider({ children }: { children: ReactNode }) {
   }
 
   const c = estado.ctx
-  const mostrarIdentificacion = !c.responsable || cambiando
+  const mostrarIdentificacion = !valor || cambiando
 
   return (
     <>
       {mostrarIdentificacion ? (
         <IdentificarResponsable
           ctx={c}
-          puedeCancelar={Boolean(c.responsable)}
+          puedeCancelar={Boolean(valor)}
           onCancelar={() => setCambiando(false)}
-          onIdentificado={() => {
-            setCambiando(false)
-            void cargar()
-          }}
+          // Nueva identidad ⇒ documento nuevo: las pantallas del responsable anterior no siguen vivas.
+          onIdentificado={recargar}
         />
       ) : (
         valor && (
           <Ctx.Provider value={valor}>
-            <EncabezadoTerminal ctx={valor} onCambiar={() => setCambiando(true)} onSalir={() => void salir()} />
-            {/* La clave de la identificación vuelve a montar todo al cambiar de responsable, con una caché de
-                datos PROPIA (QueryClient nuevo): nada de lo que vio un responsable se muestra al siguiente. */}
+            <EncabezadoTerminal ctx={valor} onCambiar={() => setCambiando(true)} onSalir={() => void salir()} errorSalida={errorSalida} />
+            {/* Caché de datos PROPIA de esta identidad (además, cada identidad nueva es un documento nuevo). */}
             <QueryProvider key={valor.responsable.identificacionId}>{children}</QueryProvider>
           </Ctx.Provider>
         )
       )}
       <ConfirmacionPin
         abierta={confirmacion}
-        identificacionId={c.responsable?.identificacionId ?? null}
-        nombre={c.responsable?.nombre ?? ""}
+        identificacionId={identidadPagina ?? null}
+        nombre={valor?.responsable.nombre ?? ""}
         onFin={(ok) => {
           confirmacion?.resolver(ok)
           setConfirmacion(null)
@@ -195,7 +243,7 @@ export function CajaTerminalProvider({ children }: { children: ReactNode }) {
   )
 }
 
-function EncabezadoTerminal({ ctx, onCambiar, onSalir }: { ctx: CajaTerminalContexto; onCambiar: () => void; onSalir: () => void }) {
+function EncabezadoTerminal({ ctx, onCambiar, onSalir, errorSalida }: { ctx: CajaTerminalContexto; onCambiar: () => void; onSalir: () => void; errorSalida: string | null }) {
   const advertirPendientes = (accion: () => void) => {
     const pendiente = readPendingAttempt(ctx.attemptScope) || readPendingRetiro(ctx.attemptScope)
     const texto = pendiente
@@ -224,6 +272,9 @@ function EncabezadoTerminal({ ctx, onCambiar, onSalir }: { ctx: CajaTerminalCont
           </Button>
         </div>
       </div>
+      {errorSalida && (
+        <p role="alert" className="mx-auto w-full max-w-[1600px] px-3 pb-2 text-xs text-red-600 dark:text-red-400 sm:px-4">{errorSalida}</p>
+      )}
     </header>
   )
 }

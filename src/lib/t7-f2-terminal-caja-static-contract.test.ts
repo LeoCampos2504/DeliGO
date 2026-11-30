@@ -157,3 +157,40 @@ describe("T7-F2 — interfaz", () => {
     expect(tab).toContain("const lectorUsbGlobal = Boolean(source.lectorUsbGlobal && !seleccion)")
   })
 })
+
+describe("T7-F2 — correcciones de la revisión independiente", () => {
+  test("intentos de PIN: una sola autoridad atómica (reserva) antes de verificar; sin lectura previa separada", () => {
+    const pin = code("src/lib/caja-pin.ts")
+    expect(pin).toContain('WHERE "login_throttle"."reset_at" <= (NOW() AT TIME ZONE \'UTC\') OR "login_throttle"."count" < ${limite}')
+    expect(pin).toContain("await reservarEn(tx, claves[0], PIN_FALLOS_EMPLEADO)")
+    expect(pin).toContain("await reservarEn(tx, claves[1], PIN_FALLOS_TERMINAL)")
+    expect(pin).not.toMatch(/intentosPinPermitidos|registrarFalloPin|limpiarFallosPinEmpleado/)
+    const ident = code("src/lib/caja-terminal-identificacion.ts")
+    const fn = ident.slice(ident.indexOf("async function verificarPin("), ident.indexOf("export type ResultadoIdentificacion"))
+    expect(fn.indexOf("reservarIntentoPin(")).toBeGreaterThan(-1)
+    expect(fn.indexOf("reservarIntentoPin(")).toBeLessThan(fn.indexOf("pinCoincide("))
+    expect(fn).toContain("if (!cifradoPinDisponible()) return PIN_NO_DISPONIBLE")
+  })
+
+  test("verificador con secreto de servidor derivado por HKDF, separado del cifrado", () => {
+    const pin = code("src/lib/caja-pin.ts")
+    expect(pin).toContain("const key = derivar(PROPOSITO_VERIFICADOR)")
+    expect(pin).toContain("const key = derivar(PROPOSITO_CIFRADO)")
+    expect(pin).toContain('return hashPassword(p)')
+    expect(pin).not.toMatch(/hashPassword\(pin\)|evaluatePasswordHash\(pin,/)
+  })
+
+  test("transporte: identidad por VALOR, bloqueo sin identificación y transporte cerrado al salir; el proveedor recarga ante cualquier cambio", () => {
+    const t = code("src/lib/caja-terminal-fetch.ts")
+    expect(t).toContain("identificacionId: string | null")
+    expect(t).toContain("const identificacionId = adaptador.identificacionId // FIJA: nunca se vuelve a leer")
+    expect(t).toContain('if (!identificacionId) return bloqueada("identificacion_requerida")')
+    expect(t).toContain('return bloqueada("terminal_cerrada")')
+    const p = code("src/components/operaciones/caja-terminal-provider.tsx")
+    expect(p).not.toMatch(/identificacionId:\s*\(\)\s*=>/)
+    expect(p).toContain("identificacionId: identidadPagina")
+    expect(p).toContain("return () => transporte.cerrar()")
+    expect(p).toContain("onIdentificado={recargar}")
+    expect(p).toContain("} else if (identidadRef.current !== actual) {")
+  })
+})
