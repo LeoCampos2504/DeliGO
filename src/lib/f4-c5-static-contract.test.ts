@@ -61,7 +61,7 @@ describe("F4-C5 — static guarantees", () => {
     for (const f of owner) expect(read(f)).toContain("await requireNegocioCajaGenerico(req)")
     for (const s of ["cambios/verificacion", "adicionales/verificacion", "cadena"]) {
       const src = read(`src/app/api/operativo/caja/[slug]/ventas/[id]/${s}/route.ts`)
-      expect(src).toContain('resolveOperativoAreaForSlug(req, slug, "caja")')
+      expect(src).toContain('resolveCajaOperador(req, slug)')
       expect(src).toContain("noStore(")
     }
   })

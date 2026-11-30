@@ -108,6 +108,11 @@ export async function POST(
         where: { terminalSalonId: id, revokedAt: null },
         data: { revokedAt: now },
       }),
+      // T7-F2: el responsable identificado en la Caja de esta terminal deja de estarlo.
+      db.identificacionCajaTerminal.updateMany({
+        where: { terminalOperativaId: id, finalizadaEn: null },
+        data: { finalizadaEn: now, motivoFin: "terminal_revocada", confirmacionContexto: null, confirmacionVigenteHasta: null },
+      }),
     ])
 
     await auditLog({

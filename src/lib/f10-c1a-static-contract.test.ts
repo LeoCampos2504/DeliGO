@@ -39,7 +39,7 @@ describe("F10-C1a — one writer, session-derived actor", () => {
 
   test("routes derive the actor from the session; the body never chooses business, actor or (cashier) shift", () => {
     const cashier = read(CASHIER_ROUTE)
-    expect(cashier).toContain('resolveOperativoAreaForSlug(req, slug, "caja")')
+    expect(cashier).toContain('resolveCajaOperador(req, slug)')
     expect(cashier).toContain('{ tipo: "EMPLEADO", empleadoId: auth.empleado.id }')
     const owner = read(OWNER_ROUTE)
     expect(owner).toContain("requireNegocioCajaGenerico(req)")

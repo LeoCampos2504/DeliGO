@@ -141,6 +141,11 @@ export async function POST(req: NextRequest) {
           where: { terminalSalonId: terminal.id, revokedAt: null },
           data: { revokedAt: now },
         })
+        // T7-F2: ninguna identificación de Caja de una sesión anterior sobrevive a la reactivación.
+        await tx.identificacionCajaTerminal.updateMany({
+          where: { terminalOperativaId: terminal.id, finalizadaEn: null },
+          data: { finalizadaEn: now, motivoFin: "terminal_revocada", confirmacionContexto: null, confirmacionVigenteHasta: null },
+        })
 
         // Crear la sesión opaca (solo se guarda el hash del token).
         const rawToken = generateOpaqueToken()

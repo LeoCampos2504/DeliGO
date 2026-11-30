@@ -78,12 +78,17 @@ describe("F10-B1 — cashier routes: authorization and identity", () => {
   test("both routes authorize ONLY via the personal session resolver with área caja", () => {
     for (const path of [CASHIER_CATALOG, CASHIER_SALE]) {
       const src = read(path)
-      expect(src).toContain('const auth = await resolveOperativoAreaForSlug(req, slug, "caja")')
+      expect(src).toContain('const auth = await resolveCajaOperador(req, slug)')
       expect(src).toContain("if (!auth.ok) return cajaAuthFailure(auth)")
       // no owner session, no shared terminals, no legacy role/permission system
       expect(src).not.toMatch(/SESSION_COOKIE_NAME|getUserFromToken|terminal-operativa|terminalOperativa|TerminalOperativa|\.rol\b|permisos/)
     }
-    expect(read(CASHIER_HELPERS)).not.toMatch(/terminal-operativa|terminalOperativa|TerminalOperativa|\.rol\b|permisos/)
+    // T7-F2: la Caja de terminal entra SÓLO por el resolver único de operativo-caja.ts y sólo con el
+    // encabezado explícito; el camino personal sigue siendo exactamente resolveOperativoAreaForSlug.
+    const helpers = read(CASHIER_HELPERS)
+    expect(helpers).not.toMatch(/\.rol\b|permisos/)
+    expect(helpers).toContain('const personal = await resolveOperativoAreaForSlug(req, slug, "caja")')
+    expect(helpers).toContain('if (req.headers.get(CAJA_CONTEXTO_HEADER)?.trim().toLowerCase() !== "terminal") {')
   })
 
   test("the sale route requires the key and delegates to the single engine with the session's EMPLEADO actor", () => {

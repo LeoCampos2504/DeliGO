@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { noStore, resolveOperativoAreaForSlug } from "@/lib/operativo-mozo"
-import { cajaAuthFailure } from "@/lib/operativo-caja"
+import { noStore } from "@/lib/operativo-mozo"
+import { cajaAuthFailure, conContextoCaja, resolveCajaOperador } from "@/lib/operativo-caja"
 import { anotarDisponibilidadCaja, CAJERO_PRODUCTO_SELECT } from "@/lib/caja-catalogo"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 
@@ -13,10 +13,10 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 // configuration), and the SAME availability rule as the owner's Caja
 // (anotarDisponibilidadCaja). Read-only. Also returns the minimal context the
 // cashier screen needs (business display data + the cashier's own identity).
-export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+async function handleGET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params
-    const auth = await resolveOperativoAreaForSlug(req, slug, "caja")
+    const auth = await resolveCajaOperador(req, slug)
     if (!auth.ok) return cajaAuthFailure(auth)
 
     const productos = await db.producto.findMany({
@@ -46,3 +46,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     return noStore(NextResponse.json({ ok: false, error: "Error al obtener productos" }, { status: 500 }))
   }
 }
+
+// T7-F2: mismo handler para la Caja personal y la de terminal (origen en la auditoría).
+export const GET = conContextoCaja(handleGET)

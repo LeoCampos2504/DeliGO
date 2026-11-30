@@ -197,7 +197,7 @@ describe("F4-C4 — static guarantees", () => {
       "src/app/api/operativo/caja/[slug]/ventas/[id]/adicionales/route.ts",
     ]) {
       const src = read(path)
-      expect(src).toContain('resolveOperativoAreaForSlug(req, slug, "caja")')
+      expect(src).toContain('resolveCajaOperador(req, slug)')
       expect(src).toContain('{ tipo: "EMPLEADO", empleadoId: auth.empleado.id }')
       expect(src).not.toMatch(/body\.|req\.json/)
     }

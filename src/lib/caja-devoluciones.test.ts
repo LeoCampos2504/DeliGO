@@ -165,7 +165,7 @@ describe("F4-A — static contract", () => {
       "src/app/api/operativo/caja/[slug]/devoluciones/[id]/reintegro/route.ts",
     ]) {
       const src = read(path)
-      expect(src).toContain('resolveOperativoAreaForSlug(req, slug, "caja")')
+      expect(src).toContain('resolveCajaOperador(req, slug)')
       expect(src).toContain('{ tipo: "EMPLEADO", empleadoId: auth.empleado.id }')
       expect(src).not.toMatch(/caja-turnos-admin|calcularSnapshotEfectivoTurno|efectivoEsperado|body\.(empleadoId|negocioId|actor)/)
       expect(src).not.toMatch(/export async function (PATCH|PUT|DELETE)/)

@@ -73,7 +73,7 @@ describe("F10-C2a — permisos", () => {
     expect(CASHIER_ROUTES.length).toBe(5) // D-7 v2: recepciones/[id]/pagos del cajero (área caja, sin aprobar; verificado abajo)
     for (const r of CASHIER_ROUTES) {
       const src = read(r)
-      expect({ r, auth: src.includes('resolveOperativoAreaForSlug(req, p.slug, "caja")') }).toEqual({ r, auth: true })
+      expect({ r, auth: src.includes('resolveCajaOperador(req, p.slug)') }).toEqual({ r, auth: true })
       expect({ r, approves: /aprobarRecepcionHttp|vistaPreviaHttp|cerrarCompraHttp|crearCompraHttp|ConfiguracionCompras/.test(src) }).toEqual({ r, approves: false })
       expect({ r, owner: src.includes('tipo: "NEGOCIO"') }).toEqual({ r, owner: false })
     }

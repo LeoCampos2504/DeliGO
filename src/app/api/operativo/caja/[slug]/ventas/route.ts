@@ -5,8 +5,8 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 import { isValidVentaIdempotencyKey } from "@/lib/caja-venta"
 import { mapStockLifecycleError } from "@/lib/stock-lifecycle"
 import { esConflictoConcurrenteVenta, parseVentaCajaRequestBody, registrarVentaCaja, VENTA_CONFLICTO_CONCURRENTE_CODE, VENTA_CONFLICTO_CONCURRENTE_MENSAJE } from "@/lib/caja-venta-service"
-import { noStore, resolveOperativoAreaForSlug } from "@/lib/operativo-mozo"
-import { cajaAuthFailure, ventaParaCajero } from "@/lib/operativo-caja"
+import { noStore } from "@/lib/operativo-mozo"
+import { cajaAuthFailure, ventaParaCajero, conContextoCaja, resolveCajaOperador } from "@/lib/operativo-caja"
 import { turnoAbiertoDeActor } from "@/lib/caja-turnos-service"
 
 // ============================================
@@ -21,10 +21,10 @@ import { turnoAbiertoDeActor } from "@/lib/caja-turnos-service"
 // 4. responds with the cashier's own sale only (ventaParaCajero).
 // No turno yet (F10-B2). The body can never choose negocio, employee, actor,
 // prices or totals.
-export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+async function handlePOST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params
-    const auth = await resolveOperativoAreaForSlug(req, slug, "caja")
+    const auth = await resolveCajaOperador(req, slug)
     if (!auth.ok) return cajaAuthFailure(auth)
 
     const rawKey = req.headers.get("idempotency-key")?.trim() ?? ""
@@ -92,3 +92,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     return noStore(NextResponse.json({ ok: false, error: "Error al registrar la venta" }, { status: 500 }))
   }
 }
+
+// T7-F2: mismo handler para la Caja personal y la de terminal (origen en la auditoría).
+export const POST = conContextoCaja(handlePOST)

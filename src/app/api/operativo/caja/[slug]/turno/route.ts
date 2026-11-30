@@ -3,8 +3,9 @@ import { db } from "@/lib/db"
 import { auditLog } from "@/lib/audit"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { moneyToNumber } from "@/lib/money"
-import { noStore, resolveOperativoAreaForSlug } from "@/lib/operativo-mozo"
-import { cajaAuthFailure } from "@/lib/operativo-caja"
+import { noStore } from "@/lib/operativo-mozo"
+import { cajaAuthFailure, conContextoCaja, exigirConfirmacionCaja, resolveCajaOperador } from "@/lib/operativo-caja"
+import { finalizarIdentificacionPorId } from "@/lib/caja-terminal-identificacion"
 import { abrirTurnoCaja, cerrarTurnoCaja, CIERRE_ORIGEN_RECUPERACION, asegurarCajaPredeterminada, listarFondosRemanentesTransferibles, TURNO_ESTADO_ABIERTO, TURNO_ESTADO_CERRADO_DECLARADO, turnoAbiertoDeActor } from "@/lib/caja-turnos-service"
 
 // ============================================
@@ -22,10 +23,10 @@ import { abrirTurnoCaja, cerrarTurnoCaja, CIERRE_ORIGEN_RECUPERACION, asegurarCa
 // former F10-B2.2-B pilot gate (TESTING + flag + employee allowlist) is retired;
 // the authority is the resolver above plus the shift service (own shift,
 // idempotency, concurrency, blind close, administrative recovery).
-export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+async function handleGET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params
-    const auth = await resolveOperativoAreaForSlug(req, slug, "caja")
+    const auth = await resolveCajaOperador(req, slug)
     if (!auth.ok) return cajaAuthFailure(auth)
     await asegurarCajaPredeterminada(db, auth.negocio.id)
     const [cajas, abiertas, propio, ultimoCierre, negocio] = await Promise.all([
@@ -77,14 +78,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+async function handlePOST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params
-    const auth = await resolveOperativoAreaForSlug(req, slug, "caja")
+    const auth = await resolveCajaOperador(req, slug)
     if (!auth.ok) return cajaAuthFailure(auth)
     const body = (await req.json().catch(() => null)) as { action?: unknown; turnoCajaId?: unknown; efectivoContado?: unknown; cajaFisicaId?: unknown; fondoInicial?: unknown; transferirDesdeTurnoCajaId?: unknown; confirmoRecepcionFondo?: unknown } | null
     if (body?.action === "close") {
       if (typeof body.turnoCajaId !== "string") return noStore(NextResponse.json({ ok: false, error: "Turno inválido." }, { status: 400 }))
+      // T7-F2: desde la terminal, el cierre ciego pide la confirmación con PIN del mismo responsable.
+      const confirmacion = exigirConfirmacionCaja(auth, "cierre_turno")
+      if (confirmacion) return confirmacion
       const result = await cerrarTurnoCaja(db, {
         negocioId: auth.negocio.id,
         actor: { tipo: "EMPLEADO", empleadoId: auth.empleado.id },
@@ -104,6 +108,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         recursoId: turno.id,
         detalle: { negocioId: auth.negocio.id, estado: TURNO_ESTADO_CERRADO_DECLARADO },
       })
+      // T7-F2: cerrado SU turno, termina la identificación del responsable en esta terminal.
+      if (auth.origen.tipo === "terminal") await finalizarIdentificacionPorId(auth.origen.identificacionId, "cierre_turno")
       return noStore(NextResponse.json(
         { ok: true, turno: { id: turno.id, estado: turno.estado, cerradoEn: turno.cerradoEn.toISOString() } },
         { status: 200, headers: replayed ? { "Idempotency-Replayed": "true" } : undefined }
@@ -149,3 +155,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   }
 }
 
+// T7-F2: mismo handler para la Caja personal y la de terminal (origen en la auditoría).
+export const GET = conContextoCaja(handleGET)
+export const POST = conContextoCaja(handlePOST)

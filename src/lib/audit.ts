@@ -1,6 +1,7 @@
 // DeliGO - Audit Log Utility
 // Registers who did what and when for security tracking
 
+import { AsyncLocalStorage } from "node:async_hooks"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { safeErrorForLog } from "@/lib/log-safe-error"
@@ -83,6 +84,35 @@ export interface AuditLogParams {
 
 type AuditLogClient = Pick<Prisma.TransactionClient, "auditLog">
 
+// ============================================
+// T7-F2 — origen de la operación en la auditoría (terminal de Caja)
+// ============================================
+// Las rutas de Caja que admiten el contexto de terminal envuelven su handler con
+// `conOrigenAuditoria`; cuando `resolveCajaOperador` autoriza por terminal, fija el origen
+// (terminal + identificación) y TODA auditoría escrita durante ese request — en la ruta o dentro
+// de cualquier servicio — lo agrega a su detalle. El origen personal no fija nada: el detalle
+// queda exactamente igual que antes.
+type OrigenAuditoria = Record<string, unknown>
+const origenAuditoriaStorage = new AsyncLocalStorage<{ origen: OrigenAuditoria | null }>()
+
+export function conOrigenAuditoria<A extends unknown[], R>(handler: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  return (...args: A) => origenAuditoriaStorage.run({ origen: null }, () => handler(...args))
+}
+
+/** Fija el origen del request en curso. false si el handler no está envuelto (el llamador falla cerrado). */
+export function fijarOrigenAuditoria(origen: OrigenAuditoria): boolean {
+  const store = origenAuditoriaStorage.getStore()
+  if (!store) return false
+  store.origen = origen
+  return true
+}
+
+function detalleConOrigen(detalle: Record<string, unknown> | undefined): Record<string, unknown> {
+  const base = detalle || {}
+  const origen = origenAuditoriaStorage.getStore()?.origen
+  return origen && !("origen" in base) ? { ...base, origen } : base
+}
+
 /**
  * Writes an audit event through the supplied Prisma client. Unlike auditLog,
  * this helper intentionally propagates errors so callers can keep the audit
@@ -96,7 +126,7 @@ export async function auditLogWithClient(client: AuditLogClient, params: AuditLo
       accion: params.accion,
       recurso: params.recurso,
       recursoId: params.recursoId || "",
-      detalle: JSON.stringify(params.detalle || {}),
+      detalle: JSON.stringify(detalleConOrigen(params.detalle)),
       ip: params.ip || "",
     },
   })
