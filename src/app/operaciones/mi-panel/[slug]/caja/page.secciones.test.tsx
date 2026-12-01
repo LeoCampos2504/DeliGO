@@ -1,11 +1,10 @@
 // ============================================
-// T1-01 — Caja del cajero: orden de secciones según el turno confirmado (happy-dom)
+// T1-01 / T7-F2 — Caja del cajero por secciones (happy-dom)
 // ============================================
 // Con la VenderView REAL de la página: un carrito con productos y su inicio de venta
-// sobreviven a la apertura y al cierre del turno, aunque la pantalla se reorganice. La
-// sección de ventas es el MISMO nodo del DOM (se mueve, no se vuelve a montar) y el inicio
-// de venta se registra UNA sola vez. Sin turno: Caja y turno primero; con turno: Ventas
-// primero, indicador «Turno abierto · <Caja>» y el detalle del turno plegado (montado).
+// sobreviven a la apertura y al cierre del turno y a los cambios de pestaña. La sección de
+// ventas es el MISMO nodo del DOM (nunca se vuelve a montar) y el inicio de venta se registra
+// UNA sola vez. El estado del turno confirmado se ve en el encabezado.
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 import { GlobalRegistrator } from "@happy-dom/global-registrator"
 
@@ -95,7 +94,6 @@ async function renderPage() {
   await flush(120)
   return root
 }
-const orden = () => [...document.querySelectorAll('[data-testid="caja-secciones"] > [data-seccion]')].map((el) => el.getAttribute("data-seccion"))
 async function click(el: HTMLElement) {
   await act(async () => {
     el.click()
@@ -113,16 +111,33 @@ async function refrescarTurno() {
   await flush(120)
 }
 
-describe("T1-01 — orden del punto de venta del cajero según el turno confirmado", () => {
-  test("sin turno: Caja y turno → Ventas → Salidas → herramientas; sin indicador; el detalle de apertura visible", async () => {
+const panelVisible = () => [...document.querySelectorAll('[data-testid="caja-secciones"] > [role="tabpanel"]')].filter((el) => !(el as HTMLElement).hidden).map((el) => el.getAttribute("data-seccion"))
+const pestana = (id: string) => document.querySelector(`[data-testid="pestana-${id}"]`) as HTMLButtonElement
+const panelDe = (id: string) => document.getElementById(`caja-cajero-panel-${id}`) as HTMLElement
+
+// T7-F2 (2026-11-30): la Caja personal pasó del orden apilado de T1-01 a pestañas (Vender · Turno · Ventas · Salidas · Más),
+// como la Caja de Terminal. Se conservan las garantías de T1-01: la venta en curso nunca se vuelve a montar (mismo nodo,
+// mismo carrito, mismo inicio de venta, un solo inicio registrado) al abrir/cerrar el turno ni al cambiar de pestaña, el
+// estado del turno confirmado se ve siempre, y el detalle de apertura/cierre no ocupa la pantalla de venta.
+describe("T7-F2 — Caja personal por secciones (garantías de T1-01 conservadas)", () => {
+  test("sin turno: se abre en Vender con el aviso «Abrir turno»; el encabezado dice «Sin turno abierto»; la apertura está en Turno (montado)", async () => {
     const root = await renderPage()
-    expect(orden()).toEqual(["turno", "ventas", "salidas", "herramientas", "historial"])
+    expect(pestana("vender").getAttribute("aria-selected")).toBe("true")
+    expect(panelVisible()).toEqual(["vender"])
+    expect(document.querySelector('[data-testid="indicador-sin-turno"]')).not.toBeNull()
     expect(document.querySelector('[data-testid="indicador-turno"]')).toBeNull()
-    expect(document.body.textContent).toContain("Iniciar turno")
+    expect(document.querySelector('[data-testid="aviso-sin-turno"]')?.textContent).toContain("No tenés un turno abierto")
+    expect(panelDe("turno").hidden).toBe(true)
+    expect(panelDe("turno").textContent).toContain("Iniciar turno")
+    // «Abrir turno» lleva a la sección Turno (sin convertir el turno en obligatorio: la venta sigue disponible).
+    await click([...document.querySelectorAll('[data-testid="aviso-sin-turno"] button')][0] as HTMLButtonElement)
+    expect(panelVisible()).toEqual(["turno"])
+    expect(pestana("turno").getAttribute("aria-selected")).toBe("true")
+    expect(document.getElementById("caja-vender")).not.toBeNull()
     await act(async () => root.unmount())
   })
 
-  test("el carrito y el inicio de venta sobreviven a la apertura y al cierre del turno: la sección de ventas se MUEVE, no se vuelve a montar", async () => {
+  test("el carrito y el inicio de venta sobreviven a la apertura y al cierre del turno y a los cambios de pestaña: la venta NUNCA se vuelve a montar", async () => {
     const root = await renderPage()
     const ventasAntes = document.getElementById("caja-vender")
     await tapProduct("Agua")
@@ -132,47 +147,57 @@ describe("T1-01 — orden del punto de venta del cajero según el turno confirma
     const inicioGuardado = window.sessionStorage.getItem(INICIO_KEY)
     expect(inicioGuardado).toContain("inicio-1")
 
-    // El servidor confirma un turno abierto → la pantalla se reorganiza.
+    // Recorrer todas las secciones y volver: mismo nodo, mismo carrito.
+    for (const id of ["turno", "ventas", "salidas", "mas", "vender"]) {
+      await click(pestana(id))
+      expect(panelVisible()).toEqual([id])
+    }
+    expect(document.getElementById("caja-vender")).toBe(ventasAntes)
+    expect(cantidadEnCarrito()).toEqual(["2"])
+
+    // El servidor confirma un turno abierto → indicador en el encabezado; el aviso desaparece; Vender sin el detalle del turno.
     turnoAbierto = true
     await refrescarTurno()
-    expect(orden()).toEqual(["ventas", "turno", "salidas", "herramientas", "historial"])
     expect(document.querySelector('[data-testid="indicador-turno"]')?.textContent).toContain("Turno abierto · Caja principal")
-    expect(document.getElementById("caja-vender")).toBe(ventasAntes) // mismo nodo: movido, no recreado
-    expect(cantidadEnCarrito()).toEqual(["2"])
-    expect(window.sessionStorage.getItem(INICIO_KEY)).toBe(inicioGuardado)
-    // Detalle del turno plegado pero MONTADO: el cierre sigue disponible al desplegarlo.
-    const detalle = document.querySelector('[data-testid="detalle-turno"]') as HTMLElement
-    expect(detalle.hidden).toBe(true)
-    expect(detalle.textContent).toContain("Cerrar turno")
-    const plegar = document.querySelector('[data-testid="plegar-turno"]') as HTMLButtonElement
-    expect(plegar.getAttribute("aria-expanded")).toBe("false")
-    await click(plegar)
-    expect(detalle.hidden).toBe(false)
-    // Un refresco del MISMO turno no vuelve a plegarlo.
-    await refrescarTurno()
-    expect((document.querySelector('[data-testid="detalle-turno"]') as HTMLElement).hidden).toBe(false)
-
-    // El turno se cierra (en otro dispositivo) → vuelve el orden sin turno, con el mismo carrito.
-    turnoAbierto = false
-    await refrescarTurno()
-    expect(orden()).toEqual(["turno", "ventas", "salidas", "herramientas", "historial"])
-    expect(document.querySelector('[data-testid="indicador-turno"]')).toBeNull()
+    expect(document.querySelector('[data-testid="aviso-sin-turno"]')).toBeNull()
+    expect(panelVisible()).toEqual(["vender"])
+    expect(panelDe("vender").textContent).not.toContain("Cerrar turno")
+    expect(panelDe("turno").textContent).toContain("Cerrar turno")
     expect(document.getElementById("caja-vender")).toBe(ventasAntes)
     expect(cantidadEnCarrito()).toEqual(["2"])
     expect(window.sessionStorage.getItem(INICIO_KEY)).toBe(inicioGuardado)
-    // Ningún inicio nuevo ni relectura del catálogo por la reorganización.
+    // El indicador lleva a Turno.
+    await click((document.querySelector('[data-testid="indicador-turno"]') as HTMLElement).closest("button") as HTMLButtonElement)
+    expect(panelVisible()).toEqual(["turno"])
+    await click(pestana("vender"))
+
+    // El turno se cierra (en otro dispositivo) → vuelve el aviso, con el mismo carrito.
+    turnoAbierto = false
+    await refrescarTurno()
+    expect(document.querySelector('[data-testid="indicador-turno"]')).toBeNull()
+    expect(document.querySelector('[data-testid="aviso-sin-turno"]')).not.toBeNull()
+    expect(document.getElementById("caja-vender")).toBe(ventasAntes)
+    expect(cantidadEnCarrito()).toEqual(["2"])
+    expect(window.sessionStorage.getItem(INICIO_KEY)).toBe(inicioGuardado)
+    // Ningún inicio nuevo ni relectura por la navegación.
     expect(calls.filter((c) => c === "POST /api/operativo/caja/kiosco-1/ventas/inicio")).toHaveLength(1)
     await act(async () => root.unmount())
   })
 
-  test("el orden del DOM es el orden visual (teclado y lector de pantalla): con turno, el encabezado de Ventas va antes que el de Caja y turno", async () => {
+  test("accesible: pestañas con su panel, un solo panel visible, todas las secciones montadas y los accesos de «Más» presentes", async () => {
     turnoAbierto = true
     const root = await renderPage()
-    const ventas = document.getElementById("caja-vender-titulo") as HTMLElement
-    const turno = document.getElementById("turno-caja-titulo") as HTMLElement
-    expect(ventas.compareDocumentPosition(turno) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(document.getElementById("salidas-caja-titulo")!.compareDocumentPosition(document.querySelector('nav[aria-label="Herramientas de Caja"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Historial de salidas plegado por defecto.
+    const tabs = [...document.querySelectorAll('[role="tablist"] [role="tab"]')] as HTMLElement[]
+    expect(tabs.map((t) => t.getAttribute("data-testid"))).toEqual(["pestana-vender", "pestana-turno", "pestana-ventas", "pestana-salidas", "pestana-mas"])
+    for (const t of tabs) expect(document.getElementById(t.getAttribute("aria-controls")!)?.getAttribute("role")).toBe("tabpanel")
+    expect(panelVisible()).toEqual(["vender"])
+    // Todas montadas (aunque ocultas): turno, historial de ventas, salidas y herramientas.
+    expect(document.getElementById("turno-caja-titulo")).not.toBeNull()
+    expect(document.getElementById("salidas-caja-titulo")).not.toBeNull()
+    expect(document.querySelector('nav[aria-label="Herramientas de Caja"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="acceso-recepciones"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="acceso-etiquetas"]')).not.toBeNull()
+    // Historial de salidas plegado por defecto (sin cambios).
     expect((document.querySelector('[data-testid="historial-salidas-plegable"]') as HTMLDetailsElement).open).toBe(false)
     await act(async () => root.unmount())
   })

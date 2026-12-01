@@ -159,6 +159,14 @@ ciego (con PIN), o el dueño usa la recuperación existente.
 - Dueño: perfil «Caja (punto de venta)» (sólo genéricos), responsable identificado por terminal y panel «PIN de Caja
   de los empleados» (estado + revocar).
 
+- **Caja personal del celular (mejora visual, operador 2026-11-30, antes de Production):** mismo criterio que la
+  terminal sin sus acciones propias (sin PIN ni cambio de responsable): encabezado compacto (negocio, «Vendiendo
+  como», estado del turno que lleva a Turno) y pestañas Vender · Turno · Ventas · Salidas · Más (Recibir mercadería,
+  Etiquetas, Productos según permiso). Sin turno, Vender muestra un aviso con «Abrir turno» (la venta sigue disponible
+  como antes). Todas las secciones quedan montadas y sólo se ocultan: carrito, inicio de venta e intentos no se
+  pierden. Componente nuevo `caja-navegacion.tsx`; se retiró `caja-cajero-secciones.tsx` (orden apilado de T1-01).
+  La terminal certificada no cambió. Comprobación manual en TESTING sólo de esta pantalla.
+
 ## 8. Intentos pendientes (revisión)
 
 - Ventas y retiros con respuesta incierta siguen en `sessionStorage` con su clave de idempotencia y su contenido
