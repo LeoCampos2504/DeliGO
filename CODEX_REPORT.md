@@ -6,7 +6,14 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 · RESPALDO DE PRODUCTION EN FAIL POR FALSO POSITIVO DEL MARCADOR QA · ESPERANDO AUTORIZACIÓN PARA CORREGIR EL SCRIPT (2026-12-01)
+=== LATEST HANDOFF — T7-F2 · MARCADOR QA DEL RESPALDO DE PRODUCTION CORREGIDO · ESPERANDO EL NUEVO RESPALDO DEL OPERADOR (2026-12-01)
+
+CORRECCION (autorizada por el operador)=condición `slug = 'paola-vinal' OR slug LIKE 'test-%' OR slug LIKE 'test_t44_%'` reemplazada por `id = 'cmukd0e8i000cmt0aizcmins4' OR slug LIKE 'test-%' OR slug LIKE 'test\_t44\_%'` en production-respaldo-t6/-t7-f1/-t7-f2.ps1 y production-verificacion-t6/-t7-f1.ps1 (una línea por script; el resto idéntico; sintaxis OK; no se ejecutó ninguno). production-verificacion-t7-f2.ps1 no tenía esa condición
+VALIDACION=condición leída literalmente de los 5 scripts sobre la tabla negocios restaurada en un clúster local temporal (borrado; SHA de los 3 respaldos intacto): Production pre-T7-F2 anterior 1 → corregida 0 (Paola Viñal legítima no alerta); Production pre-T7-F1 0 → 0; TESTING 109 → 109 (id de TESTING 1, test- 104, test_t44_ 4); casos sintéticos: id de TESTING detectado aun con otro slug, `testXt44Y…` ya no coincide por comodín
+SIN_CAMBIOS=controles de entorno Railway, servicio Postgres, proxy de Production, migraciones y checksums; respaldo FAIL 20261201T022810Z conservado; candidata ac39101f; Production f0a04f9d
+SIGUIENTE_PASO=operador: production-respaldo-t7-f2.ps1 (respaldo NUEVO) → PASS esperado → production-ensayo-t7-f2.ps1 -Respaldo <nuevo dump> → clave de Production → autorización de publicación
+
+=== PRECEDING HANDOFF — T7-F2 · RESPALDO DE PRODUCTION EN FAIL POR FALSO POSITIVO DEL MARCADOR QA · ESPERANDO AUTORIZACIÓN PARA CORREGIR EL SCRIPT (2026-12-01)
 
 RESPALDO_OPERADOR=deligo-production-pre-t7-f2-20261201T022810Z.dump · 676036 bytes · SHA-256 2206ff948b49e3a6ca25a7e9fdb8a7409179b4601de92806339c5c59640ed355 (verificado, intacto) · 71 migraciones, checksums = candidata, 102 tablas, 13 negocios, 0 ventas/turnos/terminales · resultado FAIL por una única comprobación: «aparecen negocios QA de TESTING» (conservado tal cual, no alterado)
 CAUSA=production-respaldo-t7-f2.ps1 (y los anteriores t6/t7-f1) usa como marcador de TESTING `slug = 'paola-vinal'`, un nombre comercial que existe legítimamente en ambos entornos
