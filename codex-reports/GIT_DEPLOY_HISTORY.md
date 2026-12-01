@@ -1,5 +1,16 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F3 — final candidate TESTING deploy (2026-12-01, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F3 — Despliegue de candidata definitiva en TESTING»: only 6314da35 to testing-codex (fast-forward)
+PRECONDITIONS=testing-codex b1126006 · ff · CI 46572505675 SUCCESS (1257 tests, 102/102) · no prisma changes
+PUSH=b1126006..6314da35 testing-codex (04:06:20 UTC) · main untouched (ac39101f)
+RAILWAY_TESTING=DeliGO Copy 9704aec2 SUCCESS commitHash exact (72 found, no pending migrations, Ready 69 ms) · chat 903e1400 SUCCESS · Mesa Cron 6e3b7b70 SKIPPED · Review Moderation Expiry 187a1f21 FAILED at build (Google Fonts / Nunito, same as Production c00585ed); 71099c70 (b1126006) stays active, last run OK 04:01 UTC; not retried
+SMOKE=/ 307 · public pages 200 · owner/cashier catalog, PIN and POST /api/upload without session 401 · 0 HTTP 5xx
+PENDING=joint manual certification (upload/replace/remove in Inventario + display in the three Cajas)
+```
+
 ## T7-F3 Imágenes de productos en Caja — TESTING deploy (2026-12-01, Claude Code)
 
 ```text

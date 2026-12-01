@@ -6,7 +6,13 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F3 · CARGA DE IMAGEN EN EL EDITOR DE INVENTARIO DEL DUEÑO · COMMIT LOCAL, SIN PUSH (2026-12-01)
+=== LATEST HANDOFF — T7-F3 CANDIDATA DEFINITIVA EN TESTING (6314da35) · ESPERANDO CERTIFICACIÓN MANUAL CONJUNTA (2026-12-01)
+
+CANDIDATA=6314da351f7c3f4b20e0b40be1eb759233bbdbb3 (CI 46572505675 / job 142386826271 SUCCESS: 1257 pruebas, 0 fallos, 102/102; ChatGPT) · testing-codex b1126006 → 6314da35 fast-forward 04:06 UTC · main = Production = ac39101f
+TESTING=DeliGO Copy 9704aec2 SUCCESS commitHash exacto (72 migraciones, «No pending migrations», Ready 69 ms) · chat 903e1400 SUCCESS · Mesa Cron 6e3b7b70 SKIPPED (sigue d2f43394) · Review Moderation Expiry 187a1f21 FAILED en el build por la misma falla de Google Fonts/Nunito (deuda técnica registrada): sigue activo 71099c70 (b1126006), última corrida OK 04:01 UTC; no reintentado (requiere autorización) · 0 HTTP 5xx
+SMOKE=/ 307 · páginas públicas 200 · catálogos de dueño y cajero, PIN y POST /api/upload sin sesión 401
+DEUDA_T7_F4=en Railway, una falla de Cloudinary debe devolver error en vez de guardar en /uploads/ local no persistente (ROADMAP; no implementado)
+CERTIFICACION=I1–I4 (carga, reemplazo, eliminación y almacenamiento en Cloudinary desde Inventario) + C1–C7 (visualización en las tres Cajas), en el mensaje de entrega
 
 BLOQUEO_CERTIFICACION=el editor de Inventario sólo aceptaba una URL escrita a mano y resource-url.ts rechaza hosts externos (sólo Cloudinary del negocio o /uploads/ local) → no se podían cargar fotos para certificar T7-F3
 CAMBIO (autorizado)=inventario-tab.tsx: el campo «Imagen (URL)» se reemplaza por el ImageUpload compartido (el mismo del editor de Productos): seleccionar desde PC o celular, vista previa, reemplazar y quitar · POST /api/upload existente (sesión de dueño, carpeta derivada de la sesión, PNG/JPG/WEBP ≤ 5 MB, firma del archivo, Cloudinary) · el valor se guarda igual que antes y lo valida resource-url.ts en el servidor · sin URLs externas, sin infraestructura nueva, sin imagen por variante, sin migraciones, sin carga por empleados (T7-F4)

@@ -24,6 +24,9 @@
   producto principal (el catálogo agrupa las variantes en un producto, p. ej. Coca-Cola 1,5/2/3 L); sin campo de imagen
   en ProductoVariante, sin migración y sin cargas por variante. T7-F4 limitará la gestión a las imágenes del producto.
 - *Idea futura (sin prioridad ni compromiso):* mostrar variantes individualmente en el catálogo con imágenes propias.
+- **Deuda técnica para T7-F4 (operador, 2026-12-01):** en Railway, si Cloudinary falla o no está configurado,
+  POST /api/upload debe devolver un error en lugar de guardar la imagen en `/uploads/` local (disco no persistente:
+  se pierde en cada redespliegue). No implementado todavía.
 - **Deuda técnica:** eliminar la dependencia de descarga externa de Google Fonts durante las compilaciones (fallo
   intermitente de Turbopack/Nunito en Review Moderation Expiry, 2026-12-01). No se resuelve en T7-F3.
   Diseño: `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`.
