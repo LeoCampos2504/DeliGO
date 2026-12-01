@@ -1,5 +1,17 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F3 Imágenes de productos en Caja — Production deploy (2026-12-01, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F3 — Publicación definitiva en Production»: only the certified 6a4215fe to main (fast-forward, no force); no extra backup/rehearsal (no schema or financial logic change)
+CERTIFICATION=operator, TESTING, exact SHA 6a4215fe: I1–I4 (upload, replace, remove, Cloudinary storage from Inventario) and C1–C7 (display in owner Caja, personal Caja, terminal, dark mode) APPROVED 11/11, no observations · CI 46575979186 / job 142398435050 (1330 tests, 105/105, typecheck and build) verified by ChatGPT
+PRECONDITIONS=main ac39101f · testing-codex 6a4215fe · ff · no prisma changes · Production healthy before the push
+PUSH=ac39101f..6a4215fe main (04:46:16 UTC) · main = testing-codex = 6a4215fe
+RAILWAY_PRODUCTION=DeliGO 31fe0ca0-b39b-48bf-b22a-4238dd041e3a SUCCESS commitHash exact (72 found, no pending migrations, Ready 166 ms; 3f45339a REMOVED, rollback-capable) · Review Moderation Expiry 4f3611df SUCCESS (built fine) · chat en vivo 5dd168f3 SUCCESS · Mesa Occupancy Cron 7e2f28fa SKIPPED (stays ddb905c7 on ac39101f, last run OK 04:45 UTC)
+SMOKE=deligo.ar / 307 · /login /cliente /api/negocios /operaciones/caja /operaciones/activar 200 · owner catalog, PIN routes and POST /api/upload?actorFamily=negocio 401 without session · 0 HTTP 5xx · no sales or data changes
+CI_MAIN=46578130514 / job 142405656878 (push on main, 6a4215fe) SUCCESS — 105/105 steps
+```
+
 ## T7-F3 — upload auth fix TESTING deploy (2026-12-01, Claude Code)
 
 ```text

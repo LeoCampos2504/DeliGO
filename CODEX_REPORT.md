@@ -6,7 +6,15 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F3 · CORRECCIÓN DE AUTENTICACIÓN DE SUBIDAS EN TESTING (6a4215fe) · ESPERANDO I1–I4 Y C1–C7 (2026-12-01)
+=== LATEST HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · PUBLICADA EN PRODUCTION (6a4215fe) (2026-12-01)
+
+CERTIFICACION_TESTING=operador sobre 6a4215fe: I1–I4 (carga, reemplazo, eliminación y almacenamiento en Cloudinary desde Inventario) y C1–C7 (visualización en Caja del dueño, Caja personal, Terminal, modo oscuro) APROBADAS 11/11, sin observaciones
+PRODUCTION=main = testing-codex = 6a4215feea0ddda1356c454d307193d1fa75b386 (push fast-forward 04:46:16 UTC desde ac39101f) · DeliGO 31fe0ca0 SUCCESS (72 migraciones, ninguna aplicada, Ready) · Review Moderation Expiry 4f3611df SUCCESS · chat 5dd168f3 SUCCESS · Mesa Cron SKIPPED (sigue ddb905c7, operativo) · smokes OK · 0 HTTP 5xx · sin ventas ni cambios de datos
+CI_MAIN=run 46578130514 / job 142405656878 (push en main sobre 6a4215fe) SUCCESS, 105/105 pasos
+PENDIENTES_REGISTRADOS (ROADMAP)=almacenamiento local no persistente si falla Cloudinary (T7-F4) · familia de sesión en adjuntos del chat con varias sesiones · quitar la descarga de Google Fonts en la compilación · lector USB físico de T7-F2 sin concretar venta
+SIGUIENTE_PASO=autorización del operador para iniciar T7-F4 (no iniciada)
+
+=== PRECEDING HANDOFF — T7-F3 · CORRECCIÓN DE AUTENTICACIÓN DE SUBIDAS EN TESTING (6a4215fe) · ESPERANDO I1–I4 Y C1–C7 (2026-12-01)
 
 CANDIDATA=6a4215feea0ddda1356c454d307193d1fa75b386 (CI 46575979186 / job 142398435050 SUCCESS: 1330 pruebas, 105/105, typecheck completo y build OK) · testing-codex 6314da35 → 6a4215fe fast-forward 04:34 UTC · main = Production = ac39101f
 TESTING=DeliGO Copy 562842e8 SUCCESS commitHash exacto (72 migraciones, «No pending migrations», Ready) · chat c0fd9947 · Review Moderation Expiry 28853365 SUCCESS · Mesa Cron SKIPPED (sigue d2f43394) · 0 HTTP 5xx · smoke OK (POST /api/upload?actorFamily=negocio sin sesión → 401)

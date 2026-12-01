@@ -19,8 +19,9 @@
 - **T7-F2 Terminal de Caja** — CERRADA Y PUBLICADA (`ac39101f`, 2026-12-01; CI de main 46564924694 SUCCESS; verificador
   de Production PASS); pendientes no bloqueantes: lector USB físico sin concretar venta y primera corrida programada de
   Review Moderation Expiry en `ac39101f`.
-- **T7-F3 Imágenes de productos en Caja** — EN CURSO (2026-12-01): implementada localmente (sólo presentación, sin
-  migración); pendiente CI → TESTING. **Decisión del operador (2026-12-01):** todas las variantes usan la imagen del
+- **T7-F3 Imágenes de productos en Caja** — PUBLICADA EN PRODUCTION (`6a4215fe`, 2026-12-01; certificación manual
+  11/11 en TESTING): miniaturas en las tres Cajas, carga de la imagen del producto desde Inventario del dueño y
+  corrección de la sesión del dueño en `/api/upload`; sin migración. **Decisión del operador (2026-12-01):** todas las variantes usan la imagen del
   producto principal (el catálogo agrupa las variantes en un producto, p. ej. Coca-Cola 1,5/2/3 L); sin campo de imagen
   en ProductoVariante, sin migración y sin cargas por variante. T7-F4 limitará la gestión a las imágenes del producto.
 - *Idea futura (sin prioridad ni compromiso):* mostrar variantes individualmente en el catálogo con imágenes propias.

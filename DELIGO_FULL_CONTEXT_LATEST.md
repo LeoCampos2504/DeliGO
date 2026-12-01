@@ -1,4 +1,10 @@
-## LATEST UPDATE — T7-F2 CERRADA · T7-F3 IMÁGENES EN CAJA IMPLEMENTADA LOCALMENTE (2026-12-01)
+## LATEST UPDATE — T7-F3 IMÁGENES EN CAJA PUBLICADA EN PRODUCTION (6a4215fe, 2026-12-01)
+
+`main` = `testing-codex` = `6a4215fe`. Certificación manual 11/11 en TESTING; Production con los cuatro servicios
+desplegados en SUCCESS, 72 migraciones sin cambios y 0 HTTP 5xx. Pendientes registrados en ROADMAP. T7-F4 no iniciada.
+Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F2 CERRADA · T7-F3 IMÁGENES EN CAJA IMPLEMENTADA LOCALMENTE (2026-12-01)
 
 T7-F2 cerrada y publicada (`ac39101f`; CI de main 46564924694 SUCCESS). T7-F3 en `codex/terminal-caja`, sin push:
 miniaturas de productos en las tres Cajas reutilizando `Producto.imagenUrl` y Cloudinary, sin migración ni cambios de
