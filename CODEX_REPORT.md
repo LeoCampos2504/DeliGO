@@ -6,7 +6,14 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · DESPLEGADA EN TESTING (b1126006) · ESPERANDO CERTIFICACIÓN MANUAL (2026-12-01)
+=== LATEST HANDOFF — T7-F3 · CARGA DE IMAGEN EN EL EDITOR DE INVENTARIO DEL DUEÑO · COMMIT LOCAL, SIN PUSH (2026-12-01)
+
+BLOQUEO_CERTIFICACION=el editor de Inventario sólo aceptaba una URL escrita a mano y resource-url.ts rechaza hosts externos (sólo Cloudinary del negocio o /uploads/ local) → no se podían cargar fotos para certificar T7-F3
+CAMBIO (autorizado)=inventario-tab.tsx: el campo «Imagen (URL)» se reemplaza por el ImageUpload compartido (el mismo del editor de Productos): seleccionar desde PC o celular, vista previa, reemplazar y quitar · POST /api/upload existente (sesión de dueño, carpeta derivada de la sesión, PNG/JPG/WEBP ≤ 5 MB, firma del archivo, Cloudinary) · el valor se guarda igual que antes y lo valida resource-url.ts en el servidor · sin URLs externas, sin infraestructura nueva, sin imagen por variante, sin migraciones, sin carga por empleados (T7-F4)
+PRUEBAS=inventario-imagen-static-contract.test.ts (nuevo, en CI) · tests de Inventario + contratos que leen inventario-tab.tsx: 128/134 en Windows; las 6 fallas son de fin de línea (contratos con "\n" literal sobre la copia CRLF por core.autocrlf; product-variant-editor-ux-static-contract no está en CI) y sobre una copia LF del archivo modificado pasa 17/17 · tsc 0 errores · ESLint sin avisos
+SIGUIENTE_PASO=autorización de push de la rama → CI → TESTING → certificación C1–C8 de T7-F3 (con fotos cargadas desde Inventario)
+
+=== PRECEDING HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · DESPLEGADA EN TESTING (b1126006) · ESPERANDO CERTIFICACIÓN MANUAL (2026-12-01)
 
 CANDIDATA=b11260062744e348627c384eb0599f485c4e07a9 (CI 46568654083 / job 142373944136 SUCCESS: 1235 pruebas, 0 fallos, 100/100; código aprobado por ChatGPT) · testing-codex ac39101f → b1126006 fast-forward 03:40 UTC · main = Production = ac39101f
 TESTING=DeliGO Copy 752feb4f SUCCESS commitHash exacto (72 migraciones encontradas, «No pending migrations», Ready 65 ms) · chat 051af1c8 · Review Expiry 71099c70 SUCCESS · Mesa Cron 37fa39aa SKIPPED por Railway (sigue d2f43394, última corrida OK 03:31 UTC) · 0 HTTP 5xx

@@ -55,6 +55,7 @@ import {
 import { matchesCategoryFilter, mergeManagedCategories, SIN_CATEGORIA } from "@/lib/category-normalization"
 import { matchesInventorySearch, findMatchingVariante } from "@/lib/product-variant-search"
 import { AdministrarCategoriasDialog } from "./administrar-categorias-dialog"
+import { ImageUpload } from "@/components/shared/image-upload"
 import { BarcodeField, keepDialogOpenWhileScanning } from "./barcode-scanner"
 import { barcodeLookupKey, describeBarcodeConflict, findBarcodeConflict, findRepeatedBarcodes } from "@/lib/barcode"
 
@@ -802,8 +803,22 @@ function ProductoFormDialog({
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="inv-imagen">Imagen (URL)</Label>
-                <Input id="inv-imagen" value={imagenUrl} onChange={(e) => setImagenUrl(e.target.value)} placeholder="https://…" />
+                {/* T7-F3: the same ImageUpload the owner's Productos editor uses
+                    (POST /api/upload → Cloudinary, same type/size/signature checks).
+                    No free-text URL: resource-url.ts only accepts the business's
+                    Cloudinary or local uploads. The server derives the folder from
+                    the owner session, so no slug is sent. One image per product
+                    (variants use it). */}
+                <Label>Imagen</Label>
+                <ImageUpload
+                  value={imagenUrl.trim() || null}
+                  onChange={(url) => setImagenUrl(url)}
+                  onRemove={() => setImagenUrl("")}
+                  category="productos"
+                  slug=""
+                  variant="square"
+                  placeholder="Subir foto del producto"
+                />
               </div>
               {/* SKU/código/costo de acá son del Producto BASE — con
                   variantes activas, cada una tiene los suyos propios, así
