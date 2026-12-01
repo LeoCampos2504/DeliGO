@@ -126,10 +126,11 @@ describe("T7-F2 — rutas nuevas de la terminal y del PIN", () => {
     for (const d of svc.match(/detalle: \{[^}]*\}/g) ?? []) expect(d).not.toMatch(/\bpin\b|pinHash|pinCifrado/)
   })
 
-  test("migración T7-F2: la última, aditiva (sólo tablas nuevas), sin PIN para nadie ni permisos", () => {
+  test("migración T7-F2: la 72.ª, aditiva (sólo tablas nuevas), sin PIN para nadie ni permisos", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
-    expect(dirs.at(-1)).toBe("20261130120000_t7_f2_terminal_caja")
-    expect(dirs.at(-2)).toBe("20261127200000_t7_retiros_personales")
+    // T7-F4 (2026-12-01) agrega una sola migración posterior, aditiva.
+    expect(dirs.slice(dirs.indexOf("20261130120000_t7_f2_terminal_caja"))).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial"])
+    expect(dirs.at(-3)).toBe("20261127200000_t7_retiros_personales")
     const sql = read("prisma/migrations/20261130120000_t7_f2_terminal_caja/migration.sql").replace(/--.*$/gm, "")
     // Sin DROP, sin escribir datos (UPDATE / DELETE / INSERT como sentencias) y sin restricciones NOT VALID.
     expect(sql).not.toMatch(/\bDROP\b|^\s*UPDATE\b|^\s*DELETE\b|\bINSERT\b|NOT VALID/im)

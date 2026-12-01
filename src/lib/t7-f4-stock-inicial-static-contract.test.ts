@@ -1,0 +1,36 @@
+// T7-F4 — migración 73 estrictamente aditiva y sin permisos ni datos nuevos para registros existentes.
+import { describe, expect, test } from "bun:test"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8")
+const MIG = "20261201120000_t7_f4_stock_inicial"
+
+describe("T7-F4 — migración del stock inicial", () => {
+  test("es la última (73.ª), sólo agrega una columna con DEFAULT false y dos tablas nuevas", () => {
+    const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
+    expect(dirs).toHaveLength(73)
+    expect(dirs.at(-1)).toBe(MIG)
+    const sql = read(`prisma/migrations/${MIG}/migration.sql`).replace(/--.*$/gm, "")
+    // Sin DROP, sin escribir datos y sin restricciones NOT VALID.
+    expect(sql).not.toMatch(/\bDROP\b|^\s*UPDATE\b|^\s*DELETE\b|\bINSERT\b|NOT VALID/im)
+    const alters = sql.match(/ALTER TABLE "(\w+)" ADD (COLUMN|CONSTRAINT)/g) ?? []
+    for (const a of alters) expect(['ALTER TABLE "empleados" ADD COLUMN', 'ALTER TABLE "altas_catalogo_empleado" ADD CONSTRAINT', 'ALTER TABLE "cargas_stock_inicial" ADD CONSTRAINT']).toContain(a)
+    // Ningún empleado existente recibe el permiso.
+    expect(sql).toContain('ALTER TABLE "empleados" ADD COLUMN "catalogoStockInicial" BOOLEAN NOT NULL DEFAULT false;')
+    // Una sola carga inicial por producto o variante: clave nunca NULL + UNIQUE + CHECK de coherencia.
+    expect(sql).toContain('"clave" TEXT NOT NULL')
+    expect(sql).toContain('CREATE UNIQUE INDEX "cargas_stock_inicial_negocioId_clave_key" ON "cargas_stock_inicial"("negocioId", "clave");')
+    expect(sql).toContain('("productoVarianteId" IS NULL AND "clave" = "productoId")')
+    expect(sql).toContain('CREATE UNIQUE INDEX "altas_catalogo_empleado_negocioId_idempotencyKey_key" ON "altas_catalogo_empleado"("negocioId", "idempotencyKey");')
+    // La evidencia del movimiento no se borra por la carga (SET NULL sólo si el movimiento desaparece con su producto).
+    expect(sql).toContain('FOREIGN KEY ("movimientoInventarioId") REFERENCES "movimientos_inventario"("id") ON DELETE SET NULL')
+  })
+
+  test("el esquema Prisma declara el permiso apagado por defecto y la unicidad", () => {
+    const schema = read("prisma/schema.prisma")
+    expect(schema).toContain("catalogoStockInicial Boolean  @default(false)")
+    expect(schema).toContain("@@unique([negocioId, clave])")
+    expect(schema).toContain("@@unique([negocioId, idempotencyKey])")
+  })
+})

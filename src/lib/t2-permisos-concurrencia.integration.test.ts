@@ -49,7 +49,7 @@ describe("T2 orden transaccional de revocación", () => {
       }
       return Reflect.get(target, prop, receiver)
     } })
-    const alta = crearProductoEmpleado(controlado, { negocioId: negocio.id, empleadoId: empleado.id, body: { nombre: "No autorizado", precio: 100 } })
+    const alta = crearProductoEmpleado(controlado, { negocioId: negocio.id, empleadoId: empleado.id, body: { idempotencyKey: randomUUID(), nombre: "No autorizado", precio: 100 } })
     await iniciado.espera
     const revocacion = await guardarPermisosCatalogo(db, negocio.id, { empleadoId: empleado.id, hasta: new Date(Date.now() + 3600_000).toISOString(), crear: true, editar: true, precios: false })
     expect(revocacion.ok).toBe(true)
@@ -77,7 +77,7 @@ describe("T2 orden transaccional de revocación", () => {
       }, options)
       return Reflect.get(target, prop, receiver)
     } })
-    const alta = crearProductoEmpleado(controlado, { negocioId: negocio.id, empleadoId: empleado.id, body: { nombre: "Autorizado" } })
+    const alta = crearProductoEmpleado(controlado, { negocioId: negocio.id, empleadoId: empleado.id, body: { idempotencyKey: randomUUID(), nombre: "Autorizado" } })
     await bloqueado.espera
     // La revocación real usa UPDATE sobre esta misma fila: observar su espera de lock
     // prueba la coordinación de ambas rutas, sin depender del orden de planificación.
@@ -88,7 +88,7 @@ describe("T2 orden transaccional de revocación", () => {
     const revocacion = await revocacionEnCurso
     expect(bloqueada).toBe(true)
     expect(revocacion.ok).toBe(true)
-    expect((await crearProductoEmpleado(db, { negocioId: negocio.id, empleadoId: empleado.id, body: { nombre: "Posterior" } })).ok).toBe(false)
+    expect((await crearProductoEmpleado(db, { negocioId: negocio.id, empleadoId: empleado.id, body: { idempotencyKey: randomUUID(), nombre: "Posterior" } })).ok).toBe(false)
     expect(await db.producto.count({ where: { negocioId: negocio.id } })).toBe(1)
   })
 })

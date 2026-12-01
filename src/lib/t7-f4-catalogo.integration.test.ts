@@ -50,11 +50,11 @@ describe("T7-F4 — categorías compartidas, sin duplicados y aisladas por negoc
     const a = await negocio(["Almacén"])
     const b = await negocio()
     const e = await empleado(a.id)
-    const coca = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Coca-Cola", categoria: "Bebidas" } })
+    const coca = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Coca-Cola", categoria: "Bebidas" } })
     expect(coca.ok).toBe(true)
-    const sprite = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Sprite", categoria: "  bebidas " } })
-    const fanta = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Fanta", categoria: "BÉBIDAS" } })
-    const yerba = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Yerba", categoria: "almacen" } })
+    const sprite = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Sprite", categoria: "  bebidas " } })
+    const fanta = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Fanta", categoria: "BÉBIDAS" } })
+    const yerba = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Yerba", categoria: "almacen" } })
     for (const r of [sprite, fanta, yerba]) expect(r.ok).toBe(true)
     const cats = await db.producto.findMany({ where: { negocioId: a.id }, select: { nombre: true, categoria: true }, orderBy: { nombre: "asc" } })
     expect(cats).toEqual([
@@ -84,8 +84,8 @@ describe("T7-F4 — categorías compartidas, sin duplicados y aisladas por negoc
     const a = await negocio()
     const e = await empleado(a.id)
     const [x, y] = await Promise.all([
-      crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Papas", categoria: "Snacks" } }),
-      crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Maní", categoria: "SNACKS " } }),
+      crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Papas", categoria: "Snacks" } }),
+      crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Maní", categoria: "SNACKS " } }),
     ])
     expect(x.ok && y.ok).toBe(true)
     const distintas = await db.producto.groupBy({ by: ["categoria"], where: { negocioId: a.id } })
@@ -99,7 +99,7 @@ describe("T7-F4 — variantes nuevas sobre productos existentes", () => {
     const e = await empleado(a.id, { precios: false })
     const prod = await db.producto.create({ data: { negocioId: a.id, nombre: "Coca-Cola", precio: 0, variantes: { create: [{ nombre: "1,5 L", precio: 1500, codigoBarras: "7790001" }] } } })
     const base = { negocioId: a.id, empleadoId: e.id, productoId: prod.id }
-    const ok = await editarProductoEmpleado(db, { ...base, body: { variantesNuevas: [{ nombre: "2 L", codigoBarras: "0012345" }, { nombre: "3 L" }] } })
+    const ok = await editarProductoEmpleado(db, { ...base, body: { idempotencyKey: randomUUID(), variantesNuevas: [{ nombre: "2 L", codigoBarras: "0012345" }, { nombre: "3 L" }] } })
     expect(ok.ok).toBe(true)
     const vs = await db.productoVariante.findMany({ where: { productoId: prod.id }, orderBy: { createdAt: "asc" } })
     expect(vs.map((v) => [v.nombre, v.codigoBarras, v.precio, v.controlStock, v.stockCantidad])).toEqual([
@@ -108,14 +108,14 @@ describe("T7-F4 — variantes nuevas sobre productos existentes", () => {
       ["3 L", null, 0, false, 0],
     ])
     expect(await db.auditLog.count({ where: { recursoId: prod.id, accion: "producto.variante_creada" } })).toBe(2)
-    const conPrecio = await editarProductoEmpleado(db, { ...base, body: { variantesNuevas: [{ nombre: "500 ml", precio: 900 }] } })
+    const conPrecio = await editarProductoEmpleado(db, { ...base, body: { idempotencyKey: randomUUID(), variantesNuevas: [{ nombre: "500 ml", precio: 900 }] } })
     expect(!conPrecio.ok && conPrecio.code).toBe("PRECIO_SIN_PERMISO")
-    const conStock = await editarProductoEmpleado(db, { ...base, body: { variantesNuevas: [{ nombre: "500 ml", stockCantidad: 10 }] } })
+    const conStock = await editarProductoEmpleado(db, { ...base, body: { idempotencyKey: randomUUID(), variantesNuevas: [{ nombre: "500 ml", stockCantidad: 10 }] } })
     expect(!conStock.ok && conStock.code).toBe("STOCK_NO_PERMITIDO")
-    await expect(editarProductoEmpleado(db, { ...base, body: { variantesNuevas: [{ nombre: "Repetida", codigoBarras: "7790001" }] } })).rejects.toBeDefined()
+    await expect(editarProductoEmpleado(db, { ...base, body: { idempotencyKey: randomUUID(), variantesNuevas: [{ nombre: "Repetida", codigoBarras: "7790001" }] } })).rejects.toBeDefined()
     expect(await db.productoVariante.count({ where: { productoId: prod.id } })).toBe(3)
     const sinEditar = await empleado(a.id, { editar: false })
-    const r = await editarProductoEmpleado(db, { negocioId: a.id, empleadoId: sinEditar.id, productoId: prod.id, body: { variantesNuevas: [{ nombre: "X" }] } })
+    const r = await editarProductoEmpleado(db, { negocioId: a.id, empleadoId: sinEditar.id, productoId: prod.id, body: { idempotencyKey: randomUUID(), variantesNuevas: [{ nombre: "X" }] } })
     expect(!r.ok && r.code).toBe("EDITAR_SIN_PERMISO")
     expect(await db.movimientoInventario.count({ where: { negocioId: a.id } })).toBe(0)
   })
@@ -124,13 +124,13 @@ describe("T7-F4 — variantes nuevas sobre productos existentes", () => {
     const a = await negocio()
     const e = await empleado(a.id, { precios: true })
     const libre = await db.producto.create({ data: { negocioId: a.id, nombre: "Remera", precio: 100, stock: true } })
-    const conv = await editarProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, productoId: libre.id, body: { variantesNuevas: [{ nombre: "S", precio: 100 }, { nombre: "M" }] } })
+    const conv = await editarProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, productoId: libre.id, body: { idempotencyKey: randomUUID(), variantesNuevas: [{ nombre: "S", precio: 100 }, { nombre: "M" }] } })
     expect(conv.ok).toBe(true)
     const tras = await db.producto.findUniqueOrThrow({ where: { id: libre.id }, include: { variantes: true } })
     expect(tras.variantes).toHaveLength(2)
     expect(tras.stock).toBe(false) // una variante quedó sin precio: no se ofrece online hasta tenerlo
     const conStock = await db.producto.create({ data: { negocioId: a.id, nombre: "Arroz", precio: 50, controlStock: true, stockCantidad: 8 } })
-    const rech = await editarProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, productoId: conStock.id, body: { variantesNuevas: [{ nombre: "1 kg", precio: 50 }] } })
+    const rech = await editarProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, productoId: conStock.id, body: { idempotencyKey: randomUUID(), variantesNuevas: [{ nombre: "1 kg", precio: 50 }] } })
     expect(!rech.ok && rech.code).toBe("CONVERSION_A_VARIANTES_NO_PERMITIDA")
     const intacto = await db.producto.findUniqueOrThrow({ where: { id: conStock.id }, include: { variantes: true } })
     expect([intacto.stockCantidad, intacto.controlStock, intacto.variantes.length]).toEqual([8, true, 0])
@@ -143,9 +143,9 @@ describe("T7-F4 — fotos: sólo de la carpeta del propio negocio, con permiso v
     const a = await negocio()
     const b = await negocio()
     const e = await empleado(a.id)
-    const propia = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Con foto", imagenUrl: foto(a.slug) } })
+    const propia = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Con foto", imagenUrl: foto(a.slug) } })
     expect(propia.ok).toBe(true)
-    const ajena = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { nombre: "Foto ajena", imagenUrl: foto(b.slug) } })
+    const ajena = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: randomUUID(), nombre: "Foto ajena", imagenUrl: foto(b.slug) } })
     expect(!ajena.ok && ajena.code).toBe("IMAGEN_AJENA")
     const legado = await db.producto.create({ data: { negocioId: a.id, nombre: "Legado", precio: 1, imagenUrl: "https://res.cloudinary.com/demo/image/upload/v1/productos/otra-carpeta/vieja.png" } })
     const base = { negocioId: a.id, empleadoId: e.id, productoId: legado.id }

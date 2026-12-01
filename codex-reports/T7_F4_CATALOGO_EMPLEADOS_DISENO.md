@@ -61,11 +61,24 @@ Enter del lector no guarda (el catálogo no usa un `<form>` que se envíe) ni ci
 pantalla; los ceros iniciales se conservan (`normalizeBarcodeForStorage` sólo recorta espacios). La compatibilidad física
 (cámara y lector) se certifica en TESTING, no con pruebas simuladas.
 
-## 6. Permiso «Cargar stock inicial» — DISEÑO PARA REVISIÓN (no implementado, migración no aplicada)
+## 6. Permiso «Cargar stock inicial» — IMPLEMENTADO LOCALMENTE (operador, 2026-12-01: diseño aprobado, decisiones B y C)
 
-Necesita esquema nuevo, así que no se aplica hasta la revisión.
+Migración **`20261201120000_t7_f4_stock_inicial`** (73.ª), aplicada sólo en PostgreSQL efímero local; NO en TESTING
+ni Production. El SQL exacto es `prisma/migrations/20261201120000_t7_f4_stock_inicial/migration.sql`. Respecto del
+diseño previo: `altas_catalogo_empleado` suma `operacion` (ALTA_PRODUCTO | ALTA_VARIANTES), `huella` (sha256) y
+`resultado`; `cargas_stock_inicial` suma `altaId`; la FK de la variante es CASCADE (las variantes no se borran) y se
+agregan CHECK de cantidades, de coherencia `clave` ↔ producto/variante y de origen (TERMINAL exige terminal e
+identificación). `prisma migrate diff` entre la base migrada y `schema.prisma` no muestra ninguna diferencia en estas
+tablas ni en la columna nueva (las diferencias listadas son anteriores y ajenas: nombres de índices truncados y FK sólo en
+SQL de F4/F10).
 
-**Migración propuesta `20261201120000_t7_f4_stock_inicial` (estrictamente aditiva):**
+Implementación: `src/lib/catalogo-stock-inicial.ts` (huella, clave, alta, carga por R3A) usado por
+`crearProductoEmpleado` y `editarProductoEmpleado` (`variantesNuevas`); permiso en `permisos-catalogo.tsx` y en
+`guardarPermisosCatalogo`/`listarPermisosCatalogo`; campos en `caja-catalogo-empleado.tsx`. Pruebas:
+`t7-f4-stock-inicial.integration.test.ts` (16), `t7-f4-stock-inicial-static-contract.test.ts` (2), casos nuevos en
+`caja-catalogo-empleado.test.tsx` y `permisos-catalogo.test.tsx`.
+
+**Diseño original presentado (se conserva como referencia):**
 
 ```sql
 ALTER TABLE "empleados" ADD COLUMN "catalogoStockInicial" BOOLEAN NOT NULL DEFAULT false;

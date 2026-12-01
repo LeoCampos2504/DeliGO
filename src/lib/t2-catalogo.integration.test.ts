@@ -45,7 +45,7 @@ describe("T2 catálogo: permisos independientes, costos y stock", () => {
     if (!precio.ok) expect(precio.code).toBe("PRECIO_SIN_PERMISO")
     const nombre = await editarProductoEmpleado(db, { ...entrada, body: { nombre: "Permitido" } })
     expect(nombre.ok).toBe(true)
-    const intentoStock = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: empleado.id, body: { nombre: "Rechazado", stockCantidad: 2 } })
+    const intentoStock = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: empleado.id, body: { idempotencyKey: randomUUID(), nombre: "Rechazado", stockCantidad: 2 } })
     expect(intentoStock.ok).toBe(false)
     await db.empleado.update({ where: { id: empleado.id }, data: { catalogoHasta: new Date(Date.now() - 1000) } })
     expect((await editarProductoEmpleado(db, { ...entrada, body: { nombre: "Vencido" } })).ok).toBe(false)
@@ -75,8 +75,8 @@ describe("T2 catálogo: permisos independientes, costos y stock", () => {
       },
     })
     const entrada = { negocioId: negocio.id, empleadoId: empleado.id }
-    await expect(crearProductoEmpleado(revocarAntesDeTx("catalogoPrecios"), { ...entrada, body: { nombre: "Precio", precio: 100 } })).rejects.toBeInstanceOf(CatalogoError)
-    await expect(crearProductoEmpleado(revocarAntesDeTx("catalogoCostos"), { ...entrada, body: { nombre: "Costo", costo: 5 } })).rejects.toBeInstanceOf(CatalogoError)
+    await expect(crearProductoEmpleado(revocarAntesDeTx("catalogoPrecios"), { ...entrada, body: { idempotencyKey: randomUUID(), nombre: "Precio", precio: 100 } })).rejects.toBeInstanceOf(CatalogoError)
+    await expect(crearProductoEmpleado(revocarAntesDeTx("catalogoCostos"), { ...entrada, body: { idempotencyKey: randomUUID(), nombre: "Costo", costo: 5 } })).rejects.toBeInstanceOf(CatalogoError)
     await expect(editarProductoEmpleado(revocarAntesDeTx("catalogoEditar"), { ...entrada, productoId: producto.id, body: { nombre: "Alterado" } })).rejects.toBeInstanceOf(CatalogoError)
     expect(await db.producto.count({ where: { negocioId: negocio.id } })).toBe(1)
     expect((await db.producto.findUniqueOrThrow({ where: { id: producto.id } })).nombre).toBe("Original")

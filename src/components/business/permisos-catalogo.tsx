@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
-type Permiso = { id: string; nombre: string; hasta: string | null; vigente: boolean; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean }
+type Permiso = { id: string; nombre: string; hasta: string | null; vigente: boolean; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean; stockInicial: boolean }
 const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "—")
 const enDias = (d: number) => { const x = new Date(Date.now() + d * 86400_000); x.setSeconds(0, 0); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
 
@@ -16,13 +16,13 @@ export function PermisosCatalogoEmpleados() {
   return (
     <details className="rounded-2xl border p-3" data-testid="permisos-catalogo">
       <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Empleados que pueden cargar productos</summary>
-      <p className="text-xs text-muted-foreground">Deshabilitado por defecto. El permiso vence solo en la fecha indicada y se puede revocar en cualquier momento. Nunca da acceso al stock ni a operaciones de dinero. Precios y costos son permisos aparte.</p>
-      <div className="mt-2 space-y-2">{q.isLoading ? <p className="text-xs text-muted-foreground">Cargando…</p> : (q.data?.empleados ?? []).map((e) => <FilaPermiso key={`${e.id}-${e.hasta}-${e.crear}-${e.precios}-${e.importar}`} e={e} onHecho={() => void q.refetch()} />)}</div>
+      <p className="text-xs text-muted-foreground">Deshabilitado por defecto. El permiso vence solo en la fecha indicada y se puede revocar en cualquier momento. Nunca da acceso a operaciones de dinero ni a ajustes de stock. Precios, costos y «Cargar stock inicial» (sólo al crear productos o variantes nuevos) son permisos aparte.</p>
+      <div className="mt-2 space-y-2">{q.isLoading ? <p className="text-xs text-muted-foreground">Cargando…</p> : (q.data?.empleados ?? []).map((e) => <FilaPermiso key={`${e.id}-${e.hasta}-${e.crear}-${e.precios}-${e.importar}-${e.stockInicial}`} e={e} onHecho={() => void q.refetch()} />)}</div>
     </details>
   )
 }
 
-type ClavePermiso = "crear" | "editar" | "proveedores" | "precios" | "costos" | "importar"
+type ClavePermiso = "crear" | "editar" | "proveedores" | "precios" | "costos" | "importar" | "stockInicial"
 const ETIQUETAS_PERMISO: ReadonlyArray<[ClavePermiso, string]> = [
   ["crear", "Crear productos y variantes"],
   ["editar", "Editar datos (nombre, categoría, código, presentación, imagen)"],
@@ -30,8 +30,10 @@ const ETIQUETAS_PERMISO: ReadonlyArray<[ClavePermiso, string]> = [
   ["precios", "Precios de venta"],
   ["costos", "Costos"],
   ["importar", "Importar productos (Excel/CSV)"],
+  // T7-F4: sólo al crear un producto o una variante nueva; nunca ajusta stock existente.
+  ["stockInicial", "Cargar stock inicial"],
 ]
-const NINGUNO: Record<ClavePermiso, boolean> = { crear: false, editar: false, proveedores: false, precios: false, costos: false, importar: false }
+const NINGUNO: Record<ClavePermiso, boolean> = { crear: false, editar: false, proveedores: false, precios: false, costos: false, importar: false, stockInicial: false }
 
 /**
  * T1-02 — Casillas iniciales de la fila. Un permiso VIGENTE muestra lo otorgado (para ampliarlo o ajustarlo, como
@@ -41,7 +43,7 @@ const NINGUNO: Record<ClavePermiso, boolean> = { crear: false, editar: false, pr
  */
 export function casillasInicialesPermiso(e: Pick<Permiso, "vigente" | ClavePermiso>): Record<ClavePermiso, boolean> {
   if (!e.vigente) return { ...NINGUNO }
-  return { crear: e.crear, editar: e.editar, proveedores: e.proveedores, precios: e.precios, costos: e.costos, importar: e.importar }
+  return { crear: e.crear, editar: e.editar, proveedores: e.proveedores, precios: e.precios, costos: e.costos, importar: e.importar, stockInicial: e.stockInicial === true }
 }
 
 function FilaPermiso({ e, onHecho }: { e: Permiso; onHecho: () => void }) {

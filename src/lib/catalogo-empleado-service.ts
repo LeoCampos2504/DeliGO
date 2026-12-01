@@ -4,8 +4,8 @@
 // El dueño habilita a un empleado con una VIGENCIA (catalogoHasta) y permisos independientes: crear, editar datos
 // descriptivos, asociar proveedores, precios de venta y costos (estos dos desactivados por defecto). La vigencia y cada
 // permiso se verifican en CADA operación (sin procesos programados): vencido o revocado, el servidor rechaza aunque
-// la pestaña siga abierta. Nunca otorga stock (R3A: el empleado no toca stockCantidad ni controlStock) ni permisos
-// financieros. Reutiliza las validaciones existentes (códigos de barras únicos con runBarcodeGuardedWrite, unidades,
+// la pestaña siga abierta. No da stock general ni permisos financieros: T7-F4 suma sólo el permiso independiente
+// «Cargar stock inicial» (alta de productos/variantes nuevos, por la autoridad R3A; ver catalogo-stock-inicial.ts). Reutiliza las validaciones existentes (códigos de barras únicos con runBarcodeGuardedWrite, unidades,
 // imágenes, variantes) y el historial de precios (conPrecioDeCatalogoEnTx). Cada alta y modificación queda auditada a
 // nombre del empleado. Un producto creado sin permiso de precios queda «sin precio» (precio 0, no disponible online)
 // y Caja rechaza venderlo hasta que alguien autorizado cargue el precio.
@@ -20,6 +20,7 @@ import { segmentoSeguro } from "@/lib/subida-imagen"
 import { categoriasDelNegocio, resolverCategoriaProducto } from "@/lib/categorias-negocio"
 import { SIN_CATEGORIA } from "@/lib/category-normalization"
 import { contarReservasActivasProducto } from "@/lib/stock-lifecycle"
+import { altaPrevia, claveIdempotencia, esChoqueDeClave, huellaAlta, leerStockInicial, registrarAlta, registrarCargaInicial, StockInicialError, type AltaPrevia, type StockInicial } from "@/lib/catalogo-stock-inicial"
 import { conPrecioDeCatalogoEnTx } from "@/lib/etiquetas-precio-service"
 import { EMPLEADO_NOMBRE_SELECT, mapaNombresVisibles, nombreVisibleEmpleado } from "@/lib/empleado-identidad"
 
@@ -27,12 +28,13 @@ type Db = PrismaClient
 type Tx = Prisma.TransactionClient
 type Fallo = { ok: false; status: 400 | 403 | 404 | 409; error: string; code: string }
 const fail = (status: Fallo["status"], error: string, code: string): Fallo => ({ ok: false, status, error, code })
-export type PermisosCatalogo = { vigente: boolean; hasta: Date | null; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean }
+export type PermisosCatalogo = { vigente: boolean; hasta: Date | null; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean; stockInicial: boolean }
 
 export async function permisosCatalogo(client: Db | Tx, negocioId: string, empleadoId: string): Promise<PermisosCatalogo> {
-  const e = await client.empleado.findFirst({ where: { id: empleadoId, negocioId, activo: true, eliminado: false }, select: { catalogoHasta: true, catalogoCrear: true, catalogoEditar: true, catalogoProveedores: true, catalogoPrecios: true, catalogoCostos: true, catalogoImportar: true } })
+  const e = await client.empleado.findFirst({ where: { id: empleadoId, negocioId, activo: true, eliminado: false }, select: { catalogoHasta: true, catalogoCrear: true, catalogoEditar: true, catalogoProveedores: true, catalogoPrecios: true, catalogoCostos: true, catalogoImportar: true, catalogoStockInicial: true } })
   const vigente = Boolean(e?.catalogoHasta && e.catalogoHasta.getTime() > Date.now())
-  return { vigente, hasta: e?.catalogoHasta ?? null, crear: vigente && !!e?.catalogoCrear, editar: vigente && !!e?.catalogoEditar, proveedores: vigente && !!e?.catalogoProveedores, precios: vigente && !!e?.catalogoPrecios, costos: vigente && !!e?.catalogoCostos, importar: vigente && !!e?.catalogoImportar }
+  // T7-F4: «Cargar stock inicial» es independiente; sólo sirve junto con crear (productos) o editar (variantes nuevas).
+  return { vigente, hasta: e?.catalogoHasta ?? null, crear: vigente && !!e?.catalogoCrear, editar: vigente && !!e?.catalogoEditar, proveedores: vigente && !!e?.catalogoProveedores, precios: vigente && !!e?.catalogoPrecios, costos: vigente && !!e?.catalogoCostos, importar: vigente && !!e?.catalogoImportar, stockInicial: vigente && !!e?.catalogoStockInicial }
 }
 const SIN_PERMISO = fail(403, "Tu permiso para el catálogo no está vigente o no incluye esta acción. Pedíselo al dueño.", "CATALOGO_SIN_PERMISO")
 const ETIQUETA_PENDIENTE = fail(409, "Este producto tiene un precio autorizado esperando el cambio de etiqueta. Que el dueño lo resuelva desde «Etiquetas» antes de cambiar el precio.", "ETIQUETA_PENDIENTE")
@@ -54,15 +56,55 @@ export async function listarCatalogoEmpleado(db: Db, negocioId: string, p: Permi
   }
 }
 
-type VarianteNueva = { nombre: string; codigoBarras: string | null; precio: number }
+type VarianteNueva = { nombre: string; codigoBarras: string | null; precio: number; stockInicial: StockInicial | null }
 
-/** Alta: sólo los campos permitidos; nunca stock. */
+const STOCK_NO_PERMITIDO = fail(403, "El stock no se modifica desde el catálogo: sólo se puede cargar el stock inicial al crear un producto o una variante, con el permiso «Cargar stock inicial».", "STOCK_NO_PERMITIDO")
+const STOCK_INICIAL_SIN_PERMISO = fail(403, "No tenés permiso para cargar stock inicial.", "STOCK_INICIAL_SIN_PERMISO")
+const CLAVE_REQUERIDA = fail(400, "Falta la clave de la operación. Volvé a intentarlo desde el formulario.", "IDEMPOTENCIA_REQUERIDA")
+const CLAVE_REUTILIZADA = fail(409, "Esta operación ya se usó para otro contenido. Volvé a intentarlo desde el formulario.", "IDEMPOTENCIA_REUTILIZADA")
+
+/** Variantes nuevas (alta o agregado): nombre, código, precio con su permiso y stock inicial con el suyo. */
+function leerVariantesNuevas(lista: unknown[], p: PermisosCatalogo): { ok: true; value: VarianteNueva[] } | Fallo {
+  const out: VarianteNueva[] = []
+  for (const raw of lista) {
+    const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
+    if ("stockCantidad" in v || "controlStock" in v || "stockMinimo" in v) return STOCK_NO_PERMITIDO
+    const vn = texto(v.nombre, 80)
+    if (!vn) return fail(400, "Cada variante necesita un nombre.", "VARIANTE_INVALIDA")
+    if (v.precio !== undefined && v.precio !== null && !p.precios) return fail(403, "No tenés permiso para cargar precios de venta.", "PRECIO_SIN_PERMISO")
+    if (v.precio !== undefined && v.precio !== null && !precioValido(v.precio)) return fail(400, `Precio inválido en la variante «${vn}».`, "PRECIO_INVALIDO")
+    const vcb = normalizeBarcodeForStorage(v.codigoBarras ?? null)
+    if (!vcb.ok) return fail(400, vcb.error, "CODIGO_INVALIDO")
+    const si = leerStockInicial(v.stockInicial)
+    if (!si.ok) return fail(400, `${si.error} (variante «${vn}»)`, "STOCK_INICIAL_INVALIDO")
+    if (si.value && !p.stockInicial) return STOCK_INICIAL_SIN_PERMISO
+    out.push({ nombre: vn, codigoBarras: vcb.value, precio: typeof v.precio === "number" ? v.precio : 0, stockInicial: si.value })
+  }
+  return { ok: true, value: out }
+}
+
+/** Resultado de un reintento de alta ya registrada (no crea ni suma nada). */
+async function repetirAlta(db: Db, negocioId: string, previa: Extract<AltaPrevia, { estado: "REPETIDA" }>) {
+  const producto = await db.producto.findFirst({ where: { id: previa.productoId, negocioId }, select: { id: true, nombre: true } })
+  return { ok: true as const, value: { producto: producto ?? { id: previa.productoId, nombre: "" }, sinPrecio: previa.resultado.sinPrecio === true, repetido: true } }
+}
+
+/**
+ * Alta: sólo los campos permitidos. Stock únicamente como `stockInicial` (producto simple) o `variantes[].stockInicial`,
+ * con el permiso «Cargar stock inicial» Y el de crear. Idempotente por `idempotencyKey` (obligatoria).
+ */
 export async function crearProductoEmpleado(db: Db, input: { negocioId: string; empleadoId: string; body: unknown }) {
   const { negocioId, empleadoId } = input
   const p = await permisosCatalogo(db, negocioId, empleadoId)
   if (!p.crear) return SIN_PERMISO
   const b = (input.body && typeof input.body === "object" ? input.body : {}) as Record<string, unknown>
-  if ("stockCantidad" in b || "controlStock" in b || "stockMinimo" in b) return fail(403, "El stock no se carga desde el catálogo (se registra por las operaciones de stock).", "STOCK_NO_PERMITIDO")
+  if ("stockCantidad" in b || "controlStock" in b || "stockMinimo" in b) return STOCK_NO_PERMITIDO
+  const idempotencyKey = claveIdempotencia(b.idempotencyKey)
+  if (!idempotencyKey) return CLAVE_REQUERIDA
+  const huella = huellaAlta({ empleadoId, operacion: "ALTA_PRODUCTO", productoId: null, body: b })
+  const previa = await altaPrevia(db, negocioId, idempotencyKey, huella)
+  if (previa.estado === "CLAVE_REUTILIZADA") return CLAVE_REUTILIZADA
+  if (previa.estado === "REPETIDA") return repetirAlta(db, negocioId, previa)
   if (b.precio !== undefined && b.precio !== null && !p.precios) return fail(403, "No tenés permiso para cargar precios de venta.", "PRECIO_SIN_PERMISO")
   if (b.costo !== undefined && b.costo !== null && !p.costos) return fail(403, "No tenés permiso para cargar costos.", "COSTO_SIN_PERMISO")
   const nombre = texto(b.nombre, 160)
@@ -76,43 +118,64 @@ export async function crearProductoEmpleado(db: Db, input: { negocioId: string; 
   if (!(await imagenPropiaDelNegocio(db, negocioId, img.value))) return IMAGEN_AJENA
   const cb = normalizeBarcodeForStorage(b.codigoBarras ?? null)
   if (!cb.ok) return fail(400, cb.error, "CODIGO_INVALIDO")
-  const variantes: VarianteNueva[] = []
-  for (const raw of Array.isArray(b.variantes) ? b.variantes.slice(0, 50) : []) {
-    const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
-    const vn = texto(v.nombre, 80)
-    if (!vn) return fail(400, "Cada variante necesita un nombre.", "VARIANTE_INVALIDA")
-    if (v.precio !== undefined && v.precio !== null && !p.precios) return fail(403, "No tenés permiso para cargar precios de venta.", "PRECIO_SIN_PERMISO")
-    if (v.precio !== undefined && v.precio !== null && !precioValido(v.precio)) return fail(400, `Precio inválido en la variante «${vn}».`, "PRECIO_INVALIDO")
-    const vcb = normalizeBarcodeForStorage(v.codigoBarras ?? null)
-    if (!vcb.ok) return fail(400, vcb.error, "CODIGO_INVALIDO")
-    variantes.push({ nombre: vn, codigoBarras: vcb.value, precio: typeof v.precio === "number" ? v.precio : 0 })
-  }
+  const vs = leerVariantesNuevas(Array.isArray(b.variantes) ? b.variantes.slice(0, 50) : [], p)
+  if (!vs.ok) return vs
+  const variantes = vs.value
+  const si = leerStockInicial(b.stockInicial)
+  if (!si.ok) return fail(400, si.error, "STOCK_INICIAL_INVALIDO")
+  if (si.value && !p.stockInicial) return STOCK_INICIAL_SIN_PERMISO
+  // Un producto con variantes lleva el stock en cada variante: el stock inicial del producto base no aplica.
+  if (si.value && variantes.length) return fail(400, "Con variantes, el stock inicial se carga en cada variante.", "STOCK_INICIAL_INVALIDO")
+  const stockProducto = si.value
+  const usaStock = Boolean(stockProducto) || variantes.some((v) => v.stockInicial)
   const precio = typeof b.precio === "number" ? b.precio : 0
   const sinPrecio = variantes.length ? variantes.some((v) => v.precio <= 0) : precio <= 0
   const claims: BarcodeClaim[] = [...(cb.value ? [{ code: cb.value }] : []), ...variantes.flatMap((v) => (v.codigoBarras ? [{ code: v.codigoBarras }] : []))]
-  const producto = await runBarcodeGuardedWrite(db, { negocioId, claims }, async (tx) => {
-    // Revalida dentro de la transacción: si el permiso venció o se revocó mientras tanto, no se crea nada.
-    // Serializa frente a revocaciones y vuelve a verificar todos los permisos usados.
-    await tx.$queryRaw`SELECT "id" FROM "empleados" WHERE "id" = ${empleadoId} AND "negocioId" = ${negocioId} FOR SHARE`
-    const ahora = await permisosCatalogo(tx, negocioId, empleadoId)
-    if (!ahora.crear || ((precio > 0 || variantes.some((v) => v.precio > 0)) && !ahora.precios) || (typeof b.costo === "number" && !ahora.costos)) throw new CatalogoError(SIN_PERMISO)
-    // T7-F4: categoría equivalente existente (mayúsculas/espacios/acentos) o una nueva, sin duplicados.
-    const cat = await resolverCategoriaProducto(tx, negocioId, b.categoria)
-    if (!cat.ok) throw new CatalogoError(fail(400, cat.error, "CATEGORIA_INVALIDA"))
-    const creado = await tx.producto.create({
-      data: {
-        negocioId, nombre, categoria: cat.categoria, precio, costo: p.costos && typeof b.costo === "number" ? b.costo : null,
-        codigoBarras: cb.value, marca: texto(b.marca, 80) || null, unidadMedida: unidad as string, imagenUrl: img.value,
-        // Sin precio no se ofrece online; Caja también lo rechaza hasta que tenga precio.
-        stock: !sinPrecio, controlStock: false, stockCantidad: 0, stockMinimo: 0,
-        ...(variantes.length ? { variantes: { create: variantes.map((v) => ({ nombre: v.nombre, codigoBarras: v.codigoBarras, precio: v.precio })) } } : {}),
-      },
-      select: { id: true, nombre: true },
+  try {
+    const resultado = await runBarcodeGuardedWrite(db, { negocioId, claims }, async (tx) => {
+      // Revalida dentro de la transacción: si el permiso venció o se revocó mientras tanto, no se crea nada.
+      // Serializa frente a revocaciones y vuelve a verificar todos los permisos usados.
+      await tx.$queryRaw`SELECT "id" FROM "empleados" WHERE "id" = ${empleadoId} AND "negocioId" = ${negocioId} FOR SHARE`
+      const ahora = await permisosCatalogo(tx, negocioId, empleadoId)
+      if (!ahora.crear || ((precio > 0 || variantes.some((v) => v.precio > 0)) && !ahora.precios) || (typeof b.costo === "number" && !ahora.costos) || (usaStock && !ahora.stockInicial)) throw new CatalogoError(SIN_PERMISO)
+      // Un reintento que llegó mientras el primero se confirmaba (reintento de la transacción): se repite.
+      const yaHecha = await altaPrevia(tx, negocioId, idempotencyKey, huella)
+      if (yaHecha.estado !== "NUEVA") return yaHecha
+      // T7-F4: categoría equivalente existente (mayúsculas/espacios/acentos) o una nueva, sin duplicados.
+      const cat = await resolverCategoriaProducto(tx, negocioId, b.categoria)
+      if (!cat.ok) throw new CatalogoError(fail(400, cat.error, "CATEGORIA_INVALIDA"))
+      const creado = await tx.producto.create({
+        data: {
+          negocioId, nombre, categoria: cat.categoria, precio, costo: p.costos && typeof b.costo === "number" ? b.costo : null,
+          codigoBarras: cb.value, marca: texto(b.marca, 80) || null, unidadMedida: unidad as string, imagenUrl: img.value,
+          // Sin precio no se ofrece online; Caja también lo rechaza hasta que tenga precio. El stock empieza en 0 y la
+          // cantidad inicial entra por la autoridad R3A más abajo.
+          stock: !sinPrecio, controlStock: Boolean(stockProducto), stockCantidad: 0, stockMinimo: stockProducto?.stockMinimo ?? 0,
+        },
+        select: { id: true, nombre: true },
+      })
+      const variantesCreadas: Array<{ id: string; v: VarianteNueva }> = []
+      for (const v of variantes) {
+        const fila = await tx.productoVariante.create({ data: { productoId: creado.id, nombre: v.nombre, codigoBarras: v.codigoBarras, precio: v.precio, controlStock: Boolean(v.stockInicial), stockCantidad: 0, stockMinimo: v.stockInicial?.stockMinimo ?? 0 }, select: { id: true } })
+        variantesCreadas.push({ id: fila.id, v })
+      }
+      const alta = await registrarAlta(tx, { negocioId, empleadoId, idempotencyKey, operacion: "ALTA_PRODUCTO", huella, productoId: creado.id, resultado: { sinPrecio, variantes: variantesCreadas.map((x) => x.id) } })
+      if (stockProducto) await registrarCargaInicial(tx, { negocioId, empleadoId, altaId: alta.id, productoId: creado.id, productoVarianteId: null, stock: stockProducto })
+      for (const { id, v } of variantesCreadas) if (v.stockInicial) await registrarCargaInicial(tx, { negocioId, empleadoId, altaId: alta.id, productoId: creado.id, productoVarianteId: id, stock: v.stockInicial })
+      await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: "producto.creado", recurso: "producto", recursoId: creado.id, detalle: { negocioId, nombre, categoria: cat.categoria, categoriaNueva: cat.nueva, precio: precio || null, sinPrecio, variantes: variantes.length, stockInicial: usaStock, origen: "CATALOGO_EMPLEADO" } })
+      return { estado: "CREADA" as const, producto: creado }
     })
-    await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: "producto.creado", recurso: "producto", recursoId: creado.id, detalle: { negocioId, nombre, categoria: cat.categoria, categoriaNueva: cat.nueva, precio: precio || null, sinPrecio, variantes: variantes.length, origen: "CATALOGO_EMPLEADO" } })
-    return creado
-  })
-  return { ok: true as const, value: { producto, sinPrecio } }
+    if (resultado.estado === "CLAVE_REUTILIZADA") return CLAVE_REUTILIZADA
+    if (resultado.estado === "REPETIDA") return repetirAlta(db, negocioId, resultado)
+    return { ok: true as const, value: { producto: resultado.producto, sinPrecio, repetido: false } }
+  } catch (error) {
+    if (error instanceof StockInicialError) return fail(409, error.mensaje, "STOCK_INICIAL_NO_PERMITIDO")
+    // Dos pedidos simultáneos con la misma clave: el que perdió repite el resultado del que ganó.
+    if (!esChoqueDeClave(error)) throw error
+    const ganadora = await altaPrevia(db, negocioId, idempotencyKey, huella)
+    if (ganadora.estado === "REPETIDA") return repetirAlta(db, negocioId, ganadora)
+    return CLAVE_REUTILIZADA
+  }
 }
 
 export class CatalogoError extends Error { constructor(public resultado: Fallo) { super("catalogo") } }
@@ -147,7 +210,19 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
   const p = await permisosCatalogo(db, negocioId, empleadoId)
   if (!p.vigente) return SIN_PERMISO
   const b = (input.body && typeof input.body === "object" ? input.body : {}) as Record<string, unknown>
-  if ("stockCantidad" in b || "controlStock" in b || "stockMinimo" in b || "eliminado" in b) return fail(403, "El stock y la baja de productos no se modifican desde el catálogo del empleado.", "STOCK_NO_PERMITIDO")
+  // El stock de un producto existente nunca se modifica desde el catálogo (tampoco con el permiso de stock inicial).
+  if ("stockCantidad" in b || "controlStock" in b || "stockMinimo" in b || "stockInicial" in b || "eliminado" in b) return fail(403, "El stock y la baja de productos no se modifican desde el catálogo del empleado.", "STOCK_NO_PERMITIDO")
+  if (Array.isArray(b.variantes) && (b.variantes as unknown[]).some((v) => v && typeof v === "object" && ("stockInicial" in v || "stockCantidad" in v || "controlStock" in v || "stockMinimo" in v))) return STOCK_NO_PERMITIDO
+  // T7-F4: agregar variantes es un alta → idempotente por clave (reintentos, doble toque, simultáneos).
+  const conNuevas = Array.isArray(b.variantesNuevas) && (b.variantesNuevas as unknown[]).length > 0
+  const idempotencyKey = conNuevas ? claveIdempotencia(b.idempotencyKey) : null
+  if (conNuevas && !idempotencyKey) return CLAVE_REQUERIDA
+  const huella = conNuevas ? huellaAlta({ empleadoId, operacion: "ALTA_VARIANTES", productoId, body: b }) : ""
+  if (idempotencyKey) {
+    const previa = await altaPrevia(db, negocioId, idempotencyKey, huella)
+    if (previa.estado === "CLAVE_REUTILIZADA") return CLAVE_REUTILIZADA
+    if (previa.estado === "REPETIDA") return { ok: true as const, value: { productoId: previa.productoId, repetido: true } }
+  }
   const descriptivos = ["nombre", "categoria", "codigoBarras", "marca", "unidadMedida", "imagenUrl"].filter((k) => k in b)
   const variantes = Array.isArray(b.variantes) ? (b.variantes as Array<Record<string, unknown>>).slice(0, 100) : []
   if ((descriptivos.length || variantes.some((v) => "nombre" in v || "codigoBarras" in v)) && !p.editar) return fail(403, "No tenés permiso para editar datos del producto.", "EDITAR_SIN_PERMISO")
@@ -194,22 +269,15 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
     if (Object.keys(d).length) cambiosVariantes.push({ id: v.id, data: d })
   }
   // T7-F4: variantes NUEVAS sobre un producto existente (nombre y código con permiso de editar; precio con permiso de
-  // precios; sin precio queda «sin precio» y Caja no la vende). Nunca stock: el stock inicial es un permiso aparte.
-  const nuevas: VarianteNueva[] = []
+  // precios; sin precio queda «sin precio» y Caja no la vende; stock inicial de CADA variante nueva con el permiso
+  // «Cargar stock inicial»). Las variantes anteriores y su stock no se tocan.
   const rawNuevas = Array.isArray(b.variantesNuevas) ? (b.variantesNuevas as unknown[]).slice(0, 50) : []
   if (rawNuevas.length && !p.editar) return fail(403, "No tenés permiso para editar datos del producto.", "EDITAR_SIN_PERMISO")
-  for (const raw of rawNuevas) {
-    const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
-    if ("stockCantidad" in v || "controlStock" in v || "stockMinimo" in v) return fail(403, "El stock no se carga desde el catálogo (se registra por las operaciones de stock).", "STOCK_NO_PERMITIDO")
-    const vn = texto(v.nombre, 80)
-    if (!vn) return fail(400, "Cada variante necesita un nombre.", "VARIANTE_INVALIDA")
-    if (v.precio !== undefined && v.precio !== null && !p.precios) return fail(403, "No tenés permiso para cargar precios de venta.", "PRECIO_SIN_PERMISO")
-    if (v.precio !== undefined && v.precio !== null && !precioValido(v.precio)) return fail(400, `Precio inválido en la variante «${vn}».`, "PRECIO_INVALIDO")
-    const vcb = normalizeBarcodeForStorage(v.codigoBarras ?? null)
-    if (!vcb.ok) return fail(400, vcb.error, "CODIGO_INVALIDO")
-    if (vcb.value) claims.push({ code: vcb.value })
-    nuevas.push({ nombre: vn, codigoBarras: vcb.value, precio: typeof v.precio === "number" ? v.precio : 0 })
-  }
+  const leidas = leerVariantesNuevas(rawNuevas, p)
+  if (!leidas.ok) return leidas
+  const nuevas = leidas.value
+  for (const v of nuevas) if (v.codigoBarras) claims.push({ code: v.codigoBarras })
+  const stockEnNuevas = nuevas.some((v) => v.stockInicial)
   // Pasar de producto simple a producto con variantes sólo si no cambia ningún dato de inventario ni de ventas: un
   // producto que controla stock, que ya se vendió o que tiene pedidos reservando stock lo convierte el dueño.
   const conversion = nuevas.length > 0 && actual.variantes.length === 0
@@ -227,12 +295,17 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
     return ETIQUETA_PENDIENTE
   }
   const actor = { tipo: "EMPLEADO" as const, id: empleadoId }
-  await runBarcodeGuardedWrite(db, { negocioId, claims }, async (tx) => {
+  try {
+  const r = await runBarcodeGuardedWrite(db, { negocioId, claims }, async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "empleados" WHERE "id" = ${empleadoId} AND "negocioId" = ${negocioId} FOR SHARE`
     const ahora = await permisosCatalogo(tx, negocioId, empleadoId)
     const tocaDatos = descriptivos.length > 0 || variantes.some((v) => "nombre" in v || "codigoBarras" in v) || nuevas.length > 0
     const preciaNuevas = nuevas.some((v) => v.precio > 0)
-    if (!ahora.vigente || (tocaDatos && !ahora.editar) || ((tocaPrecio || preciaNuevas) && !ahora.precios) || ("costo" in data && !ahora.costos)) throw new CatalogoError(SIN_PERMISO)
+    if (!ahora.vigente || (tocaDatos && !ahora.editar) || ((tocaPrecio || preciaNuevas) && !ahora.precios) || ("costo" in data && !ahora.costos) || (stockEnNuevas && !ahora.stockInicial)) throw new CatalogoError(SIN_PERMISO)
+    if (idempotencyKey) {
+      const yaHecha = await altaPrevia(tx, negocioId, idempotencyKey, huella)
+      if (yaHecha.estado !== "NUEVA") return yaHecha
+    }
     if ("categoria" in b) {
       const cat = await resolverCategoriaProducto(tx, negocioId, b.categoria)
       if (!cat.ok) throw new CatalogoError(fail(400, cat.error, "CATEGORIA_INVALIDA"))
@@ -248,16 +321,33 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
       const reservas = await contarReservasActivasProducto(tx, { negocioId, productoId })
       if (!prod || prod.controlStock || prod.stockCantidad !== 0 || prod._count.variantes > 0 || prod._count.ventaItems > 0 || reservas > 0) throw new CatalogoError(fail(409, "El producto cambió mientras lo editabas. Volvé a abrirlo.", "CONVERSION_A_VARIANTES_NO_PERMITIDA"))
     }
+    const conStock: Array<{ id: string; stock: StockInicial }> = []
     for (const v of nuevas) {
-      const creada = await tx.productoVariante.create({ data: { productoId, nombre: v.nombre, codigoBarras: v.codigoBarras, precio: v.precio }, select: { id: true, nombre: true, precio: true } })
+      // Stock en 0 y control según su carga inicial; la cantidad entra por la autoridad R3A más abajo.
+      const creada = await tx.productoVariante.create({ data: { productoId, nombre: v.nombre, codigoBarras: v.codigoBarras, precio: v.precio, controlStock: Boolean(v.stockInicial), stockCantidad: 0, stockMinimo: v.stockInicial?.stockMinimo ?? 0 }, select: { id: true, nombre: true, precio: true } })
       creadas.push(creada)
+      if (v.stockInicial) conStock.push({ id: creada.id, stock: v.stockInicial })
     }
     // Igual que el alta: si alguna variante quedó sin precio el producto no se ofrece online hasta tenerlo.
     if (conversion && nuevas.some((v) => v.precio <= 0)) await tx.producto.update({ where: { id: productoId }, data: { stock: false } })
+    if (idempotencyKey) {
+      const alta = await registrarAlta(tx, { negocioId, empleadoId, idempotencyKey, operacion: "ALTA_VARIANTES", huella, productoId, resultado: { variantes: creadas.map((c) => c.id) } })
+      for (const c of conStock) await registrarCargaInicial(tx, { negocioId, empleadoId, altaId: alta.id, productoId, productoVarianteId: c.id, stock: c.stock })
+    }
     await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: tocaPrecio ? "producto.precio_cambiado" : "producto.modificado", recurso: "producto", recursoId: productoId, detalle: { negocioId, campos: Object.keys(data), variantes: cambiosVariantes.map((c) => ({ id: c.id, campos: Object.keys(c.data) })), ...(creadas.length ? { variantesNuevas: creadas, conversionAVariantes: conversion } : {}), ...("precio" in data ? { precioAnterior: actual.precio, precioNuevo: data.precio } : {}), ...("costo" in data ? { costoAnterior: actual.costo, costoNuevo: data.costo } : {}), origen: "CATALOGO_EMPLEADO" } })
     for (const c of creadas) await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: "producto.variante_creada", recurso: "producto", recursoId: productoId, detalle: { negocioId, varianteId: c.id, nombre: c.nombre, precio: c.precio || null, origen: "CATALOGO_EMPLEADO" } })
+    return { estado: "HECHA" as const }
   })
-  return { ok: true as const, value: { productoId } }
+  if (r.estado === "CLAVE_REUTILIZADA") return CLAVE_REUTILIZADA
+  if (r.estado === "REPETIDA") return { ok: true as const, value: { productoId: r.productoId, repetido: true } }
+  return { ok: true as const, value: { productoId, repetido: false } }
+  } catch (error) {
+    if (error instanceof StockInicialError) return fail(409, error.mensaje, "STOCK_INICIAL_NO_PERMITIDO")
+    if (!idempotencyKey || !esChoqueDeClave(error)) throw error
+    const ganadora = await altaPrevia(db, negocioId, idempotencyKey, huella)
+    if (ganadora.estado === "REPETIDA") return { ok: true as const, value: { productoId: ganadora.productoId, repetido: true } }
+    return CLAVE_REUTILIZADA
+  }
 }
 
 /** Dueño: quién creó y quién modificó por última vez el producto (auditoría). */
@@ -279,15 +369,15 @@ export async function autoriaProducto(db: Db, negocioId: string, productoId: str
 
 // ---------- permisos (dueño) ----------
 export async function listarPermisosCatalogo(db: Db, negocioId: string) {
-  const empleados = await db.empleado.findMany({ where: { negocioId, activo: true, eliminado: false }, select: { id: true, ...EMPLEADO_NOMBRE_SELECT, catalogoHasta: true, catalogoCrear: true, catalogoEditar: true, catalogoProveedores: true, catalogoPrecios: true, catalogoCostos: true, catalogoImportar: true } })
+  const empleados = await db.empleado.findMany({ where: { negocioId, activo: true, eliminado: false }, select: { id: true, ...EMPLEADO_NOMBRE_SELECT, catalogoHasta: true, catalogoCrear: true, catalogoEditar: true, catalogoProveedores: true, catalogoPrecios: true, catalogoCostos: true, catalogoImportar: true, catalogoStockInicial: true } })
   // Nombre visible (regla única de identidad) y orden por ese nombre; el id y los permisos son siempre los de la fila.
   return empleados
     .map((e) => ({ e, nombre: nombreVisibleEmpleado(e) }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es") || a.e.id.localeCompare(b.e.id))
-    .map(({ e, nombre }) => ({ id: e.id, nombre, hasta: e.catalogoHasta, vigente: Boolean(e.catalogoHasta && e.catalogoHasta.getTime() > Date.now()), crear: e.catalogoCrear, editar: e.catalogoEditar, proveedores: e.catalogoProveedores, precios: e.catalogoPrecios, costos: e.catalogoCostos, importar: e.catalogoImportar }))
+    .map(({ e, nombre }) => ({ id: e.id, nombre, hasta: e.catalogoHasta, vigente: Boolean(e.catalogoHasta && e.catalogoHasta.getTime() > Date.now()), crear: e.catalogoCrear, editar: e.catalogoEditar, proveedores: e.catalogoProveedores, precios: e.catalogoPrecios, costos: e.catalogoCostos, importar: e.catalogoImportar, stockInicial: e.catalogoStockInicial }))
 }
 
-/** body: { empleadoId, hasta (ISO) | null (revocar), crear, editar, proveedores, precios, costos, importar } */
+/** body: { empleadoId, hasta (ISO) | null (revocar), crear, editar, proveedores, precios, costos, importar, stockInicial } */
 export async function guardarPermisosCatalogo(db: Db, negocioId: string, body: unknown) {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
   if (typeof b.empleadoId !== "string") return fail(400, "Falta el empleado.", "EMPLEADO_REQUERIDO")
@@ -298,11 +388,11 @@ export async function guardarPermisosCatalogo(db: Db, negocioId: string, body: u
     if (hasta.getTime() <= Date.now()) return fail(400, "El vencimiento tiene que ser futuro (para quitar el acceso usá «Revocar»).", "VENCIMIENTO_INVALIDO")
     if (hasta.getTime() > Date.now() + 366 * 24 * 3600_000) return fail(400, "El plazo máximo es de un año.", "VENCIMIENTO_INVALIDO")
   }
-  const flags = { catalogoCrear: b.crear === true, catalogoEditar: b.editar === true, catalogoProveedores: b.proveedores === true, catalogoPrecios: b.precios === true, catalogoCostos: b.costos === true, catalogoImportar: b.importar === true }
+  const flags = { catalogoCrear: b.crear === true, catalogoEditar: b.editar === true, catalogoProveedores: b.proveedores === true, catalogoPrecios: b.precios === true, catalogoCostos: b.costos === true, catalogoImportar: b.importar === true, catalogoStockInicial: b.stockInicial === true }
   return db.$transaction(async (tx) => {
-    const e = await tx.empleado.findFirst({ where: { id: b.empleadoId as string, negocioId, eliminado: false }, select: { id: true, catalogoHasta: true, catalogoCrear: true, catalogoEditar: true, catalogoProveedores: true, catalogoPrecios: true, catalogoCostos: true, catalogoImportar: true } })
+    const e = await tx.empleado.findFirst({ where: { id: b.empleadoId as string, negocioId, eliminado: false }, select: { id: true, catalogoHasta: true, catalogoCrear: true, catalogoEditar: true, catalogoProveedores: true, catalogoPrecios: true, catalogoCostos: true, catalogoImportar: true, catalogoStockInicial: true } })
     if (!e) return fail(404, "Empleado no encontrado.", "EMPLEADO_NO_ENCONTRADO")
-    const despues = hasta ? { catalogoHasta: hasta, ...flags } : { catalogoHasta: null, catalogoCrear: false, catalogoEditar: false, catalogoProveedores: false, catalogoPrecios: false, catalogoCostos: false, catalogoImportar: false }
+    const despues = hasta ? { catalogoHasta: hasta, ...flags } : { catalogoHasta: null, catalogoCrear: false, catalogoEditar: false, catalogoProveedores: false, catalogoPrecios: false, catalogoCostos: false, catalogoImportar: false, catalogoStockInicial: false }
     await tx.empleado.update({ where: { id: e.id }, data: despues })
     await auditLogWithClient(tx, { userId: negocioId, userType: "negocio", accion: hasta ? "empleado.permiso_catalogo" : "empleado.permiso_catalogo_revocado", recurso: "empleado", recursoId: e.id, detalle: { negocioId, empleadoId: e.id, antes: e, despues } })
     return { ok: true as const, value: { vigente: Boolean(hasta) } }

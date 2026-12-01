@@ -281,6 +281,9 @@ model Negocio {
   devolucionRetiroLineas     DevolucionRetiroLinea[]
   decisionesRecuperoRetiro   DecisionRecuperoRetiro[]
   decisionRecuperoRetiroItems DecisionRecuperoRetiroItem[]
+  // T7-F4 catálogo de empleados: idempotencia de altas y stock inicial
+  altasCatalogoEmpleado      AltaCatalogoEmpleado[]
+  cargasStockInicial         CargaStockInicial[]
   @@map("negocios")
 }
 
@@ -381,6 +384,8 @@ model Producto {
   etiquetasPrecio       EtiquetaPrecio[] // F10-C2c
   activacionesPrecio    ActivacionPrecioVenta[] // F10-C2c
   retiroPersonalLineas  RetiroPersonalLinea[] // T7-F1
+  altasCatalogoEmpleado AltaCatalogoEmpleado[] // T7-F4
+  cargasStockInicial    CargaStockInicial[] // T7-F4
   @@map("productos")
 }
 
@@ -429,6 +434,7 @@ model ProductoVariante {
   etiquetasPrecio       EtiquetaPrecio[] // F10-C2c
   activacionesPrecio    ActivacionPrecioVenta[] // F10-C2c
   retiroPersonalLineas  RetiroPersonalLinea[] // T7-F1
+  cargasStockInicial    CargaStockInicial[] // T7-F4
   @@index([productoId])
   @@map("producto_variantes")
 }
@@ -470,6 +476,7 @@ model MovimientoInventario {
   recepcionLinea   RecepcionLinea?   @relation(fields: [recepcionLineaId], references: [id], onDelete: SetNull)
   retiroPersonal   RetiroPersonal?   @relation(fields: [retiroPersonalId], references: [id], onDelete: SetNull)
   devolucionRetiro DevolucionRetiroPersonal? @relation(fields: [devolucionRetiroId], references: [id], onDelete: SetNull)
+  cargaStockInicial CargaStockInicial? // T7-F4: la carga inicial que generó esta ENTRADA (si corresponde)
 
   @@index([negocioId, productoId, createdAt])
   @@index([productoVarianteId])
@@ -479,6 +486,66 @@ model MovimientoInventario {
   @@index([retiroPersonalId])
   @@index([devolucionRetiroId])
   @@map("movimientos_inventario")
+}
+
+// ============================================
+// T7-F4 — CATÁLOGO DE EMPLEADOS: idempotencia de altas y stock inicial
+// ============================================
+// AltaCatalogoEmpleado: una fila por alta de producto o de variantes nuevas hecha por un empleado. La clave
+// (negocioId, idempotencyKey) hace que un reintento (conexión perdida, doble toque, pedidos simultáneos) devuelva el
+// mismo resultado sin crear nada más; la huella (contenido + empleado + operación) rechaza reutilizar la clave para
+// otra solicitud.
+model AltaCatalogoEmpleado {
+  id             String   @id @default(cuid())
+  negocioId      String
+  empleadoId     String // sin FK: el empleado se da de baja lógicamente y la evidencia se conserva
+  idempotencyKey String
+  operacion      String // ALTA_PRODUCTO | ALTA_VARIANTES
+  huella         String // sha256 del contenido normalizado de la solicitud
+  productoId     String
+  resultado      String   @default("{}") // JSON que se devuelve ante un reintento
+  createdAt      DateTime @default(now())
+
+  negocio            Negocio             @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  producto           Producto            @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  cargasStockInicial CargaStockInicial[]
+
+  @@unique([negocioId, idempotencyKey])
+  @@index([productoId])
+  @@map("altas_catalogo_empleado")
+}
+
+// CargaStockInicial: el stock inicial cargado por un empleado en el ALTA de un producto simple o de una variante
+// nueva. `clave` (productoId o productoId:varianteId, nunca NULL) es única por negocio: una sola carga inicial por
+// producto/variante. La cantidad entra por la autoridad R3A (MovimientoInventario ENTRADA); una carga de 0 no tiene
+// movimiento pero igual ocupa la clave (no se puede volver a «inicializar»).
+model CargaStockInicial {
+  id                     String   @id @default(cuid())
+  negocioId              String
+  productoId             String
+  productoVarianteId     String?
+  clave                  String
+  empleadoId             String // sin FK (ver AltaCatalogoEmpleado)
+  altaId                 String
+  cantidad               Float
+  stockMinimo            Float    @default(0)
+  movimientoInventarioId String?  @unique
+  origen                 String // PERSONAL | TERMINAL
+  terminalOperativaId    String?
+  identificacionId       String?
+  createdAt              DateTime @default(now())
+
+  negocio              Negocio               @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  producto             Producto              @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  productoVariante     ProductoVariante?     @relation(fields: [productoVarianteId], references: [id], onDelete: Cascade)
+  alta                 AltaCatalogoEmpleado  @relation(fields: [altaId], references: [id], onDelete: Cascade)
+  movimientoInventario MovimientoInventario? @relation(fields: [movimientoInventarioId], references: [id], onDelete: SetNull)
+
+  @@unique([negocioId, clave])
+  @@index([productoId])
+  @@index([productoVarianteId])
+  @@index([altaId])
+  @@map("cargas_stock_inicial")
 }
 
 // ============================================
@@ -2630,6 +2697,8 @@ model Empleado {
   catalogoPrecios     Boolean   @default(false)
   catalogoCostos      Boolean   @default(false)
   catalogoImportar    Boolean   @default(false)
+  // T7-F4: «Cargar stock inicial» (sólo en el alta de productos/variantes nuevos; deshabilitado por defecto).
+  catalogoStockInicial Boolean  @default(false)
   // T7-F1: permiso individual para registrar retiros personales de mercadería desde Caja (deshabilitado por defecto).
   retiroPersonalHabilitado Boolean @default(false)
   activo           Boolean @default(true)

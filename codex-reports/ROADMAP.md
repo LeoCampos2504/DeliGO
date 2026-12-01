@@ -23,8 +23,8 @@
   11/11 en TESTING): miniaturas en las tres Cajas, carga de la imagen del producto desde Inventario del dueño y
   corrección de la sesión del dueño en `/api/upload`; sin migración.
 - **T7-F4 Catálogo de productos para empleados** — EN CURSO (2026-12-01): implementación local de fotos, almacenamiento
-  persistente, categorías sin duplicados, variantes nuevas y escaneo; permiso «Cargar stock inicial» con migración
-  aditiva en revisión. Detalle: `codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md`. **Decisión del operador (2026-12-01):** todas las variantes usan la imagen del
+  persistente, categorías sin duplicados, variantes nuevas, escaneo y permiso «Cargar stock inicial» (migración aditiva
+  73 aprobada, aplicada sólo en PostgreSQL efímero). Detalle: `codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md`. **Decisión del operador (2026-12-01):** todas las variantes usan la imagen del
   producto principal (el catálogo agrupa las variantes en un producto, p. ej. Coca-Cola 1,5/2/3 L); sin campo de imagen
   en ProductoVariante, sin migración y sin cargas por variante. T7-F4 limitará la gestión a las imágenes del producto.
 - *Idea futura (sin prioridad ni compromiso):* mostrar variantes individualmente en el catálogo con imágenes propias.

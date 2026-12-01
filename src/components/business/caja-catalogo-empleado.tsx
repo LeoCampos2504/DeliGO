@@ -23,16 +23,25 @@ import { ProductoMiniatura } from "@/components/business/caja-producto-miniatura
 import { UNIDADES_MEDIDA } from "@/lib/inventario"
 import { mergeManagedCategories, SIN_CATEGORIA } from "@/lib/category-normalization"
 
-type Permisos = { vigente: boolean; hasta: string | null; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean }
+type Permisos = { vigente: boolean; hasta: string | null; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean; stockInicial?: boolean }
 type Variante = { id: string; nombre: string; precio: number; codigoBarras: string | null; activo: boolean }
 type Producto = { id: string; nombre: string; categoria: string; codigoBarras: string | null; marca: string | null; unidadMedida: string; imagenUrl: string | null; precio: number; costo?: number | null; variantes: Variante[] }
-type FilaVariante = { id?: string; nombre: string; codigoBarras: string; precio: string }
-type Form = { nombre: string; categoria: string; codigoBarras: string; marca: string; unidadMedida: string; imagenUrl: string; precio: string; costo: string; variantes: FilaVariante[] }
+// T7-F4: stock inicial sólo en filas NUEVAS (producto nuevo o variante nueva) y con el permiso «Cargar stock inicial».
+type FilaVariante = { id?: string; nombre: string; codigoBarras: string; precio: string; controlStock: boolean; stockCantidad: string; stockMinimo: string }
+type Form = { nombre: string; categoria: string; codigoBarras: string; marca: string; unidadMedida: string; imagenUrl: string; precio: string; costo: string; variantes: FilaVariante[]; controlStock: boolean; stockCantidad: string; stockMinimo: string }
 const PADDING_INFERIOR = "calc(max(7rem, var(--deligo-install-prompt-h, 0px) + 1rem) + env(safe-area-inset-bottom, 0px))"
 const SEL = "h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
 const num = (t: string) => { const v = Number(t.replace(/\./g, "").replace(",", ".")); return Number.isFinite(v) ? v : NaN }
-const vacio = (): Form => ({ nombre: "", categoria: SIN_CATEGORIA, codigoBarras: "", marca: "", unidadMedida: "unidad", imagenUrl: "", precio: "", costo: "", variantes: [] })
-const deProducto = (p: Producto): Form => ({ nombre: p.nombre, categoria: p.categoria, codigoBarras: p.codigoBarras ?? "", marca: p.marca ?? "", unidadMedida: p.unidadMedida, imagenUrl: p.imagenUrl ?? "", precio: p.precio > 0 ? String(p.precio).replace(".", ",") : "", costo: p.costo != null ? String(p.costo).replace(".", ",") : "", variantes: p.variantes.map((v) => ({ id: v.id, nombre: v.nombre, codigoBarras: v.codigoBarras ?? "", precio: v.precio > 0 ? String(v.precio).replace(".", ",") : "" })) })
+const filaNueva = (): FilaVariante => ({ nombre: "", codigoBarras: "", precio: "", controlStock: false, stockCantidad: "", stockMinimo: "" })
+const vacio = (categoria: string = SIN_CATEGORIA): Form => ({ nombre: "", categoria, codigoBarras: "", marca: "", unidadMedida: "unidad", imagenUrl: "", precio: "", costo: "", variantes: [], controlStock: false, stockCantidad: "", stockMinimo: "" })
+const deProducto = (p: Producto): Form => ({ nombre: p.nombre, categoria: p.categoria, codigoBarras: p.codigoBarras ?? "", marca: p.marca ?? "", unidadMedida: p.unidadMedida, imagenUrl: p.imagenUrl ?? "", precio: p.precio > 0 ? String(p.precio).replace(".", ",") : "", costo: p.costo != null ? String(p.costo).replace(".", ",") : "", variantes: p.variantes.map((v) => ({ id: v.id, nombre: v.nombre, codigoBarras: v.codigoBarras ?? "", precio: v.precio > 0 ? String(v.precio).replace(".", ",") : "", controlStock: false, stockCantidad: "", stockMinimo: "" })), controlStock: false, stockCantidad: "", stockMinimo: "" })
+/** Stock inicial a enviar de una fila nueva con control de stock (vacío cuenta como 0). */
+const stockDe = (cantidad: string, minimo: string) => ({ cantidad: cantidad.trim() ? num(cantidad) : 0, stockMinimo: minimo.trim() ? num(minimo) : 0 })
+/** Una clave por envío: el mismo contenido reintentado (conexión perdida, doble toque) reusa la clave; otro contenido usa una nueva. */
+function claveParaEnvio(ref: { current: { contenido: string; clave: string } | null }, contenido: string): string {
+  if (ref.current?.contenido !== contenido) ref.current = { contenido, clave: crypto.randomUUID() }
+  return ref.current.clave
+}
 
 // T7-F2: componente compartido por la página personal y la terminal de Caja (mismo comportamiento).
 export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }: { slug: string; volverHref: string; importarHref: string; onSinSesion: () => void }) {
@@ -40,7 +49,7 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
   const [datos, setDatos] = useState<{ permisos: Permisos; productos: Producto[]; categorias: string[] } | null>(null)
   const [busca, setBusca] = useState("")
   const [ver, setVer] = useState(30)
-  const [modo, setModo] = useState<{ tipo: "lista" } | { tipo: "nuevo"; n: number } | { tipo: "editar"; id: string }>({ tipo: "lista" })
+  const [modo, setModo] = useState<{ tipo: "lista" } | { tipo: "nuevo"; n: number; categoria?: string } | { tipo: "editar"; id: string }>({ tipo: "lista" })
   const [aviso, setAviso] = useState<string | null>(null)
 
   // T7-F4: categorías usadas en esta pantalla; se suman a las del servidor (sin equivalentes repetidas) para que la
@@ -103,7 +112,9 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
               </>
             )}
             {modo.tipo === "nuevo" && p.proveedores && <p className="text-xs text-muted-foreground" data-testid="proveedores-despues-de-crear">Proveedores: al crear el producto se abre su ficha y ahí podés asociarlos.</p>}
-            {modo.tipo === "nuevo" && <FormProducto key={modo.n} base={base} permisos={p} categorias={datos.categorias} inicial={vacio()} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, categoria, id) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo(id ? { tipo: "editar", id } : { tipo: "lista" }) }} onOtro={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo({ tipo: "nuevo", n: Date.now() }) }} />}
+            {/* «Crear y cargar otro»: formulario nuevo y limpio (foto, código, precios, stock y variantes) que conserva
+                sólo la categoría elegida; se puede cambiar enseguida. */}
+            {modo.tipo === "nuevo" && <FormProducto key={modo.n} base={base} permisos={p} categorias={datos.categorias} inicial={vacio(modo.categoria)} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, categoria, id) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo(id ? { tipo: "editar", id } : { tipo: "lista" }) }} onOtro={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo({ tipo: "nuevo", n: Date.now(), categoria }) }} />}
             {modo.tipo === "editar" && editando && (
               <>
                 <FormProducto key={editando.id} base={base} permisos={p} categorias={datos.categorias} inicial={deProducto(editando)} producto={editando} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); await cargar() }} />
@@ -123,21 +134,26 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
   const [f, setF] = useState<Form>(inicial)
   const [estado, setEstado] = useState<{ enviando: boolean; error: string | null }>({ enviando: false, error: null })
   const [subiendo, setSubiendo] = useState(false)
+  const clave = useRef<{ contenido: string; clave: string } | null>(null)
   const editable = producto ? p.editar : p.crear
+  const puedeStock = Boolean(p.stockInicial) && editable
   const existentes = producto?.variantes.length ?? 0
   const set = (k: keyof Form, v: string) => setF((x) => ({ ...x, [k]: v }))
   const setVariante = (i: number, cambio: Partial<FilaVariante>) => setF((x) => ({ ...x, variantes: x.variantes.map((y, j) => (j === i ? { ...y, ...cambio } : y)) }))
-  const agregarVariante = () => setF((x) => ({ ...x, variantes: [...x.variantes, { nombre: "", codigoBarras: "", precio: "" }] }))
+  const agregarVariante = () => setF((x) => ({ ...x, variantes: [...x.variantes, filaNueva()] }))
   const quitarVarianteNueva = (i: number) => setF((x) => ({ ...x, variantes: x.variantes.filter((_, j) => j !== i) }))
+  const nuevaParaEnviar = (v: FilaVariante) => ({ nombre: v.nombre, codigoBarras: v.codigoBarras || null, ...(p.precios && v.precio.trim() ? { precio: num(v.precio) } : {}), ...(puedeStock && v.controlStock ? { stockInicial: stockDe(v.stockCantidad, v.stockMinimo) } : {}) })
   const guardar = async (otro = false) => {
-    if (subiendo) return
+    if (subiendo || estado.enviando) return
     setEstado({ enviando: true, error: null })
     let body: Record<string, unknown>
     if (!producto) {
       body = { nombre: f.nombre, categoria: f.categoria, codigoBarras: f.codigoBarras || null, marca: f.marca, unidadMedida: f.unidadMedida, imagenUrl: f.imagenUrl || null }
       if (p.precios && f.precio.trim() && !f.variantes.length) body.precio = num(f.precio)
       if (p.costos && f.costo.trim()) body.costo = num(f.costo)
-      if (f.variantes.length) body.variantes = f.variantes.map((v) => ({ nombre: v.nombre, codigoBarras: v.codigoBarras || null, ...(p.precios && v.precio.trim() ? { precio: num(v.precio) } : {}) }))
+      if (f.variantes.length) body.variantes = f.variantes.map(nuevaParaEnviar)
+      else if (puedeStock && f.controlStock) body.stockInicial = stockDe(f.stockCantidad, f.stockMinimo)
+      body.idempotencyKey = claveParaEnvio(clave, JSON.stringify(body))
     } else {
       // Sólo se envían los campos permitidos que cambiaron (el servidor rechaza cualquier otro).
       body = {}
@@ -155,15 +171,18 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
         return Object.keys(d).length ? [{ id: v.id, ...d }] : []
       })
       if (vs.length) body.variantes = vs
-      // T7-F4: variantes nuevas sobre un producto existente.
-      const nuevas = f.variantes.slice(existentes).map((v) => ({ nombre: v.nombre, codigoBarras: v.codigoBarras || null, ...(p.precios && v.precio.trim() ? { precio: num(v.precio) } : {}) }))
+      // T7-F4: variantes nuevas sobre un producto existente (con su propio stock inicial si corresponde).
+      const nuevas = f.variantes.slice(existentes).map(nuevaParaEnviar)
       if (nuevas.length) body.variantesNuevas = nuevas
       if (!Object.keys(body).length) return setEstado({ enviando: false, error: "No hay cambios para guardar." })
+      if (nuevas.length) body.idempotencyKey = claveParaEnvio(clave, JSON.stringify(body))
     }
-    const r = await fetch(producto ? `${base}/productos/${producto.id}` : `${base}/productos`, { method: producto ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const r = await fetch(producto ? `${base}/productos/${producto.id}` : `${base}/productos`, { method: producto ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
+    if (!r) return setEstado({ enviando: false, error: "Sin conexión. Revisá la red y tocá de nuevo: no se va a duplicar." })
     const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; producto?: { id: string }; sinPrecio?: boolean }
-    // Ante un error se conserva todo lo cargado en el formulario.
+    // Ante un error se conserva todo lo cargado en el formulario (y la clave: reintentar lo mismo no duplica).
     if (!r.ok || !j.ok) return setEstado({ enviando: false, error: j.error ?? "No se pudo guardar." })
+    clave.current = null
     setEstado({ enviando: false, error: null })
     const texto = producto ? "Cambios guardados." : `Producto creado${j.sinPrecio ? " sin precio de venta: no se puede vender hasta que alguien autorizado cargue el precio" : ""}.`
     if (otro && onOtro) return onOtro(texto, f.categoria)
@@ -205,6 +224,18 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
           : <p className="text-xs text-muted-foreground" data-testid="precio-sin-permiso">Precio de venta: {producto && producto.precio > 0 ? `$${producto.precio.toLocaleString("es-AR")}` : "sin precio"} (no tenés permiso para cambiarlo).</p>
       )}
       {p.costos && <label className="block space-y-1 text-sm font-medium" htmlFor="ce-costo"><span>Costo ($, opcional)</span><Input id="ce-costo" inputMode="decimal" value={f.costo} onChange={(e) => set("costo", e.target.value)} className="h-11 rounded-xl" /></label>}
+      {/* T7-F4: stock inicial sólo al CREAR un producto simple y con el permiso; nunca existencias de uno existente. */}
+      {!producto && puedeStock && f.variantes.length === 0 && (
+        <div className="space-y-2 rounded-xl border p-2" data-testid="stock-inicial-producto">
+          <label className="flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" className="h-4 w-4" checked={f.controlStock} onChange={(e) => setF((x) => ({ ...x, controlStock: e.target.checked }))} />Controlar stock</label>
+          {f.controlStock && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1 text-sm font-medium" htmlFor="ce-stock"><span>Stock inicial</span><Input id="ce-stock" inputMode="decimal" placeholder="0" value={f.stockCantidad} onChange={(e) => set("stockCantidad", e.target.value)} className="h-11 rounded-xl" /></label>
+              <label className="block space-y-1 text-sm font-medium" htmlFor="ce-stock-min"><span>Stock mínimo</span><Input id="ce-stock-min" inputMode="decimal" placeholder="0" value={f.stockMinimo} onChange={(e) => set("stockMinimo", e.target.value)} className="h-11 rounded-xl" /></label>
+            </div>
+          )}
+        </div>
+      )}
       {(f.variantes.length > 0 || editable) && (
         <div className="space-y-2">
           <p className="text-sm font-medium">Variantes</p>
@@ -220,6 +251,13 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
                   {p.precios ? <Input aria-label="Precio de la variante" placeholder="Precio $" inputMode="decimal" value={v.precio} onChange={(e) => setVariante(i, { precio: e.target.value })} className="h-11 rounded-xl" /> : <span className="self-center text-xs text-muted-foreground">{v.precio ? `$${v.precio}` : "sin precio"}</span>}
                   {nueva && <Button type="button" variant="ghost" className="min-h-11 shrink-0 rounded-xl" onClick={() => quitarVarianteNueva(i)} aria-label="Quitar esta variante nueva">Quitar</Button>}
                 </div>
+                {nueva && puedeStock && (
+                  <div className="grid grid-cols-2 gap-2 sm:col-span-3 sm:grid-cols-3" data-testid="stock-inicial-variante">
+                    <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={v.controlStock} onChange={(e) => setVariante(i, { controlStock: e.target.checked })} />Controlar stock</label>
+                    {v.controlStock && <Input aria-label="Stock inicial de la variante" placeholder="Stock inicial" inputMode="decimal" value={v.stockCantidad} onChange={(e) => setVariante(i, { stockCantidad: e.target.value })} className="h-11 rounded-xl" />}
+                    {v.controlStock && <Input aria-label="Stock mínimo de la variante" placeholder="Stock mínimo" inputMode="decimal" value={v.stockMinimo} onChange={(e) => setVariante(i, { stockMinimo: e.target.value })} className="h-11 rounded-xl" />}
+                  </div>
+                )}
               </div>
             )
           })}

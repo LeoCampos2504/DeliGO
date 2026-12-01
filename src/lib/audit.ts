@@ -107,6 +107,11 @@ export function fijarOrigenAuditoria(origen: OrigenAuditoria): boolean {
   return true
 }
 
+/** T7-F4: origen fijado para el request en curso (terminal + identificación) o null si es personal. */
+export function origenAuditoriaActual(): OrigenAuditoria | null {
+  return origenAuditoriaStorage.getStore()?.origen ?? null
+}
+
 function detalleConOrigen(detalle: Record<string, unknown> | undefined): Record<string, unknown> {
   const base = detalle || {}
   const origen = origenAuditoriaStorage.getStore()?.origen

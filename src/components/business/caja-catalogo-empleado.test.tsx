@@ -44,7 +44,8 @@ const BASE = "/api/operativo/caja/tienda/catalogo"
 const FOTO = "https://res.cloudinary.com/demo/image/upload/v1/productos/tienda/foto.png"
 type Llamada = { url: string; method: string; body: unknown }
 let llamadas: Llamada[] = []
-let permisos = { vigente: true, hasta: new Date(Date.now() + 3600_000).toISOString(), crear: true, editar: true, proveedores: false, precios: true, costos: false, importar: false }
+let permisos = { vigente: true, hasta: new Date(Date.now() + 3600_000).toISOString(), crear: true, editar: true, proveedores: false, precios: true, costos: false, importar: false, stockInicial: false }
+let respuestaAlta: () => Response = () => new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" }, sinPrecio: false }), { status: 201 })
 let categoriasServidor: string[] = []
 let subida: () => Promise<Response> = async () => new Response(JSON.stringify({ ok: true, url: FOTO }), { status: 200 })
 const productos = () => [
@@ -56,7 +57,8 @@ beforeEach(() => {
   llamadas = []
   inView = []
   categoriasServidor = []
-  permisos = { ...permisos, crear: true, editar: true, precios: true }
+  permisos = { ...permisos, crear: true, editar: true, precios: true, stockInicial: false }
+  respuestaAlta = () => new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" }, sinPrecio: false }), { status: 201 })
   subida = async () => new Response(JSON.stringify({ ok: true, url: FOTO }), { status: 200 })
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -66,7 +68,7 @@ beforeEach(() => {
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
     if (url === BASE && method === "GET") return json({ ok: true, permisos, productos: productos(), categorias: categoriasServidor })
     if (url === `${BASE}/imagen`) return subida()
-    if (url === `${BASE}/productos` && method === "POST") return json({ ok: true, producto: { id: "p-nuevo" }, sinPrecio: false }, 201)
+    if (url === `${BASE}/productos` && method === "POST") return respuestaAlta()
     if (url.startsWith(`${BASE}/productos/`) && method === "PUT") return json({ ok: true, productoId: "p-coca" })
     if (url.includes("/proveedores")) return json({ ok: true, asociaciones: [], proveedores: [] })
     throw new Error(`unexpected fetch ${method} ${url}`)
@@ -136,6 +138,66 @@ describe("T7-F4 — categorías: crear una y elegirla en el producto siguiente s
   })
 })
 
+describe("T7-F4 — stock inicial, «Crear y cargar otro» y reintentos", () => {
+  test("con permiso: stock del producto simple; «Crear y cargar otro» limpia todo menos la categoría", async () => {
+    permisos = { ...permisos, stockInicial: true }
+    const { container, root } = await render()
+    await click(boton("Nuevo"))
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Coca-Cola")
+    const cat = container.querySelector('[data-testid="categoria-selector"]') as HTMLInputElement
+    await act(async () => { cat.dispatchEvent(new FocusEvent("focus")) })
+    await typeInto(cat, "Bebidas")
+    await click(container.querySelector('[data-testid="categoria-crear"]')!)
+    await typeInto(container.querySelector("#ce-cb") as HTMLInputElement, "7790001")
+    await typeInto(container.querySelector("#ce-precio") as HTMLInputElement, "1500")
+    await elegirFoto(container)
+    await wait()
+    await click(container.querySelector('[data-testid="stock-inicial-producto"] input[type="checkbox"]')!)
+    await typeInto(container.querySelector("#ce-stock") as HTMLInputElement, "20")
+    await typeInto(container.querySelector("#ce-stock-min") as HTMLInputElement, "5")
+    await click(boton("Crear y cargar otro"))
+    expect(posts()[0].body).toMatchObject({ nombre: "Coca-Cola", categoria: "Bebidas", codigoBarras: "7790001", precio: 1500, imagenUrl: FOTO, stockInicial: { cantidad: 20, stockMinimo: 5 } })
+    // Formulario nuevo: sólo la categoría se conserva (y se puede cambiar).
+    expect((container.querySelector("#ce-nombre") as HTMLInputElement).value).toBe("")
+    expect((container.querySelector('[data-testid="categoria-selector"]') as HTMLInputElement).value).toBe("Bebidas")
+    expect((container.querySelector("#ce-cb") as HTMLInputElement).value).toBe("")
+    expect((container.querySelector("#ce-precio") as HTMLInputElement).value).toBe("")
+    expect(container.querySelector('[data-testid="form-producto-empleado"] img')).toBeNull()
+    expect((container.querySelector('[data-testid="stock-inicial-producto"] input[type="checkbox"]') as HTMLInputElement).checked).toBe(false)
+    expect(container.querySelector('[data-testid="variante-nueva"]')).toBeNull()
+    await act(async () => root.unmount())
+  })
+
+  test("si falla: se conserva todo y el reintento usa la MISMA clave; otro contenido usa otra clave", async () => {
+    let fallar = true
+    respuestaAlta = () => (fallar ? new Response(JSON.stringify({ ok: false, error: "Error temporal" }), { status: 500 }) : new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" } }), { status: 201 }))
+    const { container, root } = await render()
+    await click(boton("Nuevo"))
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Yerba")
+    await click(boton("Crear producto"))
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("Error temporal")
+    expect((container.querySelector("#ce-nombre") as HTMLInputElement).value).toBe("Yerba")
+    await click(boton("Crear producto"))
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Yerba mate")
+    fallar = false
+    await click(boton("Crear producto"))
+    const claves = posts().map((x) => (x.body as Record<string, unknown>).idempotencyKey)
+    expect(claves).toHaveLength(3)
+    expect(claves[1]).toBe(claves[0])
+    expect(claves[2]).not.toBe(claves[0])
+    await act(async () => root.unmount())
+  })
+
+  test("sin permiso de stock inicial: no aparecen campos de stock", async () => {
+    const { container, root } = await render()
+    await click(boton("Nuevo"))
+    expect(container.querySelector('[data-testid="stock-inicial-producto"]')).toBeNull()
+    await click(boton("Agregar variante"))
+    expect(container.querySelector('[data-testid="stock-inicial-variante"]')).toBeNull()
+    await act(async () => root.unmount())
+  })
+})
+
 describe("T7-F4 — foto del producto", () => {
   test("producto nuevo: sube al endpoint del empleado y bloquea Guardar mientras sube", async () => {
     let terminar: () => void = () => {}
@@ -181,7 +243,10 @@ describe("T7-F4 — variantes nuevas y códigos de barras", () => {
     expect(puts()).toHaveLength(0)
     await typeInto(fila.querySelector('input[aria-label="Precio de la variante"]') as HTMLInputElement, "2100")
     await click(boton("Guardar cambios"))
-    expect(puts()[0].body).toEqual({ variantesNuevas: [{ nombre: "2 L", codigoBarras: "0012345", precio: 2100 }] })
+    const enviado = puts()[0].body as Record<string, unknown>
+    expect(enviado.variantesNuevas).toEqual([{ nombre: "2 L", codigoBarras: "0012345", precio: 2100 }])
+    expect(Object.keys(enviado).sort()).toEqual(["idempotencyKey", "variantesNuevas"]) // alta de variantes: con su clave
+    expect(String(enviado.idempotencyKey)).toMatch(/^[0-9a-f-]{36}$/)
     await act(async () => root.unmount())
   })
 
@@ -196,6 +261,23 @@ describe("T7-F4 — variantes nuevas y códigos de barras", () => {
     expect((fila.querySelector('input[placeholder="Código de barras"]') as HTMLInputElement).value).toBe("0779123456789")
     expect((container.querySelector("#ce-cb") as HTMLInputElement).value).toBe("")
     expect(puts()).toHaveLength(0)
+    await act(async () => root.unmount())
+  })
+
+  test("variante nueva con permiso de stock: sus campos aparecen sólo en la fila nueva y viajan como stockInicial", async () => {
+    permisos = { ...permisos, stockInicial: true }
+    const { container, root } = await render()
+    await click([...container.querySelectorAll('ul[aria-label="Productos"] button')][0])
+    expect(container.querySelector('[data-testid="stock-inicial-producto"]')).toBeNull() // existente: sin existencias editables
+    expect(container.querySelector('[data-testid="variante-existente"] [data-testid="stock-inicial-variante"]')).toBeNull()
+    await click(boton("Agregar variante"))
+    const fila = container.querySelector('[data-testid="variante-nueva"]')!
+    await typeInto(fila.querySelector('input[aria-label="Nombre de la variante"]') as HTMLInputElement, "3 L")
+    await click(fila.querySelector('[data-testid="stock-inicial-variante"] input[type="checkbox"]')!)
+    await typeInto(fila.querySelector('input[aria-label="Stock inicial de la variante"]') as HTMLInputElement, "10")
+    await typeInto(fila.querySelector('input[aria-label="Stock mínimo de la variante"]') as HTMLInputElement, "2")
+    await click(boton("Guardar cambios"))
+    expect((puts()[0].body as Record<string, unknown>).variantesNuevas).toEqual([{ nombre: "3 L", codigoBarras: null, stockInicial: { cantidad: 10, stockMinimo: 2 } }])
     await act(async () => root.unmount())
   })
 

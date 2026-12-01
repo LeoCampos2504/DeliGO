@@ -370,11 +370,23 @@ describe("I3 — Caja e Inventario con reservas ACTIVA (autoridad única)", () =
       sorted([AUTHORITY, "src/app/api/negocio/productos/route.ts", "src/app/api/negocio/productos/[id]/variantes/route.ts", "src/lib/catalogo-empleado-service.ts", "src/lib/importacion-productos-service.ts"])
     )
     // Los dos nuevos autores sólo crean productos con stock inicial cero; no pueden modificarlo.
-    for (const path of ["src/lib/catalogo-empleado-service.ts", "src/lib/importacion-productos-service.ts"]) {
-      const llamadas = writeCalls(read(path)).filter((call) => /\bstockCantidad\s*:/.test(call))
+    {
+      const llamadas = writeCalls(read("src/lib/importacion-productos-service.ts")).filter((call) => /\bstockCantidad\s*:/.test(call))
       expect(llamadas.length).toBe(1)
       expect(llamadas[0]).toMatch(/^producto\.create\(/)
       expect(llamadas[0]).toMatch(/\bstockCantidad\s*:\s*0\b/)
+    }
+    // T7-F4: el catálogo del empleado crea el producto y cada variante nueva (alta o agregado) SIEMPRE con stock 0 y
+    // nunca escribe stockCantidad en un update; la cantidad inicial entra por la autoridad (registrarMovimientoManual).
+    {
+      const llamadas = writeCalls(read("src/lib/catalogo-empleado-service.ts")).filter((call) => /\bstockCantidad\s*:/.test(call))
+      expect(llamadas.length).toBe(3)
+      for (const call of llamadas) {
+        expect(call).toMatch(/^(producto|productoVariante)\.create\(/)
+        expect(call).toMatch(/\bstockCantidad\s*:\s*0\b/)
+      }
+      expect(read("src/lib/catalogo-stock-inicial.ts")).toContain("registrarMovimientoManual(tx, {")
+      expect(read("src/lib/catalogo-stock-inicial.ts")).not.toMatch(/stockCantidad\s*:/)
     }
     // edición de producto/variante: stockCantidad intencionalmente NO aceptado
     expect(read("src/app/api/negocio/productos/[id]/route.ts")).toContain("stockCantidad is intentionally NOT accepted here")

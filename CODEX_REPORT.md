@@ -6,7 +6,17 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F4 CATÁLOGO DE EMPLEADOS · IMPLEMENTACIÓN LOCAL (SIN STOCK INICIAL) · MIGRACIÓN DE STOCK INICIAL EN REVISIÓN (2026-12-01)
+=== LATEST HANDOFF — T7-F4 CATÁLOGO DE EMPLEADOS · COMPLETA LOCALMENTE CON STOCK INICIAL · MIGRACIÓN 73 SÓLO EN POSTGRES EFÍMERO (2026-12-01)
+
+APROBADO_POR_OPERADOR=diseño de la migración aditiva (A), idempotencia de TODAS las altas del empleado (B), stock inicial por variante nueva en productos existentes (C)
+MIGRACION=20261201120000_t7_f4_stock_inicial (73.ª): empleados.catalogoStockInicial BOOLEAN NOT NULL DEFAULT false · altas_catalogo_empleado (UNIQUE negocioId+idempotencyKey, huella sha256, operación, resultado) · cargas_stock_inicial (UNIQUE negocioId+clave con clave NOT NULL = productoId | productoId:varianteId, CHECK de cantidades/clave/origen, FK movimiento SET NULL) · sin DROP/UPDATE/INSERT, sin backfill · aplicada SÓLO en PostgreSQL efímero local; NO en TESTING ni Production
+STOCK=sólo en el alta (producto simple o variante nueva) con permiso «Cargar stock inicial» + crear/editar; creación con stockCantidad 0 y ENTRADA por la autoridad R3A (planificarMovimientoManual + registrarMovimientoManual) en la MISMA transacción que el alta, la carga y la auditoría inventario.stock_inicial (empleado real; terminal e identificación cuando corresponde); nunca sobre stock existente (STOCK_NO_PERMITIDO) ni dos veces (UNIQUE)
+IDEMPOTENCIA=clave obligatoria en toda alta de producto y de variantes; mismo contenido → mismo resultado sin crear ni sumar; otra huella (contenido/empleado/operación/producto) → IDEMPOTENCIA_REUTILIZADA; simultáneos → la restricción única deja uno y los demás repiten; la interfaz reusa la clave al reintentar el mismo contenido
+PRUEBAS=t7-f4-stock-inicial.integration 16/16 · t7-f4-catalogo.integration 8/8 · t2-catalogo 3/3 · t2-permisos-concurrencia 2/2 (PostgreSQL 18 efímero; claves agregadas a las llamadas de alta) · caja-catalogo-empleado 10/10 · permisos-catalogo 4/4 · contratos de migraciones/stock (p2-t56 wiring, t7-f1, t7-f2, nuevo t7-f4) OK · nuevas al CI
+TYPECHECK_LINT=`bunx tsc --noEmit --incremental false --pretty false`: sólo los 2 TS2307 locales conocidos · `bunx eslint` de los 15 archivos de esta etapa: código 0
+SIGUIENTE_PASO=revisión de ChatGPT → autorización de push de la rama y CI → (TESTING requiere respaldo, ensayo aislado de la migración 73 y autorización)
+
+=== PRECEDING HANDOFF — T7-F4 CATÁLOGO DE EMPLEADOS · IMPLEMENTACIÓN LOCAL (SIN STOCK INICIAL) · MIGRACIÓN DE STOCK INICIAL EN REVISIÓN (2026-12-01)
 
 T7-F3=CERRADA y publicada (6a4215fe; CI de main 46578130514 / job 142405656878)
 T7-F4=rama codex/terminal-caja, commit local sin push · diseño y detalle: codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md
