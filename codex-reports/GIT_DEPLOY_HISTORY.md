@@ -1,5 +1,16 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F3 Imágenes de productos en Caja — TESTING deploy (2026-12-01, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F3 — Autorización de despliegue en TESTING»: only b1126006 to testing-codex (fast-forward); no backup/rehearsal (visual only, no migration)
+PRECONDITIONS=testing-codex ac39101f · ff · CI 46568654083 SUCCESS (1235 tests, 100/100) · no prisma changes
+PUSH=ac39101f..b1126006 testing-codex (03:40:30 UTC) · main untouched (ac39101f)
+RAILWAY_TESTING=DeliGO Copy 752feb4f SUCCESS commitHash exact (72 found, no pending migrations, Ready 65 ms) · chat 051af1c8 SUCCESS · Review Expiry 71099c70 SUCCESS · Mesa Cron 37fa39aa SKIPPED (stays d2f43394, last run OK)
+SMOKE=/ 307 · public pages 200 · owner/cashier catalog and PIN routes 401 without session · POST identification without origin 403 · 0 HTTP 5xx
+PENDING=focused manual certification of images (owner Caja, personal Caja, terminal)
+```
+
 ## T7-F2 Terminal de Caja — Production deploy (2026-12-01, Claude Code)
 
 ```text

@@ -6,7 +6,13 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · CANDIDATA PUBLICADA EN codex/terminal-caja PARA CI (2026-12-01)
+=== LATEST HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · DESPLEGADA EN TESTING (b1126006) · ESPERANDO CERTIFICACIÓN MANUAL (2026-12-01)
+
+CANDIDATA=b11260062744e348627c384eb0599f485c4e07a9 (CI 46568654083 / job 142373944136 SUCCESS: 1235 pruebas, 0 fallos, 100/100; código aprobado por ChatGPT) · testing-codex ac39101f → b1126006 fast-forward 03:40 UTC · main = Production = ac39101f
+TESTING=DeliGO Copy 752feb4f SUCCESS commitHash exacto (72 migraciones encontradas, «No pending migrations», Ready 65 ms) · chat 051af1c8 · Review Expiry 71099c70 SUCCESS · Mesa Cron 37fa39aa SKIPPED por Railway (sigue d2f43394, última corrida OK 03:31 UTC) · 0 HTTP 5xx
+SMOKE=/ 307 · /login /cliente /api/negocios /operaciones/caja /operaciones/activar 200 · productos de dueño y de cajero, PIN 401 sin sesión · POST identificación sin origen 403 · /api/testing/t24-physical-witness 404
+CERTIFICACION_T7_F3=C1–C8 en el mensaje de entrega (dueño escritorio, variante y carrito, búsqueda y escaneo, venta, Caja personal en celular, Terminal en escritorio, modo oscuro, red opcional) · error de carga cubierto por pruebas automatizadas
+
 
 T7-F2=CERRADA Y PUBLICADA (operador, 2026-12-01): CI automático de main run 46564924694 / job 142361360635 sobre ac39101f SUCCESS (1212 pruebas, 0 fallos, 98/98, verificado por ChatGPT) · 4 servicios de Production en ac39101f · verificador de Production PASS · pendientes no bloqueantes: lector USB físico (sin concretar venta) y primera corrida programada de Review Moderation Expiry en ac39101f
 T7-F3=rama codex/terminal-caja (sobre los commits documentales locales; sin push) · sólo presentación, sin migraciones ni cambios de API: las 3 Cajas (dueño, personal, terminal) ya recibían Producto.imagenUrl (GET /api/negocio/productos y CAJERO_PRODUCTO_SELECT)
