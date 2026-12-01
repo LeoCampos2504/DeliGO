@@ -45,7 +45,10 @@ const stockDe = (cantidad: string, minimo: string) => ({ cantidad: cantidad.trim
 // primero se confirma la anterior; nunca se genera en silencio una operación nueva mientras otra no tiene resultado.
 type Pendiente = { url: string; metodo: "POST" | "PUT"; body: Record<string, unknown>; contenido: string; clave: string; nombre: string }
 type RespuestaAlta = { ok?: boolean; error?: string; producto?: { id: string }; sinPrecio?: boolean; repetido?: boolean }
-type Envio = { tipo: "ok"; j: RespuestaAlta } | { tipo: "rechazado"; j: RespuestaAlta } | { tipo: "incierto" }
+// sin_acceso (401/403): la solicitud no se pudo evaluar con esta sesión/permiso → NO prueba que el envío anterior no se
+// haya guardado; se reconcilia consultando el estado del alta.
+type Envio = { tipo: "ok"; j: RespuestaAlta } | { tipo: "rechazado"; j: RespuestaAlta } | { tipo: "sin_acceso"; j: RespuestaAlta } | { tipo: "incierto" }
+type Resolucion = { tipo: "guardado"; productoId?: string } | { tipo: "no_guardado"; error: string } | { tipo: "incierto"; motivo: string }
 const clavePendiente = (base: string, operadorId: string) => `deligo:catalogo-pendiente:${base}:${operadorId}`
 function leerPendiente(k: string): Pendiente | null {
   try { const v = JSON.parse(window.localStorage.getItem(k) ?? "null") as Pendiente | null; return v && typeof v.clave === "string" && typeof v.contenido === "string" ? v : null } catch { return null }
@@ -57,9 +60,34 @@ async function enviarAlta(p: Pick<Pendiente, "url" | "metodo" | "body">): Promis
   const r = await fetch(p.url, { method: p.metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(p.body) }).catch(() => null)
   if (!r || r.status >= 500) return { tipo: "incierto" }
   const j = (await r.json().catch(() => null)) as RespuestaAlta | null
+  if (r.status === 401 || r.status === 403) return { tipo: "sin_acceso", j: j ?? {} }
   if (!j) return r.ok ? { tipo: "incierto" } : { tipo: "rechazado", j: {} }
   return r.ok && j.ok ? { tipo: "ok", j } : { tipo: "rechazado", j }
 }
+/** Estado de un alta propia en el servidor (sólo lectura, sin permiso de catálogo vigente). */
+async function consultarAlta(base: string, clave: string): Promise<{ estado: "REGISTRADA"; productoId: string } | { estado: "NO_REGISTRADA" } | { estado: "DESCONOCIDO" }> {
+  const r = await fetch(`${base}/altas/${encodeURIComponent(clave)}`, { cache: "no-store" }).catch(() => null)
+  if (!r || !r.ok) return { estado: "DESCONOCIDO" }
+  const j = (await r.json().catch(() => null)) as { estado?: string; productoId?: string } | null
+  if (j?.estado === "REGISTRADA" && typeof j.productoId === "string") return { estado: "REGISTRADA", productoId: j.productoId }
+  return j?.estado === "NO_REGISTRADA" ? { estado: "NO_REGISTRADA" } : { estado: "DESCONOCIDO" }
+}
+/**
+ * Resultado real de un alta pendiente: primero se consulta si quedó registrada (aunque el permiso haya vencido); si no
+ * consta, se reenvía con SU clave. Nunca se afirma que no se guardó sin evidencia: sin acceso o sin respuesta queda
+ * INCIERTO y el pendiente se conserva.
+ */
+async function resolverPendiente(base: string, p: Pendiente): Promise<Resolucion> {
+  const estado = await consultarAlta(base, p.clave)
+  if (estado.estado === "REGISTRADA") return { tipo: "guardado", productoId: estado.productoId }
+  if (estado.estado === "DESCONOCIDO") return { tipo: "incierto", motivo: "No se pudo verificar si se guardó (sesión, conexión o servidor)." }
+  const r = await enviarAlta(p)
+  if (r.tipo === "ok") return { tipo: "guardado", productoId: r.j.producto?.id }
+  if (r.tipo === "incierto") return { tipo: "incierto", motivo: "No se pudo confirmar (conexión o servidor)." }
+  if (r.tipo === "sin_acceso") return { tipo: "incierto", motivo: "No consta guardado y ahora no tenés acceso o permiso para guardarlo." }
+  return { tipo: "no_guardado", error: r.j.error ?? "fue rechazado" }
+}
+const AVISO_DESCARTE = "Si lo descartás, revisá el catálogo antes de volver a cargarlo: podría haberse guardado."
 
 // T7-F2: componente compartido por la página personal y la terminal de Caja (mismo comportamiento).
 export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }: { slug: string; volverHref: string; importarHref: string; onSinSesion: () => void }) {
@@ -96,12 +124,12 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
   const confirmarPendiente = async () => {
     if (!pendiente) return
     setConfirmando(true)
-    const r = await enviarAlta(pendiente)
+    const r = await resolverPendiente(base, pendiente)
     setConfirmando(false)
-    if (r.tipo === "incierto") return setAviso(`Todavía no se pudo confirmar «${pendiente.nombre}». Revisá la conexión y volvé a tocar «Confirmar»: no se va a duplicar.`)
+    if (r.tipo === "incierto") return setAviso(`Todavía no se sabe si «${pendiente.nombre}» se guardó. ${r.motivo} Queda pendiente: volvé a tocar «Confirmar» más tarde (no se va a duplicar). ${AVISO_DESCARTE}`)
     escribirPendiente(kp, null)
     setRefrescoPendiente((n) => n + 1)
-    setAviso(r.tipo === "ok" ? `«${pendiente.nombre}» quedó guardado (no se duplicó).` : `«${pendiente.nombre}» no se había guardado: ${r.j.error ?? "fue rechazado"}.`)
+    setAviso(r.tipo === "guardado" ? `«${pendiente.nombre}» quedó guardado (no se duplicó).` : `«${pendiente.nombre}» no se había guardado: ${r.error}.`)
     await cargar()
   }
   // T7-F4: tras guardar, la categoría usada queda disponible al instante para el producto siguiente (además de
@@ -130,9 +158,10 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
             {pendiente && modo.tipo === "lista" && (
               <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="alta-pendiente">
                 <p>Hay un guardado sin confirmar: «{pendiente.nombre}». Confirmalo antes de seguir (no se va a duplicar).</p>
+                <p className="text-xs">{AVISO_DESCARTE}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => void confirmarPendiente()}>{confirmando ? "Confirmando…" : "Confirmar ahora"}</Button>
-                  <Button variant="ghost" className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => { escribirPendiente(kp, null); setRefrescoPendiente((n) => n + 1); setAviso("Descartado. Si ya se había guardado, lo vas a ver en la lista.") }}>Descartar</Button>
+                  <Button variant="ghost" className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => { escribirPendiente(kp, null); setRefrescoPendiente((n) => n + 1); setAviso(`Descartado. Revisá el catálogo antes de volver a cargar «${pendiente.nombre}»: podría haberse guardado.`) }}>Descartar</Button>
                 </div>
               </div>
             )}
@@ -228,13 +257,13 @@ function FormProducto({ base, clavePendiente: kp, permisos: p, categorias, inici
       const contenido = `${metodo} ${url} ${JSON.stringify(body)}`
       const previa = leerPendiente(kp)
       if (previa && previa.contenido !== contenido) {
-        // Otra alta sin resultado conocido: se confirma ESA antes de generar una operación nueva.
-        const r0 = await enviarAlta(previa)
-        if (r0.tipo === "incierto") return setEstado({ enviando: false, error: `El guardado anterior («${previa.nombre}») todavía no se pudo confirmar. Revisá la conexión y tocá de nuevo: no se va a duplicar.` })
+        // Otra alta sin resultado conocido: se resuelve ESA antes de generar una operación nueva.
+        const r0 = await resolverPendiente(base, previa)
+        if (r0.tipo === "incierto") return setEstado({ enviando: false, error: `Todavía no se sabe si el guardado anterior («${previa.nombre}») se registró. ${r0.motivo} Volvé a intentar: no se va a duplicar.` })
         escribirPendiente(kp, null)
-        if (r0.tipo === "ok") {
+        if (r0.tipo === "guardado") {
           setEstado({ enviando: false, error: null })
-          return onHecho(`El guardado anterior («${previa.nombre}») ya estaba registrado y no se duplicó. Revisá el producto y, si hace falta, volvé a aplicar los cambios que hiciste después.`, f.categoria, previa.metodo === "POST" ? r0.j.producto?.id : undefined)
+          return onHecho(`El guardado anterior («${previa.nombre}») ya estaba registrado y no se duplicó. Revisá el producto y, si hace falta, volvé a aplicar los cambios que hiciste después.`, f.categoria, previa.metodo === "POST" ? r0.productoId : undefined)
         }
       }
       // Mismo contenido que el pendiente: MISMA clave (el servidor devuelve el resultado sin duplicar).
@@ -243,8 +272,16 @@ function FormProducto({ base, clavePendiente: kp, permisos: p, categorias, inici
       escribirPendiente(kp, pend)
       const r = await enviarAlta(pend)
       if (r.tipo === "incierto") return setEstado({ enviando: false, error: "No se pudo confirmar el guardado (conexión o servidor). Tocá de nuevo: no se va a duplicar." })
-      escribirPendiente(kp, null)
-      j = r.j
+      if (r.tipo === "sin_acceso") {
+        // Sin acceso o sin permiso ahora: puede que un envío anterior con esta misma clave sí se haya guardado.
+        const estado = await consultarAlta(base, clave)
+        if (estado.estado === "DESCONOCIDO") return setEstado({ enviando: false, error: `${r.j.error ?? "Sin acceso."} No se pudo verificar si un envío anterior de este mismo contenido se guardó; queda pendiente. ${AVISO_DESCARTE}` })
+        escribirPendiente(kp, null)
+        j = estado.estado === "REGISTRADA" ? { ok: true, producto: { id: estado.productoId }, repetido: true } : r.j
+      } else {
+        escribirPendiente(kp, null)
+        j = r.j
+      }
     } else {
       const r = await fetch(url, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
       if (!r) return setEstado({ enviando: false, error: "Sin conexión. Revisá la red y tocá de nuevo." })

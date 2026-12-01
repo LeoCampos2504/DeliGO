@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { conOrigenAuditoria, fijarOrigenAuditoria } from "@/lib/audit"
-import { crearProductoEmpleado, editarProductoEmpleado, guardarPermisosCatalogo, listarPermisosCatalogo, permisosCatalogo } from "@/lib/catalogo-empleado-service"
+import { crearProductoEmpleado, editarProductoEmpleado, estadoAltaEmpleado, guardarPermisosCatalogo, listarPermisosCatalogo, permisosCatalogo } from "@/lib/catalogo-empleado-service"
 import { MOTIVO_STOCK_INICIAL } from "@/lib/catalogo-stock-inicial"
 
 setDefaultTimeout(180_000)
@@ -200,6 +200,63 @@ describe("T7-F4 — idempotencia: reintentos, concurrencia y reutilización de c
     expect(!distinto.ok && distinto.code).toBe("IDEMPOTENCIA_REUTILIZADA")
     const ajeno = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: otro.id, body: { idempotencyKey: k, nombre: "Original", stockInicial: { cantidad: 4 } } })
     expect(!ajeno.ok && ajeno.code).toBe("IDEMPOTENCIA_REUTILIZADA")
+    expect(await conteos(a.id)).toEqual({ productos: 1, variantes: 0, movimientos: 1, cargas: 1, altas: 1 })
+  })
+})
+
+describe("T7-F4 — reintentos simultáneos con códigos de barras (hallazgo A)", () => {
+  test("cuatro altas simultáneas con la misma clave y código: un solo producto y ningún falso «código duplicado»", async () => {
+    const a = await negocio()
+    const e = await empleado(a.id)
+    const body = { idempotencyKey: clave(), nombre: "Con código", codigoBarras: "0779000111", stockInicial: { cantidad: 3 } }
+    const rs = await Promise.all([0, 1, 2, 3].map(() => crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { ...body } }).catch((err: Error) => ({ ok: false as const, code: err.name }))))
+    expect(rs.map((r) => (r.ok ? "ok" : r.code))).toEqual(["ok", "ok", "ok", "ok"])
+    expect(new Set(rs.map((r) => (r.ok ? r.value.producto.id : ""))).size).toBe(1)
+    expect(await conteos(a.id)).toEqual({ productos: 1, variantes: 0, movimientos: 1, cargas: 1, altas: 1 })
+  })
+
+  test("cuatro altas simultáneas con variantes con códigos: una sola alta, sin falsos conflictos", async () => {
+    const a = await negocio()
+    const e = await empleado(a.id)
+    const body = { idempotencyKey: clave(), nombre: "Gaseosa", variantes: [{ nombre: "1 L", codigoBarras: "0779000221" }, { nombre: "2 L", codigoBarras: "0779000222", stockInicial: { cantidad: 6 } }] }
+    const rs = await Promise.all([0, 1, 2, 3].map(() => crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { ...body } }).catch((err: Error) => ({ ok: false as const, code: err.name }))))
+    expect(rs.map((r) => (r.ok ? "ok" : r.code))).toEqual(["ok", "ok", "ok", "ok"])
+    expect(await conteos(a.id)).toEqual({ productos: 1, variantes: 2, movimientos: 1, cargas: 1, altas: 1 })
+  })
+
+  test("reintentos simultáneos al agregar una variante con código: una sola variante; otro pedido con ese código sigue rechazado", async () => {
+    const a = await negocio()
+    const e = await empleado(a.id)
+    const prod = await db.producto.create({ data: { negocioId: a.id, nombre: "Agua", precio: 0, variantes: { create: [{ nombre: "500 ml", precio: 500 }] } } })
+    const body = { idempotencyKey: clave(), variantesNuevas: [{ nombre: "2 L", codigoBarras: "0779000333" }] }
+    const rs = await Promise.all([0, 1, 2, 3].map(() => editarProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, productoId: prod.id, body: { ...body } }).catch((err: Error) => ({ ok: false as const, code: err.name }))))
+    expect(rs.map((r) => (r.ok ? "ok" : r.code))).toEqual(["ok", "ok", "ok", "ok"])
+    expect(await db.productoVariante.count({ where: { productoId: prod.id } })).toBe(2)
+    // Un pedido realmente distinto (otra clave) con ese código: conflicto real.
+    await expect(editarProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, productoId: prod.id, body: { idempotencyKey: clave(), variantesNuevas: [{ nombre: "Otra", codigoBarras: "0779000333" }] } })).rejects.toMatchObject({ name: "BarcodeDuplicateError" })
+    await expect(crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: clave(), nombre: "Otro", codigoBarras: "0779000333" } })).rejects.toMatchObject({ name: "BarcodeDuplicateError" })
+    expect(await db.productoVariante.count({ where: { productoId: prod.id } })).toBe(2)
+  })
+})
+
+describe("T7-F4 — estado de un alta previa tras perder la respuesta (hallazgo B)", () => {
+  test("alta guardada + permiso vencido: el reintento se rechaza, pero el estado consultable la muestra REGISTRADA sin crear nada", async () => {
+    const a = await negocio()
+    const b = await negocio()
+    const e = await empleado(a.id)
+    const otro = await empleado(a.id)
+    const k = clave()
+    const r = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: k, nombre: "Perdida", stockInicial: { cantidad: 2 } } })
+    if (!r.ok) throw new Error(r.code)
+    await db.empleado.update({ where: { id: e.id }, data: { catalogoHasta: new Date(Date.now() - 1000) } })
+    const reintento = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: k, nombre: "Perdida", stockInicial: { cantidad: 2 } } })
+    expect(!reintento.ok && reintento.code).toBe("CATALOGO_SIN_PERMISO") // sin permiso no se ejecuta nada nuevo
+    expect(await estadoAltaEmpleado(db, { negocioId: a.id, empleadoId: e.id, idempotencyKey: k })).toEqual({ estado: "REGISTRADA", productoId: r.value.producto.id, operacion: "ALTA_PRODUCTO" })
+    // Aislamiento: otro empleado, otro negocio o una clave desconocida no ven nada.
+    expect((await estadoAltaEmpleado(db, { negocioId: a.id, empleadoId: otro.id, idempotencyKey: k })).estado).toBe("NO_REGISTRADA")
+    expect((await estadoAltaEmpleado(db, { negocioId: b.id, empleadoId: e.id, idempotencyKey: k })).estado).toBe("NO_REGISTRADA")
+    expect((await estadoAltaEmpleado(db, { negocioId: a.id, empleadoId: e.id, idempotencyKey: clave() })).estado).toBe("NO_REGISTRADA")
+    expect((await estadoAltaEmpleado(db, { negocioId: a.id, empleadoId: e.id, idempotencyKey: "corta" })).estado).toBe("CLAVE_INVALIDA")
     expect(await conteos(a.id)).toEqual({ productos: 1, variantes: 0, movimientos: 1, cargas: 1, altas: 1 })
   })
 })

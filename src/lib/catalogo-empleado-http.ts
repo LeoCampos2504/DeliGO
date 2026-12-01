@@ -7,7 +7,7 @@ import { auditLogWithClient } from "@/lib/audit"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { mapBarcodeWriteError } from "@/lib/barcode-uniqueness"
 import { asociarProductos, desasociarProducto, proveedoresDeProducto } from "@/lib/proveedor-productos-service"
-import { autoriaProducto, autorizarImagenEmpleado, CatalogoError, crearProductoEmpleado, editarProductoEmpleado, guardarPermisosCatalogo, listarCatalogoEmpleado, listarPermisosCatalogo, permisosCatalogo } from "@/lib/catalogo-empleado-service"
+import { autoriaProducto, autorizarImagenEmpleado, CatalogoError, crearProductoEmpleado, editarProductoEmpleado, estadoAltaEmpleado, guardarPermisosCatalogo, listarCatalogoEmpleado, listarPermisosCatalogo, permisosCatalogo } from "@/lib/catalogo-empleado-service"
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import { AlmacenamientoNoDisponibleError, guardarArchivo, MENSAJE_ALMACENAMIENTO_NO_DISPONIBLE, validarImagenNegocio } from "@/lib/subida-imagen"
 
@@ -32,6 +32,14 @@ export async function catalogoEmpleadoHttp(negocioId: string, empleadoId: string
     if (!permisos.vigente || soloPermisos) return json({ ok: true, operadorId: empleadoId, permisos, productos: [], categorias: [] })
     return json({ ok: true, operadorId: empleadoId, permisos, ...(await listarCatalogoEmpleado(db, negocioId, permisos)) })
   } catch (error) { return errorDe("catálogo del empleado", error) }
+}
+/** T7-F4: estado de un alta propia (sólo lectura; para reconciliar un guardado cuya respuesta se perdió). */
+export async function estadoAltaEmpleadoHttp(negocioId: string, empleadoId: string, idempotencyKey: string) {
+  try {
+    const r = await estadoAltaEmpleado(db, { negocioId, empleadoId, idempotencyKey })
+    if (r.estado === "CLAVE_INVALIDA") return fallo({ status: 400, error: "Clave inválida.", code: "IDEMPOTENCIA_INVALIDA" })
+    return json({ ok: true, ...r })
+  } catch (error) { return errorDe("estado de un alta (empleado)", error) }
 }
 export async function crearProductoEmpleadoHttp(req: NextRequest, negocioId: string, empleadoId: string) {
   try {

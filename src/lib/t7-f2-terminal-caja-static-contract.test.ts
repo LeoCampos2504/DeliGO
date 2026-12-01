@@ -23,10 +23,12 @@ const TERMINAL_CAJA_ROUTES = walk("src/app/api/operaciones/caja").filter((p) => 
 const ALL_SRC = walk("src")
 
 describe("T7-F2 — autoridad única de las rutas de Caja", () => {
-  // T7-F4 agrega la 30.ª: catalogo/imagen (foto del producto subida por el empleado), con la misma autoridad.
-  test("las 30 rutas de Caja autorizan SÓLO con resolveCajaOperador y envuelven cada handler con conContextoCaja", () => {
-    expect(CAJA_ROUTES.length).toBe(30)
+  // T7-F4 agrega dos, con la misma autoridad: catalogo/imagen (foto subida por el empleado) y catalogo/altas/[clave]
+  // (estado de un alta propia, sólo lectura).
+  test("las 31 rutas de Caja autorizan SÓLO con resolveCajaOperador y envuelven cada handler con conContextoCaja", () => {
+    expect(CAJA_ROUTES.length).toBe(31)
     expect(CAJA_ROUTES).toContain("src/app/api/operativo/caja/[slug]/catalogo/imagen/route.ts")
+    expect(CAJA_ROUTES).toContain("src/app/api/operativo/caja/[slug]/catalogo/altas/[clave]/route.ts")
     for (const r of CAJA_ROUTES) {
       const src = code(r)
       expect({ r, ok: src.includes("await resolveCajaOperador(req, ") && src.includes("if (!auth.ok) return cajaAuthFailure(auth)") }).toEqual({ r, ok: true })

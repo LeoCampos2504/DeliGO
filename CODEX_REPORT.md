@@ -6,7 +6,15 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F4 · CANDIDATA PUBLICADA EN codex/terminal-caja PARA REVISIÓN Y CI · MIGRACIÓN 73 SIN APLICAR EN RAILWAY (2026-12-01)
+=== LATEST HANDOFF — T7-F4 · CORRECCIONES DE IDEMPOTENCIA (CÓDIGOS SIMULTÁNEOS Y RECONCILIACIÓN) · CANDIDATA PARA CI (2026-12-01)
+
+REVISION=ChatGPT sobre 11d51c60 (CI 46592032761 / job 142451975671: 1379 pruebas, 110/110): migración y evidencia aprobadas; dos hallazgos
+A_REPRODUCIDO=4 reintentos simultáneos con la misma clave y código de barras: 3 «código duplicado» falsos (producto, variantes, agregado de variante) → corregido: ante BarcodeDuplicateError/choque de clave se repite el alta si la clave ya está registrada con la misma huella; si no, el conflicto real se mantiene
+B_REPRODUCIDO=alta guardada + respuesta perdida + permiso vencido: el reintento responde 403 (correcto, sin permiso no se ejecuta nada nuevo) pero la interfaz lo tomaba como «no se guardó» → corregido: GET catalogo/altas/[clave] (sólo lectura, sólo del propio empleado y negocio, 31.ª ruta de Caja) + reconciliación en la interfaz que nunca afirma «no se guardó» sin evidencia y conserva el pendiente si no puede determinarlo; descartar advierte revisar el catálogo
+PRUEBAS=t7-f4-stock-inicial.integration 21/21 (PostgreSQL efímero; 4 nuevas) · caja-catalogo-empleado 16/16 (4 nuevas) · t7-f2 contrato 14/14 · tsc sólo los 2 TS2307 locales · ESLint 0
+SIN_MIGRACIONES_NUEVAS=la 73 no cambia en este commit · RAILWAY=sin despliegues ni migraciones · main = testing-codex = 6a4215fe
+
+=== PRECEDING HANDOFF — T7-F4 · CANDIDATA PUBLICADA EN codex/terminal-caja PARA REVISIÓN Y CI · MIGRACIÓN 73 SIN APLICAR EN RAILWAY (2026-12-01)
 
 AJUSTES_PREVIOS=evidencia histórica: sin FK a productos/variantes/empleados en altas_catalogo_empleado y cargas_stock_inicial (baja lógica o eliminación física del producto y baja del empleado no borran cargas ni altas; movimiento SET NULL; altaId NO ACTION; sólo la baja del negocio las elimina) · interfaz: alta con resultado incierto guardada en el navegador (sobrevive a recargas/cierres), mismo contenido = misma clave, contenido cambiado = primero se confirma la anterior, «Confirmar ahora»/«Descartar» en la lista, separado por operador; el formulario de edición se rearma tras guardar · catálogo devuelve operadorId (sólo para separar pendientes)
 PRUEBAS_DE_ESTOS_AJUSTES=t7-f4-stock-inicial.integration 17/17 (nuevo caso de evidencia) · t7-f4-catalogo.integration 8/8 · caja-catalogo-empleado 12/12 · contrato de migración 2/2 · tsc sólo los 2 TS2307 locales · ESLint 0 errores/0 avisos

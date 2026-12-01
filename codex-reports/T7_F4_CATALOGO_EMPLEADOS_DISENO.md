@@ -90,6 +90,20 @@ guardado se informa y no se duplica; si fue rechazado se sigue con el nuevo); en
 el pendiente de otro responsable no se reenvía (la clave del almacenamiento incluye el operador y la huella del servidor
 incluye al empleado). Tras guardar una edición el formulario se vuelve a armar con los datos del servidor.
 
+**Correcciones tras la revisión de ChatGPT (CI 46592032761):**
+- *Reintentos simultáneos con códigos de barras (reproducido):* el control de códigos de `runBarcodeGuardedWrite` corre
+  antes de la transacción del alta, así que de cuatro reintentos simultáneos con la misma clave y código tres recibían
+  un «código duplicado» falso (alta con código, alta con variantes con códigos y agregado de variante con código). Ahora,
+  ante `BarcodeDuplicateError` o choque de clave, si la clave ya quedó registrada con la MISMA huella se devuelve ese
+  resultado; si la clave es nueva el conflicto es real y se mantiene (la autoridad de unicidad y la transacción
+  Serializable no cambian). Un pedido distinto con un código existente sigue rechazado.
+- *Guardado incierto tras revocación (reproducido):* con el alta ya guardada y el permiso vencido, el reintento responde
+  403 y la interfaz lo tomaba como «no se guardó». Nueva consulta de sólo lectura
+  `GET /api/operativo/caja/[slug]/catalogo/altas/[clave]` (31.ª ruta de Caja, `resolveCajaOperador`, sin permiso de
+  catálogo, sólo altas del propio empleado en su negocio; para cualquier otra responde NO_REGISTRADA). La interfaz
+  primero consulta el estado: REGISTRADA → guardado; sin respuesta o 401 → incierto (se conserva); NO_REGISTRADA → se
+  reenvía con su clave (401/403 → se conserva; otro 4xx → no se guardó). Descartar advierte que podría haberse guardado.
+
 Implementación: `src/lib/catalogo-stock-inicial.ts` (huella, clave, alta, carga por R3A) usado por
 `crearProductoEmpleado` y `editarProductoEmpleado` (`variantesNuevas`); permiso en `permisos-catalogo.tsx` y en
 `guardarPermisosCatalogo`/`listarPermisosCatalogo`; campos en `caja-catalogo-empleado.tsx`. Pruebas:

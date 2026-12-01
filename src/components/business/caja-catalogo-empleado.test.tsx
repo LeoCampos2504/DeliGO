@@ -46,6 +46,8 @@ type Llamada = { url: string; method: string; body: unknown }
 let llamadas: Llamada[] = []
 let permisos = { vigente: true, hasta: new Date(Date.now() + 3600_000).toISOString(), crear: true, editar: true, proveedores: false, precios: true, costos: false, importar: false, stockInicial: false }
 let respuestaAlta: () => Response = () => new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" }, sinPrecio: false }), { status: 201 })
+let estadoAlta: () => Response = () => new Response(JSON.stringify({ ok: true, estado: "NO_REGISTRADA" }), { status: 200 })
+let operadorId = "emp-a"
 let categoriasServidor: string[] = []
 let subida: () => Promise<Response> = async () => new Response(JSON.stringify({ ok: true, url: FOTO }), { status: 200 })
 const productos = () => [
@@ -60,6 +62,8 @@ beforeEach(() => {
   categoriasServidor = []
   permisos = { ...permisos, crear: true, editar: true, precios: true, stockInicial: false }
   respuestaAlta = () => new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" }, sinPrecio: false }), { status: 201 })
+  estadoAlta = () => new Response(JSON.stringify({ ok: true, estado: "NO_REGISTRADA" }), { status: 200 })
+  operadorId = "emp-a"
   subida = async () => new Response(JSON.stringify({ ok: true, url: FOTO }), { status: 200 })
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -67,8 +71,9 @@ beforeEach(() => {
     const body = init?.body instanceof FormData ? Object.fromEntries([...init.body.entries()].filter(([k]) => k !== "file")) : init?.body ? JSON.parse(String(init.body)) : null
     llamadas.push({ url, method, body })
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
-    if (url === BASE && method === "GET") return json({ ok: true, permisos, productos: productos(), categorias: categoriasServidor })
+    if (url === BASE && method === "GET") return json({ ok: true, operadorId, permisos, productos: productos(), categorias: categoriasServidor })
     if (url === `${BASE}/imagen`) return subida()
+    if (url.startsWith(`${BASE}/altas/`) && method === "GET") return estadoAlta()
     if (url === `${BASE}/productos` && method === "POST") return respuestaAlta()
     if (url.startsWith(`${BASE}/productos/`) && method === "PUT") return json({ ok: true, productoId: "p-coca" })
     if (url.includes("/proveedores")) return json({ ok: true, asociaciones: [], proveedores: [] })
@@ -224,6 +229,70 @@ describe("T7-F4 — stock inicial, «Crear y cargar otro» y reintentos", () => 
     expect((posts()[1].body as Record<string, unknown>).idempotencyKey).toBe(clave)
     expect(container.querySelector('[data-testid="alta-pendiente"]')).toBeNull()
     await act(async () => root.unmount())
+  })
+
+  // Hallazgo B: alta guardada en la base, respuesta perdida y luego permiso vencido o sesión perdida.
+  async function dejarPendiente(nombre: string) {
+    respuestaAlta = () => { throw new TypeError("network") }
+    const r = await render()
+    await click(boton("Nuevo"))
+    await typeInto(r.container.querySelector("#ce-nombre") as HTMLInputElement, nombre)
+    await click(boton("Crear producto"))
+    const clave = (posts()[0].body as Record<string, unknown>).idempotencyKey
+    await act(async () => r.root.unmount())
+    document.body.innerHTML = ""
+    return clave
+  }
+
+  test("guardada + permiso vencido: la confirmación consulta el estado y la da por guardada sin reenviar", async () => {
+    const clave = await dejarPendiente("Fideos")
+    respuestaAlta = () => new Response(JSON.stringify({ ok: false, error: "Tu permiso para el catálogo no está vigente" }), { status: 403 })
+    estadoAlta = () => new Response(JSON.stringify({ ok: true, estado: "REGISTRADA", productoId: "p-fideos", operacion: "ALTA_PRODUCTO" }), { status: 200 })
+    const { container, root } = await render()
+    await click(boton("Confirmar ahora"))
+    expect(llamadas.some((l) => l.url === `${BASE}/altas/${clave}`)).toBe(true)
+    expect(posts()).toHaveLength(1) // no se reenvió nada
+    expect(container.querySelector('[data-testid="alta-pendiente"]')).toBeNull()
+    expect(container.textContent).toContain("«Fideos» quedó guardado")
+    await act(async () => root.unmount())
+  })
+
+  test("sin poder verificar (sesión perdida): el pendiente se conserva y se informa", async () => {
+    await dejarPendiente("Harina")
+    estadoAlta = () => new Response(JSON.stringify({ ok: false, error: "No autenticado" }), { status: 401 })
+    const { container, root } = await render()
+    await click(boton("Confirmar ahora"))
+    expect(container.querySelector('[data-testid="alta-pendiente"]')).not.toBeNull()
+    expect(container.textContent).toContain("Todavía no se sabe si «Harina» se guardó")
+    expect(posts()).toHaveLength(1)
+    await act(async () => root.unmount())
+  })
+
+  test("no consta guardada y ahora sin permiso para reenviarla: se conserva (nunca se afirma que no se guardó)", async () => {
+    await dejarPendiente("Aceite")
+    respuestaAlta = () => new Response(JSON.stringify({ ok: false, error: "Sin permiso" }), { status: 403 })
+    const { container, root } = await render()
+    await click(boton("Confirmar ahora"))
+    expect(posts()).toHaveLength(2) // se reenvió con su clave y el servidor lo rechazó por permiso
+    expect(container.querySelector('[data-testid="alta-pendiente"]')).not.toBeNull()
+    expect(container.textContent).not.toContain("no se había guardado")
+    await click(boton("Descartar"))
+    expect(container.textContent).toContain("podría haberse guardado")
+    await act(async () => root.unmount())
+  })
+
+  test("terminal compartida: el pendiente de un responsable no se le muestra ni se le reenvía a otro", async () => {
+    await dejarPendiente("Galletitas") // queda pendiente para emp-a
+    operadorId = "emp-b" // se identifica otro empleado en la misma terminal
+    const otro = await render()
+    expect(otro.container.querySelector('[data-testid="alta-pendiente"]')).toBeNull()
+    await act(async () => otro.root.unmount())
+    document.body.innerHTML = ""
+    operadorId = "emp-a" // vuelve el responsable original: lo sigue teniendo
+    const vuelve = await render()
+    expect(vuelve.container.querySelector('[data-testid="alta-pendiente"]')!.textContent).toContain("Galletitas")
+    expect(posts()).toHaveLength(1)
+    await act(async () => vuelve.root.unmount())
   })
 
   test("sin permiso de stock inicial: no aparecen campos de stock", async () => {

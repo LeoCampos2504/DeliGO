@@ -13,7 +13,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client"
 import { auditLogWithClient } from "@/lib/audit"
 import { barcodeLookupKey, normalizeBarcodeForStorage } from "@/lib/barcode"
-import { runBarcodeGuardedWrite, type BarcodeClaim } from "@/lib/barcode-uniqueness"
+import { BarcodeDuplicateError, runBarcodeGuardedWrite, type BarcodeClaim } from "@/lib/barcode-uniqueness"
 import { isValidUnidadMedida } from "@/lib/inventario"
 import { imagenEnCarpetaDeProductos, validateOptionalImageUrl } from "@/lib/resource-url"
 import { segmentoSeguro } from "@/lib/subida-imagen"
@@ -170,15 +170,32 @@ export async function crearProductoEmpleado(db: Db, input: { negocioId: string; 
     return { ok: true as const, value: { producto: resultado.producto, sinPrecio, repetido: false } }
   } catch (error) {
     if (error instanceof StockInicialError) return fail(409, error.mensaje, "STOCK_INICIAL_NO_PERMITIDO")
-    // Dos pedidos simultáneos con la misma clave: el que perdió repite el resultado del que ganó.
-    if (!esChoqueDeClave(error)) throw error
+    // Dos pedidos simultáneos con la misma clave: el que perdió repite el resultado del que ganó. Con códigos de barras
+    // el perdedor choca antes con el control de códigos (que corre antes de la transacción del alta) y ve SU PROPIO
+    // código como «duplicado»: si la clave ya quedó registrada con esta misma huella se repite ese resultado; si no, el
+    // conflicto de código es real y se mantiene (la autoridad de unicidad no cambia).
+    if (!esChoqueDeClave(error) && !(error instanceof BarcodeDuplicateError)) throw error
     const ganadora = await altaPrevia(db, negocioId, idempotencyKey, huella)
     if (ganadora.estado === "REPETIDA") return repetirAlta(db, negocioId, ganadora)
-    return CLAVE_REUTILIZADA
+    if (ganadora.estado === "CLAVE_REUTILIZADA") return CLAVE_REUTILIZADA
+    throw error
   }
 }
 
 export class CatalogoError extends Error { constructor(public resultado: Fallo) { super("catalogo") } }
+
+/**
+ * T7-F4: estado de un alta previa de ESTE empleado en ESTE negocio (reconciliación de un guardado cuya respuesta se
+ * perdió). Sólo lee: no exige permiso de catálogo vigente porque no crea ni modifica nada, y nunca muestra altas de otro
+ * empleado ni de otro negocio (para ellos responde NO_REGISTRADA).
+ */
+export async function estadoAltaEmpleado(db: Db, input: { negocioId: string; empleadoId: string; idempotencyKey: unknown }): Promise<{ estado: "REGISTRADA"; productoId: string; operacion: string } | { estado: "NO_REGISTRADA" } | { estado: "CLAVE_INVALIDA" }> {
+  const idempotencyKey = claveIdempotencia(input.idempotencyKey)
+  if (!idempotencyKey) return { estado: "CLAVE_INVALIDA" }
+  const alta = await db.altaCatalogoEmpleado.findUnique({ where: { negocioId_idempotencyKey: { negocioId: input.negocioId, idempotencyKey } }, select: { empleadoId: true, productoId: true, operacion: true } })
+  if (!alta || alta.empleadoId !== input.empleadoId) return { estado: "NO_REGISTRADA" }
+  return { estado: "REGISTRADA", productoId: alta.productoId, operacion: alta.operacion }
+}
 
 /**
  * T7-F4: ¿puede este empleado subir una foto de producto? Producto nuevo → permiso de crear; existente → permiso de
@@ -343,10 +360,12 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
   return { ok: true as const, value: { productoId, repetido: false } }
   } catch (error) {
     if (error instanceof StockInicialError) return fail(409, error.mensaje, "STOCK_INICIAL_NO_PERMITIDO")
-    if (!idempotencyKey || !esChoqueDeClave(error)) throw error
+    // Igual que el alta: un reintento simultáneo que choca con su propio código o con la clave repite el resultado.
+    if (!idempotencyKey || (!esChoqueDeClave(error) && !(error instanceof BarcodeDuplicateError))) throw error
     const ganadora = await altaPrevia(db, negocioId, idempotencyKey, huella)
     if (ganadora.estado === "REPETIDA") return { ok: true as const, value: { productoId: ganadora.productoId, repetido: true } }
-    return CLAVE_REUTILIZADA
+    if (ganadora.estado === "CLAVE_REUTILIZADA") return CLAVE_REUTILIZADA
+    throw error
   }
 }
 
