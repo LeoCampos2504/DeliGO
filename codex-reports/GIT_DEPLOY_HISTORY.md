@@ -8,6 +8,7 @@ PRECONDITIONS=testing-codex b1126006 · ff · CI 46572505675 SUCCESS (1257 tests
 PUSH=b1126006..6314da35 testing-codex (04:06:20 UTC) · main untouched (ac39101f)
 RAILWAY_TESTING=DeliGO Copy 9704aec2 SUCCESS commitHash exact (72 found, no pending migrations, Ready 69 ms) · chat 903e1400 SUCCESS · Mesa Cron 6e3b7b70 SKIPPED · Review Moderation Expiry 187a1f21 FAILED at build (Google Fonts / Nunito, same as Production c00585ed); 71099c70 (b1126006) stays active, last run OK 04:01 UTC; not retried
 SMOKE=/ 307 · public pages 200 · owner/cashier catalog, PIN and POST /api/upload without session 401 · 0 HTTP 5xx
+REVIEW_EXPIRY_RETRY=operator authorized ONE retry → redeploy of 187a1f21 (same SHA) → cf6e66bb-a6e7-41e4-bcd6-6e3b6d2a10fd SUCCESS commitHash 6314da35 (04:12 UTC); 71099c70 REMOVED
 PENDING=joint manual certification (upload/replace/remove in Inventario + display in the three Cajas)
 ```
 
