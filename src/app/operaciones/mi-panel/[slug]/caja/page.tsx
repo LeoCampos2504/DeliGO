@@ -42,6 +42,7 @@ import { OperationalShiftPanel } from "@/components/business/operational-shift-p
 import { CajaVentasHistorial, type CajaDevolucionesEndpoints } from "@/components/business/caja-devoluciones"
 import { CajaSalidasCajero } from "@/components/business/caja-salidas-cajero"
 import { CajaNavegacion, IndicadorTurnoCaja, type PestanaCaja } from "@/components/business/caja-navegacion"
+import { hayAltaPendiente } from "@/lib/catalogo-pendientes"
 
 interface CajaContexto {
   negocio: { id: string; nombre: string; slug: string; colorPrincipal: string; logoUrl: string | null }
@@ -304,16 +305,18 @@ function EtiquetasAcceso({ slug, href }: { slug: string; href: string }) {
   )
 }
 
-// Catálogo: acceso a «Productos» sólo con permiso VIGENTE (lo decide el servidor en cada operación).
+// Catálogo: acceso a «Productos» sólo con permiso VIGENTE (lo decide el servidor en cada operación). T7-F4: con el
+// permiso vencido aparece únicamente si el propio empleado dejó un guardado sin confirmar, para resolverlo.
 function CatalogoAcceso({ slug, href }: { slug: string; href: string }) {
-  const { data } = useQuery<{ permisos: { vigente: boolean; hasta: string | null } }>({
+  const { data } = useQuery<{ operadorId?: string; permisos: { vigente: boolean; hasta: string | null } }>({
     queryKey: ["operativo-catalogo-permisos", slug],
     queryFn: async () => { const res = await fetch(`/api/operativo/caja/${encodeURIComponent(slug)}/catalogo?soloPermisos=1`, { cache: "no-store" }); if (!res.ok) throw new Error("catalogo"); return res.json() },
   })
-  if (!data?.permisos.vigente) return null
+  const pendiente = !data?.permisos.vigente && hayAltaPendiente(slug, data?.operadorId)
+  if (!data?.permisos.vigente && !pendiente) return null
   return (
     <Button asChild variant="outline" className="h-11 w-full justify-start rounded-xl text-sm" data-testid="acceso-catalogo">
-      <Link href={href}><Package className="mr-2 h-4 w-4" />Productos (carga del catálogo)</Link>
+      <Link href={href}><Package className="mr-2 h-4 w-4" />{pendiente ? "Productos: guardado sin confirmar" : "Productos (carga del catálogo)"}</Link>
     </Button>
   )
 }

@@ -104,6 +104,22 @@ incluye al empleado). Tras guardar una edición el formulario se vuelve a armar 
   primero consulta el estado: REGISTRADA → guardado; sin respuesta o 401 → incierto (se conserva); NO_REGISTRADA → se
   reenvía con su clave (401/403 → se conserva; otro 4xx → no se guardó). Descartar advierte que podría haberse guardado.
 
+**Ajuste final de recuperación (operador, 2026-12-01):**
+- La consulta y resolución de altas pendientes del propio empleado identificado ya no depende de `permisos.vigente`: el
+  aviso y el panel de pendientes se muestran aunque el permiso de catálogo haya vencido (incluso desde la carga inicial
+  de la pantalla), mientras el catálogo, los formularios y cualquier alta nueva siguen ocultos sin autorización. El
+  servidor no cambia: la resolución usa la consulta de estado de sólo lectura y el reenvío con la misma clave, que sin
+  permiso responde 403 y no ejecuta nada.
+- Unificado el guardado directo con la resolución: ante 401/403 se consulta el estado; sólo REGISTRADA lo da por
+  guardado; NO_REGISTRADA o DESCONOCIDO conservan el pendiente (antes el guardado directo lo borraba con NO_REGISTRADA).
+- Accesos: Caja personal y terminal muestran «Productos: guardado sin confirmar» sólo si el permiso venció y ESTE
+  operador tiene un pendiente en este navegador (`src/lib/catalogo-pendientes.ts`); sin pendiente, sin acceso nuevo.
+- Pruebas: permiso vencido desde la carga inicial (resuelve REGISTRADA y conserva DESCONOCIDO), reintento directo tras
+  perder el permiso (conserva el pendiente), aislamiento por operador, y los accesos de Caja personal con permiso vencido.
+- Respaldo, ensayo y verificador de TESTING para la migración 73 (fuera del repositorio, `deligo-dev-local/scripts/qa`):
+  `testing-respaldo-t7-f4.ps1`, `testing-ensayo-t7-f4.ps1`, `testing-verificacion-t7-f4.ps1`, derivados de los
+  certificados de T7-F2 y validados sobre una copia local aislada del respaldo de TESTING (sin conectarse a Railway).
+
 Implementación: `src/lib/catalogo-stock-inicial.ts` (huella, clave, alta, carga por R3A) usado por
 `crearProductoEmpleado` y `editarProductoEmpleado` (`variantesNuevas`); permiso en `permisos-catalogo.tsx` y en
 `guardarPermisosCatalogo`/`listarPermisosCatalogo`; campos en `caja-catalogo-empleado.tsx`. Pruebas:

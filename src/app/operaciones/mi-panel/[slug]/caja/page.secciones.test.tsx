@@ -65,7 +65,7 @@ beforeEach(() => {
     if (url === "/api/operativo/caja/kiosco-1/ventas/inicio" && method === "POST") return json({ ok: true, inicio: { id: "inicio-1", expiraEn: new Date(Date.now() + 1_800_000).toISOString() } }, 201)
     if (url === "/api/operativo/caja/kiosco-1/ventas/inicio/inicio-1") return json({ ok: true, inicio: { vencido: false, usado: false, precios: [] } })
     if (url.startsWith("/api/operativo/caja/kiosco-1/etiquetas-precio")) return json({ pendientes: 0 })
-    if (url.startsWith("/api/operativo/caja/kiosco-1/catalogo")) return json({ permisos: { vigente: false, hasta: null } })
+    if (url.startsWith("/api/operativo/caja/kiosco-1/catalogo")) return json({ operadorId: "emp-1", permisos: { vigente: false, hasta: null } })
     return json({ ok: false }, 404)
   }) as typeof fetch
 })
@@ -200,5 +200,23 @@ describe("T7-F2 — Caja personal por secciones (garantías de T1-01 conservadas
     // Historial de salidas plegado por defecto (sin cambios).
     expect((document.querySelector('[data-testid="historial-salidas-plegable"]') as HTMLDetailsElement).open).toBe(false)
     await act(async () => root.unmount())
+  })
+})
+
+describe("T7-F4 — acceso a «Productos» con el permiso vencido", () => {
+  const claveLocal = "deligo:catalogo-pendiente:/api/operativo/caja/kiosco-1/catalogo:emp-1"
+  test("sin guardado pendiente propio: no hay acceso al catálogo", async () => {
+    window.localStorage.removeItem(claveLocal)
+    const root = await renderPage()
+    expect(document.querySelector('[data-testid="acceso-catalogo"]')).toBeNull()
+    await act(async () => root.unmount())
+  })
+  test("con un guardado propio sin confirmar: aparece el acceso para resolverlo (sólo para ese empleado)", async () => {
+    window.localStorage.setItem(claveLocal, JSON.stringify({ clave: "k", contenido: "c", nombre: "Yerba" }))
+    window.localStorage.setItem("deligo:catalogo-pendiente:/api/operativo/caja/kiosco-1/catalogo:emp-otro", JSON.stringify({ clave: "k2", contenido: "c2", nombre: "Ajeno" }))
+    const root = await renderPage()
+    expect(document.querySelector('[data-testid="acceso-catalogo"]')!.textContent).toContain("guardado sin confirmar")
+    await act(async () => root.unmount())
+    window.localStorage.clear()
   })
 })

@@ -39,6 +39,7 @@ const { createRoot } = await import("react-dom/client")
 const { act } = React
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query")
 const { CatalogoEmpleado } = await import("./caja-catalogo-empleado")
+const { hayAltaPendiente } = await import("@/lib/catalogo-pendientes")
 
 const BASE = "/api/operativo/caja/tienda/catalogo"
 const FOTO = "https://res.cloudinary.com/demo/image/upload/v1/productos/tienda/foto.png"
@@ -60,7 +61,7 @@ beforeEach(() => {
   llamadas = []
   inView = []
   categoriasServidor = []
-  permisos = { ...permisos, crear: true, editar: true, precios: true, stockInicial: false }
+  permisos = { ...permisos, vigente: true, crear: true, editar: true, precios: true, stockInicial: false }
   respuestaAlta = () => new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" }, sinPrecio: false }), { status: 201 })
   estadoAlta = () => new Response(JSON.stringify({ ok: true, estado: "NO_REGISTRADA" }), { status: 200 })
   operadorId = "emp-a"
@@ -278,6 +279,43 @@ describe("T7-F4 — stock inicial, «Crear y cargar otro» y reintentos", () => 
     expect(container.textContent).not.toContain("no se había guardado")
     await click(boton("Descartar"))
     expect(container.textContent).toContain("podría haberse guardado")
+    await act(async () => root.unmount())
+  })
+
+  test("permiso vencido desde la carga: sin catálogo, pero el guardado propio sin confirmar se puede resolver", async () => {
+    await dejarPendiente("Lentejas")
+    permisos = { ...permisos, vigente: false, crear: false, editar: false, precios: false }
+    estadoAlta = () => new Response(JSON.stringify({ ok: true, estado: "REGISTRADA", productoId: "p-lentejas", operacion: "ALTA_PRODUCTO" }), { status: 200 })
+    const { container, root } = await render()
+    expect(container.textContent).toContain("No tenés un permiso vigente")
+    expect(container.querySelector('ul[aria-label="Productos"]')).toBeNull() // el catálogo no se muestra
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Nuevo"))).toBe(false)
+    expect(container.querySelector('[data-testid="alta-pendiente"]')!.textContent).toContain("Lentejas")
+    await click(boton("Confirmar ahora"))
+    expect(posts()).toHaveLength(1) // se resolvió consultando, sin operación nueva
+    expect(container.querySelector('[data-testid="alta-pendiente"]')).toBeNull()
+    expect(container.textContent).toContain("«Lentejas» quedó guardado")
+    expect(hayAltaPendiente("tienda", "emp-a")).toBe(false)
+    await act(async () => root.unmount())
+  })
+
+  test("reintento directo tras perder el permiso: 403 y no consta guardado → el pendiente se conserva (mismo criterio)", async () => {
+    respuestaAlta = () => { throw new TypeError("network") }
+    const { container, root } = await render()
+    await click(boton("Nuevo"))
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Polenta")
+    await click(boton("Crear producto"))
+    respuestaAlta = () => new Response(JSON.stringify({ ok: false, error: "Tu permiso para el catálogo no está vigente" }), { status: 403 })
+    await click(boton("Crear producto")) // mismo contenido: misma clave
+    const enviados = posts().map((x) => (x.body as Record<string, unknown>).idempotencyKey)
+    expect(enviados).toHaveLength(2)
+    expect(enviados[1]).toBe(enviados[0])
+    expect(llamadas.some((l) => l.url.startsWith(`${BASE}/altas/`))).toBe(true)
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("queda pendiente")
+    expect(hayAltaPendiente("tienda", "emp-a")).toBe(true)
+    expect(hayAltaPendiente("tienda", "emp-b")).toBe(false) // otro responsable de la terminal no lo ve
+    await click(boton("Volver"))
+    expect(container.querySelector('[data-testid="alta-pendiente"]')!.textContent).toContain("Polenta")
     await act(async () => root.unmount())
   })
 

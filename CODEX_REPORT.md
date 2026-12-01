@@ -6,7 +6,15 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F4 · CORRECCIONES DE IDEMPOTENCIA (CÓDIGOS SIMULTÁNEOS Y RECONCILIACIÓN) · CANDIDATA PARA CI (2026-12-01)
+=== LATEST HANDOFF — T7-F4 · AJUSTE FINAL DE RECUPERACIÓN + SCRIPTS DE RESPALDO/ENSAYO/VERIFICACIÓN DE TESTING (2026-12-01)
+
+RECUPERACION=pendientes del propio empleado consultables y resolubles con el permiso de catálogo vencido (también desde la carga inicial); catálogo, formularios y altas nuevas siguen ocultos; el guardado directo ante 401/403 consulta el estado y sólo REGISTRADA lo da por guardado (NO_REGISTRADA/DESCONOCIDO conservan el pendiente, igual que «Confirmar ahora»)
+ACCESOS=Caja personal y terminal: «Productos: guardado sin confirmar» sólo con permiso vencido Y pendiente de ESE operador en el navegador (src/lib/catalogo-pendientes.ts); sin ampliar permisos · SERVIDOR=sin cambios · MIGRACIONES=sin cambios (73 intacta)
+PRUEBAS=caja-catalogo-empleado 18/18 (vigente=false desde la carga inicial; reintento directo tras perder el permiso) · page.secciones 5/5 (accesos con permiso vencido) · tsc sólo los 2 TS2307 locales · ESLint 0
+SCRIPTS_TESTING=deligo-dev-local/scripts/qa/testing-respaldo-t7-f4.ps1 · testing-ensayo-t7-f4.ps1 · testing-verificacion-t7-f4.ps1 (fuera del repo; derivados de T7-F2; validados en copia local aislada del respaldo TESTING pre-T7-F2 llevada a 72: respaldo PASS, ensayo PASS —sólo la 73, 73 migraciones, tablas nuevas vacías, 20 empleados en false, 105/105 modelos Prisma, clúster destruido, respaldo intacto—; casos negativos: actividad=PASS_CON_AVISOS en modo TESTING y FAIL en modo estricto, índice nuevo en tabla previa=FAIL, auditoría borrada=FAIL)
+RAILWAY=sin conexión, sin migraciones, sin despliegues · main = testing-codex = 6a4215fe
+
+=== PRECEDING HANDOFF — T7-F4 · CORRECCIONES DE IDEMPOTENCIA (CÓDIGOS SIMULTÁNEOS Y RECONCILIACIÓN) · CANDIDATA PARA CI (2026-12-01)
 
 REVISION=ChatGPT sobre 11d51c60 (CI 46592032761 / job 142451975671: 1379 pruebas, 110/110): migración y evidencia aprobadas; dos hallazgos
 A_REPRODUCIDO=4 reintentos simultáneos con la misma clave y código de barras: 3 «código duplicado» falsos (producto, variantes, agregado de variante) → corregido: ante BarcodeDuplicateError/choque de clave se repite el alta si la clave ya está registrada con la misma huella; si no, el conflicto real se mantiene

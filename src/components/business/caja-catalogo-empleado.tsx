@@ -22,6 +22,7 @@ import { CategoriaSelector } from "@/components/business/categoria-selector"
 import { ProductoMiniatura } from "@/components/business/caja-producto-miniatura"
 import { UNIDADES_MEDIDA } from "@/lib/inventario"
 import { mergeManagedCategories, SIN_CATEGORIA } from "@/lib/category-normalization"
+import { baseCatalogo, clavePendiente } from "@/lib/catalogo-pendientes"
 
 type Permisos = { vigente: boolean; hasta: string | null; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean; stockInicial?: boolean }
 type Variante = { id: string; nombre: string; precio: number; codigoBarras: string | null; activo: boolean }
@@ -49,7 +50,6 @@ type RespuestaAlta = { ok?: boolean; error?: string; producto?: { id: string }; 
 // haya guardado; se reconcilia consultando el estado del alta.
 type Envio = { tipo: "ok"; j: RespuestaAlta } | { tipo: "rechazado"; j: RespuestaAlta } | { tipo: "sin_acceso"; j: RespuestaAlta } | { tipo: "incierto" }
 type Resolucion = { tipo: "guardado"; productoId?: string } | { tipo: "no_guardado"; error: string } | { tipo: "incierto"; motivo: string }
-const clavePendiente = (base: string, operadorId: string) => `deligo:catalogo-pendiente:${base}:${operadorId}`
 function leerPendiente(k: string): Pendiente | null {
   try { const v = JSON.parse(window.localStorage.getItem(k) ?? "null") as Pendiente | null; return v && typeof v.clave === "string" && typeof v.contenido === "string" ? v : null } catch { return null }
 }
@@ -91,7 +91,7 @@ const AVISO_DESCARTE = "Si lo descartás, revisá el catálogo antes de volver a
 
 // T7-F2: componente compartido por la página personal y la terminal de Caja (mismo comportamiento).
 export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }: { slug: string; volverHref: string; importarHref: string; onSinSesion: () => void }) {
-  const base = `/api/operativo/caja/${encodeURIComponent(slug)}/catalogo`
+  const base = baseCatalogo(slug)
   const [datos, setDatos] = useState<{ operadorId?: string; permisos: Permisos; productos: Producto[]; categorias: string[] } | null>(null)
   const [versionForm, setVersionForm] = useState(0)
   const [refrescoPendiente, setRefrescoPendiente] = useState(0)
@@ -149,22 +149,25 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
           </Button>
           <p className="text-sm font-bold">Productos</p>
         </header>
+        {/* T7-F4: el aviso y el guardado sin confirmar del PROPIO operador se muestran aunque el permiso haya vencido
+            (consultar o reenviar esa misma operación usa la autoridad del servidor; no muestra el catálogo ni habilita
+            operaciones nuevas). */}
+        {datos && aviso && <p role="status" className="rounded-xl bg-emerald-50 p-2 text-sm text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100">{aviso}</p>}
+        {datos && pendiente && modo.tipo === "lista" && (
+          <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="alta-pendiente">
+            <p>Hay un guardado sin confirmar: «{pendiente.nombre}». Confirmalo antes de seguir (no se va a duplicar).</p>
+            <p className="text-xs">{AVISO_DESCARTE}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => void confirmarPendiente()}>{confirmando ? "Confirmando…" : "Confirmar ahora"}</Button>
+              <Button variant="ghost" className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => { escribirPendiente(kp, null); setRefrescoPendiente((n) => n + 1); setAviso(`Descartado. Revisá el catálogo antes de volver a cargar «${pendiente.nombre}»: podría haberse guardado.`) }}>Descartar</Button>
+            </div>
+          </div>
+        )}
         {!datos ? <p className="text-sm text-muted-foreground">Cargando…</p> : !p?.vigente ? (
           <p className="rounded-xl border p-3 text-sm" role="status">No tenés un permiso vigente para cargar productos. Pedíselo al dueño.</p>
         ) : (
           <>
             <p className="text-xs text-muted-foreground" data-testid="permiso-vigente">Permiso hasta {new Date(p.hasta!).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · {[p.crear && "crear", p.editar && "editar", p.proveedores && "proveedores", p.precios && "precios", p.costos && "costos", p.importar && "importar"].filter(Boolean).join(" · ")}</p>
-            {aviso && <p role="status" className="rounded-xl bg-emerald-50 p-2 text-sm text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100">{aviso}</p>}
-            {pendiente && modo.tipo === "lista" && (
-              <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="alta-pendiente">
-                <p>Hay un guardado sin confirmar: «{pendiente.nombre}». Confirmalo antes de seguir (no se va a duplicar).</p>
-                <p className="text-xs">{AVISO_DESCARTE}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => void confirmarPendiente()}>{confirmando ? "Confirmando…" : "Confirmar ahora"}</Button>
-                  <Button variant="ghost" className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => { escribirPendiente(kp, null); setRefrescoPendiente((n) => n + 1); setAviso(`Descartado. Revisá el catálogo antes de volver a cargar «${pendiente.nombre}»: podría haberse guardado.`) }}>Descartar</Button>
-                </div>
-              </div>
-            )}
             {modo.tipo === "lista" && (
               <>
                 <div className="flex gap-2">
@@ -273,11 +276,13 @@ function FormProducto({ base, clavePendiente: kp, permisos: p, categorias, inici
       const r = await enviarAlta(pend)
       if (r.tipo === "incierto") return setEstado({ enviando: false, error: "No se pudo confirmar el guardado (conexión o servidor). Tocá de nuevo: no se va a duplicar." })
       if (r.tipo === "sin_acceso") {
-        // Sin acceso o sin permiso ahora: puede que un envío anterior con esta misma clave sí se haya guardado.
+        // Sin acceso o sin permiso ahora: puede que un envío anterior con esta misma clave sí se haya guardado. Mismo
+        // criterio que resolverPendiente: sólo REGISTRADA lo resuelve; si no consta o no se puede verificar, queda
+        // pendiente (nunca se afirma que no se guardó).
         const estado = await consultarAlta(base, clave)
-        if (estado.estado === "DESCONOCIDO") return setEstado({ enviando: false, error: `${r.j.error ?? "Sin acceso."} No se pudo verificar si un envío anterior de este mismo contenido se guardó; queda pendiente. ${AVISO_DESCARTE}` })
+        if (estado.estado !== "REGISTRADA") return setEstado({ enviando: false, error: `${r.j.error ?? "Sin acceso."} ${estado.estado === "DESCONOCIDO" ? "No se pudo verificar si un envío anterior de este mismo contenido se guardó" : "No consta que se haya guardado y ahora no podés guardarlo"}; queda pendiente para confirmarlo desde «Productos». ${AVISO_DESCARTE}` })
         escribirPendiente(kp, null)
-        j = estado.estado === "REGISTRADA" ? { ok: true, producto: { id: estado.productoId }, repetido: true } : r.j
+        j = { ok: true, producto: { id: estado.productoId }, repetido: true }
       } else {
         escribirPendiente(kp, null)
         j = r.j

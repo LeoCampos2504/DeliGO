@@ -20,6 +20,7 @@ import { VenderView, type CajaVenderSource } from "@/components/business/caja-ta
 import { OperationalShiftPanel } from "@/components/business/operational-shift-panel"
 import { CajaVentasHistorial, type CajaDevolucionesEndpoints } from "@/components/business/caja-devoluciones"
 import { CajaSalidasCajero } from "@/components/business/caja-salidas-cajero"
+import { hayAltaPendiente } from "@/lib/catalogo-pendientes"
 import { useCajaTerminal } from "@/components/operaciones/caja-terminal-provider"
 
 type Pestana = "vender" | "turno" | "ventas" | "salidas"
@@ -164,7 +165,7 @@ function EtiquetasAcceso({ slug }: { slug: string }) {
 }
 
 function CatalogoAcceso({ slug }: { slug: string }) {
-  const { data } = useQuery<{ permisos: { vigente: boolean } }>({
+  const { data } = useQuery<{ operadorId?: string; permisos: { vigente: boolean } }>({
     queryKey: ["terminal-catalogo-permisos", slug],
     queryFn: async () => {
       const res = await fetch(`/api/operativo/caja/${encodeURIComponent(slug)}/catalogo?soloPermisos=1`, { cache: "no-store" })
@@ -172,10 +173,12 @@ function CatalogoAcceso({ slug }: { slug: string }) {
       return res.json()
     },
   })
-  if (!data?.permisos.vigente) return null
+  // T7-F4: con el permiso vencido, el acceso aparece sólo si ESTE responsable dejó un guardado sin confirmar.
+  const pendiente = !data?.permisos.vigente && hayAltaPendiente(slug, data?.operadorId)
+  if (!data?.permisos.vigente && !pendiente) return null
   return (
     <Button asChild variant="outline" className="h-11 justify-start rounded-xl text-sm">
-      <Link href="/operaciones/caja/productos"><Package className="mr-2 h-4 w-4" />Productos (carga del catálogo)</Link>
+      <Link href="/operaciones/caja/productos"><Package className="mr-2 h-4 w-4" />{pendiente ? "Productos: guardado sin confirmar" : "Productos (carga del catálogo)"}</Link>
     </Button>
   )
 }
