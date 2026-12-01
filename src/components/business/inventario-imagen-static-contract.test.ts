@@ -19,6 +19,20 @@ describe("T7-F3 — Inventario product image uses the existing upload component"
     expect(INVENTARIO.match(/<ImageUpload\b/g) ?? []).toHaveLength(1) // product only, never per variant
   })
 
+  test("saving is blocked while the photo is still uploading", () => {
+    expect(INVENTARIO).toContain("onUploadingChange={setSubiendoImagen}")
+    expect(INVENTARIO).toContain("disabled={mutation.isPending || subiendoImagen}")
+    expect(UPLOAD).toContain("onUploadingChange?.(true)")
+    expect(UPLOAD).toContain("onUploadingChange?.(false)")
+  })
+
+  test("a failed upload keeps the previous image: onChange only runs after a successful response", () => {
+    const upload = UPLOAD.slice(UPLOAD.indexOf("const handleUpload"), UPLOAD.indexOf("const handleFileChange"))
+    expect(upload.indexOf("if (!res.ok)")).toBeGreaterThan(-1)
+    expect(upload.indexOf("onChange(data.url)")).toBeGreaterThan(upload.indexOf("if (!res.ok)"))
+    expect(upload.match(/onChange\(/g) ?? []).toHaveLength(1)
+  })
+
   test("the saved value is still the uploaded URL, validated server-side by resource-url.ts", () => {
     expect(INVENTARIO).toContain("imagenUrl: imagenUrl.trim() || null,")
   })

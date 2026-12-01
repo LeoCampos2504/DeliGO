@@ -604,6 +604,8 @@ function ProductoFormDialog({
   const [stockInicial, setStockInicial] = useState(producto ? String(producto.stockCantidad) : "0")
   const [stockMinimo, setStockMinimo] = useState(producto ? String(producto.stockMinimo) : "0")
   const [imagenUrl, setImagenUrl] = useState(producto?.imagenUrl ?? "")
+  // T7-F3: saving is blocked while a photo is still uploading (it would be lost).
+  const [subiendoImagen, setSubiendoImagen] = useState(false)
   // Catálogo: proveedores elegidos al CREAR (se asocian apenas se guarda el producto).
   const [proveedoresNuevos, setProveedoresNuevos] = useState<string[]>([])
 
@@ -814,11 +816,13 @@ function ProductoFormDialog({
                   value={imagenUrl.trim() || null}
                   onChange={(url) => setImagenUrl(url)}
                   onRemove={() => setImagenUrl("")}
+                  onUploadingChange={setSubiendoImagen}
                   category="productos"
                   slug=""
                   variant="square"
                   placeholder="Subir foto del producto"
                 />
+                {subiendoImagen && <p className="text-xs text-muted-foreground">Subiendo imagen… esperá a que termine para guardar.</p>}
               </div>
               {/* SKU/código/costo de acá son del Producto BASE — con
                   variantes activas, cada una tiene los suyos propios, así
@@ -897,8 +901,8 @@ function ProductoFormDialog({
 
           <div className="flex gap-2 pt-2">
             <Button variant="secondary" className="flex-1 rounded-xl" onClick={onClose}>Cancelar</Button>
-            <Button className="flex-1 rounded-xl" onClick={() => mutation.mutate()} disabled={mutation.isPending}>
-              {mutation.isPending ? "Guardando…" : isEdit ? "Guardar cambios" : "Crear producto"}
+            <Button className="flex-1 rounded-xl" onClick={() => mutation.mutate()} disabled={mutation.isPending || subiendoImagen}>
+              {mutation.isPending ? "Guardando…" : subiendoImagen ? "Subiendo imagen…" : isEdit ? "Guardar cambios" : "Crear producto"}
             </Button>
           </div>
         </div>

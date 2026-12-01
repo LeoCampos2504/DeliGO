@@ -31,6 +31,8 @@ interface ImageUploadProps {
   accept?: string
   /** Disabled state */
   disabled?: boolean
+  /** Optional: notified when an upload starts/ends (e.g. to block saving the form meanwhile) */
+  onUploadingChange?: (uploading: boolean) => void
 }
 
 // ============================================
@@ -48,6 +50,7 @@ export function ImageUpload({
   className,
   accept = "image/png,image/jpeg,image/webp",
   disabled = false,
+  onUploadingChange,
 }: ImageUploadProps) {
   const [uploading, setUploading] = useState(false)
   const [dragOver, setDragOver] = useState(false)
@@ -64,6 +67,7 @@ export function ImageUpload({
       }
 
       setUploading(true)
+      onUploadingChange?.(true)
       try {
         const formData = new FormData()
         formData.append("file", file)
@@ -88,9 +92,10 @@ export function ImageUpload({
         alert(err instanceof Error ? err.message : "Error al subir la imagen")
       } finally {
         setUploading(false)
+        onUploadingChange?.(false)
       }
     },
-    [category, slug, onChange, disabled, uploading]
+    [category, slug, onChange, disabled, uploading, onUploadingChange]
   )
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -7,7 +7,9 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
-const INVENTARIO = readFileSync(resolve(import.meta.dir, "inventario-tab.tsx"), "utf8")
+// Line endings normalized: the multi-line assertions below use "\n", so a
+// CRLF checkout (Windows core.autocrlf) must not turn them into false failures.
+const INVENTARIO = readFileSync(resolve(import.meta.dir, "inventario-tab.tsx"), "utf8").replace(/\r\n/g, "\n")
 
 describe("P2-T56-R2C-F1 — Finding A: base commercial fields hidden once variants are active (sections 1-5)", () => {
   test("a product WITHOUT variants still shows its own precio field, unchanged", () => {
