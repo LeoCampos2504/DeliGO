@@ -27,6 +27,10 @@
 - **Deuda técnica para T7-F4 (operador, 2026-12-01):** en Railway, si Cloudinary falla o no está configurado,
   POST /api/upload debe devolver un error en lugar de guardar la imagen en `/uploads/` local (disco no persistente:
   se pierde en cada redespliegue). No implementado todavía.
+- **Incidencia pendiente (operador, 2026-12-01):** los adjuntos del chat (chat-view, share-target-flow → POST
+  /api/upload) no declaran `?actorFamily=`; con varias sesiones en el mismo navegador el proxy no elige ninguna
+  (fail-closed) y la subida responde 401. Resolver la familia de sesión del chat igual que en T7-F3 para el dueño.
+  No implementado todavía.
 - **Deuda técnica:** eliminar la dependencia de descarga externa de Google Fonts durante las compilaciones (fallo
   intermitente de Turbopack/Nunito en Review Moderation Expiry, 2026-12-01). No se resuelve en T7-F3.
   Diseño: `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`.
