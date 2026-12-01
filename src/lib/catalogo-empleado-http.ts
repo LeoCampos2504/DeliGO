@@ -27,8 +27,10 @@ const leer = async (req: NextRequest) => ((await req.json().catch(() => null)) ?
 export async function catalogoEmpleadoHttp(negocioId: string, empleadoId: string, soloPermisos = false) {
   try {
     const permisos = await permisosCatalogo(db, negocioId, empleadoId)
-    if (!permisos.vigente || soloPermisos) return json({ ok: true, permisos, productos: [], categorias: [] })
-    return json({ ok: true, permisos, ...(await listarCatalogoEmpleado(db, negocioId, permisos)) })
+    // T7-F4: el id del PROPIO operador sólo para que la pantalla separe sus guardados sin confirmar de los de otro
+    // empleado que use la misma terminal (nunca autoriza nada: la identidad sigue saliendo de la sesión).
+    if (!permisos.vigente || soloPermisos) return json({ ok: true, operadorId: empleadoId, permisos, productos: [], categorias: [] })
+    return json({ ok: true, operadorId: empleadoId, permisos, ...(await listarCatalogoEmpleado(db, negocioId, permisos)) })
   } catch (error) { return errorDe("catálogo del empleado", error) }
 }
 export async function crearProductoEmpleadoHttp(req: NextRequest, negocioId: string, empleadoId: string) {

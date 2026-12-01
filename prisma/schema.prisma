@@ -384,8 +384,6 @@ model Producto {
   etiquetasPrecio       EtiquetaPrecio[] // F10-C2c
   activacionesPrecio    ActivacionPrecioVenta[] // F10-C2c
   retiroPersonalLineas  RetiroPersonalLinea[] // T7-F1
-  altasCatalogoEmpleado AltaCatalogoEmpleado[] // T7-F4
-  cargasStockInicial    CargaStockInicial[] // T7-F4
   @@map("productos")
 }
 
@@ -434,7 +432,6 @@ model ProductoVariante {
   etiquetasPrecio       EtiquetaPrecio[] // F10-C2c
   activacionesPrecio    ActivacionPrecioVenta[] // F10-C2c
   retiroPersonalLineas  RetiroPersonalLinea[] // T7-F1
-  cargasStockInicial    CargaStockInicial[] // T7-F4
   @@index([productoId])
   @@map("producto_variantes")
 }
@@ -502,12 +499,11 @@ model AltaCatalogoEmpleado {
   idempotencyKey String
   operacion      String // ALTA_PRODUCTO | ALTA_VARIANTES
   huella         String // sha256 del contenido normalizado de la solicitud
-  productoId     String
+  productoId     String // sin FK: la evidencia sobrevive a la eliminación física del producto
   resultado      String   @default("{}") // JSON que se devuelve ante un reintento
   createdAt      DateTime @default(now())
 
   negocio            Negocio             @relation(fields: [negocioId], references: [id], onDelete: Cascade)
-  producto           Producto            @relation(fields: [productoId], references: [id], onDelete: Cascade)
   cargasStockInicial CargaStockInicial[]
 
   @@unique([negocioId, idempotencyKey])
@@ -522,8 +518,8 @@ model AltaCatalogoEmpleado {
 model CargaStockInicial {
   id                     String   @id @default(cuid())
   negocioId              String
-  productoId             String
-  productoVarianteId     String?
+  productoId             String // sin FK (evidencia histórica; ver migración 73)
+  productoVarianteId     String? // sin FK (ídem)
   clave                  String
   empleadoId             String // sin FK (ver AltaCatalogoEmpleado)
   altaId                 String
@@ -536,9 +532,7 @@ model CargaStockInicial {
   createdAt              DateTime @default(now())
 
   negocio              Negocio               @relation(fields: [negocioId], references: [id], onDelete: Cascade)
-  producto             Producto              @relation(fields: [productoId], references: [id], onDelete: Cascade)
-  productoVariante     ProductoVariante?     @relation(fields: [productoVarianteId], references: [id], onDelete: Cascade)
-  alta                 AltaCatalogoEmpleado  @relation(fields: [altaId], references: [id], onDelete: Cascade)
+  alta                 AltaCatalogoEmpleado  @relation(fields: [altaId], references: [id], onDelete: NoAction)
   movimientoInventario MovimientoInventario? @relation(fields: [movimientoInventarioId], references: [id], onDelete: SetNull)
 
   @@unique([negocioId, clave])

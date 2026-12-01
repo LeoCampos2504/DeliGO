@@ -72,6 +72,24 @@ identificación). `prisma migrate diff` entre la base migrada y `schema.prisma` 
 tablas ni en la columna nueva (las diferencias listadas son anteriores y ajenas: nombres de índices truncados y FK sólo en
 SQL de F4/F10).
 
+**Políticas de eliminación (ajuste previo a la publicación, 2026-12-01):** `productoId`, `productoVarianteId` y
+`empleadoId` NO tienen FK en las dos tablas nuevas, para que nada borre la evidencia:
+- baja lógica del producto (`eliminado`) o del empleado (`activo`/`eliminado`): no toca las filas;
+- eliminación FÍSICA del producto (DELETE del dueño; el movimiento se va con el producto como hasta ahora): la carga y
+  el alta quedan, la carga pierde sólo el vínculo al movimiento (`movimientoInventarioId` → NULL, SET NULL) y conserva
+  cantidad, mínimo, empleado y origen; la auditoría `inventario.stock_inicial` también queda;
+- las variantes no se borran (sólo `activo`); si se eliminaran con su producto, ídem;
+- un alta con cargas no se puede borrar (`altaId` NO ACTION); sólo la baja del negocio completo (superadmin) elimina
+  ambas en cascada. La referencia es válida al insertar porque sólo el servidor inserta, en la misma transacción.
+
+**Resultado incierto en la interfaz:** antes de enviar un alta se guarda en el navegador como pendiente (negocio +
+operador; sobrevive a recargas y a cerrar el formulario). Sin respuesta o con 5xx queda pendiente: el mismo contenido
+reusa la clave; si el empleado cambió el formulario, primero se reenvía el envío ANTERIOR con su clave (si ya estaba
+guardado se informa y no se duplica; si fue rechazado se sigue con el nuevo); en la lista se ofrece «Confirmar ahora» o
+«Descartar». Nunca se genera en silencio una operación nueva mientras otra no tiene resultado conocido. En la terminal,
+el pendiente de otro responsable no se reenvía (la clave del almacenamiento incluye el operador y la huella del servidor
+incluye al empleado). Tras guardar una edición el formulario se vuelve a armar con los datos del servidor.
+
 Implementación: `src/lib/catalogo-stock-inicial.ts` (huella, clave, alta, carga por R3A) usado por
 `crearProductoEmpleado` y `editarProductoEmpleado` (`variantesNuevas`); permiso en `permisos-catalogo.tsx` y en
 `guardarPermisosCatalogo`/`listarPermisosCatalogo`; campos en `caja-catalogo-empleado.tsx`. Pruebas:

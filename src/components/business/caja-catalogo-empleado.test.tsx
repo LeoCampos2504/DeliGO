@@ -54,6 +54,7 @@ const productos = () => [
 const originalFetch = globalThis.fetch
 
 beforeEach(() => {
+  window.localStorage.clear()
   llamadas = []
   inView = []
   categoriasServidor = []
@@ -168,23 +169,60 @@ describe("T7-F4 — stock inicial, «Crear y cargar otro» y reintentos", () => 
     await act(async () => root.unmount())
   })
 
-  test("si falla: se conserva todo y el reintento usa la MISMA clave; otro contenido usa otra clave", async () => {
+  test("resultado incierto: se conserva todo, el reintento usa la MISMA clave y cambiar el formulario no crea otra operación", async () => {
     let fallar = true
-    respuestaAlta = () => (fallar ? new Response(JSON.stringify({ ok: false, error: "Error temporal" }), { status: 500 }) : new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" } }), { status: 201 }))
+    respuestaAlta = () => (fallar ? new Response(JSON.stringify({ ok: false, error: "Error temporal" }), { status: 500 }) : new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" }, repetido: true }), { status: 201 }))
     const { container, root } = await render()
     await click(boton("Nuevo"))
     await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Yerba")
     await click(boton("Crear producto"))
-    expect(container.querySelector('[role="alert"]')!.textContent).toContain("Error temporal")
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("No se pudo confirmar")
     expect((container.querySelector("#ce-nombre") as HTMLInputElement).value).toBe("Yerba")
     await click(boton("Crear producto"))
+    // El empleado cambia el formulario antes de reintentar: primero se confirma el envío anterior, sin clave nueva.
     await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Yerba mate")
     fallar = false
     await click(boton("Crear producto"))
+    const enviados = posts().map((x) => x.body as Record<string, unknown>)
+    expect(enviados).toHaveLength(3)
+    expect(new Set(enviados.map((b) => b.idempotencyKey)).size).toBe(1)
+    expect(enviados[2].nombre).toBe("Yerba") // se reenvió el contenido ORIGINAL, no el modificado
+    expect(container.textContent).toContain("ya estaba registrado y no se duplicó")
+    await act(async () => root.unmount())
+  })
+
+  test("rechazo definitivo (4xx): se conserva el formulario y un contenido distinto usa una clave nueva", async () => {
+    let rechazar = true
+    respuestaAlta = () => (rechazar ? new Response(JSON.stringify({ ok: false, error: "Nombre inválido" }), { status: 400 }) : new Response(JSON.stringify({ ok: true, producto: { id: "p-nuevo" } }), { status: 201 }))
+    const { container, root } = await render()
+    await click(boton("Nuevo"))
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "X")
+    await click(boton("Crear producto"))
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("Nombre inválido")
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Yerba")
+    rechazar = false
+    await click(boton("Crear producto"))
     const claves = posts().map((x) => (x.body as Record<string, unknown>).idempotencyKey)
-    expect(claves).toHaveLength(3)
-    expect(claves[1]).toBe(claves[0])
-    expect(claves[2]).not.toBe(claves[0])
+    expect(claves).toHaveLength(2)
+    expect(claves[1]).not.toBe(claves[0])
+    await act(async () => root.unmount())
+  })
+
+  test("un guardado incierto sobrevive a la recarga: se ofrece confirmarlo con la misma clave", async () => {
+    respuestaAlta = () => new Response("", { status: 502 })
+    const primera = await render()
+    await click(boton("Nuevo"))
+    await typeInto(primera.container.querySelector("#ce-nombre") as HTMLInputElement, "Arroz")
+    await click(boton("Crear producto"))
+    const clave = (posts()[0].body as Record<string, unknown>).idempotencyKey
+    await act(async () => primera.root.unmount())
+    document.body.innerHTML = ""
+    respuestaAlta = () => new Response(JSON.stringify({ ok: true, producto: { id: "p-arroz" }, repetido: true }), { status: 201 })
+    const { container, root } = await render() // «recarga» de la página
+    expect(container.querySelector('[data-testid="alta-pendiente"]')!.textContent).toContain("Arroz")
+    await click(boton("Confirmar ahora"))
+    expect((posts()[1].body as Record<string, unknown>).idempotencyKey).toBe(clave)
+    expect(container.querySelector('[data-testid="alta-pendiente"]')).toBeNull()
     await act(async () => root.unmount())
   })
 

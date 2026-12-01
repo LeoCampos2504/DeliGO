@@ -37,16 +37,37 @@ const vacio = (categoria: string = SIN_CATEGORIA): Form => ({ nombre: "", catego
 const deProducto = (p: Producto): Form => ({ nombre: p.nombre, categoria: p.categoria, codigoBarras: p.codigoBarras ?? "", marca: p.marca ?? "", unidadMedida: p.unidadMedida, imagenUrl: p.imagenUrl ?? "", precio: p.precio > 0 ? String(p.precio).replace(".", ",") : "", costo: p.costo != null ? String(p.costo).replace(".", ",") : "", variantes: p.variantes.map((v) => ({ id: v.id, nombre: v.nombre, codigoBarras: v.codigoBarras ?? "", precio: v.precio > 0 ? String(v.precio).replace(".", ",") : "", controlStock: false, stockCantidad: "", stockMinimo: "" })), controlStock: false, stockCantidad: "", stockMinimo: "" })
 /** Stock inicial a enviar de una fila nueva con control de stock (vacío cuenta como 0). */
 const stockDe = (cantidad: string, minimo: string) => ({ cantidad: cantidad.trim() ? num(cantidad) : 0, stockMinimo: minimo.trim() ? num(minimo) : 0 })
-/** Una clave por envío: el mismo contenido reintentado (conexión perdida, doble toque) reusa la clave; otro contenido usa una nueva. */
-function claveParaEnvio(ref: { current: { contenido: string; clave: string } | null }, contenido: string): string {
-  if (ref.current?.contenido !== contenido) ref.current = { contenido, clave: crypto.randomUUID() }
-  return ref.current.clave
+// ---------- T7-F4: altas con resultado incierto ----------
+// Cada alta (producto o variantes nuevas) viaja con una clave. Antes de enviarla se guarda en el navegador como
+// «pendiente» (sobrevive a recargas y a cerrar el formulario), separada por negocio y por operador (en la terminal
+// compartida otro responsable nunca reenvía la de otro). Si la respuesta no llega o es 5xx el resultado es INCIERTO y
+// queda pendiente: reintentar el mismo contenido reusa la clave (el servidor no duplica) y, si el contenido cambió,
+// primero se confirma la anterior; nunca se genera en silencio una operación nueva mientras otra no tiene resultado.
+type Pendiente = { url: string; metodo: "POST" | "PUT"; body: Record<string, unknown>; contenido: string; clave: string; nombre: string }
+type RespuestaAlta = { ok?: boolean; error?: string; producto?: { id: string }; sinPrecio?: boolean; repetido?: boolean }
+type Envio = { tipo: "ok"; j: RespuestaAlta } | { tipo: "rechazado"; j: RespuestaAlta } | { tipo: "incierto" }
+const clavePendiente = (base: string, operadorId: string) => `deligo:catalogo-pendiente:${base}:${operadorId}`
+function leerPendiente(k: string): Pendiente | null {
+  try { const v = JSON.parse(window.localStorage.getItem(k) ?? "null") as Pendiente | null; return v && typeof v.clave === "string" && typeof v.contenido === "string" ? v : null } catch { return null }
+}
+function escribirPendiente(k: string, p: Pendiente | null) {
+  try { if (p) window.localStorage.setItem(k, JSON.stringify(p)); else window.localStorage.removeItem(k) } catch { /* sin almacenamiento: queda la protección del servidor */ }
+}
+async function enviarAlta(p: Pick<Pendiente, "url" | "metodo" | "body">): Promise<Envio> {
+  const r = await fetch(p.url, { method: p.metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(p.body) }).catch(() => null)
+  if (!r || r.status >= 500) return { tipo: "incierto" }
+  const j = (await r.json().catch(() => null)) as RespuestaAlta | null
+  if (!j) return r.ok ? { tipo: "incierto" } : { tipo: "rechazado", j: {} }
+  return r.ok && j.ok ? { tipo: "ok", j } : { tipo: "rechazado", j }
 }
 
 // T7-F2: componente compartido por la página personal y la terminal de Caja (mismo comportamiento).
 export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }: { slug: string; volverHref: string; importarHref: string; onSinSesion: () => void }) {
   const base = `/api/operativo/caja/${encodeURIComponent(slug)}/catalogo`
-  const [datos, setDatos] = useState<{ permisos: Permisos; productos: Producto[]; categorias: string[] } | null>(null)
+  const [datos, setDatos] = useState<{ operadorId?: string; permisos: Permisos; productos: Producto[]; categorias: string[] } | null>(null)
+  const [versionForm, setVersionForm] = useState(0)
+  const [refrescoPendiente, setRefrescoPendiente] = useState(0)
+  const [confirmando, setConfirmando] = useState(false)
   const [busca, setBusca] = useState("")
   const [ver, setVer] = useState(30)
   const [modo, setModo] = useState<{ tipo: "lista" } | { tipo: "nuevo"; n: number; categoria?: string } | { tipo: "editar"; id: string }>({ tipo: "lista" })
@@ -69,6 +90,20 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
     return (datos?.productos ?? []).filter((x) => !t || `${x.nombre} ${x.categoria} ${x.codigoBarras ?? ""} ${x.marca ?? ""} ${x.variantes.map((v) => `${v.nombre} ${v.codigoBarras ?? ""}`).join(" ")}`.toLowerCase().includes(t))
   }, [datos, busca])
   const editando = modo.tipo === "editar" ? datos?.productos.find((x) => x.id === modo.id) ?? null : null
+  const kp = clavePendiente(base, datos?.operadorId ?? "operador")
+  // refrescoPendiente fuerza volver a leer el almacenamiento del navegador.
+  const pendiente = useMemo(() => (datos ? leerPendiente(kp) : null), [datos, kp, refrescoPendiente])
+  const confirmarPendiente = async () => {
+    if (!pendiente) return
+    setConfirmando(true)
+    const r = await enviarAlta(pendiente)
+    setConfirmando(false)
+    if (r.tipo === "incierto") return setAviso(`Todavía no se pudo confirmar «${pendiente.nombre}». Revisá la conexión y volvé a tocar «Confirmar»: no se va a duplicar.`)
+    escribirPendiente(kp, null)
+    setRefrescoPendiente((n) => n + 1)
+    setAviso(r.tipo === "ok" ? `«${pendiente.nombre}» quedó guardado (no se duplicó).` : `«${pendiente.nombre}» no se había guardado: ${r.j.error ?? "fue rechazado"}.`)
+    await cargar()
+  }
   // T7-F4: tras guardar, la categoría usada queda disponible al instante para el producto siguiente (además de
   // recargar el catálogo del servidor, que es la autoridad).
   const recordarCategoria = (categoria: string) => {
@@ -92,6 +127,15 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
           <>
             <p className="text-xs text-muted-foreground" data-testid="permiso-vigente">Permiso hasta {new Date(p.hasta!).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · {[p.crear && "crear", p.editar && "editar", p.proveedores && "proveedores", p.precios && "precios", p.costos && "costos", p.importar && "importar"].filter(Boolean).join(" · ")}</p>
             {aviso && <p role="status" className="rounded-xl bg-emerald-50 p-2 text-sm text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100">{aviso}</p>}
+            {pendiente && modo.tipo === "lista" && (
+              <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="alta-pendiente">
+                <p>Hay un guardado sin confirmar: «{pendiente.nombre}». Confirmalo antes de seguir (no se va a duplicar).</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => void confirmarPendiente()}>{confirmando ? "Confirmando…" : "Confirmar ahora"}</Button>
+                  <Button variant="ghost" className="min-h-11 rounded-xl" disabled={confirmando} onClick={() => { escribirPendiente(kp, null); setRefrescoPendiente((n) => n + 1); setAviso("Descartado. Si ya se había guardado, lo vas a ver en la lista.") }}>Descartar</Button>
+                </div>
+              </div>
+            )}
             {modo.tipo === "lista" && (
               <>
                 <div className="flex gap-2">
@@ -114,10 +158,12 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
             {modo.tipo === "nuevo" && p.proveedores && <p className="text-xs text-muted-foreground" data-testid="proveedores-despues-de-crear">Proveedores: al crear el producto se abre su ficha y ahí podés asociarlos.</p>}
             {/* «Crear y cargar otro»: formulario nuevo y limpio (foto, código, precios, stock y variantes) que conserva
                 sólo la categoría elegida; se puede cambiar enseguida. */}
-            {modo.tipo === "nuevo" && <FormProducto key={modo.n} base={base} permisos={p} categorias={datos.categorias} inicial={vacio(modo.categoria)} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, categoria, id) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo(id ? { tipo: "editar", id } : { tipo: "lista" }) }} onOtro={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo({ tipo: "nuevo", n: Date.now(), categoria }) }} />}
+            {modo.tipo === "nuevo" && <FormProducto key={modo.n} base={base} clavePendiente={kp} permisos={p} categorias={datos.categorias} inicial={vacio(modo.categoria)} onCancelar={() => { setRefrescoPendiente((n) => n + 1); setModo({ tipo: "lista" }) }} onHecho={async (t, categoria, id) => { setAviso(t); recordarCategoria(categoria); setRefrescoPendiente((n) => n + 1); await cargar(); setModo(id ? { tipo: "editar", id } : { tipo: "lista" }) }} onOtro={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); setRefrescoPendiente((n) => n + 1); await cargar(); setModo({ tipo: "nuevo", n: Date.now(), categoria }) }} />}
             {modo.tipo === "editar" && editando && (
               <>
-                <FormProducto key={editando.id} base={base} permisos={p} categorias={datos.categorias} inicial={deProducto(editando)} producto={editando} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); await cargar() }} />
+                {/* Tras guardar, el formulario se vuelve a armar con los datos del servidor (las variantes recién
+                    agregadas pasan a ser existentes, nunca se reenvían como nuevas). */}
+                <FormProducto key={`${editando.id}:${versionForm}`} base={base} clavePendiente={kp} permisos={p} categorias={datos.categorias} inicial={deProducto(editando)} producto={editando} onCancelar={() => { setRefrescoPendiente((n) => n + 1); setModo({ tipo: "lista" }) }} onHecho={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); setRefrescoPendiente((n) => n + 1); await cargar(); setVersionForm((v) => v + 1) }} />
                 {(p.editar || p.proveedores)
                   ? <ProveedoresDelProducto productoId={editando.id} base={`${base}/productos/${editando.id}/proveedores`} puedeEditar={p.proveedores} />
                   : <p className="rounded-xl border p-2 text-xs text-muted-foreground" data-testid="proveedores-no-habilitado">Proveedores: tu permiso no incluye ver ni asociar proveedores.</p>}
@@ -130,11 +176,10 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
   )
 }
 
-function FormProducto({ base, permisos: p, categorias, inicial, producto, onCancelar, onHecho, onOtro }: { base: string; permisos: Permisos; categorias: string[]; inicial: Form; producto?: Producto; onCancelar: () => void; onHecho: (texto: string, categoria: string, id?: string) => void | Promise<void>; onOtro?: (texto: string, categoria: string) => void | Promise<void> }) {
+function FormProducto({ base, clavePendiente: kp, permisos: p, categorias, inicial, producto, onCancelar, onHecho, onOtro }: { base: string; clavePendiente: string; permisos: Permisos; categorias: string[]; inicial: Form; producto?: Producto; onCancelar: () => void; onHecho: (texto: string, categoria: string, id?: string) => void | Promise<void>; onOtro?: (texto: string, categoria: string) => void | Promise<void> }) {
   const [f, setF] = useState<Form>(inicial)
   const [estado, setEstado] = useState<{ enviando: boolean; error: string | null }>({ enviando: false, error: null })
   const [subiendo, setSubiendo] = useState(false)
-  const clave = useRef<{ contenido: string; clave: string } | null>(null)
   const editable = producto ? p.editar : p.crear
   const puedeStock = Boolean(p.stockInicial) && editable
   const existentes = producto?.variantes.length ?? 0
@@ -153,7 +198,6 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
       if (p.costos && f.costo.trim()) body.costo = num(f.costo)
       if (f.variantes.length) body.variantes = f.variantes.map(nuevaParaEnviar)
       else if (puedeStock && f.controlStock) body.stockInicial = stockDe(f.stockCantidad, f.stockMinimo)
-      body.idempotencyKey = claveParaEnvio(clave, JSON.stringify(body))
     } else {
       // Sólo se envían los campos permitidos que cambiaron (el servidor rechaza cualquier otro).
       body = {}
@@ -175,14 +219,40 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
       const nuevas = f.variantes.slice(existentes).map(nuevaParaEnviar)
       if (nuevas.length) body.variantesNuevas = nuevas
       if (!Object.keys(body).length) return setEstado({ enviando: false, error: "No hay cambios para guardar." })
-      if (nuevas.length) body.idempotencyKey = claveParaEnvio(clave, JSON.stringify(body))
     }
-    const r = await fetch(producto ? `${base}/productos/${producto.id}` : `${base}/productos`, { method: producto ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
-    if (!r) return setEstado({ enviando: false, error: "Sin conexión. Revisá la red y tocá de nuevo: no se va a duplicar." })
-    const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; producto?: { id: string }; sinPrecio?: boolean }
-    // Ante un error se conserva todo lo cargado en el formulario (y la clave: reintentar lo mismo no duplica).
-    if (!r.ok || !j.ok) return setEstado({ enviando: false, error: j.error ?? "No se pudo guardar." })
-    clave.current = null
+    const url = producto ? `${base}/productos/${producto.id}` : `${base}/productos`
+    const metodo = producto ? "PUT" : "POST"
+    const esAlta = !producto || "variantesNuevas" in body
+    let j: RespuestaAlta
+    if (esAlta) {
+      const contenido = `${metodo} ${url} ${JSON.stringify(body)}`
+      const previa = leerPendiente(kp)
+      if (previa && previa.contenido !== contenido) {
+        // Otra alta sin resultado conocido: se confirma ESA antes de generar una operación nueva.
+        const r0 = await enviarAlta(previa)
+        if (r0.tipo === "incierto") return setEstado({ enviando: false, error: `El guardado anterior («${previa.nombre}») todavía no se pudo confirmar. Revisá la conexión y tocá de nuevo: no se va a duplicar.` })
+        escribirPendiente(kp, null)
+        if (r0.tipo === "ok") {
+          setEstado({ enviando: false, error: null })
+          return onHecho(`El guardado anterior («${previa.nombre}») ya estaba registrado y no se duplicó. Revisá el producto y, si hace falta, volvé a aplicar los cambios que hiciste después.`, f.categoria, previa.metodo === "POST" ? r0.j.producto?.id : undefined)
+        }
+      }
+      // Mismo contenido que el pendiente: MISMA clave (el servidor devuelve el resultado sin duplicar).
+      const clave = previa && previa.contenido === contenido ? previa.clave : crypto.randomUUID()
+      const pend: Pendiente = { url, metodo, body: { ...body, idempotencyKey: clave }, contenido, clave, nombre: producto?.nombre ?? f.nombre }
+      escribirPendiente(kp, pend)
+      const r = await enviarAlta(pend)
+      if (r.tipo === "incierto") return setEstado({ enviando: false, error: "No se pudo confirmar el guardado (conexión o servidor). Tocá de nuevo: no se va a duplicar." })
+      escribirPendiente(kp, null)
+      j = r.j
+    } else {
+      const r = await fetch(url, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
+      if (!r) return setEstado({ enviando: false, error: "Sin conexión. Revisá la red y tocá de nuevo." })
+      j = (await r.json().catch(() => ({}))) as RespuestaAlta
+      if (!r.ok) j = { ...j, ok: false }
+    }
+    // Ante un error se conserva todo lo cargado en el formulario.
+    if (!j.ok) return setEstado({ enviando: false, error: j.error ?? "No se pudo guardar." })
     setEstado({ enviando: false, error: null })
     const texto = producto ? "Cambios guardados." : `Producto creado${j.sinPrecio ? " sin precio de venta: no se puede vender hasta que alguien autorizado cargue el precio" : ""}.`
     if (otro && onOtro) return onOtro(texto, f.categoria)

@@ -6,7 +6,14 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F4 CATÁLOGO DE EMPLEADOS · COMPLETA LOCALMENTE CON STOCK INICIAL · MIGRACIÓN 73 SÓLO EN POSTGRES EFÍMERO (2026-12-01)
+=== LATEST HANDOFF — T7-F4 · CANDIDATA PUBLICADA EN codex/terminal-caja PARA REVISIÓN Y CI · MIGRACIÓN 73 SIN APLICAR EN RAILWAY (2026-12-01)
+
+AJUSTES_PREVIOS=evidencia histórica: sin FK a productos/variantes/empleados en altas_catalogo_empleado y cargas_stock_inicial (baja lógica o eliminación física del producto y baja del empleado no borran cargas ni altas; movimiento SET NULL; altaId NO ACTION; sólo la baja del negocio las elimina) · interfaz: alta con resultado incierto guardada en el navegador (sobrevive a recargas/cierres), mismo contenido = misma clave, contenido cambiado = primero se confirma la anterior, «Confirmar ahora»/«Descartar» en la lista, separado por operador; el formulario de edición se rearma tras guardar · catálogo devuelve operadorId (sólo para separar pendientes)
+PRUEBAS_DE_ESTOS_AJUSTES=t7-f4-stock-inicial.integration 17/17 (nuevo caso de evidencia) · t7-f4-catalogo.integration 8/8 · caja-catalogo-empleado 12/12 · contrato de migración 2/2 · tsc sólo los 2 TS2307 locales · ESLint 0 errores/0 avisos
+CLIENTE_PRISMA_COMPARTIDO=node_modules es un enlace a deligo-dev-local; el cliente generado ahora incluye los modelos y el campo de la migración 73: usado contra una base SIN esa migración, una consulta de Empleado sin `select` explícito pedirá la columna catalogoStockInicial y fallará; en esa copia hay que volver a ejecutar `prisma generate` con su propio esquema antes de usarla (no se tocó nada de esa copia)
+RAILWAY=sin despliegues ni migraciones · main = testing-codex = 6a4215fe
+
+=== PRECEDING HANDOFF — T7-F4 CATÁLOGO DE EMPLEADOS · COMPLETA LOCALMENTE CON STOCK INICIAL · MIGRACIÓN 73 SÓLO EN POSTGRES EFÍMERO (2026-12-01)
 
 APROBADO_POR_OPERADOR=diseño de la migración aditiva (A), idempotencia de TODAS las altas del empleado (B), stock inicial por variante nueva en productos existentes (C)
 MIGRACION=20261201120000_t7_f4_stock_inicial (73.ª): empleados.catalogoStockInicial BOOLEAN NOT NULL DEFAULT false · altas_catalogo_empleado (UNIQUE negocioId+idempotencyKey, huella sha256, operación, resultado) · cargas_stock_inicial (UNIQUE negocioId+clave con clave NOT NULL = productoId | productoId:varianteId, CHECK de cantidades/clave/origen, FK movimiento SET NULL) · sin DROP/UPDATE/INSERT, sin backfill · aplicada SÓLO en PostgreSQL efímero local; NO en TESTING ni Production

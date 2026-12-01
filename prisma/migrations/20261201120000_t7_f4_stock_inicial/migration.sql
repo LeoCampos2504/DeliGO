@@ -65,10 +65,13 @@ CREATE INDEX "cargas_stock_inicial_productoVarianteId_idx" ON "cargas_stock_inic
 CREATE INDEX "cargas_stock_inicial_altaId_idx" ON "cargas_stock_inicial"("altaId");
 
 -- AddForeignKey
+-- Evidencia histórica: productoId, productoVarianteId y empleadoId NO tienen FK, para que la baja (lógica) o la
+-- eliminación física de un producto, una variante o un empleado nunca borre el registro de la carga inicial ni la
+-- huella de idempotencia. Las filas sólo las inserta el servidor en la MISMA transacción que crea el producto/variante,
+-- así que la referencia es válida al insertarse. Sólo la baja del negocio completo (superadmin) las elimina en cascada.
 ALTER TABLE "altas_catalogo_empleado" ADD CONSTRAINT "altas_catalogo_empleado_negocioId_fkey" FOREIGN KEY ("negocioId") REFERENCES "negocios"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "altas_catalogo_empleado" ADD CONSTRAINT "altas_catalogo_empleado_productoId_fkey" FOREIGN KEY ("productoId") REFERENCES "productos"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "cargas_stock_inicial" ADD CONSTRAINT "cargas_stock_inicial_negocioId_fkey" FOREIGN KEY ("negocioId") REFERENCES "negocios"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "cargas_stock_inicial" ADD CONSTRAINT "cargas_stock_inicial_productoId_fkey" FOREIGN KEY ("productoId") REFERENCES "productos"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "cargas_stock_inicial" ADD CONSTRAINT "cargas_stock_inicial_productoVarianteId_fkey" FOREIGN KEY ("productoVarianteId") REFERENCES "producto_variantes"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "cargas_stock_inicial" ADD CONSTRAINT "cargas_stock_inicial_altaId_fkey" FOREIGN KEY ("altaId") REFERENCES "altas_catalogo_empleado"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- Una carga pertenece a su alta (ambas son evidencia): no se puede borrar un alta con cargas. NO ACTION (verificado al
+-- final de la sentencia) permite que la baja del negocio elimine ambas en la misma cascada.
+ALTER TABLE "cargas_stock_inicial" ADD CONSTRAINT "cargas_stock_inicial_altaId_fkey" FOREIGN KEY ("altaId") REFERENCES "altas_catalogo_empleado"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
 ALTER TABLE "cargas_stock_inicial" ADD CONSTRAINT "cargas_stock_inicial_movimientoInventarioId_fkey" FOREIGN KEY ("movimientoInventarioId") REFERENCES "movimientos_inventario"("id") ON DELETE SET NULL ON UPDATE CASCADE;

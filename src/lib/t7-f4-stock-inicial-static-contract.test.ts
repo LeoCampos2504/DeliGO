@@ -23,8 +23,11 @@ describe("T7-F4 — migración del stock inicial", () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "cargas_stock_inicial_negocioId_clave_key" ON "cargas_stock_inicial"("negocioId", "clave");')
     expect(sql).toContain('("productoVarianteId" IS NULL AND "clave" = "productoId")')
     expect(sql).toContain('CREATE UNIQUE INDEX "altas_catalogo_empleado_negocioId_idempotencyKey_key" ON "altas_catalogo_empleado"("negocioId", "idempotencyKey");')
-    // La evidencia del movimiento no se borra por la carga (SET NULL sólo si el movimiento desaparece con su producto).
+    // Evidencia histórica: sin FK a productos, variantes ni empleados (su baja o eliminación no borra las cargas); la
+    // carga sólo pierde el vínculo al movimiento si éste desaparece con su producto; un alta con cargas no se borra.
+    expect(sql.replace(/\s+/g, " ")).not.toMatch(/REFERENCES "(productos|producto_variantes|empleados)"/)
     expect(sql).toContain('FOREIGN KEY ("movimientoInventarioId") REFERENCES "movimientos_inventario"("id") ON DELETE SET NULL')
+    expect(sql).toContain('FOREIGN KEY ("altaId") REFERENCES "altas_catalogo_empleado"("id") ON DELETE NO ACTION')
   })
 
   test("el esquema Prisma declara el permiso apagado por defecto y la unicidad", () => {

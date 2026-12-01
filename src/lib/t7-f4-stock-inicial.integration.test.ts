@@ -224,6 +224,22 @@ describe("T7-F4 — restricciones de base, rollback, permisos, aislamiento y aud
     expect(await db.cargaStockInicial.count({ where: { productoId: otro.id } })).toBe(0)
   })
 
+  test("evidencia histórica: baja lógica, eliminación física del producto y baja del empleado no borran cargas ni altas", async () => {
+    const a = await negocio()
+    const e = await empleado(a.id)
+    const r = await crearProductoEmpleado(db, { negocioId: a.id, empleadoId: e.id, body: { idempotencyKey: clave(), nombre: "Evidencia", variantes: [{ nombre: "A", stockInicial: { cantidad: 4 } }] } })
+    if (!r.ok) throw new Error(r.code)
+    const id = r.value.producto.id
+    await db.producto.update({ where: { id }, data: { eliminado: true } }) // baja ordinaria (lógica)
+    await db.empleado.update({ where: { id: e.id }, data: { activo: false, eliminado: true } })
+    expect(await db.cargaStockInicial.count({ where: { productoId: id } })).toBe(1)
+    await db.producto.delete({ where: { id } }) // eliminación física (DELETE del dueño): el movimiento se va con el producto
+    const carga = await db.cargaStockInicial.findFirstOrThrow({ where: { productoId: id } })
+    expect([carga.cantidad, carga.empleadoId, carga.movimientoInventarioId]).toEqual([4, e.id, null])
+    expect(await db.altaCatalogoEmpleado.count({ where: { productoId: id } })).toBe(1)
+    expect(await db.auditLog.count({ where: { recursoId: id, accion: "inventario.stock_inicial" } })).toBe(1)
+  })
+
   test("rollback completo: si falla la carga inicial no queda producto, variante, movimiento, alta ni auditoría", async () => {
     const a = await negocio()
     const e = await empleado(a.id)
