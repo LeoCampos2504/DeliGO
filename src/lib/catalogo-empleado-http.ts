@@ -7,7 +7,9 @@ import { auditLogWithClient } from "@/lib/audit"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { mapBarcodeWriteError } from "@/lib/barcode-uniqueness"
 import { asociarProductos, desasociarProducto, proveedoresDeProducto } from "@/lib/proveedor-productos-service"
-import { autoriaProducto, CatalogoError, crearProductoEmpleado, editarProductoEmpleado, guardarPermisosCatalogo, listarCatalogoEmpleado, listarPermisosCatalogo, permisosCatalogo } from "@/lib/catalogo-empleado-service"
+import { autoriaProducto, autorizarImagenEmpleado, CatalogoError, crearProductoEmpleado, editarProductoEmpleado, guardarPermisosCatalogo, listarCatalogoEmpleado, listarPermisosCatalogo, permisosCatalogo } from "@/lib/catalogo-empleado-service"
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
+import { AlmacenamientoNoDisponibleError, guardarArchivo, MENSAJE_ALMACENAMIENTO_NO_DISPONIBLE, validarImagenNegocio } from "@/lib/subida-imagen"
 
 const NO_STORE = { "Cache-Control": "private, no-store" }
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE })
@@ -40,6 +42,32 @@ export async function editarProductoEmpleadoHttp(req: NextRequest, negocioId: st
     const r = await editarProductoEmpleado(db, { negocioId, empleadoId, productoId, body: await leer(req) })
     return r.ok ? json({ ok: true, ...r.value }) : fallo(r)
   } catch (error) { return errorDe("editar producto (empleado)", error) }
+}
+
+/**
+ * T7-F4: foto de producto subida por un empleado (Caja personal o terminal). Identidad: la del operador de Caja que
+ * resolvió la ruta (nunca la sesión del dueño). Permiso de crear (producto nuevo) o editar (existente) revalidado acá;
+ * carpeta `productos/<negocio>` decidida por el servidor; mismo procesamiento y almacenamiento que /api/upload.
+ */
+export async function subirImagenCatalogoEmpleadoHttp(req: NextRequest, negocioId: string, empleadoId: string) {
+  try {
+    const rl = checkRateLimit("upload", `${getClientIp(req)}:empleado:${empleadoId}`)
+    if (!rl.allowed) return rateLimitResponse(rl, "Estás subiendo archivos muy rápido. Esperá un momento.")
+    const form = await req.formData().catch(() => null)
+    const file = form?.get("file")
+    if (!(file instanceof File)) return fallo({ status: 400, error: "No se seleccionó ningún archivo.", code: "ARCHIVO_REQUERIDO" })
+    const rawProducto = form?.get("productoId")
+    const productoId = typeof rawProducto === "string" && rawProducto.trim() ? rawProducto.trim() : null
+    const auth = await autorizarImagenEmpleado(db, { negocioId, empleadoId, productoId })
+    if (!auth.ok) return fallo(auth)
+    const invalido = await validarImagenNegocio(file)
+    if (invalido) return fallo({ status: 400, error: invalido, code: "ARCHIVO_INVALIDO" })
+    const r = await guardarArchivo(file, { categoria: "productos", slug: auth.slug, tipo: "image" })
+    return json({ ok: true, url: r.url })
+  } catch (error) {
+    if (error instanceof AlmacenamientoNoDisponibleError) return fallo({ status: 503, error: MENSAJE_ALMACENAMIENTO_NO_DISPONIBLE, code: "ALMACENAMIENTO_NO_DISPONIBLE" })
+    return errorDe("subir imagen (empleado)", error)
+  }
 }
 
 const auditarEmpleado = (empleadoId: string) => async (tx: Parameters<typeof auditLogWithClient>[0], e: { accion: string; recurso: string; recursoId: string; detalle: Record<string, unknown> }) => {

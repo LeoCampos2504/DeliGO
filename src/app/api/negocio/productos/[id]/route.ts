@@ -16,6 +16,7 @@ import { isValidUnidadMedida } from "@/lib/inventario"
 import { contarReservasActivasProducto } from "@/lib/stock-lifecycle"
 import { barcodeLookupKey, normalizeBarcodeForStorage } from "@/lib/barcode"
 import { mapBarcodeWriteError, runBarcodeGuardedWrite, type BarcodeClaim } from "@/lib/barcode-uniqueness"
+import { resolverCategoriaProducto } from "@/lib/categorias-negocio"
 
 // Helper to parse JSON fields safely
 function safeParseJSON(value: unknown, fallback: unknown = []) {
@@ -285,8 +286,14 @@ export async function PUT(
     // Update product
     // F10-C2c: a price edited here is an immediate activation (history for sales already started) and replaces a
     // pending shelf-label price of this product — same transaction as the update.
-    const actualizarConPrecio = (tx: Prisma.TransactionClient) =>
-      conPrecioDeCatalogoEnTx(tx, { negocioId, productoId: id, varianteId: null }, () => tx.producto.update({ where: { id }, data: updateData }), null, { etiquetas: "precio" in updateData ? "DUEÑO" : "NINGUNA" })
+    const actualizarConPrecio = async (tx: Prisma.TransactionClient) => {
+      // T7-F4: una categoría equivalente a una existente (mayúsculas/espacios/acentos) reutiliza la existente.
+      if (typeof categoria === "string") {
+        const cat = await resolverCategoriaProducto(tx, negocioId, categoria)
+        if (cat.ok) updateData.categoria = cat.categoria
+      }
+      return conPrecioDeCatalogoEnTx(tx, { negocioId, productoId: id, varianteId: null }, () => tx.producto.update({ where: { id }, data: updateData }), null, { etiquetas: "precio" in updateData ? "DUEÑO" : "NINGUNA" })
+    }
     const producto = barcodeClaims.length > 0
       ? await runBarcodeGuardedWrite(db, { negocioId, claims: barcodeClaims }, (tx) => actualizarConPrecio(tx))
       : await db.$transaction((tx) => actualizarConPrecio(tx))

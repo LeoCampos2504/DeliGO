@@ -138,6 +138,25 @@ export function validateOptionalImageUrl(value: unknown): UrlValidationResult<st
   return ok(cloudinary.value.toString())
 }
 
+/**
+ * T7-F4: ¿la imagen (ya validada con validateOptionalImageUrl) está guardada en la carpeta de productos de ESTE
+ * negocio? `slugSeguro` es el segmento que usa la subida (segmentoSeguro(negocio.slug)). Sirve para que un empleado no
+ * pueda asociar a un producto una imagen subida por otro negocio.
+ */
+export function imagenEnCarpetaDeProductos(url: string, slugSeguro: string): boolean {
+  if (!slugSeguro) return false
+  if (url.startsWith("/")) {
+    const local = validateLocalUploadUrl(url)
+    if (!local.ok) return false
+    const parts = url.split("/").filter(Boolean)
+    return parts.length >= 4 && parts[0] === "uploads" && parts[1] === "productos" && parts[2] === slugSeguro
+  }
+  const cloudinary = validateCloudinaryUrl(url, "image")
+  if (!cloudinary.ok) return false
+  const publicPath = getCloudinaryPublicPathParts(cloudinary.value)
+  return publicPath.length >= 3 && publicPath[0] === "productos" && publicPath[1] === slugSeguro
+}
+
 export function validateImageUrlArray(value: unknown): UrlValidationResult<string[]> {
   if (value === undefined || value === null) return ok([])
   if (!Array.isArray(value)) return fail("Lista de imagenes invalida")

@@ -4,9 +4,17 @@
 // minúsculas o espacios. Nunca normaliza los datos guardados — sólo
 // agrupamiento/comparación en memoria, del lado del cliente.
 
-/** Clave de comparación case/espacio-insensible para un nombre de categoría. */
+/**
+ * Clave de comparación de un nombre de categoría: ignora mayúsculas, espacios al inicio/fin, espacios consecutivos y
+ * acentos/diéresis (T7-F4: «Bebidas», « bebidas », «BEBIDAS» y «Bébidas» son la misma categoría).
+ */
 export function normalizeCategoryKey(value: string): string {
-  return value.trim().toLocaleLowerCase()
+  return value.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase()
+}
+
+/** Texto visible de una categoría escrita a mano: sin espacios sobrantes (nunca cambia mayúsculas ni acentos). */
+export function cleanCategoryLabel(value: string): string {
+  return value.replace(/\s+/g, " ").trim()
 }
 
 /**

@@ -17,9 +17,9 @@ export function uploadEndpoint(category: UploadCategory): string {
 }
 
 /** Visible, non-technical message for a failed upload (never a blocking alert). */
-export async function mensajeErrorSubida(res: Response): Promise<string> {
-  if (res.status === 401) return "Tu sesión de dueño no está activa en este navegador. Volvé a iniciar sesión e intentá de nuevo."
-  if (res.status === 403) return "Esta cuenta no puede subir imágenes del negocio."
+export async function mensajeErrorSubida(res: Response, empleado = false): Promise<string> {
+  if (res.status === 401) return empleado ? "Tu sesión no está activa. Volvé a identificarte e intentá de nuevo." : "Tu sesión de dueño no está activa en este navegador. Volvé a iniciar sesión e intentá de nuevo."
+  if (res.status === 403 && !empleado) return "Esta cuenta no puede subir imágenes del negocio."
   if (res.status === 429) return "Estás subiendo archivos muy rápido. Esperá un momento."
   try {
     const data = (await res.json()) as { error?: unknown }
@@ -58,6 +58,10 @@ interface ImageUploadProps {
   disabled?: boolean
   /** Optional: notified when an upload starts/ends (e.g. to block saving the form meanwhile) */
   onUploadingChange?: (uploading: boolean) => void
+  /** T7-F4: another upload endpoint with its own authority (employee catalog); default: /api/upload */
+  endpoint?: string
+  /** T7-F4: extra form fields for that endpoint (e.g. productoId) */
+  campos?: Record<string, string>
 }
 
 // ============================================
@@ -76,6 +80,8 @@ export function ImageUpload({
   accept = "image/png,image/jpeg,image/webp",
   disabled = false,
   onUploadingChange,
+  endpoint,
+  campos,
 }: ImageUploadProps) {
   const [uploading, setUploading] = useState(false)
   const [dragOver, setDragOver] = useState(false)
@@ -102,14 +108,15 @@ export function ImageUpload({
         formData.append("category", category)
         formData.append("slug", slug)
         formData.append("type", "image")
+        for (const [k, v] of Object.entries(campos ?? {})) formData.append(k, v)
 
-        const res = await fetch(uploadEndpoint(category), {
+        const res = await fetch(endpoint ?? uploadEndpoint(category), {
           method: "POST",
           body: formData,
         })
 
         if (!res.ok) {
-          setError(await mensajeErrorSubida(res))
+          setError(await mensajeErrorSubida(res, Boolean(endpoint)))
           return
         }
 
@@ -127,7 +134,7 @@ export function ImageUpload({
         onUploadingChange?.(false)
       }
     },
-    [category, slug, onChange, disabled, uploading, onUploadingChange]
+    [category, slug, onChange, disabled, uploading, onUploadingChange, endpoint, campos]
   )
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

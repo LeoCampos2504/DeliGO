@@ -1,0 +1,210 @@
+// ============================================
+// T7-F4 — catálogo del empleado (happy-dom): foto, categorías, variantes nuevas y códigos de barras
+// ============================================
+// CatalogoEmpleado real (el mismo de la Caja personal y de la terminal) + ImageUpload, CategoriaSelector, BarcodeField
+// y BarcodeScanner reales; sólo se simulan la red y la cámara.
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
+import { GlobalRegistrator } from "@happy-dom/global-registrator"
+
+GlobalRegistrator.register()
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+afterAll(() => {
+  GlobalRegistrator.unregister()
+})
+
+mock.module("next/link", () => {
+  const R = require("react") as typeof import("react")
+  return { default: ({ href, children, ...rest }: { href: string; children?: import("react").ReactNode }) => R.createElement("a", { href, ...rest }, children) }
+})
+let inView: Array<{ rawValue: string; format: string }> = []
+mock.module("@/lib/barcode-detector-loader", () => ({
+  ZXING_READER_WASM_URL: "/vendor/zxing-wasm/test/zxing_reader.wasm",
+  loadBarcodeDetector: async () => ({ engine: "wasm", detector: { detect: async () => inView } }),
+}))
+Object.defineProperty(globalThis.navigator, "mediaDevices", {
+  configurable: true,
+  value: { getUserMedia: async () => { const track = { stop: () => {}, getCapabilities: () => ({}), applyConstraints: async () => {} }; return { getTracks: () => [track], getVideoTracks: () => [track] } } },
+})
+const videoProto = globalThis.HTMLVideoElement.prototype as unknown as Record<string, unknown>
+Object.defineProperty(videoProto, "readyState", { configurable: true, get: () => 4 })
+Object.defineProperty(videoProto, "videoWidth", { configurable: true, get: () => 1280 })
+Object.defineProperty(videoProto, "videoHeight", { configurable: true, get: () => 720 })
+videoProto.play = async () => {}
+videoProto.pause = () => {}
+Object.defineProperty(videoProto, "srcObject", { configurable: true, get: () => null, set: () => {} })
+;(globalThis.HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => ({ drawImage: () => {} })
+
+const React = await import("react")
+const { createRoot } = await import("react-dom/client")
+const { act } = React
+const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query")
+const { CatalogoEmpleado } = await import("./caja-catalogo-empleado")
+
+const BASE = "/api/operativo/caja/tienda/catalogo"
+const FOTO = "https://res.cloudinary.com/demo/image/upload/v1/productos/tienda/foto.png"
+type Llamada = { url: string; method: string; body: unknown }
+let llamadas: Llamada[] = []
+let permisos = { vigente: true, hasta: new Date(Date.now() + 3600_000).toISOString(), crear: true, editar: true, proveedores: false, precios: true, costos: false, importar: false }
+let categoriasServidor: string[] = []
+let subida: () => Promise<Response> = async () => new Response(JSON.stringify({ ok: true, url: FOTO }), { status: 200 })
+const productos = () => [
+  { id: "p-coca", nombre: "Coca-Cola", categoria: "Bebidas", codigoBarras: null, marca: null, unidadMedida: "unidad", imagenUrl: null, precio: 0, variantes: [{ id: "v-15", nombre: "1,5 L", precio: 1500, codigoBarras: "779", activo: true }] },
+]
+const originalFetch = globalThis.fetch
+
+beforeEach(() => {
+  llamadas = []
+  inView = []
+  categoriasServidor = []
+  permisos = { ...permisos, crear: true, editar: true, precios: true }
+  subida = async () => new Response(JSON.stringify({ ok: true, url: FOTO }), { status: 200 })
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const method = init?.method ?? "GET"
+    const body = init?.body instanceof FormData ? Object.fromEntries([...init.body.entries()].filter(([k]) => k !== "file")) : init?.body ? JSON.parse(String(init.body)) : null
+    llamadas.push({ url, method, body })
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
+    if (url === BASE && method === "GET") return json({ ok: true, permisos, productos: productos(), categorias: categoriasServidor })
+    if (url === `${BASE}/imagen`) return subida()
+    if (url === `${BASE}/productos` && method === "POST") return json({ ok: true, producto: { id: "p-nuevo" }, sinPrecio: false }, 201)
+    if (url.startsWith(`${BASE}/productos/`) && method === "PUT") return json({ ok: true, productoId: "p-coca" })
+    if (url.includes("/proveedores")) return json({ ok: true, asociaciones: [], proveedores: [] })
+    throw new Error(`unexpected fetch ${method} ${url}`)
+  }) as typeof fetch
+})
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  document.body.innerHTML = ""
+})
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+async function wait(ms = 30) { await act(async () => { await sleep(ms) }) }
+async function click(el: Element) { await act(async () => { (el as HTMLElement).click() }); await wait() }
+async function typeInto(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+async function key(input: HTMLInputElement, k: string) { await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })) }); await wait() }
+function boton(texto: string): HTMLButtonElement {
+  const b = [...document.querySelectorAll("button")].find((x) => x.textContent?.trim().startsWith(texto))
+  if (!b) throw new Error(`button not found: ${texto}`)
+  return b as HTMLButtonElement
+}
+async function render() {
+  const container = document.createElement("div")
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  await act(async () => root.render(<QueryClientProvider client={client}><CatalogoEmpleado slug="tienda" volverHref="/x" importarHref="/y" onSinSesion={() => {}} /></QueryClientProvider>))
+  await wait(60)
+  return { container, root }
+}
+async function elegirFoto(container: HTMLElement) {
+  const input = container.querySelector('input[type="file"]') as HTMLInputElement
+  Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(100)], "foto.png", { type: "image/png" })] })
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })) })
+}
+const posts = () => llamadas.filter((l) => l.method === "POST" && l.url === `${BASE}/productos`)
+const puts = () => llamadas.filter((l) => l.method === "PUT")
+
+describe("T7-F4 — categorías: crear una y elegirla en el producto siguiente sin escribirla", () => {
+  test("Coca-Cola crea «Bebidas»; Sprite la elige de la lista; «bebidas» escrita a mano no duplica", async () => {
+    const { container, root } = await render()
+    await click(boton("Nuevo"))
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Coca-Cola")
+    const cat = container.querySelector('[data-testid="categoria-selector"]') as HTMLInputElement
+    await act(async () => { cat.focus(); cat.dispatchEvent(new FocusEvent("focus")) })
+    await typeInto(cat, "Bebidas")
+    await click(container.querySelector('[data-testid="categoria-crear"]')!)
+    await click(boton("Crear y cargar otro"))
+    expect(posts()[0].body).toMatchObject({ nombre: "Coca-Cola", categoria: "Bebidas" })
+    // El servidor todavía no la devuelve: igual está disponible al instante para el siguiente producto.
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Sprite")
+    const cat2 = container.querySelector('[data-testid="categoria-selector"]') as HTMLInputElement
+    await act(async () => { cat2.dispatchEvent(new FocusEvent("focus")) })
+    await typeInto(cat2, "beb")
+    const opcion = [...container.querySelectorAll('[role="listbox"] button')].find((b) => b.textContent === "Bebidas")
+    expect(opcion).toBeDefined()
+    await typeInto(cat2, "  bebidas ")
+    expect(container.querySelector('[data-testid="categoria-crear"]')).toBeNull() // equivalente: no ofrece crear otra
+    await key(cat2, "Enter")
+    await click(boton("Crear producto"))
+    expect(posts()[1].body).toMatchObject({ nombre: "Sprite", categoria: "Bebidas" })
+    await act(async () => root.unmount())
+  })
+})
+
+describe("T7-F4 — foto del producto", () => {
+  test("producto nuevo: sube al endpoint del empleado y bloquea Guardar mientras sube", async () => {
+    let terminar: () => void = () => {}
+    subida = () => new Promise((r) => { terminar = () => r(new Response(JSON.stringify({ ok: true, url: FOTO }), { status: 200 })) })
+    const { container, root } = await render()
+    await click(boton("Nuevo"))
+    await typeInto(container.querySelector("#ce-nombre") as HTMLInputElement, "Yerba")
+    await elegirFoto(container)
+    await wait()
+    expect(boton("Subiendo foto").disabled).toBe(true)
+    expect(llamadas.find((l) => l.url === `${BASE}/imagen`)!.body).toMatchObject({ category: "productos", type: "image" })
+    await act(async () => { terminar() })
+    await wait()
+    await click(boton("Crear producto"))
+    expect(posts()[0].body).toMatchObject({ nombre: "Yerba", imagenUrl: FOTO })
+    await act(async () => root.unmount())
+  })
+
+  test("producto existente: envía el productoId; si la subida falla se ve el error y se conserva la foto anterior", async () => {
+    subida = async () => new Response(JSON.stringify({ ok: false, error: "No se pudo guardar la imagen: el almacenamiento de imágenes no está disponible." }), { status: 503 })
+    const { container, root } = await render()
+    await click([...container.querySelectorAll('ul[aria-label="Productos"] button')][0])
+    await elegirFoto(container)
+    await wait()
+    expect(llamadas.find((l) => l.url === `${BASE}/imagen`)!.body).toMatchObject({ productoId: "p-coca" })
+    expect(container.querySelector('[data-testid="image-upload-error"]')!.textContent).toContain("almacenamiento")
+    await click(boton("Guardar cambios"))
+    expect(puts()).toHaveLength(0) // nada cambió: la foto anterior (ninguna) se conserva
+    await act(async () => root.unmount())
+  })
+})
+
+describe("T7-F4 — variantes nuevas y códigos de barras", () => {
+  test("agregar una variante a un producto existente: Enter del lector no guarda; los ceros iniciales se conservan", async () => {
+    const { container, root } = await render()
+    await click([...container.querySelectorAll('ul[aria-label="Productos"] button')][0])
+    await click(boton("Agregar variante"))
+    const fila = container.querySelector('[data-testid="variante-nueva"]')!
+    await typeInto(fila.querySelector('input[aria-label="Nombre de la variante"]') as HTMLInputElement, "2 L")
+    const codigo = fila.querySelector('input[placeholder="Código de barras"]') as HTMLInputElement
+    await typeInto(codigo, "0012345")
+    await key(codigo, "Enter") // un lector USB/Bluetooth termina con Enter
+    expect(puts()).toHaveLength(0)
+    await typeInto(fila.querySelector('input[aria-label="Precio de la variante"]') as HTMLInputElement, "2100")
+    await click(boton("Guardar cambios"))
+    expect(puts()[0].body).toEqual({ variantesNuevas: [{ nombre: "2 L", codigoBarras: "0012345", precio: 2100 }] })
+    await act(async () => root.unmount())
+  })
+
+  test("la cámara completa SÓLO el código de la variante desde la que se abrió", async () => {
+    const { container, root } = await render()
+    await click([...container.querySelectorAll('ul[aria-label="Productos"] button')][0])
+    await click(boton("Agregar variante"))
+    const fila = container.querySelector('[data-testid="variante-nueva"]')!
+    inView = [{ rawValue: "0779123456789", format: "ean_13" }]
+    await click(fila.querySelector('button[aria-label="Escanear código de barras"]')!)
+    await wait(400)
+    expect((fila.querySelector('input[placeholder="Código de barras"]') as HTMLInputElement).value).toBe("0779123456789")
+    expect((container.querySelector("#ce-cb") as HTMLInputElement).value).toBe("")
+    expect(puts()).toHaveLength(0)
+    await act(async () => root.unmount())
+  })
+
+  test("sin permiso de editar: no hay «Agregar variante» ni foto editable", async () => {
+    permisos = { ...permisos, editar: false }
+    const { container, root } = await render()
+    await click([...container.querySelectorAll('ul[aria-label="Productos"] button')][0])
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Agregar variante")).toBe(false)
+    expect((container.querySelector('input[type="file"]') as HTMLInputElement).disabled).toBe(true)
+    await act(async () => root.unmount())
+  })
+})

@@ -1,4 +1,10 @@
-## LATEST UPDATE — T7-F3 IMÁGENES EN CAJA PUBLICADA EN PRODUCTION (6a4215fe, 2026-12-01)
+## LATEST UPDATE — T7-F4 CATÁLOGO DE EMPLEADOS EN DESARROLLO LOCAL (2026-12-01)
+
+T7-F3 cerrada (Production `6a4215fe`). T7-F4 implementada localmente en `codex/terminal-caja` sin push, excepto el
+permiso de stock inicial, cuya migración aditiva espera revisión. Detalle: `codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md`
+y `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F3 IMÁGENES EN CAJA PUBLICADA EN PRODUCTION (6a4215fe, 2026-12-01)
 
 `main` = `testing-codex` = `6a4215fe`. Certificación manual 11/11 en TESTING; Production con los cuatro servicios
 desplegados en SUCCESS, 72 migraciones sin cambios y 0 HTTP 5xx. Pendientes registrados en ROADMAP. T7-F4 no iniciada.

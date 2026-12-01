@@ -166,9 +166,10 @@ describe("F9 — duplicate guard wiring (D3)", () => {
 })
 
 describe("F9 — scope: generic businesses only; Mozo keeps its flow", () => {
-  test("the scanner is used only by Caja, Inventario and recepciones", () => {
+  // T7-F4: the employee product catalog (same generic-business Caja area, personal or terminal) reuses BarcodeField.
+  test("the scanner is used only by Caja, Inventario, recepciones and the employee catalog", () => {
     const users = sourceFiles.filter((f) => read(f).includes("barcode-scanner\"") && f !== "src/components/business/barcode-scanner.tsx")
-    expect(users.sort()).toEqual(["src/components/business/caja-tab.tsx", "src/components/business/inventario-tab.tsx", "src/components/business/recepcion-editor.tsx"])
+    expect(users.sort()).toEqual(["src/components/business/caja-catalogo-empleado.tsx", "src/components/business/caja-tab.tsx", "src/components/business/inventario-tab.tsx", "src/components/business/recepcion-editor.tsx"])
   })
   test("Caja and Inventario tabs exist only for rubro 'negocio'", () => {
     const panel = read("src/components/business/business-panel.tsx")

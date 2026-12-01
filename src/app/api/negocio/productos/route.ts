@@ -14,6 +14,7 @@ import { isValidUnidadMedida, validateVarianteMinimo } from "@/lib/inventario"
 import { normalizeBarcodeForStorage } from "@/lib/barcode"
 import { anotarDisponibilidadCaja } from "@/lib/caja-catalogo"
 import { mapBarcodeWriteError, runBarcodeGuardedWrite, type BarcodeClaim } from "@/lib/barcode-uniqueness"
+import { resolverCategoriaProducto } from "@/lib/categorias-negocio"
 import { Prisma } from "@prisma/client"
 
 // Helper to parse JSON fields safely
@@ -313,11 +314,13 @@ export async function POST(req: NextRequest) {
         where: { negocioId, eliminado: false },
         _max: { orden: true },
       })
+      // T7-F4: una categoría equivalente a una existente (mayúsculas/espacios/acentos) reutiliza la existente.
+      const cat = typeof categoria === "string" ? await resolverCategoriaProducto(tx, negocioId, categoria) : null
       const created = await tx.producto.create({
         data: {
           nombre: nombre.trim(),
           precio,
-          categoria: categoria || "Sin Categoria",
+          categoria: cat?.ok ? cat.categoria : categoria || "Sin Categoria",
           imagenUrl: validImagenUrl.value,
           stock: stock !== undefined ? stock : true,
           descuentoActivo: descuentoActivo || false,

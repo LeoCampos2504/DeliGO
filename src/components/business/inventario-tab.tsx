@@ -56,6 +56,7 @@ import { matchesCategoryFilter, mergeManagedCategories, SIN_CATEGORIA } from "@/
 import { matchesInventorySearch, findMatchingVariante } from "@/lib/product-variant-search"
 import { AdministrarCategoriasDialog } from "./administrar-categorias-dialog"
 import { ImageUpload } from "@/components/shared/image-upload"
+import { CategoriaSelector } from "@/components/business/categoria-selector"
 import { BarcodeField, keepDialogOpenWhileScanning } from "./barcode-scanner"
 import { barcodeLookupKey, describeBarcodeConflict, findBarcodeConflict, findRepeatedBarcodes } from "@/lib/barcode"
 
@@ -792,17 +793,8 @@ function ProductoFormDialog({
             <div className="space-y-3 rounded-xl bg-muted/40 p-3">
               <div className="space-y-1.5">
                 <Label htmlFor="inv-categoria">Categoría</Label>
-                <Select value={categoria} onValueChange={setCategoria}>
-                  <SelectTrigger id="inv-categoria" className="rounded-xl w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Sin Categoria">Sin categoría</SelectItem>
-                    {categorias.map((c) => (
-                      <SelectItem key={c} value={c}>{c}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {/* T7-F4: buscar, elegir o crear sin salir del formulario; una equivalente reutiliza la existente. */}
+                <CategoriaSelector id="inv-categoria" value={categoria} onChange={setCategoria} categorias={categorias} puedeCrear />
               </div>
               <div className="space-y-1.5">
                 {/* T7-F3: the same ImageUpload the owner's Productos editor uses

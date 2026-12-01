@@ -6,23 +6,32 @@
 // Sólo con permiso de catálogo VIGENTE otorgado por el dueño (el servidor lo verifica en cada operación: vencido o
 // revocado, rechaza aunque esta pestaña siga abierta). Muestra y envía únicamente los campos permitidos; precios y
 // costos son permisos aparte. Nunca stock ni dinero. Proveedores: misma relación que la ficha del proveedor.
+// T7-F4: foto con el mismo ImageUpload del dueño (subida con la autoridad del empleado), categoría con búsqueda y
+// creación sin duplicados, código de barras con el mismo BarcodeField (cámara, lector USB/Bluetooth o a mano) para el
+// producto y cada variante, variantes nuevas sobre productos existentes y miniaturas en la lista.
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowLeft, Plus, Search, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ProveedoresDelProducto } from "@/components/business/producto-proveedores"
+import { ImageUpload } from "@/components/shared/image-upload"
+import { BarcodeField } from "@/components/business/barcode-scanner"
+import { CategoriaSelector } from "@/components/business/categoria-selector"
+import { ProductoMiniatura } from "@/components/business/caja-producto-miniatura"
 import { UNIDADES_MEDIDA } from "@/lib/inventario"
+import { mergeManagedCategories, SIN_CATEGORIA } from "@/lib/category-normalization"
 
 type Permisos = { vigente: boolean; hasta: string | null; crear: boolean; editar: boolean; proveedores: boolean; precios: boolean; costos: boolean; importar: boolean }
 type Variante = { id: string; nombre: string; precio: number; codigoBarras: string | null; activo: boolean }
 type Producto = { id: string; nombre: string; categoria: string; codigoBarras: string | null; marca: string | null; unidadMedida: string; imagenUrl: string | null; precio: number; costo?: number | null; variantes: Variante[] }
-type Form = { nombre: string; categoria: string; codigoBarras: string; marca: string; unidadMedida: string; imagenUrl: string; precio: string; costo: string; variantes: Array<{ id?: string; nombre: string; codigoBarras: string; precio: string }> }
+type FilaVariante = { id?: string; nombre: string; codigoBarras: string; precio: string }
+type Form = { nombre: string; categoria: string; codigoBarras: string; marca: string; unidadMedida: string; imagenUrl: string; precio: string; costo: string; variantes: FilaVariante[] }
 const PADDING_INFERIOR = "calc(max(7rem, var(--deligo-install-prompt-h, 0px) + 1rem) + env(safe-area-inset-bottom, 0px))"
 const SEL = "h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
 const num = (t: string) => { const v = Number(t.replace(/\./g, "").replace(",", ".")); return Number.isFinite(v) ? v : NaN }
-const vacio = (): Form => ({ nombre: "", categoria: "", codigoBarras: "", marca: "", unidadMedida: "unidad", imagenUrl: "", precio: "", costo: "", variantes: [] })
+const vacio = (): Form => ({ nombre: "", categoria: SIN_CATEGORIA, codigoBarras: "", marca: "", unidadMedida: "unidad", imagenUrl: "", precio: "", costo: "", variantes: [] })
 const deProducto = (p: Producto): Form => ({ nombre: p.nombre, categoria: p.categoria, codigoBarras: p.codigoBarras ?? "", marca: p.marca ?? "", unidadMedida: p.unidadMedida, imagenUrl: p.imagenUrl ?? "", precio: p.precio > 0 ? String(p.precio).replace(".", ",") : "", costo: p.costo != null ? String(p.costo).replace(".", ",") : "", variantes: p.variantes.map((v) => ({ id: v.id, nombre: v.nombre, codigoBarras: v.codigoBarras ?? "", precio: v.precio > 0 ? String(v.precio).replace(".", ",") : "" })) })
 
 // T7-F2: componente compartido por la página personal y la terminal de Caja (mismo comportamiento).
@@ -31,14 +40,17 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
   const [datos, setDatos] = useState<{ permisos: Permisos; productos: Producto[]; categorias: string[] } | null>(null)
   const [busca, setBusca] = useState("")
   const [ver, setVer] = useState(30)
-  const [modo, setModo] = useState<{ tipo: "lista" } | { tipo: "nuevo" } | { tipo: "editar"; id: string }>({ tipo: "lista" })
+  const [modo, setModo] = useState<{ tipo: "lista" } | { tipo: "nuevo"; n: number } | { tipo: "editar"; id: string }>({ tipo: "lista" })
   const [aviso, setAviso] = useState<string | null>(null)
 
+  // T7-F4: categorías usadas en esta pantalla; se suman a las del servidor (sin equivalentes repetidas) para que la
+  // recién creada esté disponible al instante aunque la lista del servidor todavía no la traiga.
+  const recordadas = useRef<string[]>([])
   const cargar = useCallback(async () => {
     const r = await fetch(base, { cache: "no-store" })
     if (r.status === 401) return onSinSesion()
     const j = await r.json().catch(() => null)
-    if (j?.ok) setDatos(j)
+    if (j?.ok) setDatos({ ...j, categorias: mergeManagedCategories(j.categorias ?? [], recordadas.current) })
   }, [base, onSinSesion])
   useEffect(() => { let v = true; void Promise.resolve().then(() => { if (v) void cargar() }); return () => { v = false } }, [cargar])
 
@@ -48,6 +60,13 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
     return (datos?.productos ?? []).filter((x) => !t || `${x.nombre} ${x.categoria} ${x.codigoBarras ?? ""} ${x.marca ?? ""} ${x.variantes.map((v) => `${v.nombre} ${v.codigoBarras ?? ""}`).join(" ")}`.toLowerCase().includes(t))
   }, [datos, busca])
   const editando = modo.tipo === "editar" ? datos?.productos.find((x) => x.id === modo.id) ?? null : null
+  // T7-F4: tras guardar, la categoría usada queda disponible al instante para el producto siguiente (además de
+  // recargar el catálogo del servidor, que es la autoridad).
+  const recordarCategoria = (categoria: string) => {
+    if (categoria === SIN_CATEGORIA) return
+    recordadas.current = mergeManagedCategories(recordadas.current, [categoria])
+    setDatos((d) => (d ? { ...d, categorias: mergeManagedCategories(d.categorias, [categoria]) } : d))
+  }
 
   return (
     <main className="min-h-screen bg-background" style={{ paddingBottom: PADDING_INFERIOR }}>
@@ -68,14 +87,15 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
               <>
                 <div className="flex gap-2">
                   <div className="relative flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden /><Input value={busca} onChange={(e) => { setBusca(e.target.value); setVer(30) }} placeholder="Buscar por nombre, código o marca…" className="min-h-11 rounded-xl pl-9" aria-label="Buscar producto" /></div>
-                  {p.crear && <Button className="min-h-11 rounded-xl" onClick={() => { setAviso(null); setModo({ tipo: "nuevo" }) }}><Plus className="mr-1 h-4 w-4" />Nuevo</Button>}
+                  {p.crear && <Button className="min-h-11 rounded-xl" onClick={() => { setAviso(null); setModo({ tipo: "nuevo", n: Date.now() }) }}><Plus className="mr-1 h-4 w-4" />Nuevo</Button>}
                   {p.importar && <Button asChild variant="outline" className="min-h-11 rounded-xl"><Link href={importarHref}><Upload className="mr-1 h-4 w-4" />Importar</Link></Button>}
                 </div>
                 <ul className="space-y-1" aria-label="Productos">
                   {lista.slice(0, ver).map((x) => (
-                    <li key={x.id}><button type="button" onClick={() => { setAviso(null); setModo({ tipo: "editar", id: x.id }) }} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm hover:bg-muted/50">
-                      <span className="min-w-0 break-words"><span className="font-medium">{x.nombre}</span><span className="block text-xs text-muted-foreground">{x.categoria}{x.codigoBarras ? ` · ${x.codigoBarras}` : ""}{x.variantes.length ? ` · ${x.variantes.length} variantes` : ""}</span></span>
-                      <span className="shrink-0 text-xs">{x.precio > 0 || x.variantes.some((v) => v.precio > 0) ? `$${(x.variantes.length ? Math.min(...x.variantes.map((v) => v.precio)) : x.precio).toLocaleString("es-AR")}` : <span className="text-amber-700">sin precio</span>}</span>
+                    <li key={x.id}><button type="button" onClick={() => { setAviso(null); setModo({ tipo: "editar", id: x.id }) }} className="flex min-h-11 w-full items-center gap-2 rounded-xl border px-2 py-2 text-left text-sm hover:bg-muted/50">
+                      <ProductoMiniatura src={x.imagenUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg" iconClassName="h-4 w-4" />
+                      <span className="min-w-0 flex-1 break-words"><span className="font-medium">{x.nombre}</span><span className="block text-xs text-muted-foreground">{x.categoria}{x.codigoBarras ? ` · ${x.codigoBarras}` : ""}{x.variantes.length ? ` · ${x.variantes.length} variantes` : ""}</span></span>
+                      <span className="shrink-0 text-xs">{x.precio > 0 || x.variantes.some((v) => v.precio > 0) ? `$${(x.variantes.length ? Math.min(...x.variantes.map((v) => v.precio)) : x.precio).toLocaleString("es-AR")}` : <span className="text-amber-700 dark:text-amber-400">sin precio</span>}</span>
                     </button></li>
                   ))}
                 </ul>
@@ -83,10 +103,10 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
               </>
             )}
             {modo.tipo === "nuevo" && p.proveedores && <p className="text-xs text-muted-foreground" data-testid="proveedores-despues-de-crear">Proveedores: al crear el producto se abre su ficha y ahí podés asociarlos.</p>}
-            {modo.tipo === "nuevo" && <FormProducto base={base} permisos={p} categorias={datos.categorias} inicial={vacio()} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, id) => { setAviso(t); await cargar(); setModo(id ? { tipo: "editar", id } : { tipo: "lista" }) }} />}
+            {modo.tipo === "nuevo" && <FormProducto key={modo.n} base={base} permisos={p} categorias={datos.categorias} inicial={vacio()} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, categoria, id) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo(id ? { tipo: "editar", id } : { tipo: "lista" }) }} onOtro={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); await cargar(); setModo({ tipo: "nuevo", n: Date.now() }) }} />}
             {modo.tipo === "editar" && editando && (
               <>
-                <FormProducto key={editando.id} base={base} permisos={p} categorias={datos.categorias} inicial={deProducto(editando)} producto={editando} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t) => { setAviso(t); await cargar() }} />
+                <FormProducto key={editando.id} base={base} permisos={p} categorias={datos.categorias} inicial={deProducto(editando)} producto={editando} onCancelar={() => setModo({ tipo: "lista" })} onHecho={async (t, categoria) => { setAviso(t); recordarCategoria(categoria); await cargar() }} />
                 {(p.editar || p.proveedores)
                   ? <ProveedoresDelProducto productoId={editando.id} base={`${base}/productos/${editando.id}/proveedores`} puedeEditar={p.proveedores} />
                   : <p className="rounded-xl border p-2 text-xs text-muted-foreground" data-testid="proveedores-no-habilitado">Proveedores: tu permiso no incluye ver ni asociar proveedores.</p>}
@@ -99,12 +119,18 @@ export function CatalogoEmpleado({ slug, volverHref, importarHref, onSinSesion }
   )
 }
 
-function FormProducto({ base, permisos: p, categorias, inicial, producto, onCancelar, onHecho }: { base: string; permisos: Permisos; categorias: string[]; inicial: Form; producto?: Producto; onCancelar: () => void; onHecho: (texto: string, id?: string) => void | Promise<void> }) {
+function FormProducto({ base, permisos: p, categorias, inicial, producto, onCancelar, onHecho, onOtro }: { base: string; permisos: Permisos; categorias: string[]; inicial: Form; producto?: Producto; onCancelar: () => void; onHecho: (texto: string, categoria: string, id?: string) => void | Promise<void>; onOtro?: (texto: string, categoria: string) => void | Promise<void> }) {
   const [f, setF] = useState<Form>(inicial)
   const [estado, setEstado] = useState<{ enviando: boolean; error: string | null }>({ enviando: false, error: null })
+  const [subiendo, setSubiendo] = useState(false)
   const editable = producto ? p.editar : p.crear
+  const existentes = producto?.variantes.length ?? 0
   const set = (k: keyof Form, v: string) => setF((x) => ({ ...x, [k]: v }))
-  const guardar = async () => {
+  const setVariante = (i: number, cambio: Partial<FilaVariante>) => setF((x) => ({ ...x, variantes: x.variantes.map((y, j) => (j === i ? { ...y, ...cambio } : y)) }))
+  const agregarVariante = () => setF((x) => ({ ...x, variantes: [...x.variantes, { nombre: "", codigoBarras: "", precio: "" }] }))
+  const quitarVarianteNueva = (i: number) => setF((x) => ({ ...x, variantes: x.variantes.filter((_, j) => j !== i) }))
+  const guardar = async (otro = false) => {
+    if (subiendo) return
     setEstado({ enviando: true, error: null })
     let body: Record<string, unknown>
     if (!producto) {
@@ -121,7 +147,7 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
       if (p.editar && f.imagenUrl !== ini.imagenUrl) body.imagenUrl = f.imagenUrl || null
       if (p.precios && !producto.variantes.length && f.precio !== ini.precio && f.precio.trim()) body.precio = num(f.precio)
       if (p.costos && f.costo !== ini.costo) body.costo = f.costo.trim() ? num(f.costo) : null
-      const vs = f.variantes.flatMap((v, i) => {
+      const vs = f.variantes.slice(0, existentes).flatMap((v, i) => {
         const a = ini.variantes[i]; const d: Record<string, unknown> = {}
         if (p.editar && v.nombre !== a.nombre) d.nombre = v.nombre
         if (p.editar && v.codigoBarras !== a.codigoBarras) d.codigoBarras = v.codigoBarras || null
@@ -129,49 +155,83 @@ function FormProducto({ base, permisos: p, categorias, inicial, producto, onCanc
         return Object.keys(d).length ? [{ id: v.id, ...d }] : []
       })
       if (vs.length) body.variantes = vs
+      // T7-F4: variantes nuevas sobre un producto existente.
+      const nuevas = f.variantes.slice(existentes).map((v) => ({ nombre: v.nombre, codigoBarras: v.codigoBarras || null, ...(p.precios && v.precio.trim() ? { precio: num(v.precio) } : {}) }))
+      if (nuevas.length) body.variantesNuevas = nuevas
       if (!Object.keys(body).length) return setEstado({ enviando: false, error: "No hay cambios para guardar." })
     }
     const r = await fetch(producto ? `${base}/productos/${producto.id}` : `${base}/productos`, { method: producto ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; producto?: { id: string }; sinPrecio?: boolean }
+    // Ante un error se conserva todo lo cargado en el formulario.
     if (!r.ok || !j.ok) return setEstado({ enviando: false, error: j.error ?? "No se pudo guardar." })
     setEstado({ enviando: false, error: null })
-    await onHecho(producto ? "Cambios guardados." : `Producto creado${j.sinPrecio ? " sin precio de venta: no se puede vender hasta que alguien autorizado cargue el precio" : ""}.`, j.producto?.id)
+    const texto = producto ? "Cambios guardados." : `Producto creado${j.sinPrecio ? " sin precio de venta: no se puede vender hasta que alguien autorizado cargue el precio" : ""}.`
+    if (otro && onOtro) return onOtro(texto, f.categoria)
+    await onHecho(texto, f.categoria, j.producto?.id)
   }
   return (
     <div className="space-y-2 rounded-2xl border p-3" data-testid="form-producto-empleado">
       <p className="text-sm font-semibold">{producto ? `Editar · ${producto.nombre}` : "Nuevo producto"}</p>
       <fieldset disabled={!editable} className="space-y-2">
-        <label className="block space-y-1 text-sm font-medium" htmlFor="ce-nombre"><span>Nombre</span><Input id="ce-nombre" value={f.nombre} onChange={(e) => set("nombre", e.target.value)} className="h-11 rounded-xl" /></label>
+        <div className="flex gap-3">
+          <div className="shrink-0 space-y-1">
+            <span className="block text-sm font-medium">Foto</span>
+            {/* Una sola foto por producto (las variantes usan la del producto). */}
+            <ImageUpload
+              value={f.imagenUrl || null}
+              onChange={(url) => set("imagenUrl", url)}
+              onRemove={() => set("imagenUrl", "")}
+              onUploadingChange={setSubiendo}
+              category="productos"
+              slug=""
+              endpoint={`${base}/imagen`}
+              campos={producto ? { productoId: producto.id } : undefined}
+              variant="square"
+              disabled={!editable}
+            />
+          </div>
+          <label className="block min-w-0 flex-1 space-y-1 text-sm font-medium" htmlFor="ce-nombre"><span>Nombre</span><Input id="ce-nombre" value={f.nombre} onChange={(e) => set("nombre", e.target.value)} className="h-11 rounded-xl" /></label>
+        </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="block space-y-1 text-sm font-medium" htmlFor="ce-cat"><span>Categoría</span><Input id="ce-cat" list="ce-cats" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} className="h-11 rounded-xl" /><datalist id="ce-cats">{categorias.map((c) => <option key={c} value={c} />)}</datalist></label>
-          <label className="block space-y-1 text-sm font-medium" htmlFor="ce-cb"><span>Código de barras</span><Input id="ce-cb" inputMode="numeric" value={f.codigoBarras} onChange={(e) => set("codigoBarras", e.target.value)} className="h-11 rounded-xl" /></label>
+          <div className="space-y-1 text-sm font-medium"><label htmlFor="ce-cat">Categoría</label><CategoriaSelector id="ce-cat" value={f.categoria} onChange={(c) => set("categoria", c)} categorias={categorias} puedeCrear={editable} disabled={!editable} /></div>
+          <div className="space-y-1 text-sm font-medium"><label htmlFor="ce-cb">Código de barras</label><BarcodeField id="ce-cb" value={f.codigoBarras} onChange={(v) => set("codigoBarras", v)} placeholder="Escaneá o escribí el código" inputClassName="h-11 rounded-xl" /></div>
           <label className="block space-y-1 text-sm font-medium" htmlFor="ce-marca"><span>Marca / presentación</span><Input id="ce-marca" value={f.marca} onChange={(e) => set("marca", e.target.value)} className="h-11 rounded-xl" /></label>
           <label className="block space-y-1 text-sm font-medium" htmlFor="ce-unidad"><span>Unidad</span><select id="ce-unidad" className={SEL} value={f.unidadMedida} onChange={(e) => set("unidadMedida", e.target.value)}>{UNIDADES_MEDIDA.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}</select></label>
         </div>
-        <label className="block space-y-1 text-sm font-medium" htmlFor="ce-img"><span>Imagen (URL, opcional)</span><Input id="ce-img" value={f.imagenUrl} onChange={(e) => set("imagenUrl", e.target.value)} className="h-11 rounded-xl" /></label>
       </fieldset>
-      {(!producto ? f.variantes.length === 0 : producto.variantes.length === 0) && (
+      {f.variantes.length === 0 && (
         p.precios
           ? <label className="block space-y-1 text-sm font-medium" htmlFor="ce-precio"><span>Precio de venta ($)</span><Input id="ce-precio" inputMode="decimal" value={f.precio} onChange={(e) => set("precio", e.target.value)} className="h-11 rounded-xl" /></label>
           : <p className="text-xs text-muted-foreground" data-testid="precio-sin-permiso">Precio de venta: {producto && producto.precio > 0 ? `$${producto.precio.toLocaleString("es-AR")}` : "sin precio"} (no tenés permiso para cambiarlo).</p>
       )}
       {p.costos && <label className="block space-y-1 text-sm font-medium" htmlFor="ce-costo"><span>Costo ($, opcional)</span><Input id="ce-costo" inputMode="decimal" value={f.costo} onChange={(e) => set("costo", e.target.value)} className="h-11 rounded-xl" /></label>}
-      {(f.variantes.length > 0 || (!producto && p.crear)) && (
+      {(f.variantes.length > 0 || editable) && (
         <div className="space-y-2">
           <p className="text-sm font-medium">Variantes</p>
-          {f.variantes.map((v, i) => (
-            <div key={v.id ?? i} className="grid gap-2 rounded-xl border p-2 sm:grid-cols-3">
-              <Input aria-label="Nombre de la variante" placeholder="Nombre (ej.: 500 g)" disabled={!editable} value={v.nombre} onChange={(e) => setF((x) => ({ ...x, variantes: x.variantes.map((y, j) => (j === i ? { ...y, nombre: e.target.value } : y)) }))} className="h-11 rounded-xl" />
-              <Input aria-label="Código de la variante" placeholder="Código de barras" disabled={!editable} value={v.codigoBarras} onChange={(e) => setF((x) => ({ ...x, variantes: x.variantes.map((y, j) => (j === i ? { ...y, codigoBarras: e.target.value } : y)) }))} className="h-11 rounded-xl" />
-              {p.precios ? <Input aria-label="Precio de la variante" placeholder="Precio $" inputMode="decimal" value={v.precio} onChange={(e) => setF((x) => ({ ...x, variantes: x.variantes.map((y, j) => (j === i ? { ...y, precio: e.target.value } : y)) }))} className="h-11 rounded-xl" /> : <span className="self-center text-xs text-muted-foreground">{v.precio ? `$${v.precio}` : "sin precio"}</span>}
-            </div>
-          ))}
-          {!producto && p.crear && <Button type="button" variant="outline" className="min-h-11 rounded-xl" onClick={() => setF((x) => ({ ...x, variantes: [...x.variantes, { nombre: "", codigoBarras: "", precio: "" }] }))}>Agregar variante</Button>}
+          {f.variantes.map((v, i) => {
+            const nueva = i >= existentes
+            return (
+              <div key={v.id ?? `nueva-${i}`} className="grid gap-2 rounded-xl border p-2 sm:grid-cols-3" data-testid={nueva ? "variante-nueva" : "variante-existente"}>
+                <Input aria-label="Nombre de la variante" placeholder="Nombre (ej.: 500 g)" disabled={!editable} value={v.nombre} onChange={(e) => setVariante(i, { nombre: e.target.value })} className="h-11 rounded-xl" />
+                {editable
+                  ? <BarcodeField value={v.codigoBarras} onChange={(c) => setVariante(i, { codigoBarras: c })} placeholder="Código de barras" inputClassName="h-11 rounded-xl" />
+                  : <Input aria-label="Código de la variante" disabled value={v.codigoBarras} className="h-11 rounded-xl" />}
+                <div className="flex items-center gap-2">
+                  {p.precios ? <Input aria-label="Precio de la variante" placeholder="Precio $" inputMode="decimal" value={v.precio} onChange={(e) => setVariante(i, { precio: e.target.value })} className="h-11 rounded-xl" /> : <span className="self-center text-xs text-muted-foreground">{v.precio ? `$${v.precio}` : "sin precio"}</span>}
+                  {nueva && <Button type="button" variant="ghost" className="min-h-11 shrink-0 rounded-xl" onClick={() => quitarVarianteNueva(i)} aria-label="Quitar esta variante nueva">Quitar</Button>}
+                </div>
+              </div>
+            )
+          })}
+          {editable && <Button type="button" variant="outline" className="min-h-11 rounded-xl" onClick={agregarVariante}>Agregar variante</Button>}
+          {producto && existentes === 0 && f.variantes.length > 0 && <p className="text-xs text-muted-foreground">Al guardar, el producto pasa a venderse por variantes (sólo si todavía no controla stock ni tiene ventas).</p>}
         </div>
       )}
-      {estado.error && <p role="alert" className="text-sm text-rose-700">{estado.error}</p>}
+      {subiendo && <p className="text-xs text-muted-foreground">Subiendo la foto… esperá a que termine para guardar.</p>}
+      {estado.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{estado.error}</p>}
       <div className="flex flex-wrap gap-2">
-        {(editable || p.precios || p.costos) && <Button className="min-h-11 rounded-xl" disabled={estado.enviando} onClick={() => void guardar()}>{estado.enviando ? "Guardando…" : producto ? "Guardar cambios" : "Crear producto"}</Button>}
+        {(editable || p.precios || p.costos) && <Button className="min-h-11 rounded-xl" disabled={estado.enviando || subiendo} onClick={() => void guardar()}>{estado.enviando ? "Guardando…" : subiendo ? "Subiendo foto…" : producto ? "Guardar cambios" : "Crear producto"}</Button>}
+        {!producto && onOtro && editable && <Button variant="outline" className="min-h-11 rounded-xl" disabled={estado.enviando || subiendo} onClick={() => void guardar(true)}>Crear y cargar otro</Button>}
         <Button variant="ghost" className="min-h-11 rounded-xl" onClick={onCancelar}>Volver</Button>
       </div>
     </div>

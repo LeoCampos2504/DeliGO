@@ -15,7 +15,11 @@ import { auditLogWithClient } from "@/lib/audit"
 import { barcodeLookupKey, normalizeBarcodeForStorage } from "@/lib/barcode"
 import { runBarcodeGuardedWrite, type BarcodeClaim } from "@/lib/barcode-uniqueness"
 import { isValidUnidadMedida } from "@/lib/inventario"
-import { validateOptionalImageUrl } from "@/lib/resource-url"
+import { imagenEnCarpetaDeProductos, validateOptionalImageUrl } from "@/lib/resource-url"
+import { segmentoSeguro } from "@/lib/subida-imagen"
+import { categoriasDelNegocio, resolverCategoriaProducto } from "@/lib/categorias-negocio"
+import { SIN_CATEGORIA } from "@/lib/category-normalization"
+import { contarReservasActivasProducto } from "@/lib/stock-lifecycle"
 import { conPrecioDeCatalogoEnTx } from "@/lib/etiquetas-precio-service"
 import { EMPLEADO_NOMBRE_SELECT, mapaNombresVisibles, nombreVisibleEmpleado } from "@/lib/empleado-identidad"
 
@@ -43,7 +47,8 @@ export async function listarCatalogoEmpleado(db: Db, negocioId: string, p: Permi
     select: { id: true, nombre: true, categoria: true, codigoBarras: true, marca: true, unidadMedida: true, imagenUrl: true, precio: true, costo: true, variantes: { orderBy: { createdAt: "asc" }, select: { id: true, nombre: true, precio: true, codigoBarras: true, activo: true } } },
   })
   return {
-    categorias: [...new Set(productos.map((x) => x.categoria))].sort(),
+    // T7-F4: el mismo conjunto que usa el dueño (administradas + usadas), sin equivalentes repetidas.
+    categorias: await categoriasDelNegocio(db, negocioId),
     // Sin permiso de costos el empleado no ve costos.
     productos: productos.map((x) => ({ ...x, costo: p.costos ? x.costo : undefined })),
   }
@@ -68,6 +73,7 @@ export async function crearProductoEmpleado(db: Db, input: { negocioId: string; 
   if (!isValidUnidadMedida(unidad)) return fail(400, "Unidad de medida inválida.", "UNIDAD_INVALIDA")
   const img = validateOptionalImageUrl(b.imagenUrl ?? null)
   if (!img.ok) return fail(400, img.error, "IMAGEN_INVALIDA")
+  if (!(await imagenPropiaDelNegocio(db, negocioId, img.value))) return IMAGEN_AJENA
   const cb = normalizeBarcodeForStorage(b.codigoBarras ?? null)
   if (!cb.ok) return fail(400, cb.error, "CODIGO_INVALIDO")
   const variantes: VarianteNueva[] = []
@@ -90,9 +96,12 @@ export async function crearProductoEmpleado(db: Db, input: { negocioId: string; 
     await tx.$queryRaw`SELECT "id" FROM "empleados" WHERE "id" = ${empleadoId} AND "negocioId" = ${negocioId} FOR SHARE`
     const ahora = await permisosCatalogo(tx, negocioId, empleadoId)
     if (!ahora.crear || ((precio > 0 || variantes.some((v) => v.precio > 0)) && !ahora.precios) || (typeof b.costo === "number" && !ahora.costos)) throw new CatalogoError(SIN_PERMISO)
+    // T7-F4: categoría equivalente existente (mayúsculas/espacios/acentos) o una nueva, sin duplicados.
+    const cat = await resolverCategoriaProducto(tx, negocioId, b.categoria)
+    if (!cat.ok) throw new CatalogoError(fail(400, cat.error, "CATEGORIA_INVALIDA"))
     const creado = await tx.producto.create({
       data: {
-        negocioId, nombre, categoria: texto(b.categoria, 80) || "Sin Categoria", precio, costo: p.costos && typeof b.costo === "number" ? b.costo : null,
+        negocioId, nombre, categoria: cat.categoria, precio, costo: p.costos && typeof b.costo === "number" ? b.costo : null,
         codigoBarras: cb.value, marca: texto(b.marca, 80) || null, unidadMedida: unidad as string, imagenUrl: img.value,
         // Sin precio no se ofrece online; Caja también lo rechaza hasta que tenga precio.
         stock: !sinPrecio, controlStock: false, stockCantidad: 0, stockMinimo: 0,
@@ -100,13 +109,37 @@ export async function crearProductoEmpleado(db: Db, input: { negocioId: string; 
       },
       select: { id: true, nombre: true },
     })
-    await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: "producto.creado", recurso: "producto", recursoId: creado.id, detalle: { negocioId, nombre, precio: precio || null, sinPrecio, variantes: variantes.length, origen: "CATALOGO_EMPLEADO" } })
+    await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: "producto.creado", recurso: "producto", recursoId: creado.id, detalle: { negocioId, nombre, categoria: cat.categoria, categoriaNueva: cat.nueva, precio: precio || null, sinPrecio, variantes: variantes.length, origen: "CATALOGO_EMPLEADO" } })
     return creado
   })
   return { ok: true as const, value: { producto, sinPrecio } }
 }
 
 export class CatalogoError extends Error { constructor(public resultado: Fallo) { super("catalogo") } }
+
+/**
+ * T7-F4: ¿puede este empleado subir una foto de producto? Producto nuevo → permiso de crear; existente → permiso de
+ * editar y el producto debe ser de ESTE negocio. Devuelve el segmento de carpeta (decidido por el servidor).
+ */
+export async function autorizarImagenEmpleado(db: Db, input: { negocioId: string; empleadoId: string; productoId: string | null }): Promise<Fallo | { ok: true; slug: string }> {
+  const p = await permisosCatalogo(db, input.negocioId, input.empleadoId)
+  if (input.productoId) {
+    if (!p.editar) return fail(403, "No tenés permiso para editar productos.", "EDITAR_SIN_PERMISO")
+    const prod = await db.producto.findFirst({ where: { id: input.productoId, negocioId: input.negocioId, eliminado: false }, select: { id: true } })
+    if (!prod) return fail(404, "Producto no encontrado.", "PRODUCTO_NO_ENCONTRADO")
+  } else if (!p.crear) return SIN_PERMISO
+  const negocio = await db.negocio.findUnique({ where: { id: input.negocioId }, select: { slug: true } })
+  if (!negocio) return fail(404, "Negocio no encontrado.", "NEGOCIO_NO_ENCONTRADO")
+  return { ok: true, slug: segmentoSeguro(negocio.slug) }
+}
+
+/** Una imagen NUEVA asociada por un empleado tiene que estar en la carpeta de productos de su negocio. */
+async function imagenPropiaDelNegocio(db: Db | Tx, negocioId: string, url: string | null): Promise<boolean> {
+  if (!url) return true
+  const negocio = await db.negocio.findUnique({ where: { id: negocioId }, select: { slug: true } })
+  return Boolean(negocio && imagenEnCarpetaDeProductos(url, segmentoSeguro(negocio.slug)))
+}
+const IMAGEN_AJENA = fail(400, "Esa imagen no pertenece a los productos de este negocio. Subila desde el formulario.", "IMAGEN_AJENA")
 
 /** Edición: cada campo exige su permiso; stock nunca. Variantes existentes: nombre / código (editar) y precio (precios). */
 export async function editarProductoEmpleado(db: Db, input: { negocioId: string; empleadoId: string; productoId: string; body: unknown }) {
@@ -120,14 +153,21 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
   if ((descriptivos.length || variantes.some((v) => "nombre" in v || "codigoBarras" in v)) && !p.editar) return fail(403, "No tenés permiso para editar datos del producto.", "EDITAR_SIN_PERMISO")
   if (("precio" in b || variantes.some((v) => "precio" in v)) && !p.precios) return fail(403, "No tenés permiso para modificar precios de venta.", "PRECIO_SIN_PERMISO")
   if ("costo" in b && !p.costos) return fail(403, "No tenés permiso para modificar costos.", "COSTO_SIN_PERMISO")
-  const actual = await db.producto.findFirst({ where: { id: productoId, negocioId, eliminado: false }, select: { id: true, codigoBarras: true, precio: true, costo: true, variantes: { select: { id: true, codigoBarras: true } } } })
+  const actual = await db.producto.findFirst({ where: { id: productoId, negocioId, eliminado: false }, select: { id: true, codigoBarras: true, precio: true, costo: true, imagenUrl: true, controlStock: true, stockCantidad: true, variantes: { select: { id: true, codigoBarras: true } } } })
   if (!actual) return fail(404, "Producto no encontrado.", "PRODUCTO_NO_ENCONTRADO")
   const data: Record<string, unknown> = {}
   if ("nombre" in b) { const n = texto(b.nombre, 160); if (!n) return fail(400, "El nombre es obligatorio.", "NOMBRE_REQUERIDO"); data.nombre = n }
-  if ("categoria" in b) data.categoria = texto(b.categoria, 80) || "Sin Categoria"
+  // La categoría se resuelve dentro de la transacción (equivalente existente o nueva, sin duplicados).
+  if ("categoria" in b) data.categoria = SIN_CATEGORIA
   if ("marca" in b) data.marca = texto(b.marca, 80) || null
   if ("unidadMedida" in b) { if (!isValidUnidadMedida(b.unidadMedida)) return fail(400, "Unidad de medida inválida.", "UNIDAD_INVALIDA"); data.unidadMedida = b.unidadMedida }
-  if ("imagenUrl" in b) { const img = validateOptionalImageUrl(b.imagenUrl); if (!img.ok) return fail(400, img.error, "IMAGEN_INVALIDA"); data.imagenUrl = img.value }
+  if ("imagenUrl" in b) {
+    const img = validateOptionalImageUrl(b.imagenUrl)
+    if (!img.ok) return fail(400, img.error, "IMAGEN_INVALIDA")
+    // Quitar la foto o dejar la que ya tenía siempre se puede; una foto NUEVA tiene que ser de este negocio.
+    if (img.value && img.value !== actual.imagenUrl && !(await imagenPropiaDelNegocio(db, negocioId, img.value))) return IMAGEN_AJENA
+    data.imagenUrl = img.value
+  }
   const claims: BarcodeClaim[] = []
   if ("codigoBarras" in b) {
     const cb = normalizeBarcodeForStorage(b.codigoBarras)
@@ -153,7 +193,35 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
     if ("precio" in v) { if (!precioValido(v.precio)) return fail(400, "El precio debe ser mayor a 0.", "PRECIO_INVALIDO"); d.precio = v.precio }
     if (Object.keys(d).length) cambiosVariantes.push({ id: v.id, data: d })
   }
-  if (!Object.keys(data).length && !cambiosVariantes.length) return fail(400, "No hay cambios para guardar.", "SIN_CAMBIOS")
+  // T7-F4: variantes NUEVAS sobre un producto existente (nombre y código con permiso de editar; precio con permiso de
+  // precios; sin precio queda «sin precio» y Caja no la vende). Nunca stock: el stock inicial es un permiso aparte.
+  const nuevas: VarianteNueva[] = []
+  const rawNuevas = Array.isArray(b.variantesNuevas) ? (b.variantesNuevas as unknown[]).slice(0, 50) : []
+  if (rawNuevas.length && !p.editar) return fail(403, "No tenés permiso para editar datos del producto.", "EDITAR_SIN_PERMISO")
+  for (const raw of rawNuevas) {
+    const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
+    if ("stockCantidad" in v || "controlStock" in v || "stockMinimo" in v) return fail(403, "El stock no se carga desde el catálogo (se registra por las operaciones de stock).", "STOCK_NO_PERMITIDO")
+    const vn = texto(v.nombre, 80)
+    if (!vn) return fail(400, "Cada variante necesita un nombre.", "VARIANTE_INVALIDA")
+    if (v.precio !== undefined && v.precio !== null && !p.precios) return fail(403, "No tenés permiso para cargar precios de venta.", "PRECIO_SIN_PERMISO")
+    if (v.precio !== undefined && v.precio !== null && !precioValido(v.precio)) return fail(400, `Precio inválido en la variante «${vn}».`, "PRECIO_INVALIDO")
+    const vcb = normalizeBarcodeForStorage(v.codigoBarras ?? null)
+    if (!vcb.ok) return fail(400, vcb.error, "CODIGO_INVALIDO")
+    if (vcb.value) claims.push({ code: vcb.value })
+    nuevas.push({ nombre: vn, codigoBarras: vcb.value, precio: typeof v.precio === "number" ? v.precio : 0 })
+  }
+  // Pasar de producto simple a producto con variantes sólo si no cambia ningún dato de inventario ni de ventas: un
+  // producto que controla stock, que ya se vendió o que tiene pedidos reservando stock lo convierte el dueño.
+  const conversion = nuevas.length > 0 && actual.variantes.length === 0
+  if (conversion) {
+    if (actual.controlStock || actual.stockCantidad !== 0) return fail(409, "Este producto controla stock como producto simple: pasarlo a variantes cambiaría su inventario. Pedile al dueño que lo convierta desde Inventario.", "CONVERSION_A_VARIANTES_NO_PERMITIDA")
+    const [ventas, reservas] = await Promise.all([
+      db.ventaItem.count({ where: { productoId } }),
+      contarReservasActivasProducto(db, { negocioId, productoId }),
+    ])
+    if (ventas || reservas) return fail(409, "Este producto ya tiene ventas o pedidos como producto simple. Pedile al dueño que lo convierta a variantes desde Inventario.", "CONVERSION_A_VARIANTES_NO_PERMITIDA")
+  }
+  if (!Object.keys(data).length && !cambiosVariantes.length && !nuevas.length) return fail(400, "No hay cambios para guardar.", "SIN_CAMBIOS")
   const tocaPrecio = "precio" in data || cambiosVariantes.some((c) => "precio" in c.data)
   if (tocaPrecio && (await db.etiquetaPrecio.count({ where: { negocioId, productoId, estado: "PENDIENTE" } }))) {
     return ETIQUETA_PENDIENTE
@@ -162,12 +230,32 @@ export async function editarProductoEmpleado(db: Db, input: { negocioId: string;
   await runBarcodeGuardedWrite(db, { negocioId, claims }, async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "empleados" WHERE "id" = ${empleadoId} AND "negocioId" = ${negocioId} FOR SHARE`
     const ahora = await permisosCatalogo(tx, negocioId, empleadoId)
-    const tocaDatos = descriptivos.length > 0 || variantes.some((v) => "nombre" in v || "codigoBarras" in v)
-    if (!ahora.vigente || (tocaDatos && !ahora.editar) || (tocaPrecio && !ahora.precios) || ("costo" in data && !ahora.costos)) throw new CatalogoError(SIN_PERMISO)
+    const tocaDatos = descriptivos.length > 0 || variantes.some((v) => "nombre" in v || "codigoBarras" in v) || nuevas.length > 0
+    const preciaNuevas = nuevas.some((v) => v.precio > 0)
+    if (!ahora.vigente || (tocaDatos && !ahora.editar) || ((tocaPrecio || preciaNuevas) && !ahora.precios) || ("costo" in data && !ahora.costos)) throw new CatalogoError(SIN_PERMISO)
+    if ("categoria" in b) {
+      const cat = await resolverCategoriaProducto(tx, negocioId, b.categoria)
+      if (!cat.ok) throw new CatalogoError(fail(400, cat.error, "CATEGORIA_INVALIDA"))
+      data.categoria = cat.categoria
+    }
     // El precio pasa por el historial de activaciones (protege las ventas ya iniciadas) a nombre del empleado.
     if (Object.keys(data).length) await conPrecioDeCatalogoEnTx(tx, { negocioId, productoId, varianteId: null }, () => tx.producto.update({ where: { id: productoId }, data }), actor, { etiquetas: tocaPrecio && "precio" in data ? "RECHAZAR" : "NINGUNA", alRechazarEtiqueta: () => { throw new CatalogoError(ETIQUETA_PENDIENTE) } })
     for (const c of cambiosVariantes) await conPrecioDeCatalogoEnTx(tx, { negocioId, productoId, varianteId: c.id }, () => tx.productoVariante.update({ where: { id: c.id }, data: c.data }), actor, { etiquetas: tocaPrecio && "precio" in c.data ? "RECHAZAR" : "NINGUNA", alRechazarEtiqueta: () => { throw new CatalogoError(ETIQUETA_PENDIENTE) } })
-    await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: tocaPrecio ? "producto.precio_cambiado" : "producto.modificado", recurso: "producto", recursoId: productoId, detalle: { negocioId, campos: Object.keys(data), variantes: cambiosVariantes.map((c) => ({ id: c.id, campos: Object.keys(c.data) })), ...("precio" in data ? { precioAnterior: actual.precio, precioNuevo: data.precio } : {}), ...("costo" in data ? { costoAnterior: actual.costo, costoNuevo: data.costo } : {}), origen: "CATALOGO_EMPLEADO" } })
+    const creadas: Array<{ id: string; nombre: string; precio: number }> = []
+    if (conversion) {
+      // Revalidado bajo la misma transacción: nadie vendió, reservó ni activó stock mientras tanto.
+      const prod = await tx.producto.findUnique({ where: { id: productoId }, select: { controlStock: true, stockCantidad: true, _count: { select: { variantes: true, ventaItems: true } } } })
+      const reservas = await contarReservasActivasProducto(tx, { negocioId, productoId })
+      if (!prod || prod.controlStock || prod.stockCantidad !== 0 || prod._count.variantes > 0 || prod._count.ventaItems > 0 || reservas > 0) throw new CatalogoError(fail(409, "El producto cambió mientras lo editabas. Volvé a abrirlo.", "CONVERSION_A_VARIANTES_NO_PERMITIDA"))
+    }
+    for (const v of nuevas) {
+      const creada = await tx.productoVariante.create({ data: { productoId, nombre: v.nombre, codigoBarras: v.codigoBarras, precio: v.precio }, select: { id: true, nombre: true, precio: true } })
+      creadas.push(creada)
+    }
+    // Igual que el alta: si alguna variante quedó sin precio el producto no se ofrece online hasta tenerlo.
+    if (conversion && nuevas.some((v) => v.precio <= 0)) await tx.producto.update({ where: { id: productoId }, data: { stock: false } })
+    await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: tocaPrecio ? "producto.precio_cambiado" : "producto.modificado", recurso: "producto", recursoId: productoId, detalle: { negocioId, campos: Object.keys(data), variantes: cambiosVariantes.map((c) => ({ id: c.id, campos: Object.keys(c.data) })), ...(creadas.length ? { variantesNuevas: creadas, conversionAVariantes: conversion } : {}), ...("precio" in data ? { precioAnterior: actual.precio, precioNuevo: data.precio } : {}), ...("costo" in data ? { costoAnterior: actual.costo, costoNuevo: data.costo } : {}), origen: "CATALOGO_EMPLEADO" } })
+    for (const c of creadas) await auditLogWithClient(tx, { userId: empleadoId, userType: "empleado", accion: "producto.variante_creada", recurso: "producto", recursoId: productoId, detalle: { negocioId, varianteId: c.id, nombre: c.nombre, precio: c.precio || null, origen: "CATALOGO_EMPLEADO" } })
   })
   return { ok: true as const, value: { productoId } }
 }

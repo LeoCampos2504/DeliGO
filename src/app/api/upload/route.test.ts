@@ -33,8 +33,10 @@ mock.module("@/lib/rate-limit", () => ({
   rateLimitResponse: (_r: unknown, message?: string) => NextResponse.json({ error: message || "Demasiados intentos" }, { status: 429 }),
 }))
 const uploads: string[] = []
+let cloudinaryFalla = false
 mock.module("@/lib/cloudinary", () => ({
   uploadImage: async (_file: File, folder: string) => {
+    if (cloudinaryFalla) return null
     uploads.push(folder)
     return { url: `https://res.cloudinary.com/demo/image/upload/v1/${folder}/foto.png`, publicId: `${folder}/foto` }
   },
@@ -97,6 +99,22 @@ describe("T7-F3 — /api/upload keeps its own authority", () => {
     const fake = new Uint8Array(16).fill(0x41)
     expect((await POST(upload("tok-negocio", { category: "productos", type: "image" }, fake))).status).toBe(400)
     expect((await POST(upload("tok-negocio", { category: "productos", type: "image" }, PNG, "image/gif", "foto.gif"))).status).toBe(400)
+    expect(uploads).toEqual([])
+  })
+
+  test("T7-F4: in Railway a Cloudinary failure is a visible 503, never a non-persistent local success", async () => {
+    cloudinaryFalla = true
+    process.env.RAILWAY_ENVIRONMENT_ID = "testing"
+    try {
+      const res = await POST(upload("tok-negocio", { category: "productos", type: "image" }))
+      expect(res.status).toBe(503)
+      const body = await res.json()
+      expect(body.url).toBeUndefined()
+      expect(body.error).toContain("almacenamiento")
+    } finally {
+      cloudinaryFalla = false
+      delete process.env.RAILWAY_ENVIRONMENT_ID
+    }
     expect(uploads).toEqual([])
   })
 

@@ -30,11 +30,16 @@ describe("P2-T56-R2B — Inventario and Caja share ONE managed-category authorit
     expect(CAJA).not.toContain("Array.from(new Set(activos.map((p) => p.categoria")
   })
 
-  test("Inventario's product form uses a managed-list Select, not a free-text Input with a datalist", () => {
-    expect(INVENTARIO).toContain('<SelectTrigger id="inv-categoria"')
-    expect(INVENTARIO).toContain('<SelectItem value="Sin Categoria">Sin categoría</SelectItem>')
+  // T7-F4 (operador): the form searches the SAME managed+used list and may create a new category from the form; an
+  // equivalent name (case/spaces/accents) resolves to the existing one in the selector and again on the server, so a
+  // free-text datalist that could introduce duplicates is still never used.
+  test("Inventario's product form uses the shared category selector over the managed list, not a free-text datalist", () => {
+    expect(INVENTARIO).toContain('<CategoriaSelector id="inv-categoria" value={categoria} onChange={setCategoria} categorias={categorias} puedeCrear />')
     expect(INVENTARIO).not.toContain('<Input id="inv-categoria"')
     expect(INVENTARIO).not.toContain("inv-categorias-list")
+    const selector = readFileSync(resolve(import.meta.dir, "categoria-selector.tsx"), "utf8")
+    expect(selector).toContain("findEquivalentCategory([...categorias], limpio)")
+    expect(selector).not.toContain("<datalist")
   })
 
   test("category is never forced on a new product — the form defaults to 'Sin Categoria', not the first managed category", () => {

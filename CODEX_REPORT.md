@@ -6,7 +6,19 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · PUBLICADA EN PRODUCTION (6a4215fe) (2026-12-01)
+=== LATEST HANDOFF — T7-F4 CATÁLOGO DE EMPLEADOS · IMPLEMENTACIÓN LOCAL (SIN STOCK INICIAL) · MIGRACIÓN DE STOCK INICIAL EN REVISIÓN (2026-12-01)
+
+T7-F3=CERRADA y publicada (6a4215fe; CI de main 46578130514 / job 142405656878)
+T7-F4=rama codex/terminal-caja, commit local sin push · diseño y detalle: codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md
+IMPLEMENTADO=fotos del empleado con ImageUpload y ruta propia /api/operativo/caja/[slug]/catalogo/imagen (resolveCajaOperador, crear/editar revalidado, carpeta del servidor, fotos ajenas rechazadas) · almacenamiento persistente (en Railway/producción una falla de Cloudinary es 503 visible, nunca disco local) · categorías con selector de búsqueda y creación (empleado e Inventario del dueño), equivalencia sin mayúsculas/espacios/acentos en cliente y servidor (también POST/PUT del dueño), conjunto compartido y aislado, disponible al instante · variantes nuevas sobre productos existentes y conversión segura simple→variantes · BarcodeField (cámara, USB/Bluetooth HID, manual) en producto y variantes · miniaturas en la lista
+PENDIENTE_REVISION=permiso «Cargar stock inicial»: migración aditiva propuesta (empleados.catalogoStockInicial DEFAULT false + altas_catalogo_empleado + cargas_stock_inicial) y flujo por la autoridad R3A — NO implementado ni aplicado
+PRUEBAS=nuevas: t7-f4-catalogo.test.ts 8/8 · t7-f4-catalogo.integration.test.ts 8/8 (PostgreSQL 18 efímero local) · caja-catalogo-empleado.test.tsx 6/6 · upload/route.test.ts 6/6 · afectadas: contratos estáticos y de Inventario, image-upload, t2-catalogo, t2-permisos-concurrencia, empleado-identidad, productos barcode-uniqueness/delete-guard/reorder, categorias: todas OK · nuevas al CI
+TYPECHECK_LINT=`bunx tsc --noEmit --incremental false --pretty false`: sólo los 2 TS2307 locales conocidos de scripts/migrate-sqlite-to-postgres.ts (limitación del entorno) · `bunx eslint` de los 22 archivos tocados: código de salida 0
+MIGRACIONES=ninguna nueva en este commit (72)
+SIGUIENTE_PASO=revisión de ChatGPT + decisión del operador sobre la migración de stock inicial → autorización de push de la rama
+PROHIBIDO=push, TESTING, Production, migraciones en Railway, T7-F5
+
+=== PRECEDING HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · PUBLICADA EN PRODUCTION (6a4215fe) (2026-12-01)
 
 CERTIFICACION_TESTING=operador sobre 6a4215fe: I1–I4 (carga, reemplazo, eliminación y almacenamiento en Cloudinary desde Inventario) y C1–C7 (visualización en Caja del dueño, Caja personal, Terminal, modo oscuro) APROBADAS 11/11, sin observaciones
 PRODUCTION=main = testing-codex = 6a4215feea0ddda1356c454d307193d1fa75b386 (push fast-forward 04:46:16 UTC desde ac39101f) · DeliGO 31fe0ca0 SUCCESS (72 migraciones, ninguna aplicada, Ready) · Review Moderation Expiry 4f3611df SUCCESS · chat 5dd168f3 SUCCESS · Mesa Cron SKIPPED (sigue ddb905c7, operativo) · smokes OK · 0 HTTP 5xx · sin ventas ni cambios de datos

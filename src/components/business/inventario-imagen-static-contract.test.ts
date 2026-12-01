@@ -40,9 +40,11 @@ describe("T7-F3 — Inventario product image uses the existing upload component"
   test("the reused pipeline keeps its checks: images only, owner session decides the folder, signature validated", () => {
     expect(UPLOAD).toContain('accept = "image/png,image/jpeg,image/webp"')
     expect(UPLOAD).toContain('return category === "chat" ? "/api/upload" : "/api/upload?actorFamily=negocio"')
-    expect(UPLOAD).toContain("fetch(uploadEndpoint(category)")
+    // T7-F4: an explicit endpoint (employee catalog) overrides it; the owner pickers pass none.
+    expect(UPLOAD).toContain("fetch(endpoint ?? uploadEndpoint(category)")
     expect(UPLOAD_ROUTE).toContain('if (session.userType !== "negocio")')
-    expect(UPLOAD_ROUTE).toContain("slug: sanitizePathSegment(negocio.slug)")
-    expect(UPLOAD_ROUTE).toContain("hasAllowedSignature(file, scope.type)")
+    // T7-F4: the checks moved to the shared src/lib/subida-imagen.ts (same checks, one implementation).
+    expect(UPLOAD_ROUTE).toContain("slug: segmentoSeguro(negocio.slug)")
+    expect(UPLOAD_ROUTE).toContain("firmaValida(file, scope.type)")
   })
 })
