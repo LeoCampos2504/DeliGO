@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F2: CERTIFICADA EN TESTING (ac39101f) · RESPALDO DE PRODUCTION EN FAIL POR FALSO POSITIVO (2026-12-01)
+## LATEST UPDATE — T7-F2: PUBLICADA Y VERIFICADA EN PRODUCTION (ac39101f, 2026-12-01)
+
+`main` = `testing-codex` = `ac39101f`. DeliGO aplicó sólo la migración 72; verificador de base de Production PASS (0
+fallas, 0 avisos). Review Moderation Expiry falló una vez al compilar (fuente Google) y el reintento autorizado
+`bee8e84a` quedó SUCCESS en `ac39101f`. Pendiente no bloqueante: lector USB físico. T7-F3 no iniciada. Detalle:
+`CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F2: CERTIFICADA EN TESTING (ac39101f) · RESPALDO DE PRODUCTION EN FAIL POR FALSO POSITIVO (2026-12-01)
 
 T7-F2 certificada en TESTING sobre `ac39101f` (15 aprobadas, 0 fallidas, 1 parcial: lector USB pendiente; venta de
 Terminal descuenta stock: aprobada manualmente). El respaldo de Production `deligo-production-pre-t7-f2-20261201T022810Z.dump`

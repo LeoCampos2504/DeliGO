@@ -12,6 +12,8 @@ RAILWAY_PRODUCTION=DeliGO 3f45339a-17b7-4655-ae4d-7de7f9b07453 SUCCESS commitHas
 INCIDENT=Review Moderation Expiry c00585ed FAILED at build: Turbopack could not resolve next/font/google (Nunito, 35 «Module not found … @vercel/turbopack-next/internal/font/google/font» errors) — the same SHA built fine for DeliGO and Mesa Cron in the same push and for TESTING: Google Fonts fetch during the build, not code · the service stays on 08009a6e (f0a04f9d) SUCCESS, last run succeeded (02:03 UTC); not redeployed (needs operator decision)
 SMOKE=deligo.ar / 307 → /cliente 200 · /login 200 · /operaciones/caja 200 · /api/operativo/pin-caja, /api/negocio/empleados/pin-caja, /api/operativo/caja/<slug>/turno 401 without session · POST identificacion with own Origin 401 · POST PIN/identification without Origin 403 · 0 HTTP 5xx · Postgres: only old-container SSL EOF at the switchover · note: the app's request logger records the middleware status (200) for requests the handler then answers 401/404
 PENDING=operator read-only verifier production-verificacion-t7-f2.ps1 -Respaldo <dump above> · decision on Review Moderation Expiry · ChatGPT: automatic CI of main · USB reader physical test (no sale)
+POST_VERIFIER=operator verificacion-production-t7-f2-20261201T030625Z.json PASS (0 failures, 0 warnings): 72/72 migrations, checksums match, 104 tables (2 new, empty), 101 previous tables unchanged per row, nothing granted automatically
+REVIEW_EXPIRY_RETRY=operator authorized ONE retry → redeploy of c00585ed (same SHA) → bee8e84a-ea34-46e7-8017-76fc7432c0f0 SUCCESS commitHash ac39101f (03:09 UTC), 08009a6e REMOVED · cronReady: first run on ac39101f at its next scheduled execution (not forced)
 ```
 
 ## T7-F2 Terminal de Caja — TESTING deploy (2026-11-30, Claude Code)
