@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F2 Terminal de Caja — Production deploy (2026-12-01, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F2 — Autorización definitiva de publicación en Production»: only git push origin ac39101f…:refs/heads/main (fast-forward, no force, no later docs commits)
+BACKUP=deligo-production-pre-t7-f2-20261201T024340Z.dump SHA-256 dfd5d9997ff212b5b3a0bb0387c630272eb9f27e7c84a769213c2ecf7751289f PASS (0 failures, 0 warnings, 0 TESTING businesses; corrected QA marker) · rehearsal ensayo-production-t7-f2-20261201T025142Z.json PASS (only migration 72, 103/103 Prisma models)
+KEY=operator set its own CAJA_PIN_ENCRYPTION_KEY on Production DeliGO (value never read) → variable redeploy d3bbb704 SUCCESS on f0a04f9d («No pending migrations», Ready) before the push
+PRECONDITIONS=main f0a04f9d · testing-codex ac39101f · ff (18 commits) · re-checked immediately before pushing
+PUSH=f0a04f9d..ac39101f main (02:57:14 UTC) · main = testing-codex = ac39101f
+RAILWAY_PRODUCTION=DeliGO 3f45339a-17b7-4655-ae4d-7de7f9b07453 SUCCESS commitHash exact (pre-deploy: 72 found, ONLY 20261130120000_t7_f2_terminal_caja applied; Ready in 68 ms; d3bbb704 REMOVED, rollback-capable) · chat en vivo 695c0e7b SUCCESS · Mesa Occupancy Cron ddb905c7 SUCCESS
+INCIDENT=Review Moderation Expiry c00585ed FAILED at build: Turbopack could not resolve next/font/google (Nunito, 35 «Module not found … @vercel/turbopack-next/internal/font/google/font» errors) — the same SHA built fine for DeliGO and Mesa Cron in the same push and for TESTING: Google Fonts fetch during the build, not code · the service stays on 08009a6e (f0a04f9d) SUCCESS, last run succeeded (02:03 UTC); not redeployed (needs operator decision)
+SMOKE=deligo.ar / 307 → /cliente 200 · /login 200 · /operaciones/caja 200 · /api/operativo/pin-caja, /api/negocio/empleados/pin-caja, /api/operativo/caja/<slug>/turno 401 without session · POST identificacion with own Origin 401 · POST PIN/identification without Origin 403 · 0 HTTP 5xx · Postgres: only old-container SSL EOF at the switchover · note: the app's request logger records the middleware status (200) for requests the handler then answers 401/404
+PENDING=operator read-only verifier production-verificacion-t7-f2.ps1 -Respaldo <dump above> · decision on Review Moderation Expiry · ChatGPT: automatic CI of main · USB reader physical test (no sale)
+```
+
 ## T7-F2 Terminal de Caja — TESTING deploy (2026-11-30, Claude Code)
 
 ```text

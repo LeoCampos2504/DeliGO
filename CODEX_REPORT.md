@@ -6,7 +6,16 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 · MARCADOR QA DEL RESPALDO DE PRODUCTION CORREGIDO · ESPERANDO EL NUEVO RESPALDO DEL OPERADOR (2026-12-01)
+=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · PUBLICADA EN PRODUCTION (ac39101f) · ESPERANDO EL VERIFICADOR DE PRODUCTION PARA CERRAR (2026-12-01)
+
+PRODUCTION=main = testing-codex = ac39101fd2d35fc4b8406ae36dafbcca72468e2d (push fast-forward 02:57:14 UTC) · DeliGO 3f45339a SUCCESS (sólo la migración 72 aplicada; 72 migraciones; Ready) · chat 695c0e7b · Mesa Cron ddb905c7 SUCCESS
+RESPALDO=deligo-production-pre-t7-f2-20261201T024340Z.dump SHA-256 dfd5d999…289f PASS · ensayo PASS · clave propia de Production configurada por el operador (redespliegue d3bbb704 SUCCESS antes del push)
+INCIDENCIA=Review Moderation Expiry c00585ed FAILED en el build (Turbopack no pudo resolver la fuente Google Nunito; transitorio de red: el mismo SHA compiló en DeliGO, Mesa Cron y TESTING) · el servicio sigue en 08009a6e (f0a04f9d), última ejecución correcta · NO redesplegado: decisión del operador
+SMOKE=rutas públicas 200/307 · rutas de Caja y PIN 401/403 sin sesión · 0 HTTP 5xx
+PENDIENTE=operador: production-verificacion-t7-f2.ps1 -Respaldo <ese dump> → revisión → cierre de T7-F2 · Review Moderation Expiry · CI automático de main (ChatGPT) · prueba física del lector USB sin concretar venta
+NO_INICIAR=T7-F3 ni otra funcionalidad hasta el cierre
+
+=== PRECEDING HANDOFF — T7-F2 · MARCADOR QA DEL RESPALDO DE PRODUCTION CORREGIDO · ESPERANDO EL NUEVO RESPALDO DEL OPERADOR (2026-12-01)
 
 CORRECCION (autorizada por el operador)=condición `slug = 'paola-vinal' OR slug LIKE 'test-%' OR slug LIKE 'test_t44_%'` reemplazada por `id = 'cmukd0e8i000cmt0aizcmins4' OR slug LIKE 'test-%' OR slug LIKE 'test\_t44\_%'` en production-respaldo-t6/-t7-f1/-t7-f2.ps1 y production-verificacion-t6/-t7-f1.ps1 (una línea por script; el resto idéntico; sintaxis OK; no se ejecutó ninguno). production-verificacion-t7-f2.ps1 no tenía esa condición
 VALIDACION=condición leída literalmente de los 5 scripts sobre la tabla negocios restaurada en un clúster local temporal (borrado; SHA de los 3 respaldos intacto): Production pre-T7-F2 anterior 1 → corregida 0 (Paola Viñal legítima no alerta); Production pre-T7-F1 0 → 0; TESTING 109 → 109 (id de TESTING 1, test- 104, test_t44_ 4); casos sintéticos: id de TESTING detectado aun con otro slug, `testXt44Y…` ya no coincide por comodín
