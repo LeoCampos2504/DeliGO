@@ -237,6 +237,7 @@ jobs:
       - run: bun --no-env-file test src/lib/t7-f2-terminal-caja.test.ts src/lib/t7-f2-terminal-caja-static-contract.test.ts
       - run: bun --no-env-file test src/components/operaciones/caja-terminal-provider.test.tsx
       - run: bun --no-env-file test src/components/business/caja-producto-miniatura.test.tsx
+      - run: bun --no-env-file test src/components/business/category-filter-operational-static-contract.test.ts
       - run: bun --no-env-file test src/lib/negocio-salon.test.ts src/lib/negocio-salon-static-contract.test.ts
       - run: bun --no-env-file test src/lib/p2-t06-terminal-hardening.integration.test.ts src/lib/p2-t07-terminal-pairing.integration.test.ts
       # Full project typecheck: diagnostics anywhere must fail the candidate.

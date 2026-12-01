@@ -20,8 +20,10 @@
   de Production PASS); pendientes no bloqueantes: lector USB físico sin concretar venta y primera corrida programada de
   Review Moderation Expiry en `ac39101f`.
 - **T7-F3 Imágenes de productos en Caja** — EN CURSO (2026-12-01): implementada localmente (sólo presentación, sin
-  migración); pendiente revisión de ChatGPT → CI → TESTING. Las variantes usan la imagen del producto (no tienen imagen
-  propia en el esquema).
+  migración); pendiente CI → TESTING. **Decisión del operador (2026-12-01):** todas las variantes usan la imagen del
+  producto principal (el catálogo agrupa las variantes en un producto, p. ej. Coca-Cola 1,5/2/3 L); sin campo de imagen
+  en ProductoVariante, sin migración y sin cargas por variante. T7-F4 limitará la gestión a las imágenes del producto.
+- *Idea futura (sin prioridad ni compromiso):* mostrar variantes individualmente en el catálogo con imágenes propias.
 - **Deuda técnica:** eliminar la dependencia de descarga externa de Google Fonts durante las compilaciones (fallo
   intermitente de Turbopack/Nunito en Review Moderation Expiry, 2026-12-01). No se resuelve en T7-F3.
   Diseño: `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`.
