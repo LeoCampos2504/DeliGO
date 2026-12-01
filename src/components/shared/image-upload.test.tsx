@@ -104,9 +104,11 @@ describe("T7-F3 — ImageUpload", () => {
   })
 
   test("network failure and oversized file: visible message, nothing uploaded or changed", async () => {
-    globalThis.fetch = (async () => {
+    const offline = async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
       throw new Error("offline")
-    }) as typeof fetch
+    }
+    // typed mock: same call signature as fetch plus Bun's fetch.preconnect
+    globalThis.fetch = Object.assign(offline, { preconnect: originalFetch.preconnect })
     const { container, root, changes } = await renderUpload(ANTERIOR)
     await pick(container)
     expect(container.querySelector('[data-testid="image-upload-error"]')!.textContent).toContain("conexión")

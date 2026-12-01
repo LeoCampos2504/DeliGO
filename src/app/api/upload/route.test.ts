@@ -55,7 +55,8 @@ const { POST } = await import("./route")
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0])
 
-function upload(token: string | null, fields: Record<string, string>, bytes: Uint8Array = PNG, type = "image/png", name = "foto.png") {
+// Uint8Array<ArrayBuffer> (not ArrayBufferLike) is a valid BlobPart for File.
+function upload(token: string | null, fields: Record<string, string>, bytes: Uint8Array<ArrayBuffer> = PNG, type = "image/png", name = "foto.png") {
   const form = new FormData()
   form.set("file", new File([bytes], name, { type }))
   for (const [k, v] of Object.entries(fields)) form.set(k, v)

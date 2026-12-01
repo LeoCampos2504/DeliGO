@@ -6,7 +6,14 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F3 · INCIDENCIA I1 (401 EN /api/upload) CORREGIDA LOCALMENTE · SIN PUSH (2026-12-01)
+=== LATEST HANDOFF — T7-F3 · TIPADO DE PRUEBAS CORREGIDO TRAS EL CI 46574946875 (2026-12-01)
+
+CI_ANTERIOR=9a8acce5 run 46574946875 / job 142395000180: 1330 pruebas OK, typecheck completo FAILED (2 errores en pruebas nuevas), build omitido
+CORRECCION=api/upload/route.test.ts: archivo de prueba con Uint8Array<ArrayBuffer> (BlobPart válido) · image-upload.test.tsx: mock de fetch tipado (misma firma + preconnect), sin casts dobles · sin código funcional, sin @ts-ignore/@ts-nocheck, pruebas intactas (5/5 y 6/6)
+CAUSA_DE_NO_DETECTARLO=en esta copia de trabajo `npx tsc` NO ejecuta TypeScript (no hay node_modules/.bin/tsc; npx responde con el aviso «This is not the tsc command…») y el filtro por «error TS» contaba 0 → los «tsc 0 errores» informados en T7-F3 antes de este punto NO fueron comprobaciones reales. Lo mismo vale para `npx eslint` (sin node_modules/.bin/eslint). Comando correcto, igual al del CI: `bunx tsc --noEmit --incremental false --pretty false` (TypeScript 5.9.3) y `bunx eslint`
+TYPECHECK_CI_LOCAL=sólo quedan 2 errores ajenos y locales: scripts/migrate-sqlite-to-postgres.ts no encuentra node_modules/.prisma/client-sqlite|client-postgres (clientes no generados en este equipo; no aparecen en el CI) · ESLint (bunx) de los 12 archivos de src tocados en T7-F3: sin avisos
+
+=== PRECEDING HANDOFF — T7-F3 · INCIDENCIA I1 (401 EN /api/upload) CORREGIDA LOCALMENTE · SIN PUSH (2026-12-01)
 
 INCIDENCIA=I1 de la certificación: subir una foto desde Inventario volvía al estado inicial; Railway TESTING 9704aec2 registró POST /api/upload → 401 (04:12:24 y 04:12:47 UTC)
 CAUSA_RAIZ=/api/upload no tiene familia por path ni estaba en SELECTOR_ENDPOINT_PREFIXES de proxy.ts; con la cookie del dueño más otra de familia en el mismo navegador (cliente, repartidor o deligo_operativo_session de las pruebas del empleado) resolveActorSession quedaba ambiguo y, por diseño fail-closed, no reenviaba ninguna sesión → el handler (lee sólo deligo_session) respondía 401 «No autenticado». Además ImageUpload sólo mostraba alert() y el formulario volvía al estado inicial
