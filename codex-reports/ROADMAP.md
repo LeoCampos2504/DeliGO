@@ -16,8 +16,14 @@
 
 - **T7-F1 Retiros personales** — PUBLICADA EN PRODUCTION (`f0a04f9d`); verificador de base de Production DIFERIDO por
   decisión del operador.
-- **T7-F2 Terminal de Caja** — PUBLICADA EN PRODUCTION (`ac39101f`, 2026-12-01) y verificada (verificador de base de
-  Production PASS); pendiente no bloqueante: prueba física del lector USB sin concretar venta.
+- **T7-F2 Terminal de Caja** — CERRADA Y PUBLICADA (`ac39101f`, 2026-12-01; CI de main 46564924694 SUCCESS; verificador
+  de Production PASS); pendientes no bloqueantes: lector USB físico sin concretar venta y primera corrida programada de
+  Review Moderation Expiry en `ac39101f`.
+- **T7-F3 Imágenes de productos en Caja** — EN CURSO (2026-12-01): implementada localmente (sólo presentación, sin
+  migración); pendiente revisión de ChatGPT → CI → TESTING. Las variantes usan la imagen del producto (no tienen imagen
+  propia en el esquema).
+- **Deuda técnica:** eliminar la dependencia de descarga externa de Google Fonts durante las compilaciones (fallo
+  intermitente de Turbopack/Nunito en Review Moderation Expiry, 2026-12-01). No se resuelve en T7-F3.
   Diseño: `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`.
 - Hallazgos comerciales en un comercio real (operador, 2026-11-30), **prioridad ALTA**, registrados SIN implementar:
   - **T7-F3 — Imágenes de productos en Caja:** fotos en la Caja del dueño, la cuenta operativa personal y la Terminal;

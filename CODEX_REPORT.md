@@ -6,7 +6,18 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · EN PRODUCTION (ac39101f) · VERIFICADOR DE PRODUCTION PASS · REVIEW EXPIRY REINTENTADO CON ÉXITO (2026-12-01)
+=== LATEST HANDOFF — T7-F3 IMÁGENES DE PRODUCTOS EN CAJA · IMPLEMENTADA LOCALMENTE · ESPERANDO REVISIÓN DE ChatGPT (2026-12-01)
+
+T7-F2=CERRADA Y PUBLICADA (operador, 2026-12-01): CI automático de main run 46564924694 / job 142361360635 sobre ac39101f SUCCESS (1212 pruebas, 0 fallos, 98/98, verificado por ChatGPT) · 4 servicios de Production en ac39101f · verificador de Production PASS · pendientes no bloqueantes: lector USB físico (sin concretar venta) y primera corrida programada de Review Moderation Expiry en ac39101f
+T7-F3=rama codex/terminal-caja (sobre los commits documentales locales; sin push) · sólo presentación, sin migraciones ni cambios de API: las 3 Cajas (dueño, personal, terminal) ya recibían Producto.imagenUrl (GET /api/negocio/productos y CAJERO_PRODUCTO_SELECT)
+IMPLEMENTACION=src/components/business/caja-producto-miniatura.tsx (ProductoMiniatura + urlMiniaturaCaja) usado por VenderView en la grilla/búsqueda, el selector de variantes (imagen del producto una vez), el diálogo de código ambiguo y el carrito (mapa productoId→imagen del mismo catálogo; forma persistida del carrito sin cambios) · miniatura de entrega de Cloudinary única c_limit,w_320,h_320,f_auto,q_auto (una descarga por imagen y caché) · caja fija + object-contain (prendas verticales y platos horizontales completos, sin recorte ni deformación, filas de igual altura) · loading=lazy, decoding=async, pointer-events-none · error: miniatura → original → placeholder; la venta no depende de la imagen
+LIMITACION=ProductoVariante no tiene imagen propia en el esquema: la variante muestra la del producto (agregarla exigiría migración; fuera de alcance, no aplicada)
+PRUEBAS=caja-producto-miniatura.test.tsx 9/9 · tests de Caja afectados + 13 contratos estáticos que leen caja-tab.tsx: 190/191; la única falla es PREEXISTENTE (category-filter-operational-static-contract espera la línea del carrito previa a T7-F1 500a87b9; esa prueba no está en el workflow de CI; no se tocó) · tsc 0 errores · ESLint de los archivos tocados sin avisos
+DEUDA_TECNICA=quitar la descarga externa de Google Fonts en la compilación (fallo intermitente de Review Moderation Expiry c00585ed); no se resuelve en T7-F3
+SIGUIENTE_PASO=revisión de ChatGPT → autorización de push de la rama → CI → TESTING → certificación manual focalizada
+PROHIBIDO=push, TESTING, Production, datos, credenciales; T7-F4..F8
+
+=== PRECEDING HANDOFF — T7-F2 TERMINAL DE CAJA · EN PRODUCTION (ac39101f) · VERIFICADOR DE PRODUCTION PASS · REVIEW EXPIRY REINTENTADO CON ÉXITO (2026-12-01)
 
 VERIFICACION_PRODUCTION=operador: verificacion-production-t7-f2-20261201T030625Z.json PASS, 0 fallas, 0 avisos (revisado): sesión de solo lectura · 72/72 migraciones, sólo la 72 aplicada después del respaldo, 0 fallidas, checksums = 72 archivos de la candidata · 104 tablas (102 previas + identificaciones_caja_terminal y pines_caja_empleado) · 101 tablas previas sin cambios por fila respecto del respaldo · 0 PIN, 0 identificaciones, 0 permisos de retiro, 0 terminales con área caja (nada otorgado automáticamente)
 REVIEW_EXPIRY=reintento único autorizado (redeploy del despliegue c00585ed, mismo SHA): bee8e84a SUCCESS con commitHash ac39101f (03:09 UTC); 08009a6e REMOVED · estado cronReady: la primera ejecución con la versión nueva queda para su próxima corrida programada (no se forzó)

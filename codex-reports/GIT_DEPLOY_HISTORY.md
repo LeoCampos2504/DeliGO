@@ -13,6 +13,7 @@ INCIDENT=Review Moderation Expiry c00585ed FAILED at build: Turbopack could not 
 SMOKE=deligo.ar / 307 → /cliente 200 · /login 200 · /operaciones/caja 200 · /api/operativo/pin-caja, /api/negocio/empleados/pin-caja, /api/operativo/caja/<slug>/turno 401 without session · POST identificacion with own Origin 401 · POST PIN/identification without Origin 403 · 0 HTTP 5xx · Postgres: only old-container SSL EOF at the switchover · note: the app's request logger records the middleware status (200) for requests the handler then answers 401/404
 PENDING=operator read-only verifier production-verificacion-t7-f2.ps1 -Respaldo <dump above> · decision on Review Moderation Expiry · ChatGPT: automatic CI of main · USB reader physical test (no sale)
 POST_VERIFIER=operator verificacion-production-t7-f2-20261201T030625Z.json PASS (0 failures, 0 warnings): 72/72 migrations, checksums match, 104 tables (2 new, empty), 101 previous tables unchanged per row, nothing granted automatically
+CI_MAIN=46564924694 (job 142361360635) push on main ac39101f SUCCESS — 1212 tests, 0 failures, 98/98 (verified by ChatGPT) · T7-F2 CLOSED by the operator
 REVIEW_EXPIRY_RETRY=operator authorized ONE retry → redeploy of c00585ed (same SHA) → bee8e84a-ea34-46e7-8017-76fc7432c0f0 SUCCESS commitHash ac39101f (03:09 UTC), 08009a6e REMOVED · cronReady: first run on ac39101f at its next scheduled execution (not forced)
 ```
 

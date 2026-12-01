@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { OwnerCajaTurnosPanel, ownerRegisterQueryKey, type CajaFisicaResumen } from "@/components/business/owner-caja-turnos"
 import { EtiquetasPrecioLista, etiquetasPendientesQueryKey } from "@/components/business/etiquetas-precio-lista"
+import { ProductoMiniatura } from "@/components/business/caja-producto-miniatura"
 
 const ETIQUETAS_URL_DUENO = "/api/negocio/etiquetas-precio"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -481,6 +482,8 @@ export function VenderView({ negocioId, source: sourceProp, ownerSaleAssignment,
       return (Array.isArray(json) ? json : json.productos ?? []) as CajaProducto[]
     },
   })
+  // T7-F3: cart thumbnails come from this same catalog response — no extra request per product.
+  const imagenesPorProducto = useMemo(() => new Map((productos ?? []).map((p) => [p.id, p.imagenUrl] as const)), [productos])
 
   // P2-T56-R2B: SAME managed-category authority Inventario reads — never a
   // second, independent derivation (see the R2B report §14).
@@ -1006,9 +1009,7 @@ export function VenderView({ negocioId, source: sourceProp, ownerSaleAssignment,
                   !tappable && "opacity-50 cursor-not-allowed"
                 )}
               >
-                <div className="aspect-square w-full rounded-xl bg-muted overflow-hidden flex items-center justify-center mb-1.5">
-                  {p.imagenUrl ? <img src={p.imagenUrl} alt={p.nombre} className="h-full w-full object-cover" /> : <Package className="h-6 w-6 text-muted-foreground" />}
-                </div>
+                <ProductoMiniatura src={p.imagenUrl} alt={p.nombre} className="aspect-square w-full rounded-xl mb-1.5" />
                 <p className="text-xs font-semibold line-clamp-2">{p.nombre}</p>
                 {hasVariantes ? (
                   <>
@@ -1036,6 +1037,7 @@ export function VenderView({ negocioId, source: sourceProp, ownerSaleAssignment,
   const cartPanel = (
     <CartPanel
       cart={cart}
+      imagenes={imagenesPorProducto}
       onUpdateQuantity={updateQuantity}
       onRemove={(productoId, varianteId) => setCart((prev) => removeCartLine(prev, productoId, varianteId))}
       onCobrar={openCheckout}
@@ -1202,9 +1204,10 @@ function AmbiguousBarcodeDialog({
               <button
                 key={key}
                 onClick={() => onSelect(match)}
-                className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2.5 text-left"
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5 text-left"
               >
-                <span className="text-sm font-medium">{label}</span>
+                <ProductoMiniatura src={match.producto.imagenUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg" iconClassName="h-4 w-4" />
+                <span className="min-w-0 flex-1 text-sm font-medium">{label}</span>
                 <span className="text-sm font-bold">{formatPrice(precio)}</span>
               </button>
             )
@@ -1228,7 +1231,14 @@ function VarianteSelectorDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-xs sm:max-w-sm rounded-2xl">
-        <DialogHeader><DialogTitle>Elegí una variante — {producto.nombre}</DialogTitle></DialogHeader>
+        {/* T7-F3: ProductoVariante has no image of its own in the schema, so the
+            picker shows the product image once (no repeated thumbnail per row). */}
+        <DialogHeader>
+          <div className="flex items-center gap-3">
+            <ProductoMiniatura src={producto.imagenUrl} alt="" className="h-14 w-14 shrink-0 rounded-xl" iconClassName="h-5 w-5" />
+            <DialogTitle className="min-w-0 text-left">Elegí una variante — {producto.nombre}</DialogTitle>
+          </div>
+        </DialogHeader>
         {activas.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">No hay variantes disponibles</p>
         ) : (
@@ -1262,12 +1272,16 @@ function VarianteSelectorDialog({
 
 function CartPanel({
   cart,
+  imagenes,
   onUpdateQuantity,
   onRemove,
   onCobrar,
   etiquetaCobrar = "Cobrar",
 }: {
   cart: CartLine[]
+  // T7-F3: looked up from the catalog already loaded — the persisted cart line
+  // shape is unchanged.
+  imagenes?: ReadonlyMap<string, string | null>
   onUpdateQuantity: (productoId: string, cantidad: number, varianteId?: string | null) => void
   onRemove: (productoId: string, varianteId?: string | null) => void
   onCobrar: () => void
@@ -1282,6 +1296,7 @@ function CartPanel({
       <div className="space-y-2 max-h-[50vh] overflow-y-auto">
         {cart.map((line) => (
           <div key={`${line.productoId}-${line.varianteId ?? ""}`} className="flex items-center gap-2">
+            <ProductoMiniatura src={imagenes?.get(line.productoId)} alt="" className="h-10 w-10 shrink-0 rounded-lg" iconClassName="h-4 w-4" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium truncate">{line.nombre}{line.varianteNombre ? ` — ${line.varianteNombre}` : ""}</p>
               <p className="text-xs text-muted-foreground">{formatPrice(line.precio)} c/u</p>

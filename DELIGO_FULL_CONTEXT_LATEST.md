@@ -1,4 +1,10 @@
-## LATEST UPDATE — T7-F2: PUBLICADA Y VERIFICADA EN PRODUCTION (ac39101f, 2026-12-01)
+## LATEST UPDATE — T7-F2 CERRADA · T7-F3 IMÁGENES EN CAJA IMPLEMENTADA LOCALMENTE (2026-12-01)
+
+T7-F2 cerrada y publicada (`ac39101f`; CI de main 46564924694 SUCCESS). T7-F3 en `codex/terminal-caja`, sin push:
+miniaturas de productos en las tres Cajas reutilizando `Producto.imagenUrl` y Cloudinary, sin migración ni cambios de
+API. Esperando revisión de ChatGPT. Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F2: PUBLICADA Y VERIFICADA EN PRODUCTION (ac39101f, 2026-12-01)
 
 `main` = `testing-codex` = `ac39101f`. DeliGO aplicó sólo la migración 72; verificador de base de Production PASS (0
 fallas, 0 avisos). Review Moderation Expiry falló una vez al compilar (fuente Google) y el reintento autorizado
