@@ -1,5 +1,16 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F3 — upload auth fix TESTING deploy (2026-12-01, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F3 — Despliegue de corrección de autenticación en TESTING»: only 6a4215fe to testing-codex (fast-forward)
+PRECONDITIONS=testing-codex 6314da35 · ff · CI 46575979186 / job 142398435050 SUCCESS (1330 tests, 105/105, full typecheck and build OK) · no prisma changes
+PUSH=6314da35..6a4215fe testing-codex (04:34:16 UTC) · main untouched (ac39101f)
+RAILWAY_TESTING=DeliGO Copy 562842e8 SUCCESS commitHash exact (72 found, no pending migrations, Ready 127 ms) · chat c0fd9947 SUCCESS · Review Moderation Expiry 28853365 SUCCESS (built fine this time) · Mesa Cron 06f5e34f SKIPPED (stays d2f43394)
+SMOKE=/ 307 · public pages 200 · owner/cashier catalog and PIN 401 without session · POST /api/upload?actorFamily=negocio without session 401 (selector grants nothing) · 0 HTTP 5xx
+PENDING=operator resumes I1–I4 and C1–C7
+```
+
 ## T7-F3 — final candidate TESTING deploy (2026-12-01, Claude Code)
 
 ```text

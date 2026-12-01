@@ -48,6 +48,14 @@ aprobadas sin cambios; logs detallados del CI sobre todo ante fallos; revisión 
 duplicar documentación; se mantienen una certificación manual focalizada en TESTING, respaldos, ensayos de
 migraciones y verificaciones de integridad; nunca eliminar ni debilitar pruebas.
 
+## Tipos y lint locales (operador, 2026-12-01 — PERMANENTE) — detalle en `DEVELOPMENT_WORKFLOW.md`
+
+Tipos con `bunx tsc --noEmit --incremental false --pretty false` (igual que el CI); lint con `bunx eslint` sobre los
+archivos afectados (`npx tsc`/`npx eslint` no ejecutan las herramientas en esta copia). Verificar que la herramienta
+corrió y su código de salida, no sólo contar líneas de error. Informar las limitaciones locales (p. ej., los 2 TS2307 de
+`scripts/migrate-sqlite-to-postgres.ts` por clientes Prisma no generados) sin presentarlas como validaciones aprobadas.
+GitHub Actions es la autoridad de validación integral.
+
 ## Metodología de trabajo vigente (operador, 2026-11-19)
 
 Reemplaza la metodología anterior de baterías automatizadas como condición para avanzar. No reescribe ni invalida

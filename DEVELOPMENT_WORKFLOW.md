@@ -142,6 +142,19 @@ Mismos prompts detallados, restricciones, análisis de seguridad y garantías; m
 - Un cambio sólo documental no provoca, por sí solo, un despliegue ni una nueva ejecución completa del CI: se incluye
   en el siguiente commit de desarrollo que corresponda.
 
+### Chequeo de tipos y lint locales (operador, 2026-12-01 — PERMANENTE)
+
+Origen: en T7-F3 `npx tsc` no ejecutaba TypeScript en la copia de trabajo (sin `node_modules/.bin/tsc`: npx muestra
+el aviso «This is not the tsc command…») y contar líneas `error TS` dio «0 errores» falsos; el CI 46574946875 lo detectó.
+- Tipos: **`bunx tsc --noEmit --incremental false --pretty false`**, el mismo comando del CI.
+- Lint: **`bunx eslint <archivos afectados>`**.
+- Comprobar que la herramienta realmente se ejecutó (salida real del compilador o del linter, versión) y **su código
+  de salida**; nunca deducir «sin errores» sólo contando líneas.
+- Las limitaciones del entorno local se informan como tales, nunca como validaciones aprobadas. Limitación conocida:
+  `scripts/migrate-sqlite-to-postgres.ts` da 2 TS2307 locales porque `node_modules/.prisma/client-sqlite` y
+  `client-postgres` no están generados en este equipo (no aparecen en el CI; no se modifica el script por esto).
+- GitHub Actions sigue siendo la autoridad de validación integral (suite completa, tipos y build).
+
 ## Production y recuperación
 
 Cada publicación registra en `codex-reports/GIT_DEPLOY_HISTORY.md`: SHA, fecha, funcionalidad, migraciones, IDs de
