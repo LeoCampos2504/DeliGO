@@ -240,6 +240,9 @@ jobs:
       - run: bun --no-env-file test src/components/business/category-filter-operational-static-contract.test.ts
       - run: bun --no-env-file test src/components/business/inventario-imagen-static-contract.test.ts
       - run: bun --no-env-file test src/components/business/product-variant-editor-ux-static-contract.test.ts
+      - run: bun --no-env-file test src/proxy.test.ts
+      - run: bun --no-env-file test src/app/api/upload/route.test.ts
+      - run: bun --no-env-file test src/components/shared/image-upload.test.tsx
       - run: bun --no-env-file test src/lib/negocio-salon.test.ts src/lib/negocio-salon-static-contract.test.ts
       - run: bun --no-env-file test src/lib/p2-t06-terminal-hardening.integration.test.ts src/lib/p2-t07-terminal-pairing.integration.test.ts
       # Full project typecheck: diagnostics anywhere must fail the candidate.

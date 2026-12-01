@@ -197,6 +197,46 @@ describe("CASE 10 — selector ausente en escenario ambiguo: comportamiento tran
   })
 })
 
+describe("T7-F3 — /api/upload: el dueño sube imágenes aunque coexistan otras sesiones", () => {
+  const post = (path: string, cookies: Record<string, string>) => proxy(req(path, cookies, { method: "POST" }))
+
+  test("?actorFamily=negocio con cookies de dueño, cliente y cuenta operativa -> reenvía SÓLO la del dueño", () => {
+    const negocioToken = uuid()
+    const res = post("/api/upload?actorFamily=negocio", {
+      [NEGOCIO_COOKIE]: negocioToken,
+      [CLIENTE_COOKIE]: uuid(),
+      [CUENTA_OPERATIVA_COOKIE]: uuid(),
+    })
+    expect(forwardedCookie(res)).toContain(`${LEGACY_COOKIE}=${negocioToken}`)
+  })
+
+  test("sin selector y con varias sesiones -> sigue sin elegir ninguna (fail closed, comportamiento anterior)", () => {
+    const res = post("/api/upload", { [NEGOCIO_COOKIE]: uuid(), [CUENTA_OPERATIVA_COOKIE]: uuid() })
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
+
+  test("sin selector y con UNA sola sesión (p. ej. chat del cliente) -> se reenvía como antes", () => {
+    const clienteToken = uuid()
+    const res = post("/api/upload", { [CLIENTE_COOKIE]: clienteToken })
+    expect(forwardedCookie(res)).toContain(`${LEGACY_COOKIE}=${clienteToken}`)
+  })
+
+  test("el selector nunca cruza de familia: ?actorFamily=negocio sin cookie de dueño no usa la del cliente", () => {
+    const res = post("/api/upload?actorFamily=negocio", { [CLIENTE_COOKIE]: uuid(), [CUENTA_OPERATIVA_COOKIE]: uuid() })
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
+
+  test("selector desconocido con varias sesiones -> ninguna (fail closed)", () => {
+    const res = post("/api/upload?actorFamily=hacker", { [NEGOCIO_COOKIE]: uuid(), [CLIENTE_COOKIE]: uuid() })
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
+
+  test("sin ninguna sesión -> nada que reenviar (el handler responde 401)", () => {
+    const res = post("/api/upload?actorFamily=negocio", {})
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
+})
+
 describe("CASE 11 — cookie de familia inválida + otra familia válida: nunca cruza de familia", () => {
   test("/api/cliente con deligo_session_cliente malformada + deligo_session_negocio válida -> NO cae a Negocio", () => {
     const res = proxy(

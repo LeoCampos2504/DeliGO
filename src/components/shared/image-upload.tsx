@@ -5,6 +5,31 @@ import { Camera, X, Loader2, Upload, ImagePlus } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 
+type UploadCategory = "productos" | "agregados" | "ingredientes" | "logos" | "banners" | "fondos" | "chat"
+
+// T7-F3: business images are only ever uploaded by the owner (the handler
+// requires userType "negocio"), so the request declares that family — the
+// proxy then forwards the owner's session even when other DeliGO sessions
+// coexist in the browser. The selector is never authority: the handler
+// re-validates the real session. Chat keeps the previous request unchanged.
+export function uploadEndpoint(category: UploadCategory): string {
+  return category === "chat" ? "/api/upload" : "/api/upload?actorFamily=negocio"
+}
+
+/** Visible, non-technical message for a failed upload (never a blocking alert). */
+export async function mensajeErrorSubida(res: Response): Promise<string> {
+  if (res.status === 401) return "Tu sesión de dueño no está activa en este navegador. Volvé a iniciar sesión e intentá de nuevo."
+  if (res.status === 403) return "Esta cuenta no puede subir imágenes del negocio."
+  if (res.status === 429) return "Estás subiendo archivos muy rápido. Esperá un momento."
+  try {
+    const data = (await res.json()) as { error?: unknown }
+    if (typeof data.error === "string" && data.error.trim()) return data.error
+  } catch {
+    // body without JSON: generic message below
+  }
+  return "No se pudo subir la imagen. Intentá de nuevo."
+}
+
 // ============================================
 // Types
 // ============================================
@@ -16,7 +41,7 @@ interface ImageUploadProps {
   /** Called when image is removed */
   onRemove?: () => void
   /** Upload category for Cloudinary folder */
-  category: "productos" | "agregados" | "ingredientes" | "logos" | "banners" | "fondos" | "chat"
+  category: UploadCategory
   /** Negocio slug or pedido ID for folder path */
   slug: string
   /** Variant of upload UI */
@@ -54,15 +79,18 @@ export function ImageUpload({
 }: ImageUploadProps) {
   const [uploading, setUploading] = useState(false)
   const [dragOver, setDragOver] = useState(false)
+  // T7-F3: a failed upload is explained inside the form; the previous image is kept.
+  const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const handleUpload = useCallback(
     async (file: File) => {
       if (disabled || uploading) return
+      setError(null)
 
       // Validate file size (max 5MB)
       if (file.size > 5 * 1024 * 1024) {
-        alert("El archivo es muy grande. Máximo 5MB.")
+        setError("El archivo es muy grande. Máximo 5MB.")
         return
       }
 
@@ -75,21 +103,25 @@ export function ImageUpload({
         formData.append("slug", slug)
         formData.append("type", "image")
 
-        const res = await fetch("/api/upload", {
+        const res = await fetch(uploadEndpoint(category), {
           method: "POST",
           body: formData,
         })
 
         if (!res.ok) {
-          const data = await res.json()
-          throw new Error(data.error || "Error al subir imagen")
+          setError(await mensajeErrorSubida(res))
+          return
         }
 
-        const data = await res.json()
+        const data = (await res.json()) as { url?: unknown }
+        if (typeof data.url !== "string" || !data.url) {
+          setError("No se pudo subir la imagen. Intentá de nuevo.")
+          return
+        }
         onChange(data.url)
       } catch (err) {
         console.error("Upload error:", safeErrorForLog(err))
-        alert(err instanceof Error ? err.message : "Error al subir la imagen")
+        setError("No se pudo subir la imagen. Revisá la conexión e intentá de nuevo.")
       } finally {
         setUploading(false)
         onUploadingChange?.(false)
@@ -208,6 +240,11 @@ export function ImageUpload({
         className="hidden"
         disabled={disabled || uploading}
       />
+      {error && (
+        <p role="alert" className="mt-1.5 max-w-xs text-xs font-medium text-red-600 dark:text-red-400" data-testid="image-upload-error">
+          {error}
+        </p>
+      )}
     </div>
   )
 }
@@ -221,7 +258,7 @@ interface MultiImageUploadProps {
   /** Called when images change */
   onChange: (urls: string[]) => void
   /** Upload category */
-  category: "productos" | "agregados" | "ingredientes" | "logos" | "banners" | "fondos" | "chat"
+  category: UploadCategory
   /** Negocio slug */
   slug: string
   /** Max images */
@@ -259,7 +296,7 @@ export function MultiImageUpload({
         formData.append("slug", slug)
         formData.append("type", "image")
 
-        const res = await fetch("/api/upload", {
+        const res = await fetch(uploadEndpoint(category), {
           method: "POST",
           body: formData,
         })

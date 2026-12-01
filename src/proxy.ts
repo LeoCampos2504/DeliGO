@@ -107,6 +107,14 @@ const SELECTOR_ENDPOINT_PREFIXES = [
   // arriba — este endpoint también resuelve el owner actual vía
   // getUserFromToken(SESSION_COOKIE)/getOperationalAccountFromRequest.
   "/api/push/reconcile-stale-owner",
+  // T7-F3: /api/upload has no path family and reads the legacy cookie, so with
+  // the owner's cookie plus any other family cookie (cliente, cuenta_operativa…)
+  // in the same browser the fallback below was ambiguous (fail closed) and the
+  // owner got 401. The owner image pickers now send ?actorFamily=negocio; the
+  // handler still re-validates the real userType (negocio for business
+  // categories, cliente/negocio + pedido ownership for chat). Without the
+  // selector the behaviour is exactly the previous one.
+  "/api/upload",
 ]
 
 const RESOLVED_ACTOR_FAMILY_HEADER = "x-resolved-actor-family"

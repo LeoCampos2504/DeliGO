@@ -39,7 +39,8 @@ describe("T7-F3 — Inventario product image uses the existing upload component"
 
   test("the reused pipeline keeps its checks: images only, owner session decides the folder, signature validated", () => {
     expect(UPLOAD).toContain('accept = "image/png,image/jpeg,image/webp"')
-    expect(UPLOAD).toContain('fetch("/api/upload"')
+    expect(UPLOAD).toContain('return category === "chat" ? "/api/upload" : "/api/upload?actorFamily=negocio"')
+    expect(UPLOAD).toContain("fetch(uploadEndpoint(category)")
     expect(UPLOAD_ROUTE).toContain('if (session.userType !== "negocio")')
     expect(UPLOAD_ROUTE).toContain("slug: sanitizePathSegment(negocio.slug)")
     expect(UPLOAD_ROUTE).toContain("hasAllowedSignature(file, scope.type)")
