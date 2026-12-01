@@ -280,6 +280,11 @@ pendiente** (no realizada; queda para un comercio con el dispositivo). Comprobac
 personal V1–V6 aprobada sobre `ac39101f`. Total: 15 aprobadas, 0 fallidas, 1 parcial. Evidencia de base:
 `testing-verificacion-t7-f2-evidencia.ps1` (distingue lo acreditado por la base de lo manual / automatizado).
 
+**Comprobación manual adicional (operador, 2026-12-01): APROBADA** — una venta hecha desde la Terminal de Caja
+descuenta correctamente el stock del producto. Es evidencia MANUAL del operador: la ejecución anterior del verificador
+de evidencia no contenía movimientos de inventario asociados a ventas de Terminal, así que la base no la acreditó
+todavía. La prueba física del lector USB sigue pendiente; podrá hacerse en Production escaneando sin concretar la venta.
+
 ## 15. Plan
 
 Implementación local en commits ordenados → pruebas locales → push **sólo** de `codex/terminal-caja` → CI →

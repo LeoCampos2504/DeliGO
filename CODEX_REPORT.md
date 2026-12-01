@@ -6,7 +6,19 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · CERTIFICADA EN TESTING (ac39101f) · PREPARACIÓN DE PRODUCTION (2026-12-01)
+=== LATEST HANDOFF — T7-F2 · RESPALDO DE PRODUCTION EN FAIL POR FALSO POSITIVO DEL MARCADOR QA · ESPERANDO AUTORIZACIÓN PARA CORREGIR EL SCRIPT (2026-12-01)
+
+RESPALDO_OPERADOR=deligo-production-pre-t7-f2-20261201T022810Z.dump · 676036 bytes · SHA-256 2206ff948b49e3a6ca25a7e9fdb8a7409179b4601de92806339c5c59640ed355 (verificado, intacto) · 71 migraciones, checksums = candidata, 102 tablas, 13 negocios, 0 ventas/turnos/terminales · resultado FAIL por una única comprobación: «aparecen negocios QA de TESTING» (conservado tal cual, no alterado)
+CAUSA=production-respaldo-t7-f2.ps1 (y los anteriores t6/t7-f1) usa como marcador de TESTING `slug = 'paola-vinal'`, un nombre comercial que existe legítimamente en ambos entornos
+EVIDENCIA=restauración local aislada sólo de la tabla negocios (clúster temporal borrado; 3 respaldos con SHA intacto): Production coincide SÓLO por slug=paola-vinal (id cmwzsfkoc0002lg0amucsyvtj, creado 2026-11-28T02:25:16Z, después del respaldo pre-T7-F1 de 01:55Z que tenía 12 negocios y 0 coincidencias); 0 slugs test-% / test_t44_%. TESTING: paola-vinal con OTRO id (cmukd0e8i000cmt0aizcmins4, creado 2026-09-27) + decenas de negocios test-% / test_t44_% (115 negocios en total)
+IDENTIDAD_PRODUCTION=acreditada sin nombres: el script aborta antes de respaldar si el entorno Railway no es f96adff2 «production» con servicio Postgres o si el proxy no es acela (nunca reseau); además las 71 checksums coinciden (TESTING tiene 2 de drift) y los datos operativos y la cantidad de negocios no son los de TESTING
+CORRECCION_PROPUESTA (no aplicada)=reemplazar `slug = 'paola-vinal'` por el id del negocio QA de TESTING (`id = 'cmukd0e8i000cmt0aizcmins4'`) y escapar el comodín (`slug LIKE 'test\_t44\_%'`); sin excepciones generales; se mantienen entorno, proxy y checksums
+EVIDENCIA_MANUAL=venta desde la Terminal de Caja descuenta stock: APROBADA por el operador (manual; la base aún no la acreditó) · lector USB: PENDIENTE (posible en Production sin concretar venta)
+ROADMAP=T7-F8 normalización de buscadores registrada como PENDIENTE (no se implementa; fuera de la candidata)
+SIGUIENTE_PASO=autorización del operador para corregir el marcador → el operador genera un respaldo NUEVO (el FAIL anterior queda archivado) → ensayo con ese respaldo → clave → autorización de Production
+PRODUCTION=sin cambios (main = f0a04f9d)
+
+=== PRECEDING HANDOFF — T7-F2 TERMINAL DE CAJA · CERTIFICADA EN TESTING (ac39101f) · PREPARACIÓN DE PRODUCTION (2026-12-01)
 
 CANDIDATA_DEFINITIVA=ac39101fd2d35fc4b8406ae36dafbcca72468e2d (CI 46545042355: 1212 pruebas, 0 fallos, 98/98; ChatGPT) · testing-codex = ac39101f · main = Production = f0a04f9d (71 migraciones)
 TESTING=DeliGO Copy 9d811806 · chat 15e1d3c1 · Review Expiry 917aaf68 SUCCESS · Mesa Cron omitido por Railway (sigue d2f43394 de 945ea408, operativo) · 72 migraciones · verificador post-despliegue PASS (verificacion-t7-f2-20261130T235259Z.json)

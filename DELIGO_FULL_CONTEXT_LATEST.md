@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F2: CORRECCIONES DE LA REVISIÓN INDEPENDIENTE (2026-11-30)
+## LATEST UPDATE — T7-F2: CERTIFICADA EN TESTING (ac39101f) · RESPALDO DE PRODUCTION EN FAIL POR FALSO POSITIVO (2026-12-01)
+
+T7-F2 certificada en TESTING sobre `ac39101f` (15 aprobadas, 0 fallidas, 1 parcial: lector USB pendiente; venta de
+Terminal descuenta stock: aprobada manualmente). El respaldo de Production `deligo-production-pre-t7-f2-20261201T022810Z.dump`
+salió FAIL sólo porque el marcador QA usa el slug `paola-vinal`, que existe legítimamente en Production (id distinto
+del de TESTING). Corrección del script propuesta, pendiente de autorización. T7-F8 (buscadores) registrada como
+pendiente. Production sin cambios (`f0a04f9d`). Detalle y siguiente paso: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F2: CORRECCIONES DE LA REVISIÓN INDEPENDIENTE (2026-11-30)
 
 - En `codex/terminal-caja`: reserva atómica de intentos de PIN (probada con peticiones simultáneas reales),
   verificador del PIN con secreto de servidor (HKDF separado del cifrado) e identidad fija por carga de página en el

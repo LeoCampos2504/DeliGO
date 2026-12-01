@@ -28,6 +28,14 @@
     inventario y auditoría.
 - Pendientes posteriores: **T7-F5** enlaces y QR de mesas en Terminal y Salón · **T7-F6** correcciones de
   notificaciones · **T7-F7** mejoras del seguimiento GPS.
+- **T7-F8 — Normalización de buscadores** (operador, 2026-12-01) — PENDIENTE, sin implementar, fuera de la candidata
+  de T7-F2. Hoy hay buscadores de productos y negocios sensibles a mayúsculas (`paola` no encuentra `Paola`). Las
+  búsquedas por nombre deben ignorar mayúsculas, acentos y diéresis y espacios al inicio/fin, y admitir coincidencias
+  parciales (`paola vinal` → `Paola Viñal`, `jabon` → `Jabón`, `coca cola` → `Coca Cola`). Alcance: Cliente, Dueño,
+  cuenta operativa personal, Terminal de Caja, Catálogo, SuperAdmin y demás búsquedas por nombre de producto o
+  negocio, en frontend, API y base, con una normalización común. Sin tocar los nombres guardados ni su presentación;
+  sin normalizar códigos de barras, identificadores, credenciales, tokens ni campos de coincidencia exacta;
+  preservando permisos, aislamiento entre negocios, filtros, paginación y rendimiento.
 
 ### ORDEN DE PRIORIDADES AL RETOMAR (operador, 2026-11-27)
 
