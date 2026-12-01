@@ -6,7 +6,16 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · DESPLEGADA EN TESTING (945ea408) · ESPERANDO EL VERIFICADOR DEL OPERADOR (2026-11-30)
+=== LATEST HANDOFF — T7-F2 TERMINAL DE CAJA · CERTIFICADA EN TESTING (ac39101f) · PREPARACIÓN DE PRODUCTION (2026-12-01)
+
+CANDIDATA_DEFINITIVA=ac39101fd2d35fc4b8406ae36dafbcca72468e2d (CI 46545042355: 1212 pruebas, 0 fallos, 98/98; ChatGPT) · testing-codex = ac39101f · main = Production = f0a04f9d (71 migraciones)
+TESTING=DeliGO Copy 9d811806 · chat 15e1d3c1 · Review Expiry 917aaf68 SUCCESS · Mesa Cron omitido por Railway (sigue d2f43394 de 945ea408, operativo) · 72 migraciones · verificador post-despliegue PASS (verificacion-t7-f2-20261130T235259Z.json)
+CERTIFICACION_MANUAL=M1–M4, M6–M10 APROBADAS · M5 ventas aprobadas, PRUEBA FÍSICA DEL LECTOR USB PENDIENTE (no realizada; no bloqueante para preparar Production; aceptación sujeta a la autorización de publicación) · visual V1–V6 APROBADAS sobre ac39101f → 15 aprobadas, 0 fallidas, 1 parcial
+SCRIPTS (deligo-dev-local/scripts/qa)=testing-verificacion-t7-f2-evidencia.ps1 (evidencia funcional/financiera, solo lectura; SQL validado localmente) · production-respaldo-t7-f2.ps1 · production-ensayo-t7-f2.ps1 · production-verificacion-t7-f2.ps1 — probados sobre una copia local de TESTING: funcionan; sus únicas fallas fueron las esperables por ser TESTING (marcadores QA y el drift histórico de 2 checksums, que Production no tiene y no se exceptúa); ensayo: sólo la 72, 101 tablas sin cambios, 2 tablas nuevas vacías, 103/103 modelos Prisma, copia destruida, respaldo intacto
+PRERREQUISITO_OPERADOR=CAJA_PIN_ENCRYPTION_KEY de Production propia (no la de TESTING), creada por el operador después del ensayo PASS y antes del push a main
+SIGUIENTE_PASO=operador: evidencia de TESTING → respaldo de Production → ensayo → clave → autorización expresa de git push origin ac39101f…:refs/heads/main → verificador de Production
+
+=== PRECEDING HANDOFF — T7-F2 TERMINAL DE CAJA · DESPLEGADA EN TESTING (945ea408) · ESPERANDO EL VERIFICADOR DEL OPERADOR (2026-11-30)
 
 TESTING=testing-codex = 945ea408 (fast-forward desde f0a04f9d, 23:42 UTC) · DeliGO Copy 5e7519c3 SUCCESS (sólo la migración 72 aplicada; 72 encontradas; Ready) · chat 4134c303 · Mesa Cron d2f43394 · Review Expiry d3e4d550 SUCCESS · smoke OK · 0 HTTP 5xx · main = f0a04f9d
 RESPALDO=deligo-testing-pre-t7-f2-20261130T233519Z.dump SHA-256 79e6cce4835fdc1b2f28cbaeef236179321635c85de3d993806277546d66df3d (PASS)

@@ -275,6 +275,11 @@ PIN guardados sin texto plano y revocados sin hash ni cifrado; ventas, egresos y
 correcto y `origen.terminalOperativaId` en la auditoría; turno con su responsable; stock y movimientos financieros
 sin duplicados; ningún actor NEGOCIO desde la terminal; bloqueos de PIN auditados si los hubo.
 
+**Resultado (operador, 2026-12-01):** M1–M4 y M6–M10 aprobadas; M5: ventas aprobadas, **prueba física del lector USB
+pendiente** (no realizada; queda para un comercio con el dispositivo). Comprobación visual complementaria de la Caja
+personal V1–V6 aprobada sobre `ac39101f`. Total: 15 aprobadas, 0 fallidas, 1 parcial. Evidencia de base:
+`testing-verificacion-t7-f2-evidencia.ps1` (distingue lo acreditado por la base de lo manual / automatizado).
+
 ## 15. Plan
 
 Implementación local en commits ordenados → pruebas locales → push **sólo** de `codex/terminal-caja` → CI →
