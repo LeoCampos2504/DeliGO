@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F5 DESPLEGADA EN TESTING (33b60800) · PENDIENTE CERTIFICACIÓN Q1–Q9 (2026-12-02)
+## LATEST UPDATE — T7-F5 CERTIFICACIÓN PARCIAL 8/9 · INC-1/INC-2 DIAGNOSTICADAS (2026-12-02)
+
+TESTING = `33b60800` (sin cambios); Production = `a3000e92`. Manual T7-F5: Q1–Q3, Q5–Q9 aprobadas, Q4 no probada (falta un
+negocio sin ubicación confirmada). Cuenta pública de mesa: INC-2 (F-T7-15) — `mesa-cuenta` rechaza con 400 slugs reales
+con «_» o de más de 80 caracteres (causa confirmada); INC-1 (F-T7-16) — una sola cookie de ocupación por navegador: abrir
+otra mesa la reemplaza y la pestaña anterior oculta su cuenta y recibe 403 al pedir (confirmado en la secuencia observada).
+Ambas preexistentes. Sin correcciones todavía: decisión del operador sobre INC-1 y autorización de corrección.
+
+## PRECEDING UPDATE — T7-F5 DESPLEGADA EN TESTING (33b60800) · PENDIENTE CERTIFICACIÓN Q1–Q9 (2026-12-02)
 
 Production = `main` = `a3000e92`. `testing-codex` = `codex/terminal-caja` = `33b60800` (fast-forward). Railway TESTING:
 DeliGO Copy 61b43553 SUCCESS (73 migraciones, ninguna pendiente; Ready 108 ms; sin 5xx). Paneles de Salón rechazan sin
