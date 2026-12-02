@@ -1,4 +1,13 @@
-## LATEST UPDATE — T7-F5 CERTIFICACIÓN PARCIAL 8/9 · INC-1/INC-2 DIAGNOSTICADAS (2026-12-02)
+## LATEST UPDATE — T7-F5 CORRECCIÓN LOCAL F-T7-15 + F-T7-16 (cff9a453, SIN PUSH) (2026-12-02)
+
+TESTING = `33b60800` (sin cambios); Production = `a3000e92`. Commit local `cff9a453`: validador compartido de slug público
+(`src/lib/slug-publico.ts`, «_» y hasta 160, sin normalizar) en mesa-cuenta y mesa-geofence + límite grueso por IP de la
+geocerca; variante A de F-T7-16 (una credencial por navegador; aviso + «Verificar ubicación» consciente, cuenta anterior
+descartada, respuestas tardías descartadas, pedido rechazado avisado con carrito intacto). 62 pruebas nuevas agregadas
+al CI. T7-F5 sigue con certificación parcial 8/9 (Q4 pendiente). Siguiente: revisión → autorización de push → CI →
+TESTING → certificación focalizada → Production.
+
+## PRECEDING UPDATE — T7-F5 CERTIFICACIÓN PARCIAL 8/9 · INC-1/INC-2 DIAGNOSTICADAS (2026-12-02)
 
 TESTING = `33b60800` (sin cambios); Production = `a3000e92`. Manual T7-F5: Q1–Q3, Q5–Q9 aprobadas, Q4 no probada (falta un
 negocio sin ubicación confirmada). Cuenta pública de mesa: INC-2 (F-T7-15) — `mesa-cuenta` rechaza con 400 slugs reales

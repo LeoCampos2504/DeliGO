@@ -55,7 +55,7 @@
     imágenes, editar bien variantes, agregar variantes después de guardar el producto ni escanear códigos como el
     formulario del dueño. Corregir reutilizando los componentes del dueño, con permisos individuales, autoridad de
     inventario y auditoría.
-- **T7-F5 — EN TESTING (`33b60800`, CI 46947722023, DeliGO Copy 61b43553, 2026-12-02) · CERTIFICACIÓN PARCIAL 8/9 (Q4 no probado) · INC-1/INC-2 de la cuenta pública de mesa (F-T7-15, F-T7-16) a resolver antes de Production:** enlaces y QR de mesas en la Terminal de Salón y la cuenta personal de Salón; P0-B unificada también para el «Link» del dueño (F-T7-12, control de interfaz). Detalle en `CODEX_REPORT.md`.
+- **T7-F5 — EN TESTING (`33b60800`, CI 46947722023, DeliGO Copy 61b43553, 2026-12-02) · CERTIFICACIÓN PARCIAL 8/9 (Q4 no probado) · corrección local de F-T7-15/F-T7-16 en `cff9a453` (sin push), pendiente CI/TESTING/certificación focalizada antes de Production:** enlaces y QR de mesas en la Terminal de Salón y la cuenta personal de Salón; P0-B unificada también para el «Link» del dueño (F-T7-12, control de interfaz). Detalle en `CODEX_REPORT.md`.
 - Pendientes posteriores: **T7-F5** enlaces y QR de mesas en Terminal y Salón · **T7-F6** correcciones de
   notificaciones · **T7-F7** mejoras del seguimiento GPS.
 - **T7-F8 — Normalización de buscadores** (operador, 2026-12-01) — PENDIENTE, sin implementar, fuera de la candidata
