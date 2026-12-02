@@ -35,15 +35,27 @@ async function flush() {
   })
 }
 
-function render(props: { enlace: string | null; nombre?: string }) {
+type Props = { enlace: string | null; nombre?: string; numero?: number; key?: string }
+function elemento(props: Props) {
+  return React.createElement(MesaEnlaceQrDialog, {
+    key: props.key,
+    mesa: { numero: props.numero ?? 7, nombre: props.nombre ?? "Ventana" },
+    enlace: props.enlace,
+    accent: "#FB8C00",
+  })
+}
+
+function render(props: Props) {
   const host = document.createElement("div")
   document.body.appendChild(host)
   const root = createRoot(host)
   act(() => {
-    root.render(React.createElement(MesaEnlaceQrDialog, { mesa: { numero: 7, nombre: props.nombre ?? "Ventana" }, enlace: props.enlace, accent: "#FB8C00" }))
+    root.render(elemento(props))
   })
-  return { host, root }
+  return { host, root, rerender: (p: Props) => act(() => root.render(elemento(p))) }
 }
+
+const qrDe = (url: string) => QRCode.toDataURL(url, { width: 300, margin: 2, color: { dark: "#000000", light: "#ffffff" } })
 
 function boton(texto: string): HTMLButtonElement {
   const b = [...document.querySelectorAll("button")].find((x) => x.textContent?.trim() === texto)
@@ -158,6 +170,86 @@ describe("T7-F5 — MesaEnlaceQrDialog", () => {
     for (const t of ["Copiar", "Compartir", "Descargar"]) {
       expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === t)).toBe(false)
     }
+    expect(fetchCalls).toBe(0)
+  })
+
+  test("sin API de portapapeles (contexto no seguro) copia con la alternativa, dentro del diálogo", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })
+    const capturas: Array<{ cmd: string; valor?: string; enDialogo: boolean }> = []
+    const original = document.execCommand
+    document.execCommand = ((cmd: string) => {
+      const area = document.querySelector("textarea")
+      capturas.push({ cmd, valor: area?.value, enDialogo: !!area?.closest("[role='dialog']") })
+      return true
+    }) as typeof document.execCommand
+    try {
+      render({ enlace: "/n/la-esquina?mesa=7" })
+      await abrir()
+      await act(async () => {
+        boton("Copiar").focus()
+        boton("Copiar").click()
+      })
+      await flush()
+      expect(capturas).toEqual([{ cmd: "copy", valor: "https://deligo.ar/n/la-esquina?mesa=7", enDialogo: true }])
+      expect(document.querySelector("textarea")).toBeNull() // el textarea temporal se retira
+      expect(toasts).toContain("ok:Enlace copiado")
+    } finally {
+      document.execCommand = original
+    }
+  })
+
+  test("si el portapapeles rechaza la escritura, usa la alternativa; si ambas fallan, avisa sin marcar copiado", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => { throw new DOMException("denegado", "NotAllowedError") } },
+    })
+    const original = document.execCommand
+    let llamadas = 0
+    document.execCommand = (() => { llamadas += 1; return false }) as typeof document.execCommand
+    try {
+      render({ enlace: "/n/la-esquina?mesa=7" })
+      await abrir()
+      await act(async () => {
+        boton("Copiar").click()
+      })
+      await flush()
+      expect(llamadas).toBe(1)
+      expect(toasts.some((t) => t.startsWith("error:No se pudo copiar"))).toBe(true)
+      expect(document.body.textContent).not.toContain("Copiado")
+    } finally {
+      document.execCommand = original
+    }
+  })
+
+  test("al cambiar de mesa con el diálogo abierto no se muestra, descarga ni copia el QR/enlace anterior", async () => {
+    const r = render({ enlace: "/n/la-esquina?mesa=7", numero: 7 })
+    await abrir()
+    const qr7 = await qrDe("https://deligo.ar/n/la-esquina?mesa=7")
+    expect((document.querySelector("img[alt='QR de la mesa 7']") as HTMLImageElement).getAttribute("src")).toBe(qr7)
+
+    r.rerender({ enlace: "/n/la-esquina?mesa=8", numero: 8, nombre: "Patio" })
+    await flush()
+    const srcs = [...document.querySelectorAll("img")].map((i) => i.getAttribute("src"))
+    expect(srcs).not.toContain(qr7)
+    expect(document.querySelector("[data-testid='mesa-enlace-url']")?.textContent).toBe("https://deligo.ar/n/la-esquina?mesa=8")
+    expect(boton("Descargar").disabled).toBe(true)
+    await act(async () => {
+      boton("Copiar").click()
+    })
+    await flush()
+    expect(copiados).toEqual(["https://deligo.ar/n/la-esquina?mesa=8"])
+  })
+
+  test("con key por mesa (como en las pantallas), otra mesa abre con su propio QR", async () => {
+    const r = render({ enlace: "/n/la-esquina?mesa=7", numero: 7, key: "m7" })
+    await abrir()
+    r.rerender({ enlace: "/n/la-esquina?mesa=8", numero: 8, nombre: "Patio", key: "m8" })
+    await flush()
+    expect(document.querySelector("img")).toBeNull() // remontado: el diálogo anterior se cerró
+    await abrir()
+    const img = document.querySelector("img[alt='QR de la mesa 8']") as HTMLImageElement | null
+    expect(img?.getAttribute("src")).toBe(await qrDe("https://deligo.ar/n/la-esquina?mesa=8"))
+    expect(document.body.textContent).toContain("Mesa 8 — Patio")
     expect(fetchCalls).toBe(0)
   })
 })

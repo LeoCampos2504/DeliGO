@@ -36,7 +36,9 @@ export interface MesaEnlaceQrDialogProps {
   className?: string
 }
 
-/** Copia texto con la API del portapapeles y, si no está disponible (contexto no seguro), con un textarea. */
+/** Copia texto con la API del portapapeles y, si no está disponible o la rechaza (contexto no seguro, permiso
+ *  denegado), con un textarea temporal + execCommand. El textarea se inserta DENTRO del diálogo abierto (si lo hay):
+ *  fuera de él, la trampa de foco del modal puede quitarle la selección y la copia saldría vacía. */
 export async function copiarTexto(texto: string): Promise<boolean> {
   try {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -52,11 +54,17 @@ export async function copiarTexto(texto: string): Promise<boolean> {
     area.setAttribute("readonly", "")
     area.style.position = "fixed"
     area.style.opacity = "0"
-    document.body.appendChild(area)
-    area.select()
-    const ok = document.execCommand("copy")
-    document.body.removeChild(area)
-    return ok
+    const activo = document.activeElement
+    const contenedor = (activo instanceof HTMLElement && activo.closest<HTMLElement>("[role='dialog']")) || document.body
+    contenedor.appendChild(area)
+    try {
+      area.focus()
+      area.select()
+      return document.execCommand("copy")
+    } finally {
+      contenedor.removeChild(area)
+      if (activo instanceof HTMLElement) activo.focus()
+    }
   } catch {
     return false
   }
@@ -64,27 +72,31 @@ export async function copiarTexto(texto: string): Promise<boolean> {
 
 export function MesaEnlaceQrDialog({ mesa, enlace, accent, className }: MesaEnlaceQrDialogProps) {
   const [open, setOpen] = useState(false)
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
-  const [qrError, setQrError] = useState(false)
+  // El QR queda atado a la URL para la que se generó: si la mesa o su enlace cambian, el QR anterior nunca se muestra
+  // ni se descarga (además, cada pantalla monta el diálogo con key = mesa).
+  const [qr, setQr] = useState<{ url: string; dataUrl: string } | null>(null)
+  const [qrError, setQrError] = useState<string | null>(null)
   const [copiado, setCopiado] = useState(false)
 
   const url = enlace && typeof window !== "undefined" ? urlEnlaceMesa(window.location.origin, enlace) : null
+  const qrDataUrl = qr && qr.url === url ? qr.dataUrl : null
+  const qrFallo = !!url && qrError === url
   const titulo = `Mesa ${mesa.numero}${mesa.nombre ? ` — ${mesa.nombre}` : ""}`
 
   // El QR se genera al abrir (en el navegador, sin red); una generación vieja nunca pisa a la última.
   const generacion = useRef(0)
   const abrir = useCallback(() => {
     setOpen(true)
-    setQrDataUrl(null)
-    setQrError(false)
-    if (!url) return
+    setQr(null)
+    setQrError(null)
     const actual = ++generacion.current
+    if (!url) return
     generarQrMesaDataUrl(url)
       .then((dataUrl) => {
-        if (generacion.current === actual) setQrDataUrl(dataUrl)
+        if (generacion.current === actual) setQr({ url, dataUrl })
       })
       .catch(() => {
-        if (generacion.current === actual) setQrError(true)
+        if (generacion.current === actual) setQrError(url)
       })
   }, [url])
 
@@ -169,10 +181,12 @@ export function MesaEnlaceQrDialog({ mesa, enlace, accent, className }: MesaEnla
               <div className="flex h-[240px] w-[240px] items-center justify-center rounded-xl border border-border/50 bg-white">
                 {qrDataUrl ? (
                   <img src={qrDataUrl} alt={`QR de la mesa ${mesa.numero}`} className="h-[236px] w-[236px] rounded-xl" />
-                ) : qrError ? (
+                ) : qrFallo ? (
                   <p className="px-4 text-center text-xs text-red-600">No se pudo generar el código QR. Podés copiar o compartir el enlace.</p>
-                ) : (
+                ) : qr == null && qrError == null ? (
                   <Loader2 className="h-7 w-7 animate-spin text-neutral-400" aria-label="Generando QR" />
+                ) : (
+                  <p className="px-4 text-center text-xs text-muted-foreground">El enlace cambió: cerrá y volvé a abrir para ver el QR actualizado.</p>
                 )}
               </div>
               <p className="w-full break-all rounded-lg bg-muted/50 px-3 py-2 text-center text-xs text-muted-foreground select-all" data-testid="mesa-enlace-url">

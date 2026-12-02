@@ -840,7 +840,7 @@ function SalonView({
                 {/* P2-T41: Terminal Operativa es de solo lectura para el cierre comercial — el servidor ya lo deniega (403), y canClose={false} evita mostrar una acción que sería rechazada. */}
                 <MesaCuentaDialog mesaId={selectedMesaObj.id} mesaNumero={selectedMesaObj.numero} canClose={false} actorFamily="terminal" />
                 {/* T7-F5: QR y enlace de la mesa (sólo consulta, con salon.ver; sin ubicación calibrada no hay enlace). */}
-                <MesaEnlaceQrDialog mesa={selectedMesaObj} enlace={selectedMesaObj.enlace ?? null} accent={data.negocio.colorPrincipal} />
+                <MesaEnlaceQrDialog key={selectedMesaObj.id} mesa={selectedMesaObj} enlace={selectedMesaObj.enlace ?? null} accent={data.negocio.colorPrincipal} />
               </div>
             )}
             {selectedOrders.length === 0 ? (

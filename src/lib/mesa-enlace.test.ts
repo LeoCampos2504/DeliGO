@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import QRCode from "qrcode"
 import {
+  estadoEnlacesMesa,
   generarQrMesaDataUrl,
+  MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO,
   nombreArchivoQrMesa,
   QR_MESA_OPCIONES,
   qrMesasDisponible,
@@ -76,22 +78,79 @@ describe("T7-F5 — P0-B: QR sólo con la ubicación del local confirmada", () =
   })
 })
 
-describe("T7-F5 — regresión del dueño (salon-tab.tsx)", () => {
+describe("F-T7-12 — P0-B unificada para el dueño (estado de QR y «Link»)", () => {
+  const calibrado = { lat: -34.6, lng: -58.4, ubicacionCalibradaEn: "2026-11-01T10:00:00.000Z" }
+
+  test("mientras carga la configuración no se habilita nada, aunque ya hubiera datos", () => {
+    expect(estadoEnlacesMesa(calibrado, true)).toBe("cargando")
+    expect(estadoEnlacesMesa(undefined, true)).toBe("cargando")
+  })
+
+  test("sin ubicación confirmada → sin_ubicacion (mismos casos que la regla compartida)", () => {
+    expect(estadoEnlacesMesa({ lat: -34.6, lng: -58.4, ubicacionCalibradaEn: null }, false)).toBe("sin_ubicacion")
+    expect(estadoEnlacesMesa({ lat: null, lng: -58.4, ubicacionCalibradaEn: "2026-11-01" }, false)).toBe("sin_ubicacion")
+    expect(estadoEnlacesMesa({ lat: -34.6, lng: null, ubicacionCalibradaEn: "2026-11-01" }, false)).toBe("sin_ubicacion")
+    expect(estadoEnlacesMesa(null, false)).toBe("sin_ubicacion")
+    expect(estadoEnlacesMesa(undefined, false)).toBe("sin_ubicacion")
+  })
+
+  test("con ubicación confirmada → disponible, y coincide siempre con qrMesasDisponible (una sola regla)", () => {
+    expect(estadoEnlacesMesa(calibrado, false)).toBe("disponible")
+    for (const u of [calibrado, { ...calibrado, lat: null }, { ...calibrado, ubicacionCalibradaEn: null }, null]) {
+      expect(estadoEnlacesMesa(u, false) === "disponible").toBe(qrMesasDisponible(u))
+    }
+  })
+
+  test("el aviso explica qué falta y dónde se habilita", () => {
+    expect(MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO).toContain("copiar el enlace")
+    expect(MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO).toContain("QR")
+    expect(MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO).toContain("Config")
+    expect(MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO).toContain("Confirmar ubicación del local")
+  })
+
+  test("el helper documenta que es un control de interfaz y no impide escribir la URL pública", () => {
+    const lib = readFileSync(resolve(process.cwd(), "src/lib/mesa-enlace.ts"), "utf8")
+    expect(lib).toContain("es un control de la INTERFAZ")
+    expect(lib).toContain("NO impide por sí sola un pedido remoto")
+  })
+})
+
+describe("T7-F5 / F-T7-12 — regresión del dueño (salon-tab.tsx)", () => {
   const owner = fuente("src/components/business/salon-tab.tsx")
+  const verificar = owner.slice(owner.indexOf("const verificarEnlacesMesa = useCallback"), owner.indexOf("const generateQR = useCallback"))
+
+  test("el dueño no duplica la regla: usa estadoEnlacesMesa y nunca mira lat/lng/calibración por su cuenta", () => {
+    expect(owner).toContain("const enlacesMesa = estadoEnlacesMesa(negocioConfig, negocioConfigLoading)")
+    expect(owner).not.toContain("qrMesasDisponible(")
+    expect(owner).not.toMatch(/negocioConfig\??\.(lat|lng|ubicacionCalibradaEn)/)
+    expect(verificar).toContain('if (enlacesMesa === "cargando") {')
+    expect(verificar).toContain('if (enlacesMesa === "sin_ubicacion") {')
+    expect(verificar).toContain("toast.error(MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO)")
+  })
 
   test("el QR del dueño sigue bloqueado por P0-B antes de generar", () => {
     const gen = owner.slice(owner.indexOf("const generateQR = useCallback"), owner.indexOf("const downloadQR"))
-    expect(gen).toContain("if (!qrMesasDisponible(negocioConfig)) {")
-    expect(gen).toContain("Confirmá la ubicación de tu local antes de generar códigos QR para las mesas.")
-    expect(gen.indexOf("qrMesasDisponible(negocioConfig)")).toBeLessThan(gen.indexOf("generarQrMesaDataUrl(url)"))
+    expect(gen).toContain("if (!verificarEnlacesMesa()) return")
+    expect(gen.indexOf("verificarEnlacesMesa()")).toBeLessThan(gen.indexOf("generarQrMesaDataUrl(url)"))
     expect(gen).toContain("urlEnlaceMesa(window.location.origin, rutaEnlaceMesa(negocio.slug, mesa.numero))")
   })
 
-  test("copiar el enlace del dueño conserva su comportamiento (sin el gate de QR) y el mismo formato", () => {
+  test("F-T7-12: copiar el enlace del dueño exige la MISMA regla antes de tocar el portapapeles, con el mismo formato", () => {
     const copy = owner.slice(owner.indexOf("const copyMesaLink = async"), owner.indexOf("const openMesaDetail"))
+    expect(copy).toContain("if (!verificarEnlacesMesa()) return")
+    expect(copy.indexOf("verificarEnlacesMesa()")).toBeLessThan(copy.indexOf("navigator.clipboard.writeText(url)"))
+    expect(copy.indexOf("verificarEnlacesMesa()")).toBeLessThan(copy.indexOf("urlEnlaceMesa("))
     expect(copy).toContain("urlEnlaceMesa(window.location.origin, rutaEnlaceMesa(negocio.slug, mesaNumero))")
-    expect(copy).not.toContain("qrMesasDisponible")
-    expect(copy).toContain("navigator.clipboard.writeText(url)")
+  })
+
+  test("el detalle de la mesa muestra el aviso sólo con la configuración cargada y sin ubicación", () => {
+    expect(owner).toContain('enlacesMesaBloqueados={enlacesMesa === "sin_ubicacion"}')
+    expect(owner).toContain("{enlacesMesaBloqueados && (")
+    expect(owner).toContain('data-testid="mesa-enlace-bloqueado-dueno"')
+  })
+
+  test("el gate no toca mesas, ocupaciones, pedidos ni GPS: verificarEnlacesMesa sólo lee el estado y avisa", () => {
+    expect(verificar).not.toMatch(/fetch\(|mutate|setQueryData|invalidateQueries|geolocation/)
   })
 
   test("la descarga del dueño conserva el nombre de archivo", () => {
@@ -150,8 +209,9 @@ describe("T7-F5 — contratos de Terminal y cuenta personal", () => {
   test("las dos pantallas usan el diálogo compartido con el enlace del servidor", () => {
     const pTerminal = fuente("src/app/operaciones/salon/page.tsx")
     const pPersonal = fuente("src/app/operaciones/mi-panel/[slug]/salon/page.tsx")
-    expect(pTerminal).toContain("<MesaEnlaceQrDialog mesa={selectedMesaObj} enlace={selectedMesaObj.enlace ?? null}")
-    expect(pPersonal).toContain("<MesaEnlaceQrDialog mesa={mesa} enlace={mesa.enlace ?? null}")
+    // key = mesa: al cambiar de mesa el diálogo se monta de nuevo y no conserva el QR anterior.
+    expect(pTerminal).toContain("<MesaEnlaceQrDialog key={selectedMesaObj.id} mesa={selectedMesaObj} enlace={selectedMesaObj.enlace ?? null}")
+    expect(pPersonal).toContain("<MesaEnlaceQrDialog key={mesa.id} mesa={mesa} enlace={mesa.enlace ?? null}")
     for (const src of [pTerminal, pPersonal]) {
       expect(src).not.toMatch(/\/n\/\$\{/) // ninguna pantalla arma el enlace con un slug propio
     }

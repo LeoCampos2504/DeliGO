@@ -70,7 +70,7 @@ import {
 import { cn, formatPrice } from "@/lib/utils"
 import { esAreaMozoEfectiva } from "@/lib/area-operativa"
 import { toast } from "sonner"
-import { generarQrMesaDataUrl, nombreArchivoQrMesa, qrMesasDisponible, rutaEnlaceMesa, urlEnlaceMesa } from "@/lib/mesa-enlace"
+import { estadoEnlacesMesa, generarQrMesaDataUrl, MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO, nombreArchivoQrMesa, rutaEnlaceMesa, urlEnlaceMesa } from "@/lib/mesa-enlace"
 import { TAB_COUNTS_KEY } from "./business-panel"
 import { MesaOccupancyControl } from "@/components/operativo/mesa-occupancy-control"
 import { MesaCuentaDialog } from "@/components/operativo/mesa-cuenta-dialog"
@@ -1252,21 +1252,26 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
     },
   })
 
+  // P0-B (T7-F5 / F-T7-12): una sola regla para el QR y el «Link» de la mesa — sin la ubicación del local confirmada
+  // no se genera, descarga ni copia nada desde la interfaz (misma regla que la Terminal y la cuenta personal de
+  // Salón: src/lib/mesa-enlace.ts). QR ya impresos, mesas y pedidos existentes no se ven afectados. Es un control de
+  // interfaz: no impide escribir la URL pública a mano.
+  const enlacesMesa = estadoEnlacesMesa(negocioConfig, negocioConfigLoading)
+  const verificarEnlacesMesa = useCallback((): boolean => {
+    if (enlacesMesa === "cargando") {
+      toast.error("Cargando configuración del local, probá de nuevo en un momento.")
+      return false
+    }
+    if (enlacesMesa === "sin_ubicacion") {
+      toast.error(MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO)
+      return false
+    }
+    return true
+  }, [enlacesMesa])
+
   // Generate QR code
   const generateQR = useCallback(async (mesa: Mesa) => {
-    // P0-B: no generar (ni descargar) códigos QR nuevos hasta que el Negocio
-    // confirme explícitamente la ubicación de su local — QR ya generados o
-    // descargados antes de este cambio, y las mesas/pedidos existentes, no se
-    // ven afectados: el gate solo aplica a esta acción puntual.
-    if (negocioConfigLoading) {
-      toast.error("Cargando configuración del local, probá de nuevo en un momento.")
-      return
-    }
-    // T7-F5: misma regla, ahora compartida con la Terminal y la cuenta personal de Salón (src/lib/mesa-enlace.ts).
-    if (!qrMesasDisponible(negocioConfig)) {
-      toast.error("Confirmá la ubicación de tu local antes de generar códigos QR para las mesas.")
-      return
-    }
+    if (!verificarEnlacesMesa()) return
 
     setQrLoading(true)
     setQrModalMesa(mesa)
@@ -1281,7 +1286,7 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
     } finally {
       setQrLoading(false)
     }
-  }, [negocio.slug, negocioConfigLoading, negocioConfig])
+  }, [negocio.slug, verificarEnlacesMesa])
 
   const downloadQR = useCallback(() => {
     if (!qrDataUrl || !qrModalMesa) return
@@ -1315,7 +1320,8 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
   }
 
   const copyMesaLink = async (mesaNumero: number, mesaId: string) => {
-    // Copiar el enlace NO exige la ubicación calibrada (comportamiento vigente del dueño, sin cambios en T7-F5).
+    // F-T7-12: misma regla P0-B que el QR (antes la copia no la exigía).
+    if (!verificarEnlacesMesa()) return
     const url = urlEnlaceMesa(window.location.origin, rutaEnlaceMesa(negocio.slug, mesaNumero))
     try {
       await navigator.clipboard.writeText(url)
@@ -1677,6 +1683,7 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
               onDelete={() => deleteMutation.mutate(selectedMesa.id)}
               onGenerateQR={() => generateQR(selectedMesa)}
               onCopyLink={() => copyMesaLink(selectedMesa.numero, selectedMesa.id)}
+              enlacesMesaBloqueados={enlacesMesa === "sin_ubicacion"}
               copiedId={copiedId}
               isToggling={toggleMesaMutation.isPending}
               isDeleting={deleteMutation.isPending}
@@ -1767,6 +1774,7 @@ function MesaDetailDrawer({
   onDelete,
   onGenerateQR,
   onCopyLink,
+  enlacesMesaBloqueados,
   copiedId,
   isToggling,
   isDeleting,
@@ -1786,6 +1794,8 @@ function MesaDetailDrawer({
   onDelete: () => void
   onGenerateQR: () => void
   onCopyLink: () => void
+  /** P0-B: true con la configuración cargada y la ubicación del local sin confirmar. */
+  enlacesMesaBloqueados: boolean
   copiedId: string | null
   isToggling: boolean
   isDeleting: boolean
@@ -2061,6 +2071,15 @@ function MesaDetailDrawer({
             {copiedId === mesa.id ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Link2 className="h-3.5 w-3.5" />}
             {copiedId === mesa.id ? "Copiado" : "Link"}
           </Button>
+          {enlacesMesaBloqueados && (
+            <p
+              className="order-last basis-full flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-[11px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-300"
+              data-testid="mesa-enlace-bloqueado-dueno"
+            >
+              <MapPin className="mt-px h-3.5 w-3.5 shrink-0" />
+              {MENSAJE_ENLACE_MESA_SIN_UBICACION_DUENO}
+            </p>
+          )}
           <Button
             size="sm"
             variant="outline"

@@ -840,7 +840,7 @@ export default function SalonPersonalPage() {
                         {/* P2: única acción normal de cierre — "Cerrar cuenta" (comercial, con bloqueo por pendientes). El cierre técnico de MesaOccupancyControl queda oculto (allowClose=false) para no ofrecer un bypass junto a esta acción. */}
                         <MesaCuentaDialog mesaId={mesa.id} mesaNumero={mesa.numero} actorFamily="cuenta_operativa" />
                         {/* T7-F5: QR y enlace de la mesa (sólo consulta; sin ubicación calibrada no hay enlace). */}
-                        <MesaEnlaceQrDialog mesa={mesa} enlace={mesa.enlace ?? null} accent={accent} />
+                        <MesaEnlaceQrDialog key={mesa.id} mesa={mesa} enlace={mesa.enlace ?? null} accent={accent} />
                       </div>
                     </CardContent>
                   </Card>
