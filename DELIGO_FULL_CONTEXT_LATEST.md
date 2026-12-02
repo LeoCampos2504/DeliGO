@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F5 CANDIDATA FINAL F-T7-15/16/17 PUBLICADA PARA CI (2026-12-02)
+## LATEST UPDATE — T7-F5 CANDIDATA 51a14e80 EN codex/terminal-caja · CI APROBADO (2026-12-02)
+
+`codex/terminal-caja` = `51a14e80` (fast-forward); `testing-codex` = `33b60800`; `main` = Production = `a3000e92`. CI run
+46959471415 / job 143743058977: success, 124/124 pasos, typecheck completo, build, mesa-cliente-cuenta.test.ts con
+PostgreSQL success. Cifra total de pruebas: tomar del log (requiere autenticación). Sin TESTING. Siguiente: revisión
+ChatGPT → autorización de TESTING → certificación focalizada → comprobación de slugs en Production.
+
+## PRECEDING UPDATE — T7-F5 CANDIDATA FINAL F-T7-15/16/17 PUBLICADA PARA CI (2026-12-02)
 
 TESTING = `33b60800` (sin cambios); Production = `a3000e92`. `ca1cca92` limita el slug generado en el registro (único
 generador) a 160 con lugar para el sufijo de colisión, misma constante que el validador público; nombre comercial completo,
