@@ -1,9 +1,14 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import { Loader2, Receipt, RefreshCw } from "lucide-react"
-import { fetchMesaClienteCuenta, type MesaClienteCuentaActiva, type MesaClienteCuentaOutcome } from "@/lib/mesa-cliente-cuenta-client"
-import { computeMesaClienteCuentaUiState } from "@/lib/mesa-cliente-cuenta-ui"
+import { useCallback, useEffect, useReducer, useRef, useState } from "react"
+import { Loader2, MapPin, Receipt, RefreshCw } from "lucide-react"
+import { fetchMesaClienteCuenta, type MesaClienteCuentaOutcome } from "@/lib/mesa-cliente-cuenta-client"
+import {
+  computeMesaClienteCuentaUiStateFromStore,
+  createMesaClienteCuentaStore,
+  mesaClienteCuentaSessionKey,
+  reduceMesaClienteCuentaStore,
+} from "@/lib/mesa-cliente-cuenta-ui"
 import { formatPrice } from "@/lib/utils"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { MesaAccountDetail } from "@/components/shared/mesa-account-detail"
@@ -23,26 +28,55 @@ import { MesaAccountDetail } from "@/components/shared/mesa-account-detail"
 // casos: geocerca no calibrada, o el cliente todavía no fue confirmado
 // "inside"), el panel NO renderiza nada — no es un estado de error, es el
 // estado normal de una mesa sin cuenta pública todavía disponible.
+//
+// T7-F5 (F-T7-16): si esta pestaña YA tuvo una cuenta activa o una verificación
+// confirmada y la autorización se pierde (sin_sesion posterior, o un pedido
+// rechazado por credencial inválida — avisado por la página), muestra un aviso con
+// «Verificar ubicación» (flujo de geocerca de la página). Nunca se re-verifica solo
+// desde el polling. Estado y transiciones: reductor puro en mesa-cliente-cuenta-ui.ts.
 
 const POLL_INTERVAL_MS = 15000
+
+/** Aviso de la página para ESTA mesa: `nonce` distinto = evento nuevo. */
+export interface MesaClienteCuentaAviso {
+  sessionKey: string
+  nonce: number
+}
 
 export interface MesaClienteCuentaPanelProps {
   slug: string
   mesaNumero: number
   colorPrincipal?: string
+  /** La página confirmó inside + occupancyReady (verificación de ubicación válida). */
+  verificacionConfirmada?: MesaClienteCuentaAviso | null
+  /** Un pedido de esta mesa fue rechazado por credencial de ocupación inválida. */
+  accesoPerdido?: MesaClienteCuentaAviso | null
+  /** Acción consciente del cliente: vuelve a verificar la ubicación con el flujo de geocerca existente. */
+  onVerificarUbicacion?: () => void
+  verificandoUbicacion?: boolean
+  /** Se avisa a la página cuando el panel muestra la pérdida (para no seguir mostrando «Ubicación confirmada»). */
+  onAccesoPerdido?: () => void
 }
 
-export function MesaClienteCuentaPanel({ slug, mesaNumero, colorPrincipal }: MesaClienteCuentaPanelProps) {
-  const sessionKey = `${slug}:${mesaNumero}`
+export function MesaClienteCuentaPanel({
+  slug,
+  mesaNumero,
+  colorPrincipal,
+  verificacionConfirmada,
+  accesoPerdido,
+  onVerificarUbicacion,
+  verificandoUbicacion = false,
+  onAccesoPerdido,
+}: MesaClienteCuentaPanelProps) {
+  const sessionKey = mesaClienteCuentaSessionKey(slug, mesaNumero)
 
-  const [lastOutcome, setLastOutcome] = useState<MesaClienteCuentaOutcome | null>(null)
-  const [lastGoodCuenta, setLastGoodCuenta] = useState<MesaClienteCuentaActiva | null>(null)
-  const [lastGoodSessionKey, setLastGoodSessionKey] = useState<string | null>(null)
-  const [fetching, setFetching] = useState(false)
+  const [store, dispatch] = useReducer(reduceMesaClienteCuentaStore, sessionKey, createMesaClienteCuentaStore)
   const [detailOpen, setDetailOpen] = useState(false)
 
-  const sessionKeyRef = useRef(sessionKey)
   const mountedRef = useRef(true)
+  const seqRef = useRef(0)
+  const avisoVerificacionRef = useRef<number | null>(null)
+  const avisoPerdidaRef = useRef<number | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -51,81 +85,114 @@ export function MesaClienteCuentaPanel({ slug, mesaNumero, colorPrincipal }: Mes
     }
   }, [])
 
-  // Cambio de mesa/negocio: nunca conservar el resultado de la sesión
-  // anterior mientras se valida la nueva — evita mostrar la cuenta de otra
-  // mesa durante el parpadeo de la primera carga. Ajuste de estado durante
-  // el render (no en un efecto) — mismo patrón ya usado por
-  // `prevMesaGeofenceKey` en src/app/n/[slug]/page.tsx para el mismo caso
-  // ("reset visible state when a prop changes").
-  const [prevSessionKey, setPrevSessionKey] = useState(sessionKey)
-  if (sessionKey !== prevSessionKey) {
-    setPrevSessionKey(sessionKey)
-    setLastOutcome(null)
+  // Cambio de mesa/negocio: estado nuevo (ajuste durante el render, mismo patrón
+  // que `prevMesaGeofenceKey` en src/app/n/[slug]/page.tsx). El reductor además
+  // ignora cualquier evento cuya sessionKey no sea la actual.
+  if (store.sessionKey !== sessionKey) {
+    dispatch({ type: "session_changed", sessionKey })
   }
 
-  // Mutación de ref permitida en un efecto (nunca durante el render) — usada
-  // exclusivamente para que las continuaciones async de abajo (que corren
-  // DESPUÉS de un `await`) puedan descartar una respuesta tardía de una
-  // sesión ya reemplazada.
-  useEffect(() => {
-    sessionKeyRef.current = sessionKey
-  }, [sessionKey])
-
-  useEffect(() => {
-    let cancelled = false
-    const controller = new AbortController()
-
-    async function run() {
-      setFetching(true)
-      const outcome = await fetchMesaClienteCuenta({ slug, mesaNumero }, controller.signal).catch(
+  // Cada consulta lleva un número de orden: sólo se acepta la respuesta de la
+  // ÚLTIMA iniciada (las tardías se descartan en el reductor).
+  const cargar = useCallback(
+    async (signal?: AbortSignal) => {
+      const seq = ++seqRef.current
+      dispatch({ type: "request_started", sessionKey, seq })
+      const outcome = await fetchMesaClienteCuenta({ slug, mesaNumero }, signal).catch(
         (): MesaClienteCuentaOutcome => ({ kind: "error" })
       )
-      if (cancelled || !mountedRef.current || sessionKeyRef.current !== sessionKey) return
-      setLastOutcome(outcome)
-      if (outcome.kind === "activa") {
-        setLastGoodCuenta(outcome.cuenta)
-        setLastGoodSessionKey(sessionKey)
-      }
-      setFetching(false)
-    }
+      if (!mountedRef.current) return
+      dispatch({ type: "outcome", sessionKey, seq, outcome })
+    },
+    [slug, mesaNumero, sessionKey]
+  )
 
-    void run()
-    const interval = setInterval(() => void run(), POLL_INTERVAL_MS)
-
+  useEffect(() => {
+    const controller = new AbortController()
+    void cargar(controller.signal)
+    const interval = setInterval(() => void cargar(controller.signal), POLL_INTERVAL_MS)
     return () => {
-      cancelled = true
       controller.abort()
       clearInterval(interval)
     }
-  }, [slug, mesaNumero, sessionKey])
+  }, [cargar])
 
-  function retryNow() {
-    setLastOutcome(null)
-    setFetching(true)
-    fetchMesaClienteCuenta({ slug, mesaNumero })
-      .catch((): MesaClienteCuentaOutcome => ({ kind: "error" }))
-      .then((outcome) => {
-        if (!mountedRef.current || sessionKeyRef.current !== sessionKey) return
-        setLastOutcome(outcome)
-        if (outcome.kind === "activa") {
-          setLastGoodCuenta(outcome.cuenta)
-          setLastGoodSessionKey(sessionKey)
-        }
-        setFetching(false)
-      })
+  // Verificación de ubicación confirmada por la página (inside + occupancyReady):
+  // marca la sesión y refresca la cuenta en el acto, sin esperar el polling.
+  useEffect(() => {
+    const aviso = verificacionConfirmada
+    if (!aviso || aviso.sessionKey !== sessionKey || avisoVerificacionRef.current === aviso.nonce) return
+    avisoVerificacionRef.current = aviso.nonce
+    const confirmarYRecargar = () => {
+      dispatch({ type: "verificacion_confirmada", sessionKey })
+      void cargar()
+    }
+    confirmarYRecargar()
+  }, [verificacionConfirmada, sessionKey, cargar])
+
+  // Pedido rechazado por credencial de ocupación inválida (avisado por la página).
+  useEffect(() => {
+    const aviso = accesoPerdido
+    if (!aviso || aviso.sessionKey !== sessionKey || avisoPerdidaRef.current === aviso.nonce) return
+    avisoPerdidaRef.current = aviso.nonce
+    const marcarPerdida = () => dispatch({ type: "acceso_perdido", sessionKey })
+    marcarPerdida()
+  }, [accesoPerdido, sessionKey])
+
+  const state = computeMesaClienteCuentaUiStateFromStore(store)
+  const accesoPerdidoVisible = state.kind === "acceso_perdido"
+
+  // Sin cuenta activa visible, ningún detalle puede quedar abierto con importes
+  // anteriores (ajuste durante el render: nunca se pinta un frame con el detalle).
+  if (detailOpen && state.kind !== "activa") {
+    setDetailOpen(false)
   }
 
-  const state = computeMesaClienteCuentaUiState({
-    sessionKey,
-    lastGoodSessionKey,
-    lastOutcome,
-    lastGoodCuenta,
-    fetching,
-  })
+  useEffect(() => {
+    if (accesoPerdidoVisible) onAccesoPerdido?.()
+  }, [accesoPerdidoVisible, onAccesoPerdido])
+
+  function retryNow() {
+    void cargar()
+  }
 
   if (state.kind === "hidden" || state.kind === "loading") return null
 
   const accent = colorPrincipal ?? "#2563eb"
+
+  if (state.kind === "acceso_perdido") {
+    return (
+      <div
+        className="mx-4 mt-3 p-3 rounded-2xl border border-amber-300/60 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-900/50 flex items-center gap-3 animate-in fade-in slide-in-from-top-1 duration-300"
+        role="status"
+        data-testid="mesa-cuenta-acceso-perdido"
+      >
+        <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-background">
+          <MapPin className="h-4 w-4 text-amber-600" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-foreground">Tu acceso a esta mesa ya no está vigente en este dispositivo.</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {onVerificarUbicacion
+              ? "Volvé a verificar tu ubicación para ver tu cuenta y hacer pedidos desde esta mesa."
+              : "Volvé a abrir el enlace o el QR de la mesa para ver tu cuenta y hacer pedidos."}
+          </p>
+        </div>
+        {onVerificarUbicacion && (
+          <button
+            type="button"
+            onClick={onVerificarUbicacion}
+            disabled={verificandoUbicacion}
+            className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-background hover:bg-muted transition-colors text-xs font-semibold text-foreground disabled:opacity-60"
+            data-testid="mesa-cuenta-verificar-ubicacion"
+          >
+            {verificandoUbicacion ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
+            Verificar ubicación
+          </button>
+        )}
+      </div>
+    )
+  }
 
   if (state.kind === "cerrada") {
     return (

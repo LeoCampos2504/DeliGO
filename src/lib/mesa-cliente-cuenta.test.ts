@@ -839,26 +839,35 @@ describe("23-B — aislamiento: negocio A/mesa A, negocio A/mesa B, negocio B/me
 // ---------------------------------------------------------------------------
 
 describe("23-B-CORRECCIÓN-1 — validación de slug/mesa antes del rate limit", () => {
-  test("slug demasiado largo (81 caracteres) -> 400", async () => {
-    const slugLargo = "a".repeat(81)
+  // T7-F5 (F-T7-15): validador compartido src/lib/slug-publico.ts — tope 160, «_» permitido, sin normalizar.
+  test("slug demasiado largo (161 caracteres) -> 400", async () => {
+    const slugLargo = "a".repeat(161)
     const res = await getMesaCuentaPublica(reqPublico(`slug=${slugLargo}&mesa=1`))
     expect(res.status).toBe(400)
   })
 
-  test("slug de 80 caracteres exactos (límite permitido) -> pasa la validación (puede seguir devolviendo sin_sesion, pero nunca 400)", async () => {
-    const slugLimite = "a".repeat(80)
+  test("slug de 160 caracteres exactos (límite permitido) -> pasa la validación (puede seguir devolviendo sin_sesion, pero nunca 400)", async () => {
+    const slugLimite = "a".repeat(160)
     const res = await getMesaCuentaPublica(reqPublico(`slug=${slugLimite}&mesa=1`))
     expect(res.status).toBe(200)
   })
 
-  test("slug con mayúsculas se normaliza a minúsculas (no se rechaza) — igual que Negocio.slug siempre se genera en minúsculas", async () => {
+  test("T7-F5: slug legítimo con guiones bajos y de más de 80 caracteres -> pasa la validación (nunca 400)", async () => {
+    for (const slugValido of ["test_t44_r1d_negocio_b_4135ea7a", `negocio-largo-${"x".repeat(80)}`]) {
+      const res = await getMesaCuentaPublica(reqPublico(`slug=${encodeURIComponent(slugValido)}&mesa=1`))
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ ok: true, status: "sin_sesion" })
+    }
+  })
+
+  test("T7-F5: slug con mayúsculas NO se normaliza (búsqueda exacta, nunca otro negocio) y no se rechaza", async () => {
     const res = await getMesaCuentaPublica(reqPublico(`slug=${encodeURIComponent("Slug-Con-Mayus")}&mesa=1`))
-    expect(res.status).toBe(200) // normaliza y sigue de largo — no hay ningún negocio real con ese slug, responde sin_sesion genérico
+    expect(res.status).toBe(200) // formato válido; no hay ningún negocio con ese slug exacto -> sin_sesion genérico
     const body = await res.json()
     expect(body).toEqual({ ok: true, status: "sin_sesion" })
   })
 
-  test("slug con caracteres fuera de [a-z0-9-] tras normalizar (espacios, símbolos, path traversal, null byte) -> 400", async () => {
+  test("slug con caracteres fuera de [A-Za-z0-9_-] (espacios, símbolos, path traversal, null byte) -> 400", async () => {
     for (const slugInvalido of ["slug con espacio", "slug/../otro", "slug<script>", "slug%00nulo"]) {
       const res = await getMesaCuentaPublica(reqPublico(`slug=${encodeURIComponent(slugInvalido)}&mesa=1`))
       expect(res.status).toBe(400)

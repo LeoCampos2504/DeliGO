@@ -101,6 +101,11 @@ export const RATE_LIMITS = {
   // varias personas de una misma mesa pueden comprobar casi al mismo tiempo,
   // y un reintento tras "inaccurate"/"timeout" no debe agotarse enseguida.
   mesaGeofence: { maxRequests: 20, windowMs: 5 * 60 * 1000 },      // 20 per 5 min
+  // T7-F5 (F-T7-15): límite grueso por IP SOLA, evaluado antes que `mesaGeofence`
+  // (misma idea que `mesaCuentaPublicaIp`). Generoso: muchos clientes de un local
+  // pueden compartir la IP del wifi y cada uno comprueba al abrir el QR y al
+  // reintentar; acota el total de claves `ip:slug:mesa` que un IP crea por ventana.
+  mesaGeofenceIp: { maxRequests: 200, windowMs: 5 * 60 * 1000 },   // 200 per 5 min
   // 23-B: lectura pública de la cuenta de mesa por el cliente, pensada para
   // polling periódico (no un intento único como mesaGeofence) y para varios
   // dispositivos de la misma mesa que puedan compartir la misma IP (wifi del

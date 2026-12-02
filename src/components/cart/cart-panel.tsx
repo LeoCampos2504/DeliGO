@@ -31,6 +31,7 @@ import { cn, formatPrice } from "@/lib/utils"
 import { formatOptionalPriceDelta } from "@/lib/product-own-sections"
 import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-store"
 import { toast } from "sonner"
+import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
 import { getFreshClientLocation } from "@/lib/client-geolocation"
 import { defaultMetodoEntregaManual, resolveMetodoEntrega } from "@/lib/mesa-checkout-transition"
 import {
@@ -84,6 +85,12 @@ interface CartPanelProps {
   // decide si vale la pena pedir una lectura fresca de ubicación al
   // confirmar el pedido. Nunca solicita ubicación para Mozo/delivery/retiro.
   mesaGeofenceReady?: boolean
+  // T7-F5 (F-T7-16): el servidor rechazó el pedido por credencial de ocupación de
+  // mesa inválida/ausente (MESA_OCCUPANCY_INVALID / MESA_OCCUPANCY_REQUIRED). La
+  // página muestra el aviso de cuenta y descarta la cuenta anterior.
+  onMesaAccesoPerdido?: () => void
+  // Acción consciente del cliente: volver a verificar la ubicación (flujo de geocerca existente).
+  onVerificarUbicacionMesa?: () => void
   canOrder?: boolean
   onRequireAuth?: () => boolean
   onRequireLocation?: () => boolean
@@ -177,7 +184,7 @@ function useDragToDismiss(onDismiss: () => void) {
 // ============================================
 // Main Cart Panel Component
 // ============================================
-export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceReady, canOrder = true, onRequireAuth, onRequireLocation, onRefreshAvailability }: CartPanelProps) {
+export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceReady, onMesaAccesoPerdido, onVerificarUbicacionMesa, canOrder = true, onRequireAuth, onRequireLocation, onRefreshAvailability }: CartPanelProps) {
   const items = useCartStore((s) => s.items)
   const removeItem = useCartStore((s) => s.removeItem)
   const updateQuantity = useCartStore((s) => s.updateQuantity)
@@ -468,14 +475,13 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
         // P0-D.2: bloqueo de ocupación de mesa (403) — misma razón que arriba
         // para conservar la key: solo cambia si el acceso a la mesa vuelve a
         // ser válido, nunca el contenido del pedido.
-        if (res.status === 403 && data.code === "MESA_OCCUPANCY_REQUIRED") {
+        // T7-F5 (F-T7-16): sólo estos dos códigos son pérdida de la credencial de
+        // ocupación (clasificarRechazoPedidoMesa); cualquier otro 403 sigue su camino.
+        if (clasificarRechazoPedidoMesa(res.status, data.code) === "credencial_ocupacion") {
           throw new MesaOccupancyBlockedError(
-            "Necesitamos volver a validar tu acceso a esta mesa. Comprobá la ubicación nuevamente antes de enviar el pedido."
-          )
-        }
-        if (res.status === 403 && data.code === "MESA_OCCUPANCY_INVALID") {
-          throw new MesaOccupancyBlockedError(
-            "Tu acceso a esta mesa ya no es válido. Volvé a comprobar la ubicación desde el aviso superior."
+            data.code === "MESA_OCCUPANCY_REQUIRED"
+              ? "Necesitamos volver a validar tu acceso a esta mesa. Verificá tu ubicación antes de enviar el pedido."
+              : "Tu acceso a esta mesa ya no está vigente en este dispositivo. Volvé a verificar tu ubicación."
           )
         }
         // P2-T56-R3A-I4: el servidor rechazó por stock. Se identifican los
@@ -520,9 +526,15 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
       } else if (err instanceof MesaOccupancyBlockedError) {
         // Mismo tratamiento no destructivo: carrito, productos, cantidades y
         // notas intactos — el usuario vuelve a comprobar ubicación (lo que
-        // reemplaza la cookie de ocupación) y reintenta.
+        // reemplaza la cookie de ocupación) y reintenta. T7-F5 (F-T7-16): la
+        // página muestra el aviso de cuenta; el pedido NUNCA se reenvía solo
+        // (la Idempotency-Key se conserva para el reintento manual).
+        onMesaAccesoPerdido?.()
         toast.error(err.message, {
           description: "También podés pedirle al Mozo que cargue tu pedido.",
+          ...(onVerificarUbicacionMesa
+            ? { action: { label: "Verificar ubicación", onClick: () => onVerificarUbicacionMesa() } }
+            : {}),
         })
       } else {
         const message = err instanceof Error ? err.message : "Error al procesar el pedido"

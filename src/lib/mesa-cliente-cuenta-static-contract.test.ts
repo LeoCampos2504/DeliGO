@@ -83,16 +83,24 @@ describe("23-B — contrato del endpoint público", () => {
     expect(idxIp).toBeLessThan(idxFino)
   })
 
-  test("23-B-CORRECCIÓN-1: slug y mesa se validan/normalizan (charset y longitud acotados) ANTES de construir la clave del rate limit", () => {
+  test("23-B-CORRECCIÓN-1 / T7-F5 (F-T7-15): slug y mesa se validan (charset y longitud acotados) ANTES de construir la clave del rate limit", () => {
     const src = read(ROUTE)
-    const idxParseSlug = src.indexOf("function parseSlug")
+    const idxParseSlug = src.indexOf("parseSlugPublico(searchParams.get(\"slug\"))")
     const idxParseMesa = src.indexOf("function parseMesaNumero")
     const idxRateLimit = src.indexOf("checkRateLimit(")
     expect(idxParseSlug).toBeGreaterThan(-1)
     expect(idxParseMesa).toBeGreaterThan(-1)
     expect(idxParseSlug).toBeLessThan(idxRateLimit)
     expect(idxParseMesa).toBeLessThan(idxRateLimit)
-    expect(src).toMatch(/SLUG_PATTERN\s*=\s*\/\^\[a-z0-9-\]\{1,80\}\$\//)
+    // T7-F5 (F-T7-15, autorizado por el operador): el slug usa el validador
+    // compartido con mesa-geofence — alfabeto y longitud siguen acotados (160),
+    // ya no el patrón propio /^[a-z0-9-]{1,80}$/ que rechazaba slugs reales.
+    expect(src).toContain('import { parseSlugPublico } from "@/lib/slug-publico"')
+    expect(src).not.toContain("SLUG_PATTERN")
+    expect(src).not.toContain(".toLowerCase()")
+    const validador = read("src/lib/slug-publico.ts")
+    expect(validador).toContain("export const SLUG_PUBLICO_MAX_LENGTH = 160")
+    expect(validador).toMatch(/SLUG_PUBLICO_PATTERN\s*=\s*\/\^\[A-Za-z0-9_-\]\+\$\//)
     expect(src).toContain("MESA_NUMERO_MAX")
   })
 

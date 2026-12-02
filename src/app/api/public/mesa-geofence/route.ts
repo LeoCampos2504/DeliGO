@@ -9,6 +9,7 @@ import {
   logMesaOccupancyEvent,
 } from "@/lib/mesa-occupancy"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { parseSlugPublico } from "@/lib/slug-publico"
 
 // ============================================
 // DeliGO — Comprobación pública de geocerca de mesa (P0-C.2 enforce + P0-D.1)
@@ -46,7 +47,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Body invalido" }, { status: 400 })
     }
 
-    const slug = typeof body.slug === "string" ? body.slug.trim() : ""
+    // T7-F5 (F-T7-15): mismo validador que GET /api/public/mesa-cuenta — un slug que
+    // abre la ocupación acá nunca puede ser rechazado al leer la cuenta, y la clave
+    // del rate limiter queda acotada en largo y alfabeto (antes: cualquier texto).
+    const slug = parseSlugPublico(body.slug)
     const mesaNumero =
       typeof body.mesaNumero === "number" && Number.isInteger(body.mesaNumero) && body.mesaNumero > 0
         ? body.mesaNumero
@@ -57,6 +61,13 @@ export async function POST(req: NextRequest) {
     }
 
     const ip = getClientIp(req)
+    // T7-F5 (F-T7-15): límite grueso por IP sola, ANTES del límite fino por
+    // (ip,slug,mesa) — acota cuántas claves distintas puede crear un mismo IP por
+    // ventana (misma defensa de cardinalidad que mesa-cuenta).
+    const rlIp = checkRateLimit("mesaGeofenceIp", ip)
+    if (!rlIp.allowed) {
+      return rateLimitResponse(rlIp, "Estás intentando muchas veces. Esperá un momento.")
+    }
     const rl = checkRateLimit("mesaGeofence", `${ip}:${slug}:${mesaNumero}`)
     if (!rl.allowed) {
       return rateLimitResponse(rl, "Estás intentando muchas veces. Esperá un momento.")

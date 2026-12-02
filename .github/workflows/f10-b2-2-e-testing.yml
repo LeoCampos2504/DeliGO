@@ -253,6 +253,18 @@ jobs:
       - run: bun --no-env-file test src/app/api/operaciones/salon/panel/route.enlace.test.ts
       - run: bun --no-env-file test "src/app/api/operativo/salon/panel/[slug]/route.enlace.test.ts"
       - run: bun --no-env-file test src/components/operativo/mesa-enlace-qr-dialog.test.tsx
+      # T7-F5 F-T7-15 / F-T7-16: cuenta pública de mesa — validador compartido de slug (mesa-cuenta y mesa-geofence,
+      # guiones bajos y hasta 160 caracteres, sin normalizar, antes del rate limiter y la base) y variante A de pérdida
+      # de sesión (aviso + verificación consciente, cuenta anterior descartada, respuestas tardías, pedido rechazado).
+      # Un paso por archivo: las suites de rutas simulan módulos distintos. mesa-cliente-cuenta.test.ts escribe sólo
+      # en el postgres:16 efímero (negocios/mesas con sufijo aleatorio).
+      - run: bun --no-env-file test src/lib/slug-publico.test.ts
+      - run: bun --no-env-file test src/app/api/public/mesa-cuenta/route.slug.test.ts
+      - run: bun --no-env-file test src/app/api/public/mesa-geofence/route.slug.test.ts
+      - run: bun --no-env-file test src/lib/mesa-cliente-cuenta-ui-acceso.test.ts src/lib/mesa-cliente-cuenta-ui.test.ts src/lib/mesa-cliente-cuenta-client.test.ts src/lib/rate-limit-mesa-cuenta.test.ts
+      - run: bun --no-env-file test src/lib/t7-f5-mesa-acceso-static-contract.test.ts src/lib/mesa-cliente-cuenta-static-contract.test.ts
+      - run: bun --no-env-file test src/components/shared/mesa-cliente-cuenta-panel.test.tsx
+      - run: bun --no-env-file test --timeout 60000 src/lib/mesa-cliente-cuenta.test.ts
       - run: bun --no-env-file test src/components/chat/chat-view.test.tsx src/components/chat/share-target-flow.test.tsx
       # T7-F4: catálogo del empleado (fotos, categorías sin duplicados, variantes nuevas, almacenamiento persistente),
       # integración sobre el postgres:16 efímero y la pantalla compartida (personal y terminal) en happy-dom.

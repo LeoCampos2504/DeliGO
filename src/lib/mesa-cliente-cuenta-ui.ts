@@ -27,6 +27,23 @@ import type { MesaClienteCuentaActiva, MesaClienteCuentaOutcome } from "@/lib/me
 //   - Un cambio de `sessionKey` (slug+mesa) SIEMPRE resetea a "loading" —
 //     nunca debe mostrarse la cuenta de una mesa anterior mientras se
 //     valida la nueva (evita el parpadeo de datos obsoletos de OTRA mesa).
+//
+// T7-F5 (F-T7-16, variante A aprobada por el operador): hay UNA credencial de
+// mesa por navegador. Si esta pestaña ya tuvo una cuenta activa o una
+// verificación de ubicación confirmada (inside + occupancyReady) y después
+// recibe "sin_sesion", o un pedido es rechazado por credencial de ocupación
+// inválida, la pérdida de autorización está confirmada por el servidor:
+//   - el estado pasa a "acceso_perdido" (aviso + verificar ubicación), nunca a
+//     "hidden" en silencio;
+//   - la última cuenta buena se DESCARTA (también ante "cerrada"): un error de
+//     red posterior nunca vuelve a mostrar importes anteriores;
+//   - las respuestas de consultas anteriores (seq distinto del último pedido)
+//     se descartan;
+//   - nunca se recupera solo: la recuperación es la acción consciente
+//     "Verificar ubicación" (flujo de geocerca existente). Dos pestañas que se
+//     re-verificaran solas desde el polling se quitarían la cookie entre sí.
+// Un error de red SIN pérdida confirmada conserva el comportamiento anterior
+// (dato previo de la misma sesión marcado como desactualizado).
 
 export interface MesaClienteCuentaUiInput {
   /** Identifica la mesa/negocio actuales (ej. `${slug}:${mesaNumero}`) — un cambio fuerza "loading". */
@@ -39,6 +56,8 @@ export interface MesaClienteCuentaUiInput {
   lastGoodCuenta: MesaClienteCuentaActiva | null
   /** Hay un fetch en curso ahora mismo (primer intento o reintento manual). */
   fetching: boolean
+  /** T7-F5 (F-T7-16): el servidor confirmó que este navegador perdió la credencial de esta mesa. */
+  accesoPerdido?: boolean
 }
 
 export type MesaClienteCuentaUiState =
@@ -47,9 +66,16 @@ export type MesaClienteCuentaUiState =
   | { kind: "cerrada" }
   | { kind: "activa"; cuenta: MesaClienteCuentaActiva; stale: boolean }
   | { kind: "error"; stale: false }
+  | { kind: "acceso_perdido" }
 
 export function computeMesaClienteCuentaUiState(input: MesaClienteCuentaUiInput): MesaClienteCuentaUiState {
-  const { sessionKey, lastGoodSessionKey, lastOutcome, lastGoodCuenta, fetching } = input
+  const { sessionKey, lastGoodSessionKey, lastOutcome, lastGoodCuenta, fetching, accesoPerdido } = input
+
+  // T7-F5 (F-T7-16): pérdida de autorización confirmada — tiene prioridad sobre
+  // cualquier dato anterior; nunca se muestra una cuenta ni un importe.
+  if (accesoPerdido) {
+    return { kind: "acceso_perdido" }
+  }
 
   // Cambio de mesa/negocio: nunca mostrar el dato de la sesión anterior,
   // ni siquiera como "stale" — es una cuenta de OTRA ocupación.
@@ -79,4 +105,130 @@ export function computeMesaClienteCuentaUiState(input: MesaClienteCuentaUiInput)
     return { kind: "loading" }
   }
   return { kind: "error", stale: false }
+}
+
+// ============================================
+// T7-F5 (F-T7-16) — estado del panel como reductor puro
+// ============================================
+
+/** Clave de sesión del panel: la misma que usa la página para avisar verificaciones y pérdidas. */
+export function mesaClienteCuentaSessionKey(slug: string, mesaNumero: number): string {
+  return `${slug}:${mesaNumero}`
+}
+
+export interface MesaClienteCuentaStore {
+  sessionKey: string
+  lastOutcome: MesaClienteCuentaOutcome | null
+  /** Última cuenta "activa" de ESTA sessionKey; se descarta ante sin_sesion, cerrada o acceso perdido. */
+  lastGoodCuenta: MesaClienteCuentaActiva | null
+  fetching: boolean
+  /** Esta pestaña tuvo una cuenta activa o una verificación de ubicación confirmada para esta mesa. */
+  sesionConfirmada: boolean
+  accesoPerdido: boolean
+  /** Único pedido cuyo resultado se acepta; `null` = ninguno (las respuestas en vuelo se descartan). */
+  latestSeq: number | null
+}
+
+export type MesaClienteCuentaEvent =
+  | { type: "session_changed"; sessionKey: string }
+  | { type: "request_started"; sessionKey: string; seq: number }
+  | { type: "outcome"; sessionKey: string; seq: number; outcome: MesaClienteCuentaOutcome }
+  /** La página confirmó inside + occupancyReady para esta mesa. */
+  | { type: "verificacion_confirmada"; sessionKey: string }
+  /** Un pedido de esta mesa fue rechazado por credencial de ocupación inválida. */
+  | { type: "acceso_perdido"; sessionKey: string }
+
+export function createMesaClienteCuentaStore(sessionKey: string): MesaClienteCuentaStore {
+  return {
+    sessionKey,
+    lastOutcome: null,
+    lastGoodCuenta: null,
+    fetching: false,
+    sesionConfirmada: false,
+    accesoPerdido: false,
+    latestSeq: null,
+  }
+}
+
+export function reduceMesaClienteCuentaStore(
+  store: MesaClienteCuentaStore,
+  event: MesaClienteCuentaEvent
+): MesaClienteCuentaStore {
+  if (event.type === "session_changed") {
+    return event.sessionKey === store.sessionKey ? store : createMesaClienteCuentaStore(event.sessionKey)
+  }
+  // Nunca se aplica un evento de otra mesa/negocio.
+  if (event.sessionKey !== store.sessionKey) return store
+
+  switch (event.type) {
+    case "request_started":
+      return { ...store, latestSeq: event.seq, fetching: true }
+
+    case "outcome": {
+      // Respuesta tardía de una consulta anterior (o invalidada): se descarta.
+      if (store.latestSeq === null || event.seq !== store.latestSeq) return store
+      const { outcome } = event
+      if (outcome.kind === "activa") {
+        return {
+          ...store,
+          lastOutcome: outcome,
+          lastGoodCuenta: outcome.cuenta,
+          fetching: false,
+          sesionConfirmada: true,
+          accesoPerdido: false,
+        }
+      }
+      if (outcome.kind === "sin_sesion") {
+        return {
+          ...store,
+          lastOutcome: outcome,
+          lastGoodCuenta: null,
+          fetching: false,
+          accesoPerdido: store.accesoPerdido || store.sesionConfirmada,
+        }
+      }
+      if (outcome.kind === "cerrada") {
+        // Comportamiento existente ("Esta cuenta de mesa ya no está activa"), sin
+        // conservar la cuenta: nunca puede resucitar ante un error posterior. La
+        // sesión de esta pestaña terminó; un "sin_sesion" siguiente (cookie ya
+        // limpiada por el servidor) vuelve a ocultar el panel como antes.
+        return {
+          ...store,
+          lastOutcome: outcome,
+          lastGoodCuenta: null,
+          fetching: false,
+          sesionConfirmada: false,
+          accesoPerdido: false,
+        }
+      }
+      // error de red/servidor: sin pérdida confirmada, conserva lo que había.
+      return { ...store, lastOutcome: outcome, fetching: false }
+    }
+
+    case "verificacion_confirmada":
+      return { ...store, sesionConfirmada: true, accesoPerdido: false }
+
+    case "acceso_perdido":
+      return {
+        ...store,
+        lastOutcome: { kind: "sin_sesion" },
+        lastGoodCuenta: null,
+        fetching: false,
+        sesionConfirmada: true,
+        accesoPerdido: true,
+        // Toda consulta en vuelo es anterior a la pérdida confirmada: se descarta.
+        latestSeq: null,
+      }
+  }
+}
+
+export function computeMesaClienteCuentaUiStateFromStore(store: MesaClienteCuentaStore): MesaClienteCuentaUiState {
+  return computeMesaClienteCuentaUiState({
+    sessionKey: store.sessionKey,
+    lastGoodSessionKey: store.lastGoodCuenta ? store.sessionKey : null,
+    lastOutcome: store.lastOutcome,
+    lastGoodCuenta: store.lastGoodCuenta,
+    fetching: store.fetching,
+    accesoPerdido: store.accesoPerdido,
+  })
 }

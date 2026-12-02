@@ -4,6 +4,7 @@ import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit
 import { MESA_OCCUPANCY_COOKIE_NAME, clearMesaOccupancyCookie } from "@/lib/mesa-occupancy"
 import { resolveMesaClienteCuenta } from "@/lib/mesa-cliente-cuenta"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { parseSlugPublico } from "@/lib/slug-publico"
 
 // ============================================
 // DeliGO — GET público: cuenta de la ocupación activa de una mesa (23-B)
@@ -36,24 +37,14 @@ function sinSesion() {
   return jsonNoStore({ ok: true, status: "sin_sesion" })
 }
 
-// 23-B-CORRECCIÓN-1: `slug`/`mesa` llegan del cliente sin ninguna cota
-// previa — antes de esta corrección se usaban tal cual (recortados con
-// `trim()`, nada más) para construir la clave del rate limit en memoria
-// (`ip:slug:mesa`). Un `slug` arbitrariamente largo/con caracteres
-// arbitrarios generaba una entrada nueva del `Map` por cada variación —
-// cardinalidad no acotada (ver auditoría en CODEX_REPORT.md, sección
-// "Rate-limit store"). El formato real de un slug generado por la
-// aplicación (`generateSlug`, src/lib/utils.ts) es siempre
-// `[a-z0-9-]+` — este patrón es generoso (80 caracteres, muy por encima de
-// cualquier slug real) pero acota la clave a un tamaño y alfabeto fijos
-// ANTES de tocar el rate limiter o la base de datos.
-const SLUG_PATTERN = /^[a-z0-9-]{1,80}$/
+// 23-B-CORRECCIÓN-1: `slug`/`mesa` llegan del cliente sin ninguna cota previa y
+// forman la clave del rate limit en memoria (`ip:slug:mesa`) — se validan y acotan
+// ANTES de tocar el rate limiter o la base. T7-F5 (F-T7-15): el slug usa el
+// validador compartido con mesa-geofence (src/lib/slug-publico.ts): acepta los slugs
+// reales con «_» y de hasta 160 caracteres, sin cambiar mayúsculas/minúsculas (la
+// búsqueda es exacta). Antes se exigía /^[a-z0-9-]{1,80}$/ y un slug real fuera de
+// ese patrón respondía 400 aunque la credencial de ocupación fuera válida.
 const MESA_NUMERO_MAX = 100_000
-
-function parseSlug(raw: string | null): string | null {
-  const value = (raw ?? "").trim().toLowerCase()
-  return SLUG_PATTERN.test(value) ? value : null
-}
 
 function parseMesaNumero(raw: string | null): number | null {
   if (!raw || raw.length > 10) return null // corta cualquier string absurdamente largo antes de parsear
@@ -64,7 +55,7 @@ function parseMesaNumero(raw: string | null): number | null {
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
-  const slug = parseSlug(searchParams.get("slug"))
+  const slug = parseSlugPublico(searchParams.get("slug"))
   const mesaNumero = parseMesaNumero(searchParams.get("mesa"))
 
   if (!slug || !mesaNumero) {

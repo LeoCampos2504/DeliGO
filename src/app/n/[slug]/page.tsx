@@ -61,6 +61,8 @@ import { CartPanel } from "@/components/cart/cart-panel"
 import { ProductImageGallery } from "@/components/client/product-image-gallery"
 import { HorariosPopover, getTodayHoursLabel } from "@/components/shared/horarios-popover"
 import { MesaClienteCuentaPanel } from "@/components/shared/mesa-cliente-cuenta-panel"
+import type { MesaClienteCuentaAviso } from "@/components/shared/mesa-cliente-cuenta-panel"
+import { mesaClienteCuentaSessionKey } from "@/lib/mesa-cliente-cuenta-ui"
 import { AuthModal } from "@/components/auth/auth-modal"
 import { useAuth } from "@/hooks/use-auth"
 import { getFreshClientLocation } from "@/lib/client-geolocation"
@@ -343,8 +345,18 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
     | "timeout"
     | "unsupported"
     | "error"
+    // T7-F5 (F-T7-16): "inside" pero el servidor no pudo emitir ni reutilizar una
+    // credencial de ocupación válida (occupancyReady !== true) — nunca se informa
+    // como éxito.
+    | "occupancy_unavailable"
 
   const [mesaGeofenceState, setMesaGeofenceState] = useState<MesaGeofenceUiState>("idle")
+  // T7-F5 (F-T7-16): avisos al panel de cuenta de ESTA mesa (sessionKey + nonce).
+  // `mesaVerificacion`: verificación confirmada (inside + occupancyReady) → el panel
+  // refresca la cuenta en el acto. `mesaAccesoPerdido`: un pedido fue rechazado por
+  // credencial de ocupación inválida → el panel descarta la cuenta y muestra el aviso.
+  const [mesaVerificacion, setMesaVerificacion] = useState<MesaClienteCuentaAviso | null>(null)
+  const [mesaAccesoPerdido, setMesaAccesoPerdido] = useState<MesaClienteCuentaAviso | null>(null)
   // Guarda la clave (slug+mesa) de la última comprobación disparada — nunca
   // se escribe durante el render (solo dentro del efecto de más abajo), para
   // no violar la regla de que los refs no deben mutarse en render.
@@ -410,7 +422,17 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
       const data = await res.json().catch(() => ({}))
       const status = typeof data.status === "string" ? data.status : null
 
-      if (status === "inside") setMesaGeofenceState("confirmed")
+      if (status === "inside") {
+        // T7-F5 (F-T7-16): sólo es éxito si además quedó una credencial de
+        // ocupación válida en este navegador (emitida o reutilizada).
+        if (data.occupancyReady === true) {
+          setMesaGeofenceState("confirmed")
+          const sessionKey = mesaClienteCuentaSessionKey(slug, mesaNumero)
+          setMesaVerificacion((prev) => ({ sessionKey, nonce: (prev?.nonce ?? 0) + 1 }))
+        } else {
+          setMesaGeofenceState("occupancy_unavailable")
+        }
+      }
       else if (status === "outside") setMesaGeofenceState("outside")
       else if (status === "inaccurate") setMesaGeofenceState("inaccurate")
       // "invalid"/"business_unconfigured"/respuesta inesperada: no hay nada
@@ -428,6 +450,27 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: dispara la comprobación pública de geocerca de mesa (P0-C.1), que recién marca "checking" tras leer el GPS
     void runMesaGeofenceCheck()
   }, [shouldCheckMesaGeofence, runMesaGeofenceCheck, mesaGeofenceKey])
+
+  // T7-F5 (F-T7-16): recuperación SIEMPRE por acción consciente del cliente (botón
+  // del aviso de cuenta o del aviso del carrito) — nunca desde el polling: dos
+  // pestañas que se re-verificaran solas se quitarían la credencial entre sí.
+  const verificarUbicacionMesa = React.useCallback(() => {
+    void runMesaGeofenceCheck()
+  }, [runMesaGeofenceCheck])
+
+  // Pérdida de acceso confirmada: «Ubicación confirmada. Ya podés realizar tu
+  // pedido.» deja de ser cierto.
+  const ocultarUbicacionConfirmada = React.useCallback(() => {
+    setMesaGeofenceState((prev) => (prev === "confirmed" ? "idle" : prev))
+  }, [])
+
+  // Un pedido de mesa fue rechazado por credencial de ocupación inválida.
+  const avisarMesaAccesoPerdido = React.useCallback(() => {
+    if (!mesaNumero) return
+    const sessionKey = mesaClienteCuentaSessionKey(slug, mesaNumero)
+    setMesaAccesoPerdido((prev) => ({ sessionKey, nonce: (prev?.nonce ?? 0) + 1 }))
+    setMesaGeofenceState((prev) => (prev === "confirmed" ? "idle" : prev))
+  }, [slug, mesaNumero])
 
 
 
@@ -883,6 +926,8 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
                 "Este dispositivo no permite verificar la ubicación desde el navegador. Pedile al Mozo que cargue tu pedido."}
               {mesaGeofenceState === "error" &&
                 "No pudimos verificar tu ubicación. Podés intentarlo nuevamente."}
+              {mesaGeofenceState === "occupancy_unavailable" &&
+                "Confirmamos tu ubicación, pero no pudimos vincular este dispositivo a la mesa. Volvé a intentarlo."}
             </p>
             {(mesaGeofenceState === "outside" || mesaGeofenceState === "denied") && (
               <p className="text-xs text-muted-foreground/80 mt-0.5">
@@ -896,7 +941,8 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
             mesaGeofenceState === "inaccurate" ||
             mesaGeofenceState === "denied" ||
             mesaGeofenceState === "timeout" ||
-            mesaGeofenceState === "error") && (
+            mesaGeofenceState === "error" ||
+            mesaGeofenceState === "occupancy_unavailable") && (
             <button
               type="button"
               onClick={() => void runMesaGeofenceCheck()}
@@ -914,7 +960,16 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
       {/* ===== CUENTA PÚBLICA DE MESA (cliente, 23-B) ===== */}
       {/* Tarea 20-CORRECCIÓN-1: gateado por isEffectiveMesaOrder — nunca se monta el panel si el negocio no tiene Salón. */}
       {isEffectiveMesaOrder && effectiveMesaNumero && (
-        <MesaClienteCuentaPanel slug={slug} mesaNumero={effectiveMesaNumero} colorPrincipal={negocio.colorPrincipal} />
+        <MesaClienteCuentaPanel
+          slug={slug}
+          mesaNumero={effectiveMesaNumero}
+          colorPrincipal={negocio.colorPrincipal}
+          verificacionConfirmada={mesaVerificacion}
+          accesoPerdido={mesaAccesoPerdido}
+          onVerificarUbicacion={shouldCheckMesaGeofence ? verificarUbicacionMesa : undefined}
+          verificandoUbicacion={mesaGeofenceState === "checking"}
+          onAccesoPerdido={ocultarUbicacionConfirmada}
+        />
       )}
 
       {/* ===== CLOSED BANNER ===== */}
@@ -1139,6 +1194,8 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           mesaNumero={effectiveMesaNumero}
           mesaId={effectiveMesaId}
           mesaGeofenceReady={!!negocio?.mesaGeofenceReady}
+          onMesaAccesoPerdido={avisarMesaAccesoPerdido}
+          onVerificarUbicacionMesa={shouldCheckMesaGeofence ? verificarUbicacionMesa : undefined}
           canOrder={canOrder}
           onRequireAuth={requireAuth}
           onRequireLocation={requireLocation}
