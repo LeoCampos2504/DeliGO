@@ -1,5 +1,15 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## F-T7-01/02 (adjuntos persistentes de PyR y del chat con varias sesiones) — TESTING deploy (2026-12-02, Claude Code)
+
+```text
+CANDIDATE=fa425d7f165feb43324750fbb7d533c9de32871e · CI 46816306844 / job 143238690477 (1429 passed, 0 failed, 112/112) · ChatGPT review approved
+PUSH=ac0b04de..fa425d7f testing-codex (05:27:39 UTC, ff, no force) · main unchanged ac0b04de
+RAILWAY_TESTING=DeliGO Copy 5abd0b8d SUCCESS (73 found, no pending migrations; Ready 149 ms) · Review Moderation Expiry 6b24b465 SUCCESS · chat en vivo 52ccf5fc SUCCESS · Mesa Occupancy Cron 3854537c SKIPPED
+STORAGE=Cloudinary variables defined (names only)
+SMOKE=pages 200 · PyR attachment POST 401 · attachment reads 404 generic (by design) · /api/upload with selector 401 without/with fake sessions · chat 401 · 0 HTTP 5xx
+```
+
 ## Nunito local (sin Google Fonts en el build) — Production deploy (2026-12-02, Claude Code)
 
 ```text

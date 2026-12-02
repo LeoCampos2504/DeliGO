@@ -1,4 +1,14 @@
-## LATEST UPDATE — F-T7-01/02 EN CI (fa425d7f) · T7-F14…F17 REGISTRADAS (2026-12-02)
+## LATEST UPDATE — F-T7-01/02 EN TESTING (fa425d7f) · PARIDAD DE ADJUNTOS PyR PERSONAL LOCAL (a3000e92) (2026-12-02)
+
+Production = `main` = `ac0b04de`. `testing-codex` = `codex/terminal-caja` = `fa425d7f` (desplegada en TESTING: DeliGO Copy
+5abd0b8d SUCCESS). Certificación manual de `fa425d7f`: aprobadas B1–B4, C1, C2, D1–D3; fallidas A1/A2 porque la cuenta
+operativa personal PyR no podía adjuntar (falta de paridad preexistente, F-T7-09); no probadas A3, A4, C3. Corrección
+local `a3000e92` (sin push): ruta personal propia `api/operativo/pyr/pedidos/[id]/mensajes/adjunto` con autoridad
+personal y revalidación antes de persistir, lógica compartida `src/lib/pyr-adjunto.ts`, botón Adjuntar en la pantalla
+personal, 20 pruebas nuevas en el CI obligatorio. Siguiente: revisión ChatGPT → push para CI → TESTING → certificación
+separada (Terminal, personal, cliente, históricos, compartir). F-T7-07 (privacidad) sigue como deuda de prioridad alta.
+
+## PRECEDING UPDATE — F-T7-01/02 EN CI (fa425d7f) · T7-F14…F17 REGISTRADAS (2026-12-02)
 
 Production = `main` = `testing-codex` = `ac0b04de`. Candidata `fa425d7f` (adjuntos de PyR con almacenamiento persistente y
 adjuntos del chat con la familia de sesión explícita) publicada sólo en `codex/terminal-caja`, CI 46816306844 SUCCESS
