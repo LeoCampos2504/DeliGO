@@ -1,4 +1,13 @@
-## LATEST UPDATE — T7-F5 CANDIDATA 51a14e80 EN codex/terminal-caja · CI APROBADO (2026-12-02)
+## LATEST UPDATE — T7-F5 CORRECCIONES EN TESTING (51a14e80) · PENDIENTE R1–R6 + Q4 (2026-12-02)
+
+`testing-codex` = `codex/terminal-caja` = `51a14e80` (fast-forward); Production = `main` = `a3000e92`. CI 46959471415:
+1673 pass / 0 fail. Railway TESTING DeliGO Copy a0f1c8a9 SUCCESS (73 migraciones, ninguna pendiente; sin 5xx). Smokes: los
+slugs con «_» ya no reciben 400; sin credencial nunca hay datos de cuenta. T7-F5: certificación original 8/9 (Q4
+pendiente) + certificación focalizada R1–R6 + Q4 entregada al operador. F-T7-18 = deuda de pruebas de autenticación
+(distinta de la etapa T7-F18 del roadmap). Requisito antes de Production: comprobación agregada de slugs en Production
+(requiere autorización de lectura). Documentales desde 50cdcdd1 sólo locales.
+
+## PRECEDING UPDATE — T7-F5 CANDIDATA 51a14e80 EN codex/terminal-caja · CI APROBADO (2026-12-02)
 
 `codex/terminal-caja` = `51a14e80` (fast-forward); `testing-codex` = `33b60800`; `main` = Production = `a3000e92`. CI run
 46959471415 / job 143743058977: success, 124/124 pasos, typecheck completo, build, mesa-cliente-cuenta.test.ts con

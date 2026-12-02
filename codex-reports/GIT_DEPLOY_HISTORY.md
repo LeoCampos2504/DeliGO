@@ -1,5 +1,17 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F5 correcciones F-T7-15 / F-T7-16 / F-T7-17 — TESTING deploy (2026-12-02, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F5 — Integración de correcciones en TESTING» (51a14e80 only, ff, no force, no git reset)
+CANDIDATE=51a14e8029ccc82d8c20f800703f78c15ee61262 · CI 46959471415 / job 143743058977: 1673 passed, 0 failed, 124/124 steps, full typecheck, build, mesa-cliente-cuenta PostgreSQL integration (count verified independently by ChatGPT) · review approved
+PUSH=33b60800..51a14e80 testing-codex (22:11:53 UTC, ff verified, no force; no prisma/ changes) · codex/terminal-caja = 51a14e80 · main unchanged a3000e92 (Production) · local doc 50cdcdd1 and later NOT pushed
+RAILWAY_TESTING=DeliGO Copy a0f1c8a9 SUCCESS (Compiled 19.2s; Ready 86 ms 22:13:55Z) · Review Moderation Expiry 4f0d42fa SUCCESS · chat en vivo 7b53f0e3 SUCCESS · Mesa Occupancy Cron 7f6cdf3d SKIPPED (watch patterns) — all on commit 51a14e80
+MIGRATIONS=«73 migrations found in prisma/migrations» · «No pending migrations to apply.»
+SMOKE=GET /api/public/mesa-cuenta: underscore slugs (restaurant mesa 2, t24) 200 sin_sesion (was 400 on 33b60800) · fake cookie 200 sin_sesion · paola-vinal 200 sin_sesion · Paola-Vinal (exact, no normalization) 200 sin_sesion · 160 chars 200 · 161 chars / space / ../ / mesa 0 → 400 · every response Cache-Control private, no-store and without account data · POST /api/public/mesa-geofence without location: underscore slug 200 status missing, occupancyReady false, no occupancy cookie · invalid slug and 161 chars → 400 · 0 HTTP 5xx, no runtime errors after boot
+LIMITS=no orders, occupancies or real sessions created; account display with a real credential is covered by the focused manual certification R1–R6
+```
+
 ## T7-F5 (enlaces y QR de mesas en Terminal y Salón personal; P0-B unificada F-T7-12) — TESTING deploy (2026-12-02, Claude Code)
 
 ```text
