@@ -26,6 +26,10 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | **T7-F11 Fiados y cuentas corrientes de clientes** | **NUEVA — pendiente de diseño** (recupera la F2 histórica) |
 | **T7-F12 Consulta privada de cuenta corriente** | **NUEVA — pendiente de diseño** (recupera la F3 histórica; depende de T7-F11) |
 | **T7-F13 Promociones, combos y descuentos** | **NUEVA — pendiente de diseño** (recupera y amplía la F8 histórica; después de T7-F10) |
+| **T7-F14 Venta por peso** | **PROPUESTA — pendiente de priorización** (= C1; conviene diseñarla junto con el modelo de unidades de T7-F10) |
+| **T7-F15 Tickets, comprobantes e impresión** | **PROPUESTA — pendiente de priorización** (= C2/C3; gana valor con T7-F11) |
+| **T7-F16 Alertas de reposición** | **PROPUESTA — pendiente de priorización** (= C4) |
+| **T7-F17 Delivery propio simplificado desde el negocio** | **NUEVA — pendiente de diseño**; prioridad: después de las principales funcionalidades comerciales y ANTES de T7-F6 y T7-F7 |
 
 ### Alcance registrado de las etapas nuevas (requisitos del operador, sin diseño todavía)
 
@@ -67,6 +71,18 @@ recálculo al cambiar el carrito, prioridad y compatibilidad entre promociones s
 monetario en el servidor, historial de condiciones y precios aplicados, integración con costos, devoluciones,
 anulaciones y auditoría; reutilizar y ampliar el modelo actual. Después de T7-F10.
 
+**T7-F17 — Delivery propio simplificado desde el negocio (operador, 2026-12-02).** Que el dueño gestione y entregue sus
+propios pedidos sin crear una cuenta de repartidor, conservando íntegros la aplicación y el sistema actual de
+repartidores asociados; abrir Google Maps directamente desde el pedido con las coordenadas de entrega o, si no hay, la
+dirección; inicio y confirmación de la entrega desde el panel del negocio; sin navegación integrada ni seguimiento GPS en
+tiempo real en esta modalidad, informando al cliente que la entrega propia no tiene seguimiento GPS; conservar estados del
+pedido, costos de envío, medios de pago y auditoría; sin repartidores ficticios; nunca asignado a la vez a un repartidor y a
+una entrega propia. **Pendiente de diseño:** configuración de reparto propio, asociado o ambos; elección de modalidad por
+pedido; transiciones, permisos y posibles implicaciones financieras.
+
+**T7-F14 / T7-F15 / T7-F16** formalizan como etapas los hallazgos C1 (venta por peso), C2/C3 (tickets, comprobantes e
+impresión) y C4 (alertas de reposición) de la §2.1; su evidencia y estado actual están allí. Pendientes de priorización.
+
 ## 2. Inventario auditado de funcionalidades y pendientes
 
 Clasificación: **1** implementado y publicado · **2** implementado parcialmente · **3** implementado pero no certificado
@@ -77,10 +93,10 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 
 | # | Funcionalidad | Clase | Evidencia (código / documentos) |
 |---|---|---|---|
-| C1 | Venta por peso y cantidades decimales (F1 histórica) | **2** (sólo base) | `Producto.unidadMedida` existe (`prisma/schema.prisma:359`, editable por dueño y empleado, mostrado como rótulo en Inventario `inventario-tab.tsx:407`); `stockCantidad`/`VentaItem.cantidad` son Float; pero no hay precio por kg, conversiones g↔kg, redondeo, ni validación/UI decimal, y `PedidoItem.cantidad` es Int (`schema.prisma` modelo PedidoItem). Para vender por peso falta todo el modelo de producto (ROADMAP «F1 VENTA_POR_PESO», aclaración 2026-10-08) |
-| C2 | Tickets y comprobantes (F11 histórica) | **2** | Sólo la cuenta de mesa se imprime con `window.print()` (`mesa-cuenta-dialog.tsx:449`) y el detalle de cuenta del historial (P2-T46-R2). Caja no emite ticket ni comprobante; no hay comprobantes de pagos parciales/fiados ni opción digital. Ticket interno ≠ factura electrónica |
-| C3 | Impresión de tickets (impresora térmica, Caja) | **4** | Sin código de impresión fuera de la cuenta de mesa (búsqueda de `window.print`/`imprimir`) |
-| C4 | Alertas de reposición (F6) | **2** | Estado `STOCK_BAJO` por `stockMinimo` (`src/lib/inventario.ts:53`), insignias en Inventario (`inventario-tab.tsx:166,387,539`) y en Caja (`caja-tab.tsx:1026`). Faltan avisos/notificaciones, listado y prioridades de reposición y vínculo con compras |
+| C1 | Venta por peso y cantidades decimales (F1 histórica) → **T7-F14** | **2** (sólo base) | `Producto.unidadMedida` existe (`prisma/schema.prisma:359`, editable por dueño y empleado, mostrado como rótulo en Inventario `inventario-tab.tsx:407`); `stockCantidad`/`VentaItem.cantidad` son Float; pero no hay precio por kg, conversiones g↔kg, redondeo, ni validación/UI decimal, y `PedidoItem.cantidad` es Int (`schema.prisma` modelo PedidoItem). Para vender por peso falta todo el modelo de producto (ROADMAP «F1 VENTA_POR_PESO», aclaración 2026-10-08) |
+| C2 | Tickets y comprobantes (F11 histórica) → **T7-F15** | **2** | Sólo la cuenta de mesa se imprime con `window.print()` (`mesa-cuenta-dialog.tsx:449`) y el detalle de cuenta del historial (P2-T46-R2). Caja no emite ticket ni comprobante; no hay comprobantes de pagos parciales/fiados ni opción digital. Ticket interno ≠ factura electrónica |
+| C3 | Impresión de tickets (impresora térmica, Caja) → **T7-F15** | **4** | Sin código de impresión fuera de la cuenta de mesa (búsqueda de `window.print`/`imprimir`) |
+| C4 | Alertas de reposición (F6) → **T7-F16** | **2** | Estado `STOCK_BAJO` por `stockMinimo` (`src/lib/inventario.ts:53`), insignias en Inventario (`inventario-tab.tsx:166,387,539`) y en Caja (`caja-tab.tsx:1026`). Faltan avisos/notificaciones, listado y prioridades de reposición y vínculo con compras |
 | C5 | Promociones existentes (F8) | **2 → 6** (T7-F13) | Descuento por producto (`Producto.descuentoActivo`/valor, modelo `Promocion` 1:1 con producto, `schema.prisma:2490`) aplicado en pedidos online (`api/pedidos/route.ts:495`) y del mozo; **no se aplica en Caja** (`caja-venta-service.ts` usa precio de catálogo / activaciones de precio). Sin combos ni descuentos por cantidad |
 | C6 | Proveedores y compras (F5 + F10-C2) | **1** | Modelos `Proveedor`, `ObligacionProveedor`, `CreditoProveedor`, `Compra`, `Recepcion`, `RecepcionLinea` (`schema.prisma:1171–1534`); migraciones `f5a_suppliers_ledger`, `f10_c2a_purchases_receptions`, `c2b_*`; certificación manual Bloques 1–3 (`COMPLETED_TASKS.md` M11240504, M11250631, M11251859); en Production desde T6 (`697dfd7e`) |
 | C7 | Precios de venta y etiquetas de góndola (F10-C2c) | **1** | `EtiquetaPrecio`, `ActivacionPrecioVenta`; migraciones `c2c_*`; Bloque 4 M11260155; Production T6 |
@@ -117,6 +133,9 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 | S6 | Sondeo de `/api/public/mesa-cuenta` sin freno ante 400 | **4** (menor) | ROADMAP «Certificación T1–T3 — hallazgos» |
 | S7 | Registrador de solicitudes con estado prematuro («→ 200») y aviso DEP0169 | **5** (cosmético) | F-T6-04, F-T6-05 |
 | S8 | Backups de superadmin escritos en disco local (F-T7-03) | **5** (revisar) | `api/superadmin/backup/route.ts:89`; mismo problema de persistencia que S1 si se usa en Railway |
+| S10 | Adjuntos de PyR sin idempotencia: si se pierde la respuesta de un envío exitoso y el operador reintenta, puede quedar un segundo mensaje (F-T7-05) | **4** (deuda) | preexistente; documentado al revisar F-T7-01 |
+| S11 | Archivos huérfanos en Cloudinary: el archivo se sube antes del lock del pedido; si el pedido deja de estar activo, el mensaje no se crea y el archivo queda en la nube (F-T7-06) | **4** (deuda) | preexistente; documentado al revisar F-T7-01 |
+| S12 | Privacidad efectiva de los adjuntos en Cloudinary (F-T7-07): las rutas de lectura de Operaciones validan sesión y alcance y entregan bytes sin la URL, pero los archivos se suben con `type: "upload"` (entrega pública; `src/lib/cloudinary.ts`) y el chat cliente↔negocio devuelve esa URL al navegador (`api/chat/mensajes`): quien tenga la URL puede abrir el archivo; la protección es la URL no adivinable. Los adjuntos locales históricos se servían desde `public/uploads` | **5** (limitación preexistente; decisión) | sin ampliar el alcance de F-T7-01/02 |
 | S9 | Hallazgos históricos P2 abiertos (Android push, safe-area, módulos, hidratación) | **3** | `FINDINGS.md` (F-P2-T31-*, DIV-02…05, F-P2-T02-*): certificaciones físicas pendientes; no reauditados uno por uno en esta revisión |
 
 ### 2.3 Experiencia operativa
@@ -180,7 +199,11 @@ Orden provisional del operador: Nunito → T7-F5 → T7-F9 → T7-F11 → T7-F12
 8. **T7-F13 promociones** (incluye aplicar promociones en Caja).
 9. **Tickets y comprobantes (C2/C3)** y **alertas de reposición (C4)** — a priorizar por el operador; los comprobantes
    ganan valor con T7-F11.
-10. **T7-F6** notificaciones y **T7-F7** GPS.
+10. **T7-F17 delivery propio simplificado** (después de las funcionalidades comerciales principales).
+11. **T7-F6** notificaciones y **T7-F7** GPS.
+
+Propuestas formalizadas como etapas y pendientes de priorización: **T7-F14** venta por peso, **T7-F15** tickets,
+comprobantes e impresión, **T7-F16** alertas de reposición (equivalen a los puntos 7 y 9 de arriba).
 
 Pendientes que requieren decisión del operador antes de planificarse: C11 (importación de existencias), C13/C14 (resto
 de F10-D y F10-E), C21 (Mercado Pago), certificación del modo OBLIGATORIO/F4-C6 (C9, C16), S3 (ruleset y watch paths),

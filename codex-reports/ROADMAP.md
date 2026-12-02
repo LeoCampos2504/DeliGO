@@ -67,6 +67,11 @@
   Promociones, combos y descuentos (recupera y amplía la F8; después de T7-F10). Alcance completo, inventario auditado de
   pendientes (con evidencia de código), dependencias y recomendación de prioridad:
   `codex-reports/T7_ROADMAP_CONSOLIDADO.md`. **Ojo:** «T7-F11 Fiados» ≠ «F11 Tickets» (serie histórica).
+- **T7-F17 Delivery propio simplificado desde el negocio (operador, 2026-12-02) — PENDIENTE DE DISEÑO:** el dueño entrega
+  sus pedidos sin cuenta de repartidor (Google Maps desde el pedido, inicio y confirmación en el panel, sin GPS en tiempo
+  real, aviso al cliente), conservando el sistema de repartidores asociados; prioridad después de las funcionalidades
+  comerciales principales y antes de T7-F6/T7-F7. **Propuestas pendientes de priorización:** T7-F14 venta por peso,
+  T7-F15 tickets/comprobantes/impresión, T7-F16 alertas de reposición. Detalle: `T7_ROADMAP_CONSOLIDADO.md`.
 - **ORDEN PROVISIONAL (operador, 2026-12-02), sujeto a la revisión de los hallazgos:** Nunito → T7-F5 → T7-F9 →
   T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
 

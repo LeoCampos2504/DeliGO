@@ -7,6 +7,10 @@ F-T7-01=FIXED LOCALLY (2026-12-02, not deployed): PyR attachments now use the sh
 F-T7-02=FIXED LOCALLY (2026-12-02, not deployed): both uploads send ?actorFamily=<real actor type / PWA role>. ORIGINAL: chat attachments (chat-view.tsx, share-target-flow.tsx → POST /api/upload) do not declare ?actorFamily=; with several sessions in the browser the proxy fails closed (401) · OPEN (incident 2026-12-01)
 F-T7-03=superadmin backup writes to the local disk (api/superadmin/backup) · TO REVIEW (same persistence concern if used on Railway)
 F-T7-04=promotions (Producto.descuentoActivo / Promocion) apply to online and Mozo orders but NOT to Caja sales · RECORDED for T7-F13
+F-T7-05=PyR attachment POST has no idempotency: if a successful response is lost and the operator retries, a second message can be created · PRE-EXISTING TECHNICAL DEBT (recorded while reviewing F-T7-01; not a regression)
+F-T7-06=PyR attachments are uploaded to Cloudinary before the order lock; if the order stops being active the message is not created and the file stays orphaned in the cloud · PRE-EXISTING TECHNICAL DEBT
+F-T7-07=effective privacy of chat attachments: Operaciones read routes check session/scope and stream bytes without the URL, but files are uploaded as Cloudinary type "upload" (public delivery) and the client↔business chat returns that URL to the browser; anyone holding the URL can open it (protection = unguessable URL); historical local attachments were served from public/uploads · PRE-EXISTING LIMITATION, recorded without widening F-T7-01/02 scope
+F-T7-08=chat-consumer-static-contract (not in CI) fails 42/43 on CRLF line endings of src/lib/chat-history-resync.ts — reproduced identically on base ac0b04de · PRE-EXISTING
 ```
 
 ## T6 findings (2026-11-27, Production)

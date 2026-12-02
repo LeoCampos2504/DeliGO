@@ -1,4 +1,11 @@
-## LATEST UPDATE — NUNITO LOCAL CERRADO Y PUBLICADO EN PRODUCTION (ac0b04de, 2026-12-02)
+## LATEST UPDATE — F-T7-01/02 EN CI (fa425d7f) · T7-F14…F17 REGISTRADAS (2026-12-02)
+
+Production = `main` = `testing-codex` = `ac0b04de`. Candidata `fa425d7f` (adjuntos de PyR con almacenamiento persistente y
+adjuntos del chat con la familia de sesión explícita) publicada sólo en `codex/terminal-caja`, CI 46816306844 SUCCESS
+112/112, sin desplegar. Roadmap: T7-F17 (delivery propio simplificado) pendiente de diseño; T7-F14/F15/F16 propuestas
+pendientes de priorización (`codex-reports/T7_ROADMAP_CONSOLIDADO.md`). Ninguna funcionalidad nueva iniciada.
+
+## PRECEDING UPDATE — NUNITO LOCAL CERRADO Y PUBLICADO EN PRODUCTION (ac0b04de, 2026-12-02)
 
 `main` = `testing-codex` = `ac0b04de` (Production). El build ya no descarga fuentes de Google: Nunito 3.602 local
 (`src/app/fonts/nunito/`), certificación visual N1–N5 aprobada en TESTING, CI de main 46813729897 SUCCESS. Roadmap T7
