@@ -55,7 +55,7 @@
     imágenes, editar bien variantes, agregar variantes después de guardar el producto ni escanear códigos como el
     formulario del dueño. Corregir reutilizando los componentes del dueño, con permisos individuales, autoridad de
     inventario y auditoría.
-- **T7-F5 — EN TESTING (`33b60800`, CI 46947722023, DeliGO Copy 61b43553, 2026-12-02) · CERTIFICACIÓN PARCIAL 8/9 (Q4 no probado) · correcciones F-T7-15/16/17 EN TESTING (`51a14e80`, CI 1673/0, DeliGO Copy a0f1c8a9); certificación focalizada R1–R6 APROBADA (acumulado 14/0, Q4 aplazado); pendientes los verificadores de solo lectura (R5/R6 TESTING, slugs agregados de Production) y la autorización de Production:** enlaces y QR de mesas en la Terminal de Salón y la cuenta personal de Salón; P0-B unificada también para el «Link» del dueño (F-T7-12, control de interfaz). Detalle en `CODEX_REPORT.md`.
+- **T7-F5 — CERRADA, PUBLICADA EN PRODUCTION (`51a14e80`, 2026-12-02; CI main 46989751448 124/124; DeliGO fb49f457; etiqueta `prod-2026-12-02-51a14e80`) · certificación R1–R6 aprobada (14/0) · F-T7-12/15/16/17 cerrados · Q4 pendiente no bloqueante:** enlaces y QR de mesas en la Terminal de Salón y la cuenta personal de Salón; P0-B unificada también para el «Link» del dueño (F-T7-12, control de interfaz). Detalle en `CODEX_REPORT.md`.
 - Pendientes posteriores: **T7-F5** enlaces y QR de mesas en Terminal y Salón · **T7-F6** correcciones de
   notificaciones · **T7-F7** mejoras del seguimiento GPS.
 - **T7-F8 — Normalización de buscadores** (operador, 2026-12-01) — PENDIENTE, sin implementar, fuera de la candidata
@@ -85,7 +85,7 @@
   negocio centrada en la ubicación del local, radio predeterminado (propuesta 10 km, NO definitiva) personalizable por el
   dueño; independiente de delivery, retiro, geocerca de mesa y enlaces directos; filtro en el servidor sobre todas las
   superficies públicas de descubrimiento. NO implementar en esta etapa. Detalle y requisitos:
-  `T7_ROADMAP_CONSOLIDADO.md` §1 y §3. **Priorización vigente:** T7-F5 → T7-F18 → T7-F8 → T7-F9 → roadmap comercial
+  `T7_ROADMAP_CONSOLIDADO.md` §1 y §3. **Priorización vigente:** ~~T7-F5~~ (cerrada 2026-12-02) → T7-F18 (siguiente, pendiente de diseño) → T7-F8 → T7-F9 → roadmap comercial
   (T7-F17 antes de T7-F6 y T7-F7).
 - **ORDEN PROVISIONAL (operador, 2026-12-02), sujeto a la revisión de los hallazgos:** Nunito → T7-F5 → T7-F9 →
   T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.

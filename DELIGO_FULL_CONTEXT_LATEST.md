@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F5 R1–R6 APROBADAS EN TESTING (51a14e80) · Q4 APLAZADO (2026-12-02)
+## LATEST UPDATE — T7-F5 PUBLICADA EN PRODUCTION (51a14e80) Y CERRADA · PRÓXIMA T7-F18 (PENDIENTE DE DISEÑO) (2026-12-02)
+
+Production = `main` = `testing-codex` = `51a14e80` (fast-forward a3000e92..51a14e80, 22:55:23Z, autorizado por el
+operador). CI main 46989751448 / job 143853179639: 124/124. Railway Production: DeliGO fb49f457 SUCCESS (73 migraciones,
+ninguna pendiente; Ready 68 ms), chat 9a7ca702 y Review ce869586 SUCCESS, Cron 7577456f SKIPPED (watch patterns; sigue
+1b0bc362). Smokes públicos OK y 0 HTTP 5xx; nada creado en Production. Verificadores del operador: TESTING R5/R6 0 FALLAS
+/ 0 REVISAR; slugs de Production 13, máx. 20, 0 incompatibles. Etiqueta `prod-2026-12-02-51a14e80`. T7-F5 y
+F-T7-12/15/16/17 CERRADOS; Q4 pendiente no bloqueante; deudas F-T7-05/06/07/08/10/11/13/14/18 abiertas. Documentales
+desde 50cdcdd1 sólo locales en `codex/terminal-caja`. Próximo: T7-F18 (diseño pendiente; no iniciado sin autorización).
+
+## PRECEDING UPDATE — T7-F5 R1–R6 APROBADAS EN TESTING (51a14e80) · Q4 APLAZADO (2026-12-02)
 
 Candidata `51a14e80` = `testing-codex` = `codex/terminal-caja`; Production = `main` = `a3000e92` (16 commits detrás de la
 candidata, sin cambios de esquema). Certificación focalizada: R1–R6 aprobadas (R5 repetida sin sesión de personal y

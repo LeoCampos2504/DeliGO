@@ -17,7 +17,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | T7-F3 Imágenes en Caja | Publicada (`6a4215fe`) |
 | T7-F4 Catálogo de empleados | Cerrada y publicada (`7205b178`); D4 (lector USB/Bluetooth HID) físico diferido |
 | Nunito local (deuda prioritaria) | **Cerrada y publicada en Production** (`ac0b04de`, 2026-12-02) |
-| T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | **EN TESTING (`33b60800`) — CERTIFICACIÓN PARCIAL 8/9 (Q4 no probado); correcciones F-T7-15/F-T7-16 (variante A) y F-T7-17 EN TESTING (`51a14e80`, CI 46959471415 1673/0, DeliGO Copy a0f1c8a9); certificación focalizada R1–R6 APROBADA (acumulado 14/0, Q4 aplazado); pendientes los verificadores de solo lectura (R5/R6 en TESTING y slugs agregados de Production) y la autorización de Production** (`33b60800`, CI 46947722023, DeliGO Copy 61b43553, 2026-12-02): helper único `src/lib/mesa-enlace.ts`, enlace armado en el servidor con el negocio del contexto seguro, diálogo compartido; P0-B unificada para dueño, Terminal y Salón personal (F-T7-12; control de interfaz, no impide una URL escrita a mano). `salon-config.tsx` sin uso, no eliminado |
+| T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | **CERRADA — PUBLICADA EN PRODUCTION (`51a14e80`, 2026-12-02; CI main 46989751448 124/124; DeliGO fb49f457; etiqueta `prod-2026-12-02-51a14e80`)** · certificación focalizada R1–R6 aprobada (acumulado 14/0) · F-T7-12/15/16/17 cerrados · **Q4 pendiente, no bloqueante** (antes: `33b60800`, CI 46947722023, DeliGO Copy 61b43553): helper único `src/lib/mesa-enlace.ts`, enlace armado en el servidor con el negocio del contexto seguro, diálogo compartido; P0-B unificada para dueño, Terminal y Salón personal (F-T7-12; control de interfaz, no impide una URL escrita a mano). `salon-config.tsx` sin uso, no eliminado |
 | T7-F6 Correcciones de notificaciones | Pendiente (alcance a definir; ver F-T6-01) |
 | T7-F7 Seguimiento GPS | Pendiente (P2-T23/T24 excluidos de Production en T5/P0-08; historial conservado) |
 | T7-F8 Normalización de buscadores | Pendiente (alcance definido en ROADMAP) |
@@ -144,7 +144,7 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 | C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | PLANNED_NOT_STARTED; decisiones conservadas |
 | C24 | CLIENTE-2 Puntos · CLIENTE-3 Sorteos · DeliGO Proveedores · DeliGO Inteligencia | **5** | ROADMAP (FUTURE BACKLOG / IDEA_FUTURE); no autorizados |
 | C25 | Variantes con imagen propia | **5** | Idea futura registrada en T7-F4 |
-| C26 | Paridad de enlaces/QR de mesa | **3** (implementado localmente en `8db63cce`, sin publicar) — antes 4 | = T7-F5 |
+| C26 | Paridad de enlaces/QR de mesa | **resuelto** (publicado en Production con T7-F5, `51a14e80`, 2026-12-02) — antes 3 | = T7-F5 |
 | C27 | Normalización de buscadores | **4** | = T7-F8 |
 
 ### 2.2 Seguridad, infraestructura y operación
@@ -217,7 +217,7 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 ## 4. Orden propuesto por el operador (provisional) y recomendación
 
 **Priorización vigente (operador, 2026-12-02 — reemplaza en sus primeros puestos al orden provisional y a la
-recomendación de abajo):** 1. finalizar **T7-F5** · 2. **T7-F18** cobertura geográfica · 3. **T7-F8** normalización de
+recomendación de abajo):** 1. ~~finalizar **T7-F5**~~ (cerrada en Production `51a14e80`, 2026-12-02) · 2. **T7-F18** cobertura geográfica (siguiente; pendiente de diseño) · 3. **T7-F8** normalización de
 buscadores · 4. **T7-F9** empleados multifunción · 5. continuar el roadmap comercial existente. Se conservan todas las
 demás etapas, incluida **T7-F17** antes de **T7-F6** (notificaciones push) y **T7-F7** (GPS). T7-F18 y T7-F8 pueden
 diseñarse coordinadamente sin ser obligatoriamente una sola implementación.

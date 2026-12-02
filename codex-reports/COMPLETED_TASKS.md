@@ -1,5 +1,16 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F5 — table links and QR in the Salon Terminal and personal Salon account (+ F-T7-12/15/16/17) — CLOSED_PRODUCTION (operator, 2026-12-02)
+
+```text
+STATUS=CLOSED_PRODUCTION · SHA 51a14e8029ccc82d8c20f800703f78c15ee61262 (main = testing-codex) · tag prod-2026-12-02-51a14e80
+SCOPE=shared table link/QR helper src/lib/mesa-enlace.ts and dialog for Terminal and personal Salon · P0-B unified for owner/Terminal/personal (F-T7-12, UI control only) · shared public slug validator src/lib/slug-publico.ts for mesa-cuenta/mesa-geofence (F-T7-15) · one-credential-per-browser client handling (F-T7-16, option A) · bounded generated business slug ≤160 (F-T7-17)
+CI=candidate 46959471415 / job 143743058977 (1673 passed, 0 failed, 124/124) · main 46989751448 / job 143853179639 SUCCESS (124/124)
+TESTING=Q1–Q3, Q5–Q9 + R1–R6 approved (14/0); R5 repeated without a staff session; read-only verifier 0 FALLAS / 0 REVISAR · Q4 PENDING (registration rate limit), non-blocking by operator decision
+PRODUCTION=DeliGO fb49f457 (73 migrations, none pending) · chat 9a7ca702 · Review ce869586 · Cron 7577456f SKIPPED (watch patterns) · Production slugs 13 / max 20 / 0 incompatible · smokes OK · 0 HTTP 5xx
+OPEN_DEBTS=Q4, F-T7-05, F-T7-06, F-T7-07 (privacy, HIGH), F-T7-08, F-T7-10, F-T7-11, F-T7-13, F-T7-14, F-T7-18
+```
+
 ## F-T7-01 / F-T7-02 / F-T7-09 — PyR persistent attachments, chat with several sessions, personal PyR parity — CLOSED_PRODUCTION (operator, 2026-12-02)
 
 ```text

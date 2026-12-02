@@ -1,5 +1,18 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F5 — PRODUCTION publication 51a14e80 · tag prod-2026-12-02-51a14e80 (2026-12-02, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F5 — Autorización de publicación en Production»: fast-forward of main a3000e928a07f3c3b958981ea92511117d5aac28 → 51a14e8029ccc82d8c20f800703f78c15ee61262 exactly, without the later local doc commits; no force/reset/rebase
+PRECHECKS=origin/main a3000e92 · origin/testing-codex 51a14e80 · ancestry OK (16 ahead, 0 behind) · no prisma/ changes · T7-F5 scope only · CI 46959471415 / 46982455630 124/124 · Production slugs aggregate (operator): 13, max 20, 0 incompatible · TESTING R5/R6 verifier (operator): 0 FALLAS / 0 REVISAR
+PUSH=a3000e92..51a14e80 main (22:55:23 UTC, ff, no force) · main = testing-codex = 51a14e80 · local docs 50cdcdd1, 1a0cff47, fdb3233b and this closeout NOT pushed
+CI_MAIN=46989751448 / job 143853179639 validate SUCCESS — 124/124 steps
+RAILWAY_PRODUCTION=DeliGO fb49f457-882c-45dd-bbf8-2baa055b0b2f SUCCESS (Compiled successfully 19.1s; «73 migrations found in prisma/migrations» · «No pending migrations to apply.»; Ready 68 ms 22:58:01Z; SUCCESS 22:58:04Z) · chat en vivo 9a7ca702 SUCCESS · Review Moderation Expiry ce869586 SUCCESS · DeliGO Mesa Occupancy Cron 7577456f SKIPPED (watch patterns; active deploy 1b0bc362 of 2026-12-01 stays — the diff touches neither scripts/expire-mesa-occupancies.ts nor its imports src/lib/db.ts / src/lib/mesa-occupancy-expiration.ts, prisma/ or package files; last cron run succeeded 22:46:53Z) — all on commit 51a14e80, branch main · Postgres cba61805 online (1 pre-existing warning) · pendingWork empty
+SMOKE=deligo.ar / 307, /cliente 200, /login 200, /n/burger-tigre 200 · GET /api/public/mesa-cuenta (public listed business, mesa 1): no cookie 200 sin_sesion · fake occupancy cookie 200 sin_sesion · Burger-Tigre (exact, no normalization) 200 sin_sesion · 160 chars 200 sin_sesion · 161 chars / space / ../ / mesa 0 → 400 · every response Cache-Control private, no-store, no account data, no cookie set · POST /api/public/mesa-geofence (own Origin) without location 200 status missing, canContinue false, occupancyReady false, no occupancy cookie · invalid slug and 161 chars → 400 · HTTP last hour 2xx 14 / 3xx 8 / 4xx 10 (smokes) / 5xx 0 · no runtime error lines after boot (npm/Prisma update notices on stderr are pre-existing)
+LIMITS=no orders, occupancies, accounts or movements created in Production; no new Production DB query
+TAG=prod-2026-12-02-51a14e80 (annotated) → 51a14e8029ccc82d8c20f800703f78c15ee61262 (tag push only; no branch moved, no deploy) · note: the a3000e92 publication has no prod-* tag
+```
+
 ## T7-F5 correcciones F-T7-15 / F-T7-16 / F-T7-17 — TESTING deploy (2026-12-02, Claude Code)
 
 ```text
