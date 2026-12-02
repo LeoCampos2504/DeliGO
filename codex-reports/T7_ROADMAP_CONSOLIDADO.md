@@ -17,7 +17,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | T7-F3 Imágenes en Caja | Publicada (`6a4215fe`) |
 | T7-F4 Catálogo de empleados | Cerrada y publicada (`7205b178`); D4 (lector USB/Bluetooth HID) físico diferido |
 | Nunito local (deuda prioritaria) | **Cerrada y publicada en Production** (`ac0b04de`, 2026-12-02) |
-| T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | **CANDIDATA EN codex/terminal-caja, CI APROBADO** (`33b60800`, run 46947722023, 2026-12-02; sin TESTING): helper único `src/lib/mesa-enlace.ts`, enlace armado en el servidor con el negocio del contexto seguro, diálogo compartido; P0-B unificada para dueño, Terminal y Salón personal (F-T7-12; control de interfaz, no impide una URL escrita a mano). `salon-config.tsx` sin uso, no eliminado |
+| T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | **EN TESTING — PENDIENTE CERTIFICACIÓN MANUAL Q1–Q9** (`33b60800`, CI 46947722023, DeliGO Copy 61b43553, 2026-12-02): helper único `src/lib/mesa-enlace.ts`, enlace armado en el servidor con el negocio del contexto seguro, diálogo compartido; P0-B unificada para dueño, Terminal y Salón personal (F-T7-12; control de interfaz, no impide una URL escrita a mano). `salon-config.tsx` sin uso, no eliminado |
 | T7-F6 Correcciones de notificaciones | Pendiente (alcance a definir; ver F-T6-01) |
 | T7-F7 Seguimiento GPS | Pendiente (P2-T23/T24 excluidos de Production en T5/P0-08; historial conservado) |
 | T7-F8 Normalización de buscadores | Pendiente (alcance definido en ROADMAP) |

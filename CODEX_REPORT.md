@@ -6,7 +6,21 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F5 PUBLICADA EN codex/terminal-caja (33b60800) · CI APROBADO · SIN DESPLIEGUE (2026-12-02)
+=== LATEST HANDOFF — T7-F5 DESPLEGADA EN TESTING (33b60800) · PENDIENTE CERTIFICACIÓN MANUAL Q1–Q9 (2026-12-02)
+
+AUTORIZACION=operador «T7-F5 — Integración en TESTING y registro de T7-F18»: sólo 33b60800 en TESTING por fast-forward; sin código, migraciones, respaldos ni Production; documentales nuevos sólo locales; no iniciar T7-F18 ni T7-F8
+REVISION=ChatGPT aprobó 33b60800 y verificó el CI 46947722023 / job 143700493056: 1504 pass / 0 fail, 117/117 pasos, TypeScript completo, build, negocio-salon con PostgreSQL, regresiones de ocupación
+PUSH=testing-codex a3000e92 → 33b60800291882e729846731dff9756ca0563729 (fast-forward verificado, sin force, 19:15:44Z; sin cambios en prisma/) · codex/terminal-caja = 33b60800 · main = a3000e92 = Production (sin cambios) · documentales 480ad7ca y posteriores sólo locales
+RAILWAY_TESTING=DeliGO Copy 61b43553 SUCCESS (commit 33b60800; «Compiled successfully in 20.9s»; «Ready in 108ms» 19:17:41Z) · Review Moderation Expiry 9a4a550f SUCCESS · chat en vivo c657eba4 SUCCESS · Mesa Occupancy Cron 8504038a SKIPPED (watch patterns)
+MIGRACIONES=log pre-deploy de 61b43553: «73 migrations found in prisma/migrations» · «No pending migrations to apply.» (73 carpetas en el repo, ninguna nueva) — evidencia directa en logs
+LOGS=sin errores de arranque ni excepciones; las líneas de severidad «error» son el aviso de npm («--omit=dev»), el aviso de actualización de Prisma y el eco del comando de inicio · 0 respuestas HTTP 5xx · el registrador del proxy anota «→ 200» en solicitudes que deja pasar aunque la respuesta real haya sido 401/405 (comportamiento conocido)
+ACCESO_PANELES=Terminal GET /api/operaciones/salon/panel: 401 sin cookie, con cookie de Terminal falsa, SÓLO con cookie operativa o de dueño falsas, y con slug/negocioId en la URL · Personal GET /api/operativo/salon/panel/[slug]: 401 «sin_sesion» sin cookie, con cookie operativa falsa, SÓLO con cookies de Terminal/dueño falsas y con ambas · escrituras POST/PUT/PATCH/DELETE: 403 sin Origin, 405 con Origin propio (no existen manejadores) · los chunks publicados de /operaciones/salon y /operaciones/mi-panel/[slug]/salon contienen el diálogo nuevo · el bundle del dueño se carga en diferido y no es verificable sin sesión (cubierto por build/CI y Q4/Q6/Q8)
+DATOS=no se crearon datos, sesiones, pedidos ni archivos
+MANUAL=pendientes Q1–Q9 (instrucciones entregadas al operador); los QR siguen siendo estáticos y permanentes por mesa (/n/{slug}?mesa={numero}), sin vínculo con sesiones, clientes, pedidos ni ocupaciones; propuesta de QR/sesiones dinámicas de mesa: DESCARTADA, no incorporada
+ABIERTOS=F-T7-13 · F-T7-14 (order-transition-cas-mesa.test.ts NO aprobado: no forma parte del CI) · F-T7-05/06/07/08/10/11
+PENDIENTE=certificación manual Q1–Q9 del operador → autorización de Production
+
+=== PRECEDING HANDOFF — T7-F5 PUBLICADA EN codex/terminal-caja (33b60800) · CI APROBADO · SIN DESPLIEGUE (2026-12-02)
 
 AUTORIZACION=operador «T7-F5 — Publicación de candidata para CI»: sólo fast-forward de 33b60800 en codex/terminal-caja; sin tocar testing-codex/main, sin despliegue, sin bases, sin migraciones, sin T7-F8
 PUBLICADO=git push origin 33b60800291882e729846731dff9756ca0563729:refs/heads/codex/terminal-caja → a3000e92..33b60800 (fast-forward verificado antes: remoto = a3000e92, ancestro de 33b60800) · main = testing-codex = a3000e92 = Production (sin cambios) · este commit documental queda LOCAL encima de 33b60800

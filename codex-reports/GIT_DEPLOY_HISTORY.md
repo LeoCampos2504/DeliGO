@@ -1,5 +1,17 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F5 (enlaces y QR de mesas en Terminal y Salón personal; P0-B unificada F-T7-12) — TESTING deploy (2026-12-02, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F5 — Integración en TESTING y registro de T7-F18» (33b60800 only, ff, no force)
+CANDIDATE=33b60800291882e729846731dff9756ca0563729 · CI 46947722023 / job 143700493056 (1504 passed, 0 failed, 117/117; verified independently by ChatGPT) · review approved
+PUSH=a3000e92..33b60800 testing-codex (19:15:44 UTC, ff, no force; no prisma/ changes) · codex/terminal-caja = 33b60800 · main unchanged a3000e92 (Production) · local docs 480ad7ca and later NOT pushed
+RAILWAY_TESTING=DeliGO Copy 61b43553 SUCCESS (Compiled 20.9s; Ready 108 ms 19:17:41Z; SUCCESS 19:17:43Z) · Review Moderation Expiry 9a4a550f SUCCESS · chat en vivo c657eba4 SUCCESS · Mesa Occupancy Cron 8504038a SKIPPED (watch patterns)
+MIGRATIONS=pre-deploy log of 61b43553: «73 migrations found in prisma/migrations» · «No pending migrations to apply.» (73 directories in the repo, none added)
+SMOKE=/login, /operaciones/salon, /operaciones/mi-panel/[slug]/salon 200 (/ 307) · Terminal panel GET 401 without cookie, with fake Terminal cookie, with only fake operational or owner cookie, with slug/negocioId in the URL · personal panel GET 401 «sin_sesion» without cookie, with fake operational cookie, with only fake Terminal/owner cookies and with both · POST/PUT/PATCH/DELETE 403 without Origin and 405 with own Origin (no write handlers) · deployed client chunks of both staff pages contain the new dialog («QR y enlace», P0-B notice) · 0 HTTP 5xx, no runtime errors after boot
+LIMITS=no real sessions or data used; owner panel bundle is lazy-loaded (not verifiable without a session) — covered by build/CI and manual Q4/Q6/Q8
+```
+
 ## F-T7-01/02/09 — Production deploy (2026-12-02, Claude Code)
 
 ```text

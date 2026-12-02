@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F5 PUBLICADA EN codex/terminal-caja (33b60800) · CI APROBADO (2026-12-02)
+## LATEST UPDATE — T7-F5 DESPLEGADA EN TESTING (33b60800) · PENDIENTE CERTIFICACIÓN Q1–Q9 (2026-12-02)
+
+Production = `main` = `a3000e92`. `testing-codex` = `codex/terminal-caja` = `33b60800` (fast-forward). Railway TESTING:
+DeliGO Copy 61b43553 SUCCESS (73 migraciones, ninguna pendiente; Ready 108 ms; sin 5xx). Paneles de Salón rechazan sin
+sesión válida (401) y no aceptan escrituras (405). Sin datos creados. Pendiente: certificación manual Q1–Q9 → autorización
+de Production. Documentales locales sin push desde 480ad7ca.
+
+## PRECEDING UPDATE — T7-F5 PUBLICADA EN codex/terminal-caja (33b60800) · CI APROBADO (2026-12-02)
 
 Production = `main` = `testing-codex` = `a3000e92`. `codex/terminal-caja` = `33b60800` (fast-forward). CI run 46947722023 /
 job 143700493056: success, 117/117 pasos, 1504 pass / 0 fail, typecheck completo, build y negocio-salon.test.ts con
