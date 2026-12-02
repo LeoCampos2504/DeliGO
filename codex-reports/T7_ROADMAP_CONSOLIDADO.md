@@ -30,7 +30,8 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | **T7-F15 Tickets, comprobantes e impresión** | **PROPUESTA — pendiente de priorización** (= C2/C3; gana valor con T7-F11) |
 | **T7-F16 Alertas de reposición** | **PROPUESTA — pendiente de priorización** (= C4) |
 | **T7-F17 Delivery propio simplificado desde el negocio** | **NUEVA — pendiente de diseño**; prioridad: después de las principales funcionalidades comerciales y ANTES de T7-F6 y T7-F7 |
-| **T7-F18 Cobertura geográfica y visibilidad de negocios** | **NUEVA — PENDIENTE DE DISEÑO** (operador, 2026-12-02); prioridad ALTA: necesaria antes de una campaña publicitaria nacional en redes sociales; inmediatamente después de T7-F5 y antes de T7-F8 |
+| **T7-F18 Cobertura geográfica y visibilidad de negocios** | **DISEÑO ENTREGADO — pendiente de decisiones del operador (D1–D10) y alcance definitivo; NO IMPLEMENTAR** (`T7_F18_DISENO_COBERTURA.md`, 2026-12-02); prioridad ALTA: necesaria antes de una campaña publicitaria nacional en redes sociales; inmediatamente después de T7-F5 y antes de T7-F8. Decisiones nuevas del operador (2026-12-02): explorar cualquier localidad; la ubicación de exploración nunca autoriza pedidos; ubicación ACTUAL del dispositivo exigida y validada en el servidor para retiro y delivery, sin excepciones; zonas de delivery y geocerca de mesa independientes; entregas propuestas A (base geográfica compartida) → B (esquema + autoridad en OBSERVE) → C (descubrimiento) → D (ENFORCE) |
+| **T7-F19 Pedidos como invitado (= CLIENTE-1)** | **PROPUESTA — después de T7-F18** (operador, 2026-12-02): formaliza CLIENTE-1 (PLANNED_NOT_STARTED, sin implementación parcial) con los requisitos nuevos — iniciar sesión o continuar como invitado, ubicación actual explicada y no movible a mano, misma compuerta de cobertura de T7-F18, restaurantes y comercios, misma autoridad de pedidos, seguimiento/chat/preparación/entrega actuales, bloqueos por IP y dispositivo. Depende de T7-F18-B; necesita seguimiento/chat para pedidos sin cuenta y extender el bloqueo por dispositivo (hoy sólo cuentas). Detalle: `T7_F18_DISENO_COBERTURA.md` §14 |
 
 ### Alcance registrado de las etapas nuevas (requisitos del operador, sin diseño todavía)
 
@@ -141,7 +142,7 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 | C20 | DF-1 «complemento de egreso» informativo | **5** | ROADMAP «FUTURO (DF-1)» |
 | C21 | Mercado Pago (cobros online / split) | **5** | Diseño `PAYMENTS_MERCADOPAGO_DESIGN.md` (carpeta canónica `deligo-main-limpio/codex-reports`); sin integración en el código |
 | C22 | COMERCIAL-1 (modelo DeliGO Negocios) | **5** | PLANNED_NOT_STARTED; se conservan sus decisiones (ROADMAP «COMERCIAL-1», «Decisiones pendientes») |
-| C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | PLANNED_NOT_STARTED; decisiones conservadas |
+| C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | PLANNED_NOT_STARTED; decisiones conservadas; propuesto como **T7-F19** después de T7-F18 (2026-12-02) |
 | C24 | CLIENTE-2 Puntos · CLIENTE-3 Sorteos · DeliGO Proveedores · DeliGO Inteligencia | **5** | ROADMAP (FUTURE BACKLOG / IDEA_FUTURE); no autorizados |
 | C25 | Variantes con imagen propia | **5** | Idea futura registrada en T7-F4 |
 | C26 | Paridad de enlaces/QR de mesa | **resuelto** (publicado en Production con T7-F5, `51a14e80`, 2026-12-02) — antes 3 | = T7-F5 |

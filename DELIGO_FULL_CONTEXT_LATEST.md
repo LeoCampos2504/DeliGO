@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F5 PUBLICADA EN PRODUCTION (51a14e80) Y CERRADA · PRÓXIMA T7-F18 (PENDIENTE DE DISEÑO) (2026-12-02)
+## LATEST UPDATE — T7-F18 DISEÑO ENTREGADO · PENDIENTES DECISIONES D1–D10 · SIN IMPLEMENTACIÓN (2026-12-02)
+
+Production = `main` = `testing-codex` = `51a14e80` (T7-F5 cerrada). T7-F18: sólo inspección y diseño, autorizados por el
+operador; informe `codex-reports/T7_F18_DISENO_COBERTURA.md`. Propuesta: autoridad única de cobertura comercial
+(`cobertura-comercial.ts` sobre `geo.ts`, reutiliza haversine y point-in-polygon existentes), centro = ubicación
+calibrada, ubicación ACTUAL fresca validada en el servidor para retiro y delivery antes de cualquier escritura,
+descubrimiento filtrado en el servidor con paginación, activación OFF → OBSERVE → ENFORCE, entregas A/B/C/D. Pendiente:
+decisiones D1–D10 del operador y alcance. T7-F19 «Pedidos como invitado» propuesta = CLIENTE-1, después de T7-F18.
+Laterales F-T7-19/20/21. Documentales locales en `codex/terminal-caja` (sin push). Nada implementado.
+
+## PRECEDING UPDATE — T7-F5 PUBLICADA EN PRODUCTION (51a14e80) Y CERRADA · PRÓXIMA T7-F18 (PENDIENTE DE DISEÑO) (2026-12-02)
 
 Production = `main` = `testing-codex` = `51a14e80` (fast-forward a3000e92..51a14e80, 22:55:23Z, autorizado por el
 operador). CI main 46989751448 / job 143853179639: 124/124. Railway Production: DeliGO fb49f457 SUCCESS (73 migraciones,
