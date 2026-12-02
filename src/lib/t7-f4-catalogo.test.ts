@@ -2,7 +2,7 @@
 // T7-F4 — piezas puras: almacenamiento persistente, pertenencia de imágenes y equivalencia de categorías
 // ============================================
 import { describe, expect, test } from "bun:test"
-import { almacenamientoLocalPermitido, segmentoSeguro, validarImagenNegocio } from "@/lib/subida-imagen"
+import { almacenamientoLocalPermitido, conExtensionDelTipo, segmentoSeguro, validarImagenNegocio } from "@/lib/subida-imagen"
 import { imagenEnCarpetaDeProductos } from "@/lib/resource-url"
 import { cleanCategoryLabel, findEquivalentCategory, mergeManagedCategories, normalizeCategoryKey } from "@/lib/category-normalization"
 import { resolverCategoriaEscrita } from "@/components/business/categoria-selector"
@@ -63,5 +63,23 @@ describe("T7-F4 — categorías equivalentes (mayúsculas, espacios, acentos)", 
   })
   test("la lista compartida no repite equivalentes y respeta el orden del dueño", () => {
     expect(mergeManagedCategories(["Bebidas", "Almacén"], ["bebidas", "BÉBIDAS", "Limpieza", "Sin Categoria"])).toEqual(["Bebidas", "Almacén", "Limpieza"])
+  })
+})
+
+describe("F-T7-01 — nombre del archivo según el tipo validado (Cloudinary decide por la extensión)", () => {
+  const archivo = (nombre: string, tipo: string) => new File([new Uint8Array([1, 2, 3])], nombre, { type: tipo })
+  test("sin extensión o con otra: se agrega la del tipo, con el mismo contenido", async () => {
+    const png = await conExtensionDelTipo(archivo("captura", "image/png"), "image")
+    expect(png.name).toBe("captura.png")
+    expect(png.type).toBe("image/png")
+    expect(new Uint8Array(await png.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
+    expect((await conExtensionDelTipo(archivo("comprobante", "application/pdf"), "file")).name).toBe("comprobante.pdf")
+    expect((await conExtensionDelTipo(archivo("foto.bin", "image/webp"), "image")).name).toBe("foto.webp")
+  })
+  test("con la extensión correcta no se toca (jpeg y mayúsculas aceptadas)", async () => {
+    for (const [nombre, tipo, clase] of [["a.png", "image/png", "image"], ["b.JPG", "image/jpeg", "image"], ["c.jpeg", "image/jpeg", "image"], ["d.pdf", "application/pdf", "file"]] as const) {
+      const f = archivo(nombre, tipo)
+      expect(await conExtensionDelTipo(f, clase)).toBe(f)
+    }
   })
 })

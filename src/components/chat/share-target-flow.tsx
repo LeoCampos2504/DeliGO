@@ -105,7 +105,9 @@ async function sendToTarget(role: Role, pedidoId: string, share: PendingShare): 
   uploadForm.append("slug", pedidoId)
   uploadForm.append("type", isPdf ? "file" : "image")
 
-  const uploadRes = await fetch("/api/upload", { method: "POST", body: uploadForm })
+  // F-T7-02: la subida declara la misma familia que el envío del mensaje (el rol de esta PWA: cliente o negocio).
+  // Nunca se reintenta con otra sesión: un 401/403 se muestra tal cual y el archivo sigue disponible para reintentar.
+  const uploadRes = await fetch(`/api/upload?actorFamily=${role}`, { method: "POST", body: uploadForm })
   if (!uploadRes.ok) {
     const data = await uploadRes.json().catch(() => null)
     return { ok: false, error: data?.error || "No se pudo subir el archivo." }

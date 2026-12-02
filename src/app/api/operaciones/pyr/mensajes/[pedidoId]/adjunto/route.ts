@@ -4,10 +4,7 @@ import { requireOperacionesScope } from "@/lib/operaciones-terminal-access"
 import { createNotification, chatMessageNotification } from "@/lib/push"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { validateChatImageUrl, validateChatPdfUrl } from "@/lib/resource-url"
-import { uploadImage, uploadFile } from "@/lib/cloudinary"
-import { writeFile, mkdir } from "fs/promises"
-import { existsSync } from "fs"
-import { join } from "path"
+import { AlmacenamientoNoDisponibleError, guardarArchivo, MENSAJE_ADJUNTO_NO_DISPONIBLE } from "@/lib/subida-imagen"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS } from "@/lib/order-transitions"
 
 // ============================================
@@ -102,20 +99,13 @@ async function hasAllowedSignature(file: File, kind: "imagen" | "pdf"): Promise<
   return false
 }
 
-// Fallback local: mismo layout exacto que /api/upload (uploadToLocal) y que
-// exige validateLocalChatUploadUrl: /uploads/chat/<pedidoId>/<archivo>.
-async function uploadToLocal(file: File, pedidoId: string, ext: string): Promise<string> {
-  const buffer = Buffer.from(await file.arrayBuffer())
-  const timestamp = Date.now()
-  const random = Math.random().toString(36).substring(2, 8)
-  const filename = `${timestamp}_${random}.${ext}`
-  const relativePath = `uploads/chat/${pedidoId}`
-  const absolutePath = join(process.cwd(), "public", relativePath)
-  if (!existsSync(absolutePath)) {
-    await mkdir(absolutePath, { recursive: true })
-  }
-  await writeFile(join(absolutePath, filename), buffer)
-  return `/${relativePath}/${filename}`
+// F-T7-01: el guardado es el compartido de src/lib/subida-imagen.ts (T7-F4): Cloudinary en `chat/<pedidoId>`; si
+// falla o no está configurado, en Railway/producción es un error 503 explícito (el disco del contenedor no es
+// persistente: un adjunto guardado ahí se perdía en el siguiente despliegue) y el respaldo local
+// (/uploads/chat/<pedidoId>/<archivo>, el formato que exige validateLocalChatUploadUrl) queda sólo para desarrollo.
+// Los adjuntos históricos no se tocan: su lectura sigue por la ruta de lectura autorizada.
+function almacenamientoNoDisponible() {
+  return NextResponse.json({ ok: false, error: MENSAJE_ADJUNTO_NO_DISPONIBLE }, { status: 503, headers: NO_STORE_HEADERS })
 }
 
 export async function POST(
@@ -175,20 +165,13 @@ export async function POST(
       return badRequest("Contenido de archivo inválido")
     }
 
-    // Subida (Cloudinary si está configurado, si no fallback local controlado).
+    // Subida persistente (F-T7-01). Si falla, no se crea ningún mensaje: el operador ve el error y puede reintentar.
     let rawUrl: string | null = null
-    const cloudinaryConfigured =
-      !!process.env.CLOUDINARY_CLOUD_NAME && !!process.env.CLOUDINARY_API_KEY && !!process.env.CLOUDINARY_API_SECRET
-    if (cloudinaryConfigured) {
-      const folder = `chat/${pedidoId}`
-      const result = isPdf
-        ? await uploadFile(file, folder, "comprobante.pdf")
-        : await uploadImage(file, folder)
-      rawUrl = result?.url ?? null
-    }
-    if (!rawUrl) {
-      const ext = isPdf ? "pdf" : file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg"
-      rawUrl = await uploadToLocal(file, pedidoId, ext).catch(() => null)
+    try {
+      rawUrl = (await guardarArchivo(file, { categoria: "chat", slug: pedidoId, tipo: isPdf ? "file" : "image" })).url
+    } catch (error) {
+      if (error instanceof AlmacenamientoNoDisponibleError) return almacenamientoNoDisponible()
+      rawUrl = null
     }
     if (!rawUrl) {
       return NextResponse.json({ ok: false, error: "No se pudo subir el archivo" }, { status: 500, headers: NO_STORE_HEADERS })

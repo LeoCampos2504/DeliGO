@@ -1,10 +1,13 @@
 // P2-T04 Stage 3B — focal unit tests for the Operaciones PyR attachment
 // route (R-MUT-06 create): must now invalidate Pedido.chatRevision
 // atomically, exactly like the main Chat route already does. No real DB
-// (Prisma), no real Cloudinary/network, no real local file I/O — every
-// dependency is mocked, including the Cloudinary upload so the route never
-// falls back to writing a file to disk.
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+// (Prisma), no real Cloudinary/network — every dependency is mocked. F-T7-01: the
+// Cloudinary mock is configurable; the only local file I/O is the development
+// fallback test, which writes under public/uploads/chat/pedido-ft701-dev and
+// removes it afterwards.
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
+import { existsSync, readdirSync, rmSync } from "node:fs"
+import { join } from "node:path"
 import { NextRequest, NextResponse } from "next/server"
 
 // Forces `cloudinaryConfigured=true` inside the route so it never reaches
@@ -78,9 +81,20 @@ mock.module("@/lib/resource-url", () => ({
   validateChatPdfUrl: (value: unknown) => ({ ok: true, value: typeof value === "string" ? value : "" }),
 }))
 
+// F-T7-01: Cloudinary configurable por prueba ("ok" | "null" = la librería devuelve null | "throw").
+let cloudinaryMode: "ok" | "null" | "throw" = "ok"
+let cloudinaryNames: string[] = []
 mock.module("@/lib/cloudinary", () => ({
-  uploadImage: async () => ({ url: "https://res.cloudinary.test/chat/pedido-1/photo.jpg" }),
-  uploadFile: async () => ({ url: "https://res.cloudinary.test/chat/pedido-1/comprobante.pdf" }),
+  uploadImage: async (file: File) => {
+    cloudinaryNames.push(file.name)
+    if (cloudinaryMode === "throw") throw new Error("cloudinary caído")
+    return cloudinaryMode === "null" ? null : { url: "https://res.cloudinary.test/chat/pedido-1/photo.jpg", publicId: "chat/pedido-1/photo" }
+  },
+  uploadFile: async (file: File) => {
+    cloudinaryNames.push(file.name)
+    if (cloudinaryMode === "throw") throw new Error("cloudinary caído")
+    return cloudinaryMode === "null" ? null : { url: "https://res.cloudinary.test/chat/pedido-1/comprobante.pdf", publicId: "chat/pedido-1/comprobante" }
+  },
 }))
 
 const { POST } = await import("./route")
@@ -105,6 +119,10 @@ function callPost(pedidoId = "pedido-1", file?: File) {
 }
 
 beforeEach(() => {
+  cloudinaryMode = "ok"
+  cloudinaryNames = []
+  delete process.env.RAILWAY_ENVIRONMENT_ID
+  process.env.CLOUDINARY_CLOUD_NAME = "test-cloud"
   authResult = { ok: true, context: DEFAULT_CONTEXT }
   pedidoFindFirstResult = { id: "pedido-1" }
   pedidoUpdateCalls = []
@@ -163,5 +181,116 @@ describe("Operaciones PyR adjunto — P2-T04 Stage 3B chatRevision invalidation"
     const res = await callPost()
     expect(res.status).toBe(409)
     expect(pedidoUpdateCalls).toHaveLength(0)
+  })
+})
+
+// ============================================
+// F-T7-01 — almacenamiento persistente de los adjuntos de PyR
+// ============================================
+const PDF_HEADER = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34])
+const dirLocal = (pedidoId: string) => join(process.cwd(), "public", "uploads", "chat", pedidoId)
+
+describe("F-T7-01 — en Railway nunca se guarda un adjunto en el disco del contenedor", () => {
+  afterEach(() => {
+    delete process.env.RAILWAY_ENVIRONMENT_ID
+  })
+
+  test("Cloudinary devuelve null → 503 explícito, ningún mensaje, ninguna revisión, ningún archivo local", async () => {
+    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
+    cloudinaryMode = "null"
+    const res = await callPost("pedido-ft701-null")
+    const body = await res.json()
+    expect(res.status).toBe(503)
+    expect(body).toEqual({ ok: false, error: "No se pudo guardar el archivo: el almacenamiento de archivos no está disponible. Probá de nuevo en unos minutos." })
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store")
+    expect(createCallCount).toBe(0)
+    expect(pedidoUpdateCalls).toHaveLength(0)
+    expect(existsSync(dirLocal("pedido-ft701-null"))).toBe(false)
+  })
+
+  test("Cloudinary falla con un error → 503, sin mensaje ni archivo local", async () => {
+    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
+    cloudinaryMode = "throw"
+    const res = await callPost("pedido-ft701-throw")
+    expect(res.status).toBe(503)
+    expect(createCallCount).toBe(0)
+    expect(existsSync(dirLocal("pedido-ft701-throw"))).toBe(false)
+  })
+
+  test("Cloudinary sin configurar → 503 (sin llamar a la librería), sin mensaje ni archivo local", async () => {
+    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
+    delete process.env.CLOUDINARY_CLOUD_NAME
+    const res = await callPost("pedido-ft701-sincfg")
+    expect(res.status).toBe(503)
+    expect(cloudinaryNames).toHaveLength(0)
+    expect(createCallCount).toBe(0)
+    expect(existsSync(dirLocal("pedido-ft701-sincfg"))).toBe(false)
+  })
+
+  test("PDF en Railway con Cloudinary disponible → se guarda en la nube y se registra UN mensaje", async () => {
+    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
+    const res = await callPost("pedido-1", new File([PDF_HEADER], "comprobante.pdf", { type: "application/pdf" }))
+    expect(res.status).toBe(200)
+    expect(cloudinaryNames).toEqual(["comprobante.pdf"])
+    expect(createCallCount).toBe(1)
+    expect(pedidoUpdateCalls).toHaveLength(1)
+  })
+
+  test("reintento tras un fallo: el fallo no deja mensaje; el reintento exitoso registra exactamente uno", async () => {
+    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
+    cloudinaryMode = "null"
+    expect((await callPost()).status).toBe(503)
+    expect(createCallCount).toBe(0)
+    cloudinaryMode = "ok"
+    expect((await callPost()).status).toBe(200)
+    expect(createCallCount).toBe(1)
+    expect(pedidoUpdateCalls).toHaveLength(1)
+  })
+
+  test("archivo válido sin extensión en el nombre → sube con la extensión de su tipo (antes caía al disco local)", async () => {
+    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
+    const res = await callPost("pedido-1", new File([PNG_SIGNATURE], "captura", { type: "image/png" }))
+    expect(res.status).toBe(200)
+    expect(cloudinaryNames).toEqual(["captura.png"])
+  })
+})
+
+describe("F-T7-01 — controles de archivo y de acceso sin cambios", () => {
+  test("más grande que el máximo → 413 antes de subir nada", async () => {
+    const grande = new File([PNG_SIGNATURE, new Uint8Array(10 * 1024 * 1024)], "grande.png", { type: "image/png" })
+    const res = await callPost("pedido-1", grande)
+    expect(res.status).toBe(413)
+    expect(cloudinaryNames).toHaveLength(0)
+    expect(createCallCount).toBe(0)
+  })
+
+  test("contenido que no coincide con el tipo declarado → 400 antes de subir nada", async () => {
+    const falso = new File([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])], "falso.pdf", { type: "application/pdf" })
+    const res = await callPost("pedido-1", falso)
+    expect(res.status).toBe(400)
+    expect(cloudinaryNames).toHaveLength(0)
+  })
+
+  test("pedido ajeno o inactivo → 409 antes de subir nada", async () => {
+    pedidoFindFirstResult = null
+    const res = await callPost()
+    expect(res.status).toBe(409)
+    expect(cloudinaryNames).toHaveLength(0)
+    expect(createCallCount).toBe(0)
+  })
+})
+
+describe("F-T7-01 — el respaldo local sigue disponible sólo en desarrollo", () => {
+  const id = "pedido-ft701-dev"
+  afterEach(() => {
+    rmSync(dirLocal(id), { recursive: true, force: true })
+  })
+
+  test("sin Railway y con Cloudinary caído → se guarda en /uploads/chat/<pedido> y se registra el mensaje", async () => {
+    cloudinaryMode = "null"
+    const res = await callPost(id)
+    expect(res.status).toBe(200)
+    expect(createCallCount).toBe(1)
+    expect(readdirSync(dirLocal(id))).toHaveLength(1)
   })
 })

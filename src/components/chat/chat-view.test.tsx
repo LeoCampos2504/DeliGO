@@ -79,3 +79,18 @@ describe("ChatView — family source is never pathname-derived", () => {
     expect(source).not.toContain("window.location.pathname")
   })
 })
+
+describe("F-T7-02 — the attachment upload carries the same actorFamily selector", () => {
+  test("POST /api/upload uses ?actorFamily=<user.type> (no fixed family, plain URL only without a user)", () => {
+    const source = chatViewSource()
+    expect(source).toContain('const uploadUrl = user?.type ? `/api/upload?actorFamily=${user.type}` : "/api/upload"')
+    expect(source).toContain('xhr.open("POST", uploadUrl)')
+    expect(source).not.toContain('xhr.open("POST", "/api/upload")')
+    expect(source).not.toContain("actorFamily=negocio")
+  })
+
+  test("the upload callback depends on user?.type", () => {
+    const source = chatViewSource()
+    expect(source).toContain("    [pedidoId, user?.type]\n  )")
+  })
+})

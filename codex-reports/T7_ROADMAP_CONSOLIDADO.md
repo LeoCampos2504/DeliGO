@@ -109,8 +109,8 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 
 | # | Pendiente | Clase | Evidencia |
 |---|---|---|---|
-| S1 | Adjuntos de PyR guardados en el disco local del contenedor (F-T7-01) | **4** (riesgo de pérdida) | `api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.ts:117` (`writeFile` a `/uploads/chat/...`): en Railway el disco no es persistente y se pierde en cada despliegue. T7-F4 sólo protegió `/api/upload` y el catálogo (`subida-imagen.ts:105`) |
-| S2 | Adjuntos del chat sin familia de sesión (`?actorFamily=`) (F-T7-02) | **4** | `chat-view.tsx:505`, `share-target-flow.tsx:108` → con varias sesiones en el navegador la subida responde 401 (incidencia 2026-12-01) |
+| S1 | Adjuntos de PyR guardados en el disco local del contenedor (F-T7-01) | **3** (corregido localmente el 2026-12-02; sin publicar) — antes 4 | `api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.ts:117` (`writeFile` a `/uploads/chat/...`): en Railway el disco no es persistente y se pierde en cada despliegue. T7-F4 sólo protegió `/api/upload` y el catálogo (`subida-imagen.ts:105`) |
+| S2 | Adjuntos del chat sin familia de sesión (`?actorFamily=`) (F-T7-02) | **3** (corregido localmente el 2026-12-02; sin publicar) — antes 4 | `chat-view.tsx:505`, `share-target-flow.tsx:108` → con varias sesiones en el navegador la subida responde 401 (incidencia 2026-12-01) |
 | S3 | Ruleset de GitHub, «Wait for CI» de Railway y watch paths (F-T6-02/03) | **4** | `DEVELOPMENT_WORKFLOW.md:87–90` (PENDIENTE). El CI ya corre en `main` (run 46774067727) |
 | S4 | Depuración de suscripciones push vencidas (F-T6-01) | **4** | `FINDINGS.md` «T6 findings» |
 | S5 | CSP que sigue permitiendo Google Fonts | **4** (menor) | `src/proxy.ts:260,262`; ya no hace falta para Nunito (no se toca en esta etapa) |

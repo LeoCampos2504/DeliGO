@@ -33,7 +33,8 @@
   (`api/operaciones/pyr/mensajes/[pedidoId]/adjunto`) se guardan en el disco local. Texto original: en Railway, si Cloudinary falla o no está configurado,
   POST /api/upload debe devolver un error en lugar de guardar la imagen en `/uploads/` local (disco no persistente:
   se pierde en cada redespliegue). No implementado todavía.
-- **Incidencia pendiente (operador, 2026-12-01):** los adjuntos del chat (chat-view, share-target-flow → POST
+- **F-T7-01 y F-T7-02 — CORREGIDAS LOCALMENTE (2026-12-02), sin publicar:** adjuntos de PyR con almacenamiento persistente (sin disco local en Railway) y adjuntos del chat con `?actorFamily=` explícito. Detalle en `CODEX_REPORT.md`.
+- **Incidencia (operador, 2026-12-01; corregida localmente como F-T7-02):** los adjuntos del chat (chat-view, share-target-flow → POST
   /api/upload) no declaran `?actorFamily=`; con varias sesiones en el mismo navegador el proxy no elige ninguna
   (fail-closed) y la subida responde 401. Resolver la familia de sesión del chat igual que en T7-F3 para el dueño.
   No implementado todavía.

@@ -57,3 +57,23 @@ describe("ShareTargetFlow — F-P2-T18-AUTH02 actorFamily selector propagation",
     expect(source).not.toContain("window.location.pathname")
   })
 })
+
+describe("F-T7-02 — the shared-file upload carries the role as actorFamily", () => {
+  test("POST /api/upload uses ?actorFamily=${role}, after the operaciones branch returned", () => {
+    const source = shareTargetFlowSource()
+    expect(source).toContain("const uploadRes = await fetch(`/api/upload?actorFamily=${role}`, { method: \"POST\", body: uploadForm })")
+    expect(source).not.toContain('fetch("/api/upload"')
+    const start = source.indexOf("async function sendToTarget(")
+    const operacionesReturn = source.indexOf("return { ok: false, error: data?.error || \"No se pudo enviar el archivo.\" }", start)
+    const upload = source.indexOf("/api/upload?actorFamily=${role}", start)
+    expect(upload).toBeGreaterThan(operacionesReturn)
+  })
+
+  test("an upload failure is reported, never retried with another session", () => {
+    const source = shareTargetFlowSource()
+    const start = source.indexOf("async function sendToTarget(")
+    const end = source.indexOf("export function ShareTargetFlow")
+    const body = source.slice(start, end)
+    expect(body.match(/\/api\/upload/g)?.length).toBe(1)
+  })
+})

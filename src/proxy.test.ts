@@ -237,6 +237,36 @@ describe("T7-F3 — /api/upload: el dueño sube imágenes aunque coexistan otras
   })
 })
 
+describe("F-T7-02 — adjuntos del chat con sesiones simultáneas de cliente y dueño", () => {
+  const post = (path: string, cookies: Record<string, string>) => proxy(req(path, cookies, { method: "POST" }))
+
+  test("?actorFamily=cliente con cookies de cliente y dueño -> reenvía SÓLO la del cliente", () => {
+    const clienteToken = uuid()
+    const negocioToken = uuid()
+    const res = post("/api/upload?actorFamily=cliente", { [CLIENTE_COOKIE]: clienteToken, [NEGOCIO_COOKIE]: negocioToken })
+    expect(forwardedCookie(res)).toContain(`${LEGACY_COOKIE}=${clienteToken}`)
+    expect(forwardedCookie(res)).not.toContain(`${LEGACY_COOKIE}=${negocioToken}`)
+  })
+
+  test("?actorFamily=negocio con las mismas dos cookies -> reenvía SÓLO la del dueño", () => {
+    const clienteToken = uuid()
+    const negocioToken = uuid()
+    const res = post("/api/upload?actorFamily=negocio", { [CLIENTE_COOKIE]: clienteToken, [NEGOCIO_COOKIE]: negocioToken })
+    expect(forwardedCookie(res)).toContain(`${LEGACY_COOKIE}=${negocioToken}`)
+    expect(forwardedCookie(res)).not.toContain(`${LEGACY_COOKIE}=${clienteToken}`)
+  })
+
+  test("sin selector y con cliente + dueño -> ninguna (fail closed: era el 401 de la incidencia)", () => {
+    const res = post("/api/upload", { [CLIENTE_COOKIE]: uuid(), [NEGOCIO_COOKIE]: uuid() })
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
+
+  test("?actorFamily=cliente sin cookie de cliente nunca usa la del dueño", () => {
+    const res = post("/api/upload?actorFamily=cliente", { [NEGOCIO_COOKIE]: uuid() })
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
+})
+
 describe("CASE 11 — cookie de familia inválida + otra familia válida: nunca cruza de familia", () => {
   test("/api/cliente con deligo_session_cliente malformada + deligo_session_negocio válida -> NO cae a Negocio", () => {
     const res = proxy(

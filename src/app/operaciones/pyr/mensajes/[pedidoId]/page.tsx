@@ -319,6 +319,11 @@ export default function OperacionesPyRMensajesPage() {
           toast.error("Archivo no válido. Revisá el tipo y probá de nuevo.")
           return
         }
+        if (res.status === 503) {
+          // F-T7-01: el almacenamiento persistente no está disponible; no se envió ningún mensaje y se puede reintentar.
+          toast.error("No se pudo guardar el archivo: el almacenamiento no está disponible. No se envió nada; probá de nuevo en unos minutos.")
+          return
+        }
         if (!res.ok) {
           toast.error("No se pudo enviar el archivo. Intentá de nuevo.")
           return

@@ -2,8 +2,8 @@
 // Subida de archivos — procesamiento y almacenamiento compartidos
 // ============================================
 // Única implementación de: tipos permitidos, firma real del archivo, carpeta y guardado (Cloudinary). La usan
-// POST /api/upload (dueño y chat) y la subida de fotos del catálogo del empleado (T7-F4), así no hay dos
-// procesamientos distintos.
+// POST /api/upload (dueño y chat), la subida de fotos del catálogo del empleado (T7-F4) y los adjuntos del chat de
+// PyR desde Operaciones (F-T7-01), así no hay dos procesamientos ni dos políticas de almacenamiento distintas.
 //
 // T7-F4 (deuda técnica de T7-F3): el disco de Railway NO es persistente — una imagen guardada en public/uploads se
 // pierde en el próximo despliegue. Por eso, en un despliegue (Railway o NODE_ENV=production) una falla de
@@ -65,12 +65,30 @@ export class AlmacenamientoNoDisponibleError extends Error {
   }
 }
 export const MENSAJE_ALMACENAMIENTO_NO_DISPONIBLE = "No se pudo guardar la imagen: el almacenamiento de imágenes no está disponible. Probá de nuevo en unos minutos."
+/** F-T7-01: mismo aviso para cualquier adjunto (imagen o PDF). */
+export const MENSAJE_ADJUNTO_NO_DISPONIBLE = "No se pudo guardar el archivo: el almacenamiento de archivos no está disponible. Probá de nuevo en unos minutos."
+
+/**
+ * F-T7-01: Cloudinary decide por la extensión del NOMBRE (`uploadImage`/`uploadFile`). Un archivo ya validado por tipo y
+ * firma pero llamado sin extensión (p. ej. compartido desde otra app) devolvía null y, antes, terminaba en el disco local.
+ * Si la extensión no corresponde al tipo validado, se sube con la extensión del tipo (el contenido no cambia).
+ */
+export async function conExtensionDelTipo(file: File, tipo: TipoSubida): Promise<File> {
+  const actual = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : ""
+  const esperada = extension(file, tipo)
+  const valida = tipo === "file" ? actual === "pdf" : actual === esperada || (esperada === "jpg" && actual === "jpeg")
+  if (valida) return file
+  const base = file.name.replace(/\.[^.]*$/, "").trim() || "archivo"
+  // Desde los bytes: algunos runtimes (Bun) conservan el nombre original si la parte es el File o un slice suyo.
+  return new File([await file.arrayBuffer()], `${base}.${esperada}`, { type: file.type })
+}
 
 async function subirACloudinary(file: File, folder: string, tipo: TipoSubida): Promise<{ url: string; publicId: string } | null> {
   try {
     if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) return null
     const { uploadImage, uploadFile } = await import("@/lib/cloudinary")
-    return tipo === "file" ? await uploadFile(file, folder) : await uploadImage(file, folder)
+    const archivo = await conExtensionDelTipo(file, tipo)
+    return tipo === "file" ? await uploadFile(archivo, folder) : await uploadImage(archivo, folder)
   } catch (error) {
     console.error("[Upload] Cloudinary upload failed:", safeErrorForLog(error))
     return null

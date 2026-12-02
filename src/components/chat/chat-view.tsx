@@ -498,11 +498,16 @@ export function ChatView({
         formData.append("slug", pedidoId)
         formData.append("type", type)
 
+        // F-T7-02: mismo selector explícito de familia que el envío del mensaje (?actorFamily=<tipo real del usuario
+        // de esta sesión>). Sin él, con las cookies de cliente y dueño en el mismo navegador el proxy no elige ninguna
+        // (fail-closed) y la subida respondía 401. El servidor sigue validando el tipo real y la pertenencia al pedido.
+        const uploadUrl = user?.type ? `/api/upload?actorFamily=${user.type}` : "/api/upload"
+
         // Use XMLHttpRequest for progress tracking
         const result = await new Promise<{ url: string; publicId: string } | null>(
           (resolve, reject) => {
             const xhr = new XMLHttpRequest()
-            xhr.open("POST", "/api/upload")
+            xhr.open("POST", uploadUrl)
 
             xhr.upload.onprogress = (e) => {
               if (e.lengthComputable) {
@@ -543,7 +548,7 @@ export function ChatView({
         setUploadProgress(0)
       }
     },
-    [pedidoId]
+    [pedidoId, user?.type]
   )
 
   // Handle image selection
