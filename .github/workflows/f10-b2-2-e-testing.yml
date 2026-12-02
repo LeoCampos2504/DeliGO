@@ -258,7 +258,7 @@ jobs:
       # de sesión (aviso + verificación consciente, cuenta anterior descartada, respuestas tardías, pedido rechazado).
       # Un paso por archivo: las suites de rutas simulan módulos distintos. mesa-cliente-cuenta.test.ts escribe sólo
       # en el postgres:16 efímero (negocios/mesas con sufijo aleatorio).
-      - run: bun --no-env-file test src/lib/slug-publico.test.ts
+      - run: bun --no-env-file test src/lib/slug-publico.test.ts src/lib/slug-negocio.test.ts
       - run: bun --no-env-file test src/app/api/public/mesa-cuenta/route.slug.test.ts
       - run: bun --no-env-file test src/app/api/public/mesa-geofence/route.slug.test.ts
       - run: bun --no-env-file test src/lib/mesa-cliente-cuenta-ui-acceso.test.ts src/lib/mesa-cliente-cuenta-ui.test.ts src/lib/mesa-cliente-cuenta-client.test.ts src/lib/rate-limit-mesa-cuenta.test.ts

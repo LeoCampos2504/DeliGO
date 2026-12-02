@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { hashPassword } from "@/lib/auth"
-import { generateSlug } from "@/lib/utils"
+import { slugBaseNegocio, slugNegocioConSufijo } from "@/lib/slug-negocio"
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import { sendVerificationEmail, generateVerificationToken, getVerificationTokenExpiresAt, hashVerificationToken } from "@/lib/email"
 import { getOrCreateDeviceIdentity, setDeviceCookie } from "@/lib/device-identity"
@@ -198,10 +198,13 @@ async function registerNegocio(data: {
     )
   }
 
-  let slug = generateSlug(nombre_local)
+  // T7-F5 (F-T7-17): el slug se limita a la longitud que aceptan las rutas públicas
+  // (src/lib/slug-negocio.ts), reservando lugar para el sufijo de colisión; el nombre
+  // comercial se guarda completo.
+  let slug = slugBaseNegocio(nombre_local)
   const existingSlug = await db.negocio.findUnique({ where: { slug } })
   if (existingSlug) {
-    slug = `${slug}-${Date.now().toString(36)}`
+    slug = slugNegocioConSufijo(slug, Date.now().toString(36))
   }
 
   const hashedPassword = await hashPassword(password)
