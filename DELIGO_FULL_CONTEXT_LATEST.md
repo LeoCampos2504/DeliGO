@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F4 CATÁLOGO DE EMPLEADOS EN DESARROLLO LOCAL (2026-12-01)
+## LATEST UPDATE — T7-F4 CATÁLOGO DE PRODUCTOS PARA EMPLEADOS CERRADA Y PUBLICADA EN PRODUCTION (7205b178, 2026-12-02)
+
+`main` = `testing-codex` = `codex/terminal-caja` = `7205b178`. Migración aditiva 73 aplicada en TESTING y Production
+(73 migraciones). Certificación TESTING 24 aprobadas / 0 fallidas; D4 (lector USB/Bluetooth HID) diferida, no
+bloqueante. Production: un único redespliegue autorizado de DeliGO tras un fallo de build por Google Fonts;
+verificador posterior PASS sin avisos. Deuda prioritaria: fuentes locales en el build. Ninguna etapa nueva iniciada.
+Detalle: `CODEX_REPORT.md` y `codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md`.
+
+## PRECEDING UPDATE — T7-F4 CATÁLOGO DE EMPLEADOS EN DESARROLLO LOCAL (2026-12-01)
 
 T7-F3 cerrada (Production `6a4215fe`). T7-F4 implementada localmente en `codex/terminal-caja` sin push, excepto el
 permiso de stock inicial, cuya migración aditiva espera revisión. Detalle: `codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md`

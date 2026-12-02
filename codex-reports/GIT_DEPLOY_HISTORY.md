@@ -1,5 +1,27 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F4 Catálogo de productos para empleados — Production deploy (2026-12-01/02, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F4 — Autorización definitiva de publicación en Production» (7205b178 only, ff, no force) + «Autorización de redespliegue único en Production» (DeliGO only, once)
+PRECONDITIONS=main 6a4215fe · testing-codex 7205b178 · ff · backup deligo-production-pre-t7-f4-20261201T234456Z.dump SHA256 adfaf79a13e99c9e5f7777910a2329e52f9eb4012dd98b1e3b14b9d974c452d3 PASS + rehearsal PASS · no non-GET traffic after the backup
+PUSH=6a4215fe..7205b178 main (2026-12-01 23:54:06 UTC) · main = testing-codex = 7205b178
+RAILWAY_PRODUCTION_1=DeliGO 3ee83765-e1e0-4f9f-a698-554d03ce1fe0 FAILED at BUILD (Turbopack next/font/google Nunito: «Can't resolve '@vercel/turbopack-next/internal/font/google/font'»; no container, no pre-deploy; 31fe0ca0 kept serving 6a4215fe, DB still 72) · chat en vivo 9e7b4914 SUCCESS · Mesa Occupancy Cron 1b0bc362 SUCCESS · Review Moderation Expiry 8828d1a7 SUCCESS (none reads empleados; compatible with 72)
+RAILWAY_PRODUCTION_2=one authorized redeploy: DeliGO e0d2d245-db35-4142-b06f-0ec82139dcd1 SUCCESS commitHash 7205b178 (73 found, applied ONLY 20261201120000_t7_f4_stock_inicial, Ready 94 ms); secondary services not redeployed; crons ran with errors 0
+SMOKE=deligo.ar / 307 · /cliente/ 308 · /login /operaciones/caja 200 · catalogo/altas 401 (also fake terminal) · catalogo/imagen 403 without Origin, 401 with own Origin · catalogo, productos, /api/upload 401 · 0 HTTP 5xx · no data created
+CI_MAIN=46774067727 / job 143094821001 (push on main, 7205b178) SUCCESS — 110/110 steps
+POST_VERIFIER=verificacion-production-t7-f4-20261202T001049Z.json PASS, no failures, no warnings (operator; finished after Ctrl+C, JSON saved, cause not determined)
+```
+
+## T7-F4 Catálogo de productos para empleados — TESTING deploy (2026-12-01, Claude Code)
+
+```text
+BACKUP=deligo-testing-pre-t7-f4-20261201T223545Z.dump SHA256 c5399ad4738c73073760ab153a48a1f84d1b7f74e07539df17d62c029497e516 PASS · rehearsal PASS (verifier CHECK comparison normalized only modulo AND/OR associativity after restore)
+PUSH=6a4215fe..7205b178 testing-codex (22:53:49 UTC, ff)
+RAILWAY_TESTING=DeliGO Copy e4230451 SUCCESS (applied ONLY migration 73, Ready 84 ms) · Review Moderation Expiry bd53c9f3 · chat en vivo 02cf2c40 · Mesa Occupancy Cron aa1c6eee — all SUCCESS on 7205b178
+SMOKE=new routes 401/403 without session · 0 HTTP 5xx · post verifier PASS_CON_AVISOS (justified) · manual certification 24/0, D4 deferred
+```
+
 ## T7-F3 Imágenes de productos en Caja — Production deploy (2026-12-01, Claude Code)
 
 ```text

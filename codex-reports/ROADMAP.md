@@ -22,7 +22,7 @@
 - **T7-F3 Imágenes de productos en Caja** — PUBLICADA EN PRODUCTION (`6a4215fe`, 2026-12-01; certificación manual
   11/11 en TESTING): miniaturas en las tres Cajas, carga de la imagen del producto desde Inventario del dueño y
   corrección de la sesión del dueño en `/api/upload`; sin migración.
-- **T7-F4 Catálogo de productos para empleados** — EN CURSO (2026-12-01): implementación local de fotos, almacenamiento
+- **T7-F4 Catálogo de productos para empleados** — CERRADA Y PUBLICADA EN PRODUCTION (`7205b178`, 2026-12-02; DeliGO e0d2d245 tras un único redespliegue autorizado; migración 73; verificador posterior de Production PASS sin avisos; CI de main 46774067727 SUCCESS) · certificación TESTING 24 aprobadas, 0 fallidas. **Pendiente no bloqueante:** D4 (lector USB/Bluetooth HID) como certificación física diferida, NO aprobada. **Comprobación física diferida D4 (no bloqueante):** lectura con lector USB/Bluetooth HID en el catálogo del empleado, cuando el operador disponga del lector; no se marca como aprobada. Antes: implementación local de fotos, almacenamiento
   persistente, categorías sin duplicados, variantes nuevas, escaneo y permiso «Cargar stock inicial» (migración aditiva
   73 aprobada, aplicada sólo en PostgreSQL efímero). Detalle: `codex-reports/T7_F4_CATALOGO_EMPLEADOS_DISENO.md`. **Decisión del operador (2026-12-01):** todas las variantes usan la imagen del
   producto principal (el catálogo agrupa las variantes en un producto, p. ej. Coca-Cola 1,5/2/3 L); sin campo de imagen
@@ -35,7 +35,7 @@
   /api/upload) no declaran `?actorFamily=`; con varias sesiones en el mismo navegador el proxy no elige ninguna
   (fail-closed) y la subida responde 401. Resolver la familia de sesión del chat igual que en T7-F3 para el dueño.
   No implementado todavía.
-- **Deuda técnica:** eliminar la dependencia de descarga externa de Google Fonts durante las compilaciones (fallo
+- **DEUDA TÉCNICA PRIORITARIA (operador, 2026-12-02):** reemplazar `next/font/google` (Nunito en `src/app/layout.tsx`) por fuentes LOCALES versionadas (`next/font/local`) que conserven la apariencia actual (mismos pesos, subconjuntos y variable CSS), para que ninguna compilación descargue fuentes. Motivo: el build de DeliGO Production de T7-F4 (3ee83765) falló por la descarga de Nunito y requirió un redespliegue autorizado (e0d2d245). Antes: eliminar la dependencia de descarga externa de Google Fonts durante las compilaciones (fallo
   intermitente de Turbopack/Nunito en Review Moderation Expiry, 2026-12-01). No se resuelve en T7-F3.
   Diseño: `codex-reports/T7_F2_TERMINAL_CAJA_DISENO.md`.
 - Hallazgos comerciales en un comercio real (operador, 2026-11-30), **prioridad ALTA**, registrados SIN implementar:

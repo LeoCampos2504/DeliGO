@@ -1,5 +1,18 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F4 — Catálogo de productos para empleados — CLOSED_PRODUCTION (operator, 2026-12-02)
+
+```text
+T7_F4_STATUS=CLOSED_PRODUCTION · SHA 7205b178c1a213d9f0fe1879abb92e899b5a70d4 (main = testing-codex)
+SCOPE=employee catalog photos (Cloudinary required on Railway), shared categories without duplicates, new variants, barcode scanning, «Cargar stock inicial» permission via R3A, idempotent employee creations, uncertain-save recovery; additive migration 73
+CI=CI candidata 46757228581 / job 143035986039 (1391 pruebas, 0 fallidas, 110/110) · CI de main 46774067727 / job 143094821001 SUCCESS (110/110)
+TESTING=manual 24 approved / 0 failed; D4 USB/Bluetooth HID reader DEFERRED (physical, non-blocking, NOT approved) · post verifier PASS_CON_AVISOS justified · evidence verificacion-t7-f4-evidencia-20261201T234438Z.json PASS (certified loads from personal sessions; terminal identity covered by automated tests)
+PRODUCTION=backup deligo-production-pre-t7-f4-20261201T234456Z.dump PASS (SHA256 adfaf79a…452d3) · isolated rehearsal PASS · DeliGO build 3ee83765 FAILED (Google Fonts/Nunito download) → one authorized redeploy e0d2d245 SUCCESS, only migration 73 · secondary services SUCCESS · post verifier verificacion-production-t7-f4-20261202T001049Z.json PASS, no warnings
+OBSERVATION=post verifier took longer than expected and printed its full result after Ctrl+C; JSON saved (cause not determined)
+DEBT=PRIORITY: local fonts (next/font/local) instead of next/font/google, keeping the current Nunito appearance
+NEXT=no stage started; awaiting operator
+```
+
 ## T7 — Incremental development methodology — ACTIVE (operator, 2026-11-27)
 
 ```text

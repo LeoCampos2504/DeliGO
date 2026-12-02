@@ -120,6 +120,21 @@ incluye al empleado). Tras guardar una edición el formulario se vuelve a armar 
   `testing-respaldo-t7-f4.ps1`, `testing-ensayo-t7-f4.ps1`, `testing-verificacion-t7-f4.ps1`, derivados de los
   certificados de T7-F2 y validados sobre una copia local aislada del respaldo de TESTING (sin conectarse a Railway).
 
+**Verificación estructural y restricciones CHECK (2026-12-01):** al restaurar un dump, PostgreSQL vuelve a interpretar
+el texto de cada CHECK y aplana el `AND` que provenía de un `BETWEEN` (antes anidado). Afecta a 4 restricciones de F5A y
+F10-C2A en cualquier copia restaurada, antes y después de la migración 73; recrearlas con su SQL original devuelve el texto
+de TESTING. El verificador compara cada CHECK por texto exacto y, si difiere, por su forma canónica sólo módulo
+asociatividad de `AND`/`OR`; cualquier otro cambio (constantes, operadores, conectivos, `NOT`, `NOT VALID`, operandos,
+restricción eliminada) sigue siendo FALLA. Debe conservarse en los verificadores futuros, incluido el de Production.
+
+**Certificación en TESTING (`7205b178`, 2026-12-01):** 24 aprobadas, 0 fallidas; D4 (lector USB/Bluetooth HID) queda como
+comprobación física diferida, no bloqueante y no aprobada. Verificador posterior PASS_CON_AVISOS justificado. Evidencia
+de sólo lectura: `testing-verificacion-t7-f4-evidencia.ps1`. Scripts de Production: `production-respaldo-t7-f4.ps1`,
+`production-ensayo-t7-f4.ps1`, `production-verificacion-t7-f4.ps1` (normalización CHECK focalizada conservada).
+
+**Cierre (2026-12-02):** CERRADA Y PUBLICADA EN PRODUCTION con `7205b178` (verificador posterior PASS sin avisos).
+D4 sigue como certificación física diferida. Deuda prioritaria: fuentes locales en lugar de `next/font/google`.
+
 Implementación: `src/lib/catalogo-stock-inicial.ts` (huella, clave, alta, carga por R3A) usado por
 `crearProductoEmpleado` y `editarProductoEmpleado` (`variantesNuevas`); permiso en `permisos-catalogo.tsx` y en
 `guardarPermisosCatalogo`/`listarPermisosCatalogo`; campos en `caja-catalogo-empleado.tsx`. Pruebas:
