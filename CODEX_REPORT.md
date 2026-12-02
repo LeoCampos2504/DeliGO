@@ -6,7 +6,17 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — DEUDA PRIORITARIA: NUNITO LOCAL (SIN GOOGLE FONTS EN EL BUILD) · IMPLEMENTADA LOCALMENTE, SIN PUSH (2026-12-02)
+=== LATEST HANDOFF — NUNITO PUBLICADO PARA CI (ac0b04de, CI SUCCESS) · ROADMAP T7 CONSOLIDADO CON T7-F9…F13 E INVENTARIO AUDITADO (2026-12-02)
+
+NUNITO=ac0b04de866ab547e8f17b4a4c60e7bde91b708c publicado SÓLO en codex/terminal-caja (fast-forward 7205b178..ac0b04de; incluye el documental 8fcfdeda) · CI run 46811712447 / job 143223305904 SUCCESS, 110/110 pasos (Typecheck completo y build incluidos; el total de pruebas sólo figura en el log autenticado) · main = testing-codex = 7205b178 · sin despliegue · CSP sin cambios · pendiente: revisión de ChatGPT sobre ac0b04de y autorización de TESTING
+ROADMAP_T7=registradas T7-F9 (empleados multifunción), T7-F10 (unidad y pack), T7-F11 (fiados, ex F2), T7-F12 (consulta privada, ex F3), T7-F13 (promociones/combos, ex F8) como PENDIENTES de diseño; orden provisional del operador Nunito → F5 → F9 → F11 → F12 → F10 → F13 → F8 → F6 → F7
+INVENTARIO=codex-reports/T7_ROADMAP_CONSOLIDADO.md: clasificación 1–6 con evidencia de código (venta por peso parcial: unidadMedida sin precio por kg y PedidoItem Int; tickets parciales: sólo cuenta de mesa imprimible; alertas de reposición parciales: STOCK_BAJO sin avisos; promociones parciales y NO aplicadas en Caja; compras/proveedores/precios/egresos/D1 publicados; F4-C6 y OBLIGATORIO sin certificar; importación publicada con XLSX real diferido; pagos mixtos pendientes —prerrequisito de fiado parcial—; adjuntos de PyR en disco local no persistente (nuevo, FINDINGS F-T7-01); adjuntos del chat sin actorFamily)
+CONTRADICCIONES=tablas F1–F11 y «F10-C, F10-D, F10-E NOT_STARTED» del ROADMAP marcadas como HISTÓRICAS con el estado real; deuda Cloudinary de T7-F4 marcada resuelta salvo PyR
+RECOMENDACION=Nunito → correcciones cortas S1/S2 → T7-F5 → T7-F8 (subirla) → T7-F9 → T7-F11 (+ pagos mixtos) → T7-F12 → T7-F10 (junto con el modelo de unidades de venta por peso) → T7-F13 → tickets/alertas → T7-F6 → T7-F7 (para aprobación del operador)
+DOCUMENTACION=commit documental LOCAL separado, sin publicar
+SIGUIENTE=revisión de ChatGPT de ac0b04de; decisión del operador sobre el orden y los pendientes que requieren decisión
+
+=== PRECEDING HANDOFF — DEUDA PRIORITARIA: NUNITO LOCAL (SIN GOOGLE FONTS EN EL BUILD) · IMPLEMENTADA LOCALMENTE, SIN PUSH (2026-12-02)
 
 AUTORIZACION=operador: implementación local; sin push ni despliegue; base 7205b178 + commit documental 8fcfdeda conservado
 USO_ANTERIOR=único: src/app/layout.tsx `Nunito` de next/font/google (variable --font-nunito, subsets ["latin"], pesos 300–900, estilo normal); globals.css `--font-sans: var(--font-nunito), "Nunito", sans-serif`; pesos usados en la interfaz: 400/500/600/700/800. Sin otras fuentes ni @import de Google

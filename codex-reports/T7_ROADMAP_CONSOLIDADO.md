@@ -1,0 +1,187 @@
+# T7 — Roadmap consolidado e inventario de pendientes (auditoría 2026-12-02)
+
+Autoridad: operador (2026-12-02). Documento de **planificación**: no autoriza implementar nada. Las etapas T7-F9 a
+T7-F13 quedan **PENDIENTES DE DISEÑO E IMPLEMENTACIÓN**. Los identificadores existentes se conservan (no se renumera).
+Estados verificados contra el **código actual** (`codex/terminal-caja` = `ac0b04de`, sobre `7205b178` publicado) y los
+documentos de autoridad; un estado documental antiguo no se toma como prueba por sí solo.
+
+**Aviso de nombres:** la serie histórica de negocios comunes usa `F1`…`F11` (p. ej. «F11 tickets») y T7 usa `T7-F1`…
+`T7-F13`. Son series distintas: «T7-F11 Fiados» ≠ «F11 Tickets». Usar siempre el prefijo `T7-` para las etapas de T7.
+
+## 1. Etapas de T7
+
+| Etapa | Estado (2026-12-02) |
+|---|---|
+| T7-F1 Retiros personales | Publicada (`f0a04f9d`); verificador de Production diferido por el operador |
+| T7-F2 Terminal de Caja | Cerrada y publicada (`ac39101f`); físico diferido: lector USB sin concretar venta (M5) |
+| T7-F3 Imágenes en Caja | Publicada (`6a4215fe`) |
+| T7-F4 Catálogo de empleados | Cerrada y publicada (`7205b178`); D4 (lector USB/Bluetooth HID) físico diferido |
+| Nunito local (deuda prioritaria) | Candidata `ac0b04de` publicada en `codex/terminal-caja` para CI; sin desplegar |
+| T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | Pendiente (el QR de mesa sólo existe en el panel del dueño: `salon-tab.tsx`, `salon-config.tsx`; no en `src/app/operaciones`) |
+| T7-F6 Correcciones de notificaciones | Pendiente (alcance a definir; ver F-T6-01) |
+| T7-F7 Seguimiento GPS | Pendiente (P2-T23/T24 excluidos de Production en T5/P0-08; historial conservado) |
+| T7-F8 Normalización de buscadores | Pendiente (alcance definido en ROADMAP) |
+| **T7-F9 Empleados multifunción** | **NUEVA — pendiente de diseño** |
+| **T7-F10 Venta por unidad y pack** | **NUEVA — pendiente de diseño** |
+| **T7-F11 Fiados y cuentas corrientes de clientes** | **NUEVA — pendiente de diseño** (recupera la F2 histórica) |
+| **T7-F12 Consulta privada de cuenta corriente** | **NUEVA — pendiente de diseño** (recupera la F3 histórica; depende de T7-F11) |
+| **T7-F13 Promociones, combos y descuentos** | **NUEVA — pendiente de diseño** (recupera y amplía la F8 histórica; después de T7-F10) |
+
+### Alcance registrado de las etapas nuevas (requisitos del operador, sin diseño todavía)
+
+**T7-F9 — Empleados multifunción.** Varias funciones autorizadas por el dueño para un mismo empleado (caso principal:
+Caja + Mozo) con una única identidad, cuenta y empleado; selector de función sin cerrar sesión, oculto si hay una sola
+función; reutilizar los paneles existentes (sin un tercer panel combinado); conservar turno de Caja, carrito y trabajo
+pendiente al cambiar; permisos independientes por función y revocación efectiva desde el servidor; auditoría con la
+identidad real; no ampliar automáticamente las autorizaciones de terminales compartidas; revisar las notificaciones de
+las funciones habilitadas. Base actual: `Empleado.areaOperativa` es un único valor (`empleados WHERE "areaOperativa" =
+'caja'`), así que hoy un empleado tiene una sola área.
+
+**T7-F10 — Venta por unidad y pack.** Un producto con inventario compartido en unidades base; venta por unidad, por pack
+o ambas; unidades por pack configurables; precios independientes; vender un pack descuenta N unidades y se bloquea si
+el stock disponible no alcanza; códigos de barras independientes y SIEMPRE opcionales (ninguno obligatorio; duplicados
+validados sólo si se informan; reasignar el código existente a su presentación); búsqueda y selección manual;
+integración con compras, proveedores, costos, Caja, pedidos, reservas, devoluciones y anulaciones; conservar en la
+venta la presentación, su precio y el factor; no multiplicar existencias al habilitar presentaciones en productos
+existentes; diseño ampliable a más presentaciones.
+
+**T7-F11 — Fiados y cuentas corrientes de clientes.** Clientes propios de cada comercio (independientes de la cuenta
+pública de DeliGO); venta totalmente fiada y parcialmente pagada/fiada; historial de compras y pagos; cobros parciales
+y totales; panel de deudores, saldos y movimientos; permisos individuales de empleados; evaluar límites de crédito y
+bloqueo individual; la venta fiada descuenta stock al entregar; lo fiado no es dinero ingresado en Caja; el cobro
+posterior reduce la deuda y registra el ingreso, sin otra venta ni otro descuento de stock; integración con turnos,
+medios de pago, Resumen financiero, devoluciones, anulaciones y correcciones; auditoría e historial no manipulable; no
+confundir cuentas por cobrar con las cuentas por pagar a proveedores (F5A); evaluar saldos iniciales de sistemas
+anteriores.
+
+**T7-F12 — Consulta privada de cuenta corriente.** Enlace o QR privado generado por el comercio; saldo, compras, pagos e
+historial; sin registro ni contraseña; sólo lectura; tokens secretos de alta entropía guardados de forma segura (hash);
+revocación y regeneración; aislamiento estricto entre negocios y clientes; privacidad, rate limiting y control de caché.
+Depende de T7-F11.
+
+**T7-F13 — Promociones, combos y descuentos.** Precio por cantidad (2 × $6.000), descuento fijo o porcentual desde una
+cantidad, 2×1 y 3×2, combos de productos distintos y con cantidades distintas, promociones individuales, aplicación
+automática según el carrito, repetibles o limitadas, vigencia y canales; inventario compartido con productos y
+presentaciones (sin inventarios de combo), disponibilidad con stock real y reservas, bloqueo si falta un componente,
+recálculo al cambiar el carrito, prioridad y compatibilidad entre promociones sin acumulaciones involuntarias, cálculo
+monetario en el servidor, historial de condiciones y precios aplicados, integración con costos, devoluciones,
+anulaciones y auditoría; reutilizar y ampliar el modelo actual. Después de T7-F10.
+
+## 2. Inventario auditado de funcionalidades y pendientes
+
+Clasificación: **1** implementado y publicado · **2** implementado parcialmente · **3** implementado pero no certificado
+(o certificación incompleta/diferida) · **4** pendiente de implementación · **5** idea futura o decisión pendiente ·
+**6** absorbido por otra etapa.
+
+### 2.1 Comerciales
+
+| # | Funcionalidad | Clase | Evidencia (código / documentos) |
+|---|---|---|---|
+| C1 | Venta por peso y cantidades decimales (F1 histórica) | **2** (sólo base) | `Producto.unidadMedida` existe (`prisma/schema.prisma:359`, editable por dueño y empleado, mostrado como rótulo en Inventario `inventario-tab.tsx:407`); `stockCantidad`/`VentaItem.cantidad` son Float; pero no hay precio por kg, conversiones g↔kg, redondeo, ni validación/UI decimal, y `PedidoItem.cantidad` es Int (`schema.prisma` modelo PedidoItem). Para vender por peso falta todo el modelo de producto (ROADMAP «F1 VENTA_POR_PESO», aclaración 2026-10-08) |
+| C2 | Tickets y comprobantes (F11 histórica) | **2** | Sólo la cuenta de mesa se imprime con `window.print()` (`mesa-cuenta-dialog.tsx:449`) y el detalle de cuenta del historial (P2-T46-R2). Caja no emite ticket ni comprobante; no hay comprobantes de pagos parciales/fiados ni opción digital. Ticket interno ≠ factura electrónica |
+| C3 | Impresión de tickets (impresora térmica, Caja) | **4** | Sin código de impresión fuera de la cuenta de mesa (búsqueda de `window.print`/`imprimir`) |
+| C4 | Alertas de reposición (F6) | **2** | Estado `STOCK_BAJO` por `stockMinimo` (`src/lib/inventario.ts:53`), insignias en Inventario (`inventario-tab.tsx:166,387,539`) y en Caja (`caja-tab.tsx:1026`). Faltan avisos/notificaciones, listado y prioridades de reposición y vínculo con compras |
+| C5 | Promociones existentes (F8) | **2 → 6** (T7-F13) | Descuento por producto (`Producto.descuentoActivo`/valor, modelo `Promocion` 1:1 con producto, `schema.prisma:2490`) aplicado en pedidos online (`api/pedidos/route.ts:495`) y del mozo; **no se aplica en Caja** (`caja-venta-service.ts` usa precio de catálogo / activaciones de precio). Sin combos ni descuentos por cantidad |
+| C6 | Proveedores y compras (F5 + F10-C2) | **1** | Modelos `Proveedor`, `ObligacionProveedor`, `CreditoProveedor`, `Compra`, `Recepcion`, `RecepcionLinea` (`schema.prisma:1171–1534`); migraciones `f5a_suppliers_ledger`, `f10_c2a_purchases_receptions`, `c2b_*`; certificación manual Bloques 1–3 (`COMPLETED_TASKS.md` M11240504, M11250631, M11251859); en Production desde T6 (`697dfd7e`) |
+| C7 | Precios de venta y etiquetas de góndola (F10-C2c) | **1** | `EtiquetaPrecio`, `ActivacionPrecioVenta`; migraciones `c2c_*`; Bloque 4 M11260155; Production T6 |
+| C8 | Correcciones de ventas: anulaciones/devoluciones (F4-A) y correcciones del dueño (F4-B) | **1** | CLOSED_TESTING_CERTIFIED (F4-A 2026-10-15, F4-B 2026-11-04) + recertificación de fase A; en Production desde T6 |
+| C9 | Cambios y ventas adicionales vinculadas (F4-C1…C5) | **3** | Desplegado (TESTING y Production vía T6); F4-C6 incompleta: modo OBLIGATORIO e interfaz del cajero sin certificar (ROADMAP «F4 y F10-B — estado vigente»; CODEX_REPORT línea ~1009) |
+| C10 | Importación masiva de productos Excel/CSV | **1** + **3** | Servicio e interfaz (`src/lib/importacion-productos-service.ts`, `api/negocio/productos/importar`), Bloque 6 M11262102, Production T6; la prueba con un XLSX guardado por Excel real quedó **diferida** (T5, no aprobada) |
+| C11 | Importación de existencias (stock) | **5** (decisión) | Por diseño R3A la importación nunca carga stock (`importacion-productos-service.ts:11,403`). Hoy el stock inicial sólo entra por T7-F4 (alta con «Cargar stock inicial») o por movimientos/recepciones. Decidir si se necesita una carga masiva de existencias auditada |
+| C12 | Egresos de Caja (F10-C1) y conciliación/recupero (F10-D1) | **1** | F10-C1 CLOSED_TESTING_CERTIFIED (`COMPLETED_TASKS.md:120`), F10-D1 en T4 (14/14), migración `f10_d1_*`; Production T6 |
+| C13 | Cuentas del negocio y conciliación (resto de F10-D) | **4** | ROADMAP «F10-D — Cuentas y conciliación» (Mercado Pago manual, transferencias faltantes, saldos por cuenta); sólo D1 existe |
+| C14 | Cambios de efectivo y transferencias (F10-E) | **4** | ROADMAP «F10-E»; sin código |
+| C15 | Pagos mixtos en una venta de Caja | **4** | `Venta.metodoPago` único (`caja-venta-service.ts:104`); `CobroVenta` ya permite varios cobros. **Prerrequisito de la venta parcialmente fiada (T7-F11)** |
+| C16 | Modo de Caja OBLIGATORIO (turno obligatorio) | **3** | Implementado; certificación en TESTING pendiente (requiere UPDATE autorizado); ligado a F4-C6 |
+| C17 | Cierre de caja (F7 histórica) | **6** | Absorbido por F10-B (confirmado 2026-10-09) |
+| C18 | Fiados (F2), consulta privada (F3), promociones (F8) | **6** | Absorbidos por T7-F11, T7-F12 y T7-F13 |
+| C19 | Calculadora de vuelto; push al dueño por devoluciones | **4** | Registradas como etapas propias en F4-A (ROADMAP F4) |
+| C20 | DF-1 «complemento de egreso» informativo | **5** | ROADMAP «FUTURO (DF-1)» |
+| C21 | Mercado Pago (cobros online / split) | **5** | Diseño `PAYMENTS_MERCADOPAGO_DESIGN.md` (carpeta canónica `deligo-main-limpio/codex-reports`); sin integración en el código |
+| C22 | COMERCIAL-1 (modelo DeliGO Negocios) | **5** | PLANNED_NOT_STARTED; se conservan sus decisiones (ROADMAP «COMERCIAL-1», «Decisiones pendientes») |
+| C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | PLANNED_NOT_STARTED; decisiones conservadas |
+| C24 | CLIENTE-2 Puntos · CLIENTE-3 Sorteos · DeliGO Proveedores · DeliGO Inteligencia | **5** | ROADMAP (FUTURE BACKLOG / IDEA_FUTURE); no autorizados |
+| C25 | Variantes con imagen propia | **5** | Idea futura registrada en T7-F4 |
+| C26 | Paridad de enlaces/QR de mesa | **4** | = T7-F5 (verificado en código, ver §1) |
+| C27 | Normalización de buscadores | **4** | = T7-F8 |
+
+### 2.2 Seguridad, infraestructura y operación
+
+| # | Pendiente | Clase | Evidencia |
+|---|---|---|---|
+| S1 | Adjuntos de PyR guardados en el disco local del contenedor (F-T7-01) | **4** (riesgo de pérdida) | `api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.ts:117` (`writeFile` a `/uploads/chat/...`): en Railway el disco no es persistente y se pierde en cada despliegue. T7-F4 sólo protegió `/api/upload` y el catálogo (`subida-imagen.ts:105`) |
+| S2 | Adjuntos del chat sin familia de sesión (`?actorFamily=`) (F-T7-02) | **4** | `chat-view.tsx:505`, `share-target-flow.tsx:108` → con varias sesiones en el navegador la subida responde 401 (incidencia 2026-12-01) |
+| S3 | Ruleset de GitHub, «Wait for CI» de Railway y watch paths (F-T6-02/03) | **4** | `DEVELOPMENT_WORKFLOW.md:87–90` (PENDIENTE). El CI ya corre en `main` (run 46774067727) |
+| S4 | Depuración de suscripciones push vencidas (F-T6-01) | **4** | `FINDINGS.md` «T6 findings» |
+| S5 | CSP que sigue permitiendo Google Fonts | **4** (menor) | `src/proxy.ts:260,262`; ya no hace falta para Nunito (no se toca en esta etapa) |
+| S6 | Sondeo de `/api/public/mesa-cuenta` sin freno ante 400 | **4** (menor) | ROADMAP «Certificación T1–T3 — hallazgos» |
+| S7 | Registrador de solicitudes con estado prematuro («→ 200») y aviso DEP0169 | **5** (cosmético) | F-T6-04, F-T6-05 |
+| S8 | Backups de superadmin escritos en disco local (F-T7-03) | **5** (revisar) | `api/superadmin/backup/route.ts:89`; mismo problema de persistencia que S1 si se usa en Railway |
+| S9 | Hallazgos históricos P2 abiertos (Android push, safe-area, módulos, hidratación) | **3** | `FINDINGS.md` (F-P2-T31-*, DIV-02…05, F-P2-T02-*): certificaciones físicas pendientes; no reauditados uno por uno en esta revisión |
+
+### 2.3 Experiencia operativa
+
+| # | Pendiente | Clase | Evidencia |
+|---|---|---|---|
+| U1 | E4–E13 (contraste, horas sin a. m./p. m., «Close» en inglés, chat que tapa controles, nombres accesibles, insignia técnica «CERRADO_DECLARADO», recortes a 375 px, «Registrar rectificación» ofrecida tras traspaso) | **4** | ROADMAP «Mejoras de UX y accesibilidad pendientes» |
+| U2 | E5: con OBLIGATORIO sin turno, «Vender» deja armar el carrito | **4** | ídem |
+| U3 | Ver los movimientos del turno desde la revisión del dueño | **4** | ídem |
+
+### 2.4 Certificaciones diferidas (no aprobadas)
+
+| # | Pendiente | Clase | Evidencia |
+|---|---|---|---|
+| D1 | Pruebas manuales de T5 (segundo cajero, GPS, Salón/Mozo/Terminal/PyR, sesiones, push, carrito público, XLSX real, Caja física, D-6) | **3** | ROADMAP «PRUEBAS MANUALES DE T5 DIFERIDAS» |
+| D2 | Lector USB/Bluetooth HID: T7-F2 M5 y T7-F4 D4 | **3** | ROADMAP T7 |
+| D3 | Verificador de base de Production de T7-F1 | **3** | ROADMAP T7 |
+| D4 | P2-T54-R1 (pendiente de decisión del operador) | **5** | ROADMAP «Pendiente de decisión — P2-T54-R1» |
+
+### 2.5 Estados contradictorios detectados (sólo documentación; corregidos con nota en ROADMAP)
+
+- Tabla «Funcionalidades pendientes de negocios comunes (F1–F11)»: **F5 figura NOT_STARTED** y **F10 «siguiente: F10-C»**,
+  pero F5A, F10-C1, F10-C2 y F10-D1 están certificados y en Production (C6, C7, C12).
+- Tabla «F4 y F10-B — estado vigente»: **«F10-C, F10-D, F10-E NOT_STARTED»** — obsoleto para F10-C y F10-D1.
+- Sección F10 (`F10_D_STATUS=NOT_STARTED`) y handoffs antiguos de CODEX_REPORT (`F10_C/D/E_STATUS=NOT_STARTED`): históricos.
+- «Próximo bloque: F10-C» en ROADMAP: superado (T7 está en curso).
+- «Deuda técnica para T7-F4: Cloudinary» figura «No implementado todavía», pero `/api/upload` y el catálogo ya
+  rechazan el disco local en Railway (`subida-imagen.ts:57,105`, T7-F4). Queda pendiente sólo PyR (S1).
+
+## 3. Dependencias
+
+- **T7-F11 Fiados** ← pagos mixtos en Caja (C15) para la venta parcialmente fiada; identidad de clientes locales;
+  turnos F10-B y libro; Resumen financiero; F4 (devoluciones/anulaciones de ventas fiadas). Comprobantes de pagos y
+  deudas se apoyan en C2 (tickets).
+- **T7-F12 Consulta privada** ← T7-F11.
+- **T7-F10 Unidad y pack** ← autoridad de stock R3A en unidades base; conviene diseñarlo **junto con el modelo de
+  unidades de C1 (venta por peso)** para no crear dos sistemas de unidades incompatibles; integra compras (C6) y
+  precios (C7).
+- **T7-F13 Promociones** ← T7-F10 (presentaciones) + precios (C7); hoy las promociones no se aplican en Caja (C5).
+- **T7-F9 Multifunción** ← modelo de áreas del empleado (hoy un único `areaOperativa`), terminales (T7-F2) y
+  notificaciones (T7-F6); conviene antes de que T7-F11 agregue permisos individuales de fiado.
+- **T7-F8 Buscadores** → mejora directa de la selección manual de presentaciones (T7-F10) y de clientes (T7-F11).
+- **T7-F5 QR** independiente.
+- **C4 Alertas de reposición** ← compras (C6) y, para packs, T7-F10.
+
+## 4. Orden propuesto por el operador (provisional) y recomendación
+
+Orden provisional del operador: Nunito → T7-F5 → T7-F9 → T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
+
+**Recomendación de prioridad comercial (para aprobación del operador):**
+
+1. **Finalizar Nunito** (CI → revisión → TESTING → Production).
+2. **Correcciones técnicas cortas antes de nuevas funciones**: S1 (adjuntos de PyR en disco no persistente: pérdida
+   de datos en cada despliegue) y S2 (adjuntos del chat con varias sesiones). Bajo costo, riesgo real.
+3. **T7-F5** (QR de mesas; ya era prioridad máxima tras Production).
+4. **T7-F8 buscadores** — subir antes de lo propuesto: impacto diario en todas las pantallas, costo acotado y
+   prerrequisito práctico de la selección manual de presentaciones y clientes.
+5. **T7-F9 multifunción** (antes de que T7-F11 agregue permisos individuales).
+6. **T7-F11 fiados** con **pagos mixtos (C15)** como primera subetapa, y **T7-F12** a continuación.
+7. **T7-F10 unidad y pack**, diseñado junto con el modelo de unidades de **venta por peso (C1)**.
+8. **T7-F13 promociones** (incluye aplicar promociones en Caja).
+9. **Tickets y comprobantes (C2/C3)** y **alertas de reposición (C4)** — a priorizar por el operador; los comprobantes
+   ganan valor con T7-F11.
+10. **T7-F6** notificaciones y **T7-F7** GPS.
+
+Pendientes que requieren decisión del operador antes de planificarse: C11 (importación de existencias), C13/C14 (resto
+de F10-D y F10-E), C21 (Mercado Pago), certificación del modo OBLIGATORIO/F4-C6 (C9, C16), S3 (ruleset y watch paths),
+las certificaciones diferidas (§2.4) y las ideas futuras (C20–C25).

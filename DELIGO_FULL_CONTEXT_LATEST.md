@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F4 CATÁLOGO DE PRODUCTOS PARA EMPLEADOS CERRADA Y PUBLICADA EN PRODUCTION (7205b178, 2026-12-02)
+## LATEST UPDATE — NUNITO LOCAL EN CI · ROADMAP T7 CONSOLIDADO (2026-12-02)
+
+`main` = `testing-codex` = `7205b178` (Production). Candidata Nunito local `ac0b04de` publicada sólo en
+`codex/terminal-caja` (CI 46811712447 SUCCESS), sin desplegar. T7 suma las etapas pendientes T7-F9 (multifunción),
+T7-F10 (unidad y pack), T7-F11 (fiados), T7-F12 (consulta privada) y T7-F13 (promociones). Inventario auditado de
+pendientes, dependencias y recomendación: `codex-reports/T7_ROADMAP_CONSOLIDADO.md`. Ninguna etapa nueva iniciada.
+
+## PRECEDING UPDATE — T7-F4 CATÁLOGO DE PRODUCTOS PARA EMPLEADOS CERRADA Y PUBLICADA EN PRODUCTION (7205b178, 2026-12-02)
 
 `main` = `testing-codex` = `codex/terminal-caja` = `7205b178`. Migración aditiva 73 aplicada en TESTING y Production
 (73 migraciones). Certificación TESTING 24 aprobadas / 0 fallidas; D4 (lector USB/Bluetooth HID) diferida, no

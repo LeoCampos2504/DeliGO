@@ -1,5 +1,14 @@
 # FINDINGS REGISTRY — DeliGO
 
+## T7 findings (2026-12-02, auditoría del roadmap — sólo registro, sin corrección)
+
+```text
+F-T7-01=PyR message attachments are written to the container's local disk (api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.ts writeFile → /uploads/chat/...); Railway disk is not persistent, so attachments are lost on every redeploy · T7-F4 only hardened /api/upload and the catalog upload · OPEN, recommended as a short fix before new features
+F-T7-02=chat attachments (chat-view.tsx, share-target-flow.tsx → POST /api/upload) do not declare ?actorFamily=; with several sessions in the browser the proxy fails closed (401) · OPEN (incident 2026-12-01)
+F-T7-03=superadmin backup writes to the local disk (api/superadmin/backup) · TO REVIEW (same persistence concern if used on Railway)
+F-T7-04=promotions (Producto.descuentoActivo / Promocion) apply to online and Mozo orders but NOT to Caja sales · RECORDED for T7-F13
+```
+
 ## T6 findings (2026-11-27, Production)
 
 ```text

@@ -28,7 +28,9 @@
   producto principal (el catálogo agrupa las variantes en un producto, p. ej. Coca-Cola 1,5/2/3 L); sin campo de imagen
   en ProductoVariante, sin migración y sin cargas por variante. T7-F4 limitará la gestión a las imágenes del producto.
 - *Idea futura (sin prioridad ni compromiso):* mostrar variantes individualmente en el catálogo con imágenes propias.
-- **Deuda técnica para T7-F4 (operador, 2026-12-01):** en Railway, si Cloudinary falla o no está configurado,
+- **Deuda técnica para T7-F4 (operador, 2026-12-01) — RESUELTA en T7-F4 para `/api/upload` y el catálogo** (en Railway
+  devuelven error en vez de usar el disco local; `src/lib/subida-imagen.ts`). **Sigue pendiente:** los adjuntos de PyR
+  (`api/operaciones/pyr/mensajes/[pedidoId]/adjunto`) se guardan en el disco local. Texto original: en Railway, si Cloudinary falla o no está configurado,
   POST /api/upload debe devolver un error en lugar de guardar la imagen en `/uploads/` local (disco no persistente:
   se pierde en cada redespliegue). No implementado todavía.
 - **Incidencia pendiente (operador, 2026-12-01):** los adjuntos del chat (chat-view, share-target-flow → POST
@@ -55,6 +57,17 @@
   negocio, en frontend, API y base, con una normalización común. Sin tocar los nombres guardados ni su presentación;
   sin normalizar códigos de barras, identificadores, credenciales, tokens ni campos de coincidencia exacta;
   preservando permisos, aislamiento entre negocios, filtros, paginación y rendimiento.
+
+- **ETAPAS NUEVAS DE T7 (operador, 2026-12-02) — PENDIENTES DE DISEÑO E IMPLEMENTACIÓN, sin programar:**
+  **T7-F9** Empleados multifunción (p. ej. Caja + Mozo con una sola identidad, selector de función, permisos y
+  revocación independientes) · **T7-F10** Venta por unidad y pack (inventario compartido en unidades base, códigos de
+  barras siempre opcionales) · **T7-F11** Fiados y cuentas corrientes de clientes (recupera la F2 histórica) ·
+  **T7-F12** Consulta privada de cuenta corriente por enlace/QR (recupera la F3; depende de T7-F11) · **T7-F13**
+  Promociones, combos y descuentos (recupera y amplía la F8; después de T7-F10). Alcance completo, inventario auditado de
+  pendientes (con evidencia de código), dependencias y recomendación de prioridad:
+  `codex-reports/T7_ROADMAP_CONSOLIDADO.md`. **Ojo:** «T7-F11 Fiados» ≠ «F11 Tickets» (serie histórica).
+- **ORDEN PROVISIONAL (operador, 2026-12-02), sujeto a la revisión de los hallazgos:** Nunito → T7-F5 → T7-F9 →
+  T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
 
 ### ORDEN DE PRIORIDADES AL RETOMAR (operador, 2026-11-27)
 
@@ -630,7 +643,7 @@ transacción READ ONLY, ROLLBACK).
 | F4-C6 certificación funcional | API/financiero en OPCIONAL y revisión visual del dueño completos; **OBLIGATORIO y la interfaz del cajero pendientes** → no cerrar todavía |
 | F10-B0 / B1 / B2.0 / B2.1 | B1 CLOSED_TESTING_CERTIFIED; B0/B2.0/B2.1 IMPLEMENTED_TESTING; E1–E3 desplegados |
 | F10-B2.2-A…G (atribución, UI, cierre ciego, revisión, entrega, fondo, recuperación) | Fase B 10/10 en TESTING (OPCIONAL); G (recuperación) no re-ejecutada |
-| F10-C, F10-D, F10-E | NOT_STARTED · F10-C: diseño propuesto, en revisión (sin implementación autorizada) |
+| F10-C, F10-D, F10-E | HISTÓRICO (corregido 2026-12-02): F10-C1/C2 y F10-D1 certificados y en Production (T6); resto de F10-D y F10-E pendientes — ver `T7_ROADMAP_CONSOLIDADO.md` |
 
 ### Riesgos técnicos abiertos
 
@@ -647,6 +660,10 @@ transacción READ ONLY, ROLLBACK).
   las fases A, B y r1) y el turno antiguo con +$11.500: se conservan.
 
 ### Funcionalidades pendientes de negocios comunes (F1–F11)
+
+> **Nota de auditoría (2026-12-02):** esta tabla es HISTÓRICA. Estado verificado en `T7_ROADMAP_CONSOLIDADO.md` §2:
+> F5 (proveedores/compras) y F10-C1/C2/D1 están certificados y en Production desde T6; F2/F3/F8 pasan a T7-F11/F12/F13;
+> F1, F6 y F11 están implementados sólo parcialmente.
 
 | Ítem | Estado |
 |---|---|
