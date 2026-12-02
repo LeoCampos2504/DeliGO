@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Nunito } from "next/font/google";
+import localFont from "next/font/local";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 import { ThemeProvider } from "@/providers/theme-provider";
@@ -14,10 +14,20 @@ import { IOSKeyboardFix } from "@/components/pwa/ios-keyboard-fix";
 import { IOSViewportDebugPanel } from "@/components/pwa/ios-viewport-debug-panel";
 import { Toaster } from "sonner";
 
-const nunito = Nunito({
+// Nunito local (misma versión 3.602 que servía Google Fonts; ver fonts/nunito/ORIGEN.md): el build ya no descarga
+// fuentes. Un único archivo variable con las mismas 7 caras de peso (300–900) que declaraba next/font/google
+// (next/font exige valores literales).
+const nunito = localFont({
   variable: "--font-nunito",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800", "900"],
+  src: [
+    { path: "./fonts/nunito/Nunito-Variable.woff2", weight: "300", style: "normal" },
+    { path: "./fonts/nunito/Nunito-Variable.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/nunito/Nunito-Variable.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/nunito/Nunito-Variable.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/nunito/Nunito-Variable.woff2", weight: "700", style: "normal" },
+    { path: "./fonts/nunito/Nunito-Variable.woff2", weight: "800", style: "normal" },
+    { path: "./fonts/nunito/Nunito-Variable.woff2", weight: "900", style: "normal" },
+  ],
 });
 
 export const viewport: Viewport = {

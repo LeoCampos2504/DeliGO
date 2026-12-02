@@ -6,7 +6,20 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F4 CATÁLOGO DE PRODUCTOS PARA EMPLEADOS · CERRADA Y PUBLICADA EN PRODUCTION (7205b178, 2026-12-02)
+=== LATEST HANDOFF — DEUDA PRIORITARIA: NUNITO LOCAL (SIN GOOGLE FONTS EN EL BUILD) · IMPLEMENTADA LOCALMENTE, SIN PUSH (2026-12-02)
+
+AUTORIZACION=operador: implementación local; sin push ni despliegue; base 7205b178 + commit documental 8fcfdeda conservado
+USO_ANTERIOR=único: src/app/layout.tsx `Nunito` de next/font/google (variable --font-nunito, subsets ["latin"], pesos 300–900, estilo normal); globals.css `--font-sans: var(--font-nunito), "Nunito", sans-serif`; pesos usados en la interfaz: 400/500/600/700/800. Sin otras fuentes ni @import de Google
+ARCHIVOS=src/app/fonts/nunito/Nunito-Variable.woff2 (100 924 B, SHA-256 fd0bff4b…ab6b80) · OFL.txt (SIL OFL 1.1, sin cambios) · ORIGEN.md (procedencia) — desde google/fonts ofl/nunito/Nunito[wght].ttf commit 8b0a1d0f (Version 3.602), recomprimido a WOFF2 sin pérdidas (fontTools 4.60.1 + brotli 1.1.0, en un entorno temporal fuera del repo)
+EQUIVALENCIA=frente a lo que sirve Google para Nunito:wght@300;…;900 (lo que pedía next/font/google): 5 subsets, el mismo archivo variable por subset para las 7 caras, versión 3.602; 6 503 comparaciones carácter×peso de contorno y ancho → 0 diferencias; ningún carácter ausente (el WOFF2 cubre los 5 subsets en un solo archivo)
+CODIGO=layout.tsx: next/font/local con las mismas 7 caras discretas (300–900, normal) sobre un solo archivo; --font-nunito, clases y globals.css sin cambios
+COMPILACION_SIN_GOOGLE=next build con HTTPS_PROXY/HTTP_PROXY a un proxy inexistente (Next descarga fuentes por node:https con ese proxy; comprobado: ECONNREFUSED): código nuevo → Compiled successfully, 196/196 páginas, exit 0; CONTROL con 7205b178 en las mismas condiciones → «Failed to fetch `Nunito` from Google Fonts». Empaquetado: 7 @font-face (swap) → un único Nunito_Variable-s.p.*.woff2 idéntico (SHA-256), precargado; fallback ajustado sobre Arial; copy-standalone-assets copia .next/static al standalone. Compilado en copias descartables con `turbopack.root` sólo en su next.config (el node_modules de esta copia es un enlace fuera del proyecto, que Turbopack rechaza); next.config del repo sin cambios
+VALIDACIONES=bunx tsc: sólo los 2 TS2307 locales conocidos · bunx eslint src/app/layout.tsx exit 0
+NOTA=la CSP de src/proxy.ts sigue permitiendo fonts.googleapis.com / fonts.gstatic.com (autorización en tiempo de ejecución, no dependencia del build); no se modificó
+PESO=+100 924 B de WOFF2 en el repo; en el navegador se precarga ese archivo (antes el subset latin de 39 128 B; los demás subsets se bajaban sólo si hacían falta)
+SIGUIENTE=CI completo en GitHub Actions y autorización de publicación (no hecho)
+
+=== PRECEDING HANDOFF — T7-F4 CATÁLOGO DE PRODUCTOS PARA EMPLEADOS · CERRADA Y PUBLICADA EN PRODUCTION (7205b178, 2026-12-02)
 
 T7_F4_STATUS=CLOSED_PRODUCTION (operador, 2026-12-02)
 SHA=7205b178c1a213d9f0fe1879abb92e899b5a70d4 · main = testing-codex = codex/terminal-caja = 7205b178 · CI candidata 46757228581 / job 143035986039 (1391 pruebas, 0 fallidas, 110/110) · CI de main 46774067727 / job 143094821001 SUCCESS (110/110)
