@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F5 CANDIDATA LOCAL CON P0-B UNIFICADA (8db63cce + 7afae21a, 2026-12-02)
+## LATEST UPDATE — T7-F5 PUBLICADA EN codex/terminal-caja (33b60800) · CI APROBADO (2026-12-02)
+
+Production = `main` = `testing-codex` = `a3000e92`. `codex/terminal-caja` = `33b60800` (fast-forward). CI run 46947722023 /
+job 143700493056: success, 117/117 pasos, 1504 pass / 0 fail, typecheck completo, build y negocio-salon.test.ts con
+PostgreSQL. order-transition-cas-mesa.test.ts no está en el CI (F-T7-14). Hallazgos abiertos nuevos: F-T7-13 (carrera
+teórica preexistente del modal QR del dueño) y F-T7-14. Sin TESTING. Siguiente: revisión ChatGPT → autorización TESTING →
+certificación Q1–Q9.
+
+## PRECEDING UPDATE — T7-F5 CANDIDATA LOCAL CON P0-B UNIFICADA (8db63cce + 7afae21a, 2026-12-02)
 
 Production = `main` = `testing-codex` = `codex/terminal-caja` = `a3000e92`. Candidata local sin push: `8db63cce` (T7-F5) +
 `7afae21a` (F-T7-12) + commit documental, encima de los documentales `e7032eee`…`cad86268`. El dueño, la Terminal de Salón
