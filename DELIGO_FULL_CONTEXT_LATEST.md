@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F5 CORRECCIÓN LOCAL F-T7-15 + F-T7-16 (cff9a453, SIN PUSH) (2026-12-02)
+## LATEST UPDATE — T7-F5 CANDIDATA FINAL F-T7-15/16/17 PUBLICADA PARA CI (2026-12-02)
+
+TESTING = `33b60800` (sin cambios); Production = `a3000e92`. `ca1cca92` limita el slug generado en el registro (único
+generador) a 160 con lugar para el sufijo de colisión, misma constante que el validador público; nombre comercial completo,
+slugs existentes intactos. TESTING: ningún slug público > 160 (máx. 81 en el listado; 89 observado antes). Production sin
+consultar: comprobación agregada pendiente antes de Production. Candidata publicada por fast-forward en codex/terminal-caja
+para el CI. Siguiente: CI → revisión ChatGPT → TESTING → certificación focalizada.
+
+## PRECEDING UPDATE — T7-F5 CORRECCIÓN LOCAL F-T7-15 + F-T7-16 (cff9a453, SIN PUSH) (2026-12-02)
 
 TESTING = `33b60800` (sin cambios); Production = `a3000e92`. Commit local `cff9a453`: validador compartido de slug público
 (`src/lib/slug-publico.ts`, «_» y hasta 160, sin normalizar) en mesa-cuenta y mesa-geofence + límite grueso por IP de la
