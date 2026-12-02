@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireOperacionesScope } from "@/lib/operaciones-terminal-access"
-import { createNotification, chatMessageNotification } from "@/lib/push"
 import { checkRateLimit } from "@/lib/rate-limit"
-import { validateChatImageUrl, validateChatPdfUrl } from "@/lib/resource-url"
-import { AlmacenamientoNoDisponibleError, guardarArchivo, MENSAJE_ADJUNTO_NO_DISPONIBLE } from "@/lib/subida-imagen"
+import { MENSAJE_ADJUNTO_NO_DISPONIBLE } from "@/lib/subida-imagen"
+import { crearMensajeAdjuntoPyr, guardarAdjuntoPyr, leerAdjuntoPyr, notificarAdjuntoPyr } from "@/lib/pyr-adjunto"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS } from "@/lib/order-transitions"
 
 // ============================================
@@ -13,99 +12,21 @@ import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS } from "@/lib/order-trans
 // (`.../mensajes/[pedidoId]/route.ts`) solo aceptaba `{ texto }` — no había
 // forma de mandar un comprobante desde una terminal operativa.
 //
-// Reutiliza exactamente las mismas piezas de seguridad que ya existen para
-// el chat cliente↔negocio (`/api/upload`, `/api/chat/mensajes/[pedidoId]`):
-//   - Mismo allowlist de MIME + firma real de archivo (magic bytes).
-//   - Mismos límites de tamaño.
-//   - Misma tabla ChatMensaje y mismas columnas (imagenUrl/archivoUrl/...).
-//   - Misma revalidación de URL por pedidoId (validateChatImageUrl/PdfUrl)
-//     antes de guardar, aunque la URL se generó en este mismo request.
-//   - Mismo lock transaccional que el POST de texto para no crear el mensaje
-//     si el pedido dejó de estar activo justo antes de guardar.
+// Autoridad: EXCLUSIVAMENTE la Terminal Operativa (requireOperacionesScope "pyr.mensajes.responder").
+// Validación, guardado persistente (F-T7-01: Cloudinary; en Railway/producción nunca el disco local), creación
+// atómica del mensaje y aviso al cliente viven en src/lib/pyr-adjunto.ts, compartidos con la cuenta operativa
+// personal PyR (que tiene su propia ruta y su propia autoridad).
 // ============================================
 
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" }
 const UNAVAILABLE_MESSAGE = "Este pedido ya no está disponible para mensajes. Volvé a Pedidos y reseñas."
-const MAX_TEXTO_LEN = 2000
-const MAX_CHAT_IMAGE_SIZE = 10 * 1024 * 1024 // 10MB, igual que /api/upload
-const MAX_CHAT_FILE_SIZE = 5 * 1024 * 1024 // 5MB, igual que /api/upload
 
-const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"])
-const ALLOWED_FILE_TYPES = new Set(["application/pdf"])
-
-const PHONE_PATTERN =
-  /(?:(?:\+?54|0)?(?:11|[2-9]\d{2,4})[\s\-]?\d{4,}[\s\-]?\d{0,4})|(?:whatsapp\.com|wa\.me|\/send\?phone)/gi
-
-function sanitizeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;")
-}
-
-function filterPhoneNumbers(text: string): string {
-  return text.replace(PHONE_PATTERN, "[***]")
-}
-
-function badRequest(error = "Solicitud inválida") {
-  return NextResponse.json({ ok: false, error }, { status: 400, headers: NO_STORE_HEADERS })
+function error(status: number, mensaje: string) {
+  return NextResponse.json({ ok: false, error: mensaje }, { status, headers: NO_STORE_HEADERS })
 }
 
 function conflict() {
-  return NextResponse.json({ ok: false, error: UNAVAILABLE_MESSAGE }, { status: 409, headers: NO_STORE_HEADERS })
-}
-
-function tooManyRequests() {
-  return NextResponse.json(
-    { ok: false, error: "Demasiados intentos. Esperá un momento antes de volver a intentar." },
-    { status: 429, headers: NO_STORE_HEADERS }
-  )
-}
-
-async function readHeader(file: File): Promise<Uint8Array> {
-  const buffer = await file.slice(0, 16).arrayBuffer()
-  return new Uint8Array(buffer)
-}
-
-function hasPngSignature(bytes: Uint8Array): boolean {
-  return bytes.length >= 8 &&
-    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
-    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
-}
-
-function hasJpegSignature(bytes: Uint8Array): boolean {
-  return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
-}
-
-function hasWebpSignature(bytes: Uint8Array): boolean {
-  return bytes.length >= 12 &&
-    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
-}
-
-function hasPdfSignature(bytes: Uint8Array): boolean {
-  return bytes.length >= 5 &&
-    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
-}
-
-async function hasAllowedSignature(file: File, kind: "imagen" | "pdf"): Promise<boolean> {
-  const bytes = await readHeader(file)
-  if (kind === "pdf") return hasPdfSignature(bytes)
-  if (file.type === "image/png") return hasPngSignature(bytes)
-  if (file.type === "image/jpeg") return hasJpegSignature(bytes)
-  if (file.type === "image/webp") return hasWebpSignature(bytes)
-  return false
-}
-
-// F-T7-01: el guardado es el compartido de src/lib/subida-imagen.ts (T7-F4): Cloudinary en `chat/<pedidoId>`; si
-// falla o no está configurado, en Railway/producción es un error 503 explícito (el disco del contenedor no es
-// persistente: un adjunto guardado ahí se perdía en el siguiente despliegue) y el respaldo local
-// (/uploads/chat/<pedidoId>/<archivo>, el formato que exige validateLocalChatUploadUrl) queda sólo para desarrollo.
-// Los adjuntos históricos no se tocan: su lectura sigue por la ruta de lectura autorizada.
-function almacenamientoNoDisponible() {
-  return NextResponse.json({ ok: false, error: MENSAJE_ADJUNTO_NO_DISPONIBLE }, { status: 503, headers: NO_STORE_HEADERS })
+  return error(409, UNAVAILABLE_MESSAGE)
 }
 
 export async function POST(
@@ -130,129 +51,28 @@ export async function POST(
     if (!pedidoPrevio) return conflict()
 
     const rl = checkRateLimit("upload", `${ctx.terminal.id}:${pedidoId}`)
-    if (!rl.allowed) return tooManyRequests()
+    if (!rl.allowed) return error(429, "Demasiados intentos. Esperá un momento antes de volver a intentar.")
 
-    const formData = await req.formData().catch(() => null)
-    if (!formData) return badRequest()
-
-    const file = formData.get("file")
-    if (!(file instanceof File) || file.size <= 0) {
-      return badRequest("Archivo requerido")
-    }
-
-    const rawTexto = formData.get("texto")
-    let texto = ""
-    if (typeof rawTexto === "string" && rawTexto.trim()) {
-      if (rawTexto.length > MAX_TEXTO_LEN) return badRequest("El mensaje es demasiado largo")
-      texto = filterPhoneNumbers(sanitizeHtml(rawTexto.trim()))
-    }
-
-    const isImage = ALLOWED_IMAGE_TYPES.has(file.type)
-    const isPdf = ALLOWED_FILE_TYPES.has(file.type)
-    if (!isImage && !isPdf) {
-      return badRequest("Tipo de archivo no permitido. Solo imágenes (PNG, JPG, WEBP) o PDF.")
-    }
-
-    const maxSize = isPdf ? MAX_CHAT_FILE_SIZE : MAX_CHAT_IMAGE_SIZE
-    if (file.size > maxSize) {
-      return NextResponse.json(
-        { ok: false, error: `El archivo es muy grande. Máximo ${Math.round(maxSize / (1024 * 1024))}MB.` },
-        { status: 413, headers: NO_STORE_HEADERS }
-      )
-    }
-
-    if (!(await hasAllowedSignature(file, isPdf ? "pdf" : "imagen"))) {
-      return badRequest("Contenido de archivo inválido")
-    }
+    const leido = await leerAdjuntoPyr(await req.formData().catch(() => null))
+    if (!leido.ok) return error(leido.status, leido.error)
+    const { file, isPdf, texto } = leido
 
     // Subida persistente (F-T7-01). Si falla, no se crea ningún mensaje: el operador ve el error y puede reintentar.
-    let rawUrl: string | null = null
-    try {
-      rawUrl = (await guardarArchivo(file, { categoria: "chat", slug: pedidoId, tipo: isPdf ? "file" : "image" })).url
-    } catch (error) {
-      if (error instanceof AlmacenamientoNoDisponibleError) return almacenamientoNoDisponible()
-      rawUrl = null
-    }
-    if (!rawUrl) {
-      return NextResponse.json({ ok: false, error: "No se pudo subir el archivo" }, { status: 500, headers: NO_STORE_HEADERS })
+    const guardado = await guardarAdjuntoPyr(file, pedidoId, isPdf)
+    if (!guardado.ok) {
+      if (guardado.motivo === "almacenamiento") return error(503, MENSAJE_ADJUNTO_NO_DISPONIBLE)
+      return error(500, guardado.motivo === "url" ? "No se pudo procesar el archivo" : "No se pudo subir el archivo")
     }
 
-    // Revalidación defensiva de la URL recién generada (misma regla que usa
-    // el chat cliente↔negocio para cualquier adjunto antes de persistirlo).
-    const validated = isPdf ? validateChatPdfUrl(rawUrl, pedidoId) : validateChatImageUrl(rawUrl, pedidoId)
-    if (!validated.ok) {
-      return NextResponse.json({ ok: false, error: "No se pudo procesar el archivo" }, { status: 500, headers: NO_STORE_HEADERS })
-    }
-
-    // Mismo lock transaccional que el POST de texto: crea el mensaje solo si
-    // el pedido sigue activo justo en este instante.
-    const created = await db.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ clienteId: string | null; negocioNombre: string }>>`
-        SELECT "clienteId", "negocioNombre"
-        FROM "pedidos"
-        WHERE "id" = ${pedidoId}
-          AND "negocioId" = ${negocioId}
-          AND "metodoEntrega" <> 'mesa'
-          AND "estado" IN ('recibido', 'preparando', 'en_camino', 'listo_para_retirar')
-        FOR UPDATE
-      `
-      if (locked.length === 0) return null
-
-      const mensaje = await tx.chatMensaje.create({
-        data: {
-          pedidoId,
-          remitente: "vendedor",
-          texto,
-          imagenUrl: isPdf ? null : validated.value,
-          archivoUrl: isPdf ? validated.value : null,
-          archivoNombre: isPdf ? "Comprobante" : null,
-          archivoTipo: isPdf ? "application/pdf" : null,
-          leido: false,
-          fecha: new Date(),
-          clienteId: null,
-        },
-        select: { id: true },
-      })
-      // P2-T04 Stage 3B (R-MUT-06): mismo lock/transacción que ya crea el mensaje — si el
-      // create falla, el bump nunca corre; si el bump fallara, Postgres revierte el create
-      // también (misma transacción).
-      await tx.pedido.update({
-        where: { id: pedidoId },
-        data: { chatRevision: { increment: 1 } },
-      })
-      return { mensajeId: mensaje.id, clienteId: locked[0].clienteId, negocioNombre: locked[0].negocioNombre }
-    })
-
+    // Mismo lock transaccional que el POST de texto: crea el mensaje solo si el pedido sigue activo en este instante.
+    const created = await crearMensajeAdjuntoPyr({ pedidoId, negocioId, texto, isPdf, url: guardado.url })
     if (!created) return conflict()
 
-    if (created.clienteId) {
-      try {
-        const cliente = await db.cliente.findUnique({
-          where: { id: created.clienteId },
-          select: { pushSubscription: true },
-        })
-        const preview = texto || (isPdf ? "📄 Comprobante" : "📷 Imagen")
-        const payload = chatMessageNotification(pedidoId, created.negocioNombre, preview)
-        await createNotification({
-          userId: created.clienteId,
-          userType: "cliente",
-          tipo: "chat",
-          titulo: payload.title,
-          cuerpo: payload.body,
-          pedidoId,
-          negocioId,
-          pushSubscription: cliente?.pushSubscription ?? null,
-          pushPayload: payload,
-          cleanupExpired: { model: "cliente", id: created.clienteId },
-        })
-      } catch {
-        console.error("[OperacionesPyR] Falló una notificación de adjunto")
-      }
-    }
+    await notificarAdjuntoPyr({ creado: created, pedidoId, negocioId, texto, isPdf, etiqueta: "OperacionesPyR" })
 
     return NextResponse.json({ ok: true, mensaje: { id: created.mensajeId } }, { headers: NO_STORE_HEADERS })
   } catch {
     console.error("[OperacionesPyR] Falló el envío de adjunto")
-    return NextResponse.json({ ok: false, error: "Error del servidor" }, { status: 500, headers: NO_STORE_HEADERS })
+    return error(500, "Error del servidor")
   }
 }

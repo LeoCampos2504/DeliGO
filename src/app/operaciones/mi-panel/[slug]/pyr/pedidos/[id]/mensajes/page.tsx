@@ -11,6 +11,7 @@ import {
   Loader2,
   MessageSquare,
   Package,
+  Paperclip,
   RefreshCw,
   Send,
 } from "lucide-react"
@@ -32,8 +33,10 @@ import {
 // /api/operativo/pyr/pedidos/[id]/mensajes?slug=... y, para adjuntos,
 // GET /api/operativo/pyr/pedidos/[id]/mensajes/[messageId]/adjunto?slug=... (proxy
 // autorizado — nunca la URL cruda de storage). No usa APIs de terminal ni de cuenta
-// completa, no consulta módulos de Salón o Mozo. Única mutación: enviar un mensaje de
-// texto como negocio (sin adjuntos desde el personal en esta etapa). Refresco automático
+// completa, no consulta módulos de Salón o Mozo. Mutaciones: enviar un mensaje de texto como
+// negocio y, desde F-T7-01 (paridad con la Terminal), adjuntar una imagen o un PDF por
+// POST /api/operativo/pyr/pedidos/[id]/mensajes/adjunto?slug=... (misma autoridad personal).
+// Refresco automático
 // estándar (1G.1): 15 s con pestaña visible + focus + visibilitychange, sin solapamiento,
 // AbortController + guardia de generación contra respuestas fuera de orden. Sin
 // actualización optimista: tras enviar, la conversación se vuelve a pedir al servidor.
@@ -43,6 +46,10 @@ import {
 
 const MENSAJES_REFRESH_INTERVAL_MS = 15000
 const MAX_TEXTO_LEN = 2000
+// Mismos límites que valida el servidor (sólo para avisar antes de subir).
+const MAX_IMAGEN_BYTES = 10 * 1024 * 1024
+const MAX_PDF_BYTES = 5 * 1024 * 1024
+const TIPOS_ADJUNTO = new Set(["image/png", "image/jpeg", "image/webp", "application/pdf"])
 const SCROLL_BOTTOM_THRESHOLD_PX = 80
 
 interface AdjuntoInfo {
@@ -103,7 +110,9 @@ export default function PyRMensajesPage() {
   const [state, setState] = useState<PageState>({ status: "loading" })
   const [texto, setTexto] = useState("")
   const [sending, setSending] = useState(false)
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [preview, setPreview] = useState<AttachmentPreview>(null)
 
   const refreshAcRef = useRef<AbortController | null>(null)
@@ -299,6 +308,76 @@ export default function PyRMensajesPage() {
     }
   }
 
+  // F-T7-01 (paridad con la Terminal PyR): adjuntar imagen o PDF desde la cuenta personal. Comparte el candado de
+  // envío con el texto (nunca dos envíos a la vez); sin actualización optimista: tras enviar se vuelve a pedir la
+  // conversación al servidor. Un fallo nunca deja un mensaje: se muestra el error y se puede volver a adjuntar.
+  const handleSendAttachment = async (file: File) => {
+    if (sendingRef.current) return
+    const isPdf = file.type === "application/pdf"
+    if (!TIPOS_ADJUNTO.has(file.type)) {
+      setSendError("Solo se permiten imágenes (PNG, JPG, WEBP) o PDF.")
+      return
+    }
+    if (file.size > (isPdf ? MAX_PDF_BYTES : MAX_IMAGEN_BYTES)) {
+      setSendError(`El archivo es muy grande. Máximo ${isPdf ? "5MB para PDF" : "10MB para imágenes"}.`)
+      return
+    }
+    sendingRef.current = true
+    setUploadingAttachment(true)
+    setSendError(null)
+
+    try {
+      const formData = new FormData()
+      formData.append("file", file)
+      const query = new URLSearchParams({ slug })
+      const res = await fetch(
+        `/api/operativo/pyr/pedidos/${encodeURIComponent(pedidoId)}/mensajes/adjunto?${query.toString()}`,
+        { method: "POST", cache: "no-store", body: formData }
+      )
+      const data = await res.json().catch(() => ({}))
+
+      if (data.estado === "area_no_habilitada") {
+        redirectToPersonalHomeAfterAreaLoss()
+        return
+      }
+      if (res.status === 401 || data.estado === "sin_sesion") {
+        redirectToLoginAfterSessionLoss()
+        return
+      }
+      if (res.status === 403 || data.estado === "acceso_no_disponible" || res.status === 404) {
+        setState({ status: "unavailable" })
+        return
+      }
+      if (res.status === 429) {
+        setSendError("Demasiados intentos. Esperá un momento.")
+        return
+      }
+      if (res.status === 413) {
+        setSendError(data.error || "El archivo es muy grande.")
+        return
+      }
+      if (res.status === 400) {
+        setSendError(data.error || "Archivo no válido. Revisá el tipo y probá de nuevo.")
+        return
+      }
+      if (res.status === 503) {
+        setSendError("No se pudo guardar el archivo: el almacenamiento no está disponible. No se envió nada; probá de nuevo en unos minutos.")
+        return
+      }
+      if (!res.ok || !data.ok) {
+        setSendError("No se pudo enviar el archivo. Intentá de nuevo.")
+        return
+      }
+
+      await loadMensajes({ silent: true })
+    } catch {
+      setSendError("No se pudo enviar el archivo. Revisá la conexión.")
+    } finally {
+      sendingRef.current = false
+      setUploadingAttachment(false)
+    }
+  }
+
   if (state.status === "loading") {
     return (
       <CenteredShell>
@@ -414,19 +493,46 @@ export default function PyRMensajesPage() {
               {sendError}
             </div>
           )}
+          {uploadingAttachment && (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+              <Loader2 className="h-3 w-3 animate-spin" /> Enviando archivo…
+            </p>
+          )}
           <div className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,application/pdf"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ""
+                if (file) void handleSendAttachment(file)
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="rounded-xl h-10 w-10 shrink-0"
+              disabled={sending || uploadingAttachment}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Adjuntar imagen o PDF"
+            >
+              {uploadingAttachment ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
+            </Button>
             <textarea
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
               maxLength={MAX_TEXTO_LEN}
               rows={1}
               placeholder="Escribí un mensaje…"
-              disabled={sending}
+              disabled={sending || uploadingAttachment}
               className="flex-1 px-3 py-2 rounded-xl text-sm border border-border/50 bg-background resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 min-h-[40px] max-h-32"
             />
             <Button
               className="rounded-xl gap-1.5 h-10 shrink-0"
-              disabled={sending || !texto.trim()}
+              disabled={sending || uploadingAttachment || !texto.trim()}
               onClick={handleSend}
             >
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

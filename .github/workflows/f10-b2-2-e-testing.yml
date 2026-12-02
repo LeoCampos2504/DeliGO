@@ -245,6 +245,8 @@ jobs:
       - run: bun --no-env-file test src/components/shared/image-upload.test.tsx
       # F-T7-01 / F-T7-02: adjuntos de PyR sin disco local en Railway y adjuntos del chat con la familia de sesión explícita.
       - run: bun --no-env-file test "src/app/api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.test.ts"
+      # F-T7-01 paridad: adjuntos desde la cuenta operativa personal PyR (ruta y autoridad propias, revalidación).
+      - run: bun --no-env-file test "src/app/api/operativo/pyr/pedidos/[id]/mensajes/adjunto/route.test.ts"
       - run: bun --no-env-file test src/components/chat/chat-view.test.tsx src/components/chat/share-target-flow.test.tsx
       # T7-F4: catálogo del empleado (fotos, categorías sin duplicados, variantes nuevas, almacenamiento persistente),
       # integración sobre el postgres:16 efímero y la pantalla compartida (personal y terminal) en happy-dom.
