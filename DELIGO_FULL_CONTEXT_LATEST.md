@@ -1,4 +1,12 @@
-## LATEST UPDATE — F-T7-01/02 EN TESTING (fa425d7f) · PARIDAD DE ADJUNTOS PyR PERSONAL LOCAL (a3000e92) (2026-12-02)
+## LATEST UPDATE — F-T7-09 PARIDAD DE ADJUNTOS PyR PERSONAL EN CI (a3000e92, CI SUCCESS) (2026-12-02)
+
+`codex/terminal-caja` = `a3000e92` (CI 46820942059 / job 143254205726 SUCCESS, 113/113, typecheck y build). `testing-codex` =
+`fa425d7f` (en TESTING), `main` = Production = `ac0b04de`. Documentales `e7032eee` y siguiente sólo locales. Comprobaciones
+previas satisfactorias; limitación informada: ventana de milisegundos entre la revalidación y el commit (igual que el texto
+personal). Deuda F-T7-10: los mensajes no identifican empleado ni terminal (requiere migración, no autorizada). Siguiente:
+revisión ChatGPT → autorización de TESTING.
+
+## PRECEDING UPDATE — F-T7-01/02 EN TESTING (fa425d7f) · PARIDAD DE ADJUNTOS PyR PERSONAL LOCAL (a3000e92) (2026-12-02)
 
 Production = `main` = `ac0b04de`. `testing-codex` = `codex/terminal-caja` = `fa425d7f` (desplegada en TESTING: DeliGO Copy
 5abd0b8d SUCCESS). Certificación manual de `fa425d7f`: aprobadas B1–B4, C1, C2, D1–D3; fallidas A1/A2 porque la cuenta
