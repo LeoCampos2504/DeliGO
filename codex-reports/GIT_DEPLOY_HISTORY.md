@@ -1,5 +1,16 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## F-T7-01/02/09 — Production deploy (2026-12-02, Claude Code)
+
+```text
+AUTHORIZATION=operator «F-T7-01/02/09 — Autorización de publicación en Production» (a3000e92 only, ff, no force) · manual certification 18/18 approved
+PUSH=ac0b04de..a3000e92 main (17:47:58 UTC; carries docs b9e2d987, cacdc776, ca271ecc) · main = testing-codex = codex/terminal-caja = a3000e92 · no prisma/ changes, no backup/rehearsal (per authorization)
+RAILWAY_PRODUCTION=DeliGO e601ee39 SUCCESS (Compiled 18.8s; 73 migrations found, no pending migrations; Ready 68 ms) · Review Moderation Expiry 29e6de73 SUCCESS · chat en vivo 46ef8835 SUCCESS · Mesa Occupancy Cron c6b47906 SKIPPED
+STORAGE=Cloudinary variable names present on DeliGO production (values not read)
+SMOKE=deligo.ar pages 200 (/ 307 → /cliente/) · personal attachment POST 401 without/with fake operational cookie (cleared), 401 with only fake owner/Terminal cookies, 403 foreign Origin, GET 405 · Terminal attachment POST 401 · /api/upload with selector 401 · reads 404 generic · chat 401 · no files, orders or messages created · 0 HTTP 5xx
+CI_MAIN=46934632704 / job 143652764420 (push on main, a3000e92) SUCCESS — 113/113 steps
+```
+
 ## F-T7-01/02/09 (adjuntos PyR persistentes, chat con varias sesiones, paridad de adjuntos PyR personal) — TESTING deploy (2026-12-02, Claude Code)
 
 ```text

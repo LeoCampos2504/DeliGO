@@ -1,4 +1,12 @@
-## LATEST UPDATE — F-T7-01/02/09 EN TESTING (a3000e92) · PENDIENTE CERTIFICACIÓN COMPLEMENTARIA (2026-12-02)
+## LATEST UPDATE — F-T7-01/02/09 CERRADAS Y PUBLICADAS EN PRODUCTION (a3000e92, 2026-12-02)
+
+Production = `main` = `testing-codex` = `codex/terminal-caja` = `a3000e92`. Certificación manual 18/18 aprobada. CI de main
+46934632704 SUCCESS (113/113); DeliGO e601ee39 SUCCESS con 73 migraciones y ninguna pendiente; Cloudinary configurado (sólo
+nombres); smokes no autenticados correctos; 0 5xx. Deudas abiertas: F-T7-05, F-T7-06, F-T7-07 (privacidad, prioridad
+alta), F-T7-08, F-T7-10, F-T7-11 (revisar antes de T7-F9). T7-F5 no iniciada; esperar instrucciones del operador.
+Documentales `e7032eee`, `963dc066`, `f4e61727` y el de cierre sólo locales.
+
+## PRECEDING UPDATE — F-T7-01/02/09 EN TESTING (a3000e92) · PENDIENTE CERTIFICACIÓN COMPLEMENTARIA (2026-12-02)
 
 `testing-codex` = `codex/terminal-caja` = `a3000e92` (CI 46820942059: 1449 pruebas, 0 fallidas, 113/113; DeliGO Copy
 5d4c76c0 SUCCESS). `main` = Production = `ac0b04de`. Smokes de la ruta personal: 401 sin sesión válida; cookies de dueño o

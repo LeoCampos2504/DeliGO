@@ -6,7 +6,20 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — F-T7-01/02/09 DESPLEGADAS EN TESTING (a3000e92) · PENDIENTE CERTIFICACIÓN MANUAL COMPLEMENTARIA (2026-12-02)
+=== LATEST HANDOFF — F-T7-01, F-T7-02 Y F-T7-09 CERRADAS Y PUBLICADAS EN PRODUCTION (a3000e92, 2026-12-02)
+
+ESTADO=CLOSED_PRODUCTION · main = testing-codex = codex/terminal-caja = a3000e928a07f3c3b958981ea92511117d5aac28 · documentales locales sin push: e7032eee, 963dc066, f4e61727 y este cierre
+CERTIFICACION=operador 18/18 aprobadas sin observaciones: sobre fa425d7f B1–B4, C1, C2, D1–D3 · sobre a3000e92 T1, T2 (Terminal imagen/PDF), P1, P2 (personal imagen/PDF), P3 (envíos simultáneos bloqueados), P4 (inválidos y límite), L1 (cliente ve los nuevos), L2 (históricos), C3 (compartir hacia Operaciones) · 0 fallidas · 0 sin probar
+CI=candidata 46820942059 / job 143254205726 (1449 pruebas aprobadas, 0 fallidas, 113/113; verificado independientemente por ChatGPT) · TESTING 46821963953 SUCCESS · main 46934632704 / job 143652764420 SUCCESS (113/113, incluida la suite de adjuntos PyR personal, Typecheck completo y build)
+PUSH_PRODUCTION=main ac0b04de → a3000e92 (fast-forward, sin force, 17:47:58Z; incluye los documentales ya publicados b9e2d987, cacdc776 y ca271ecc; sin cambios en prisma/ → sin respaldo ni ensayo, según la autorización)
+RAILWAY_PRODUCTION=DeliGO e601ee39 SUCCESS («Compiled successfully in 18.8s»; pre-deploy «73 migrations found in prisma/migrations» · «No pending migrations to apply.» 17:49:30Z; «Ready in 68ms» 17:49:43Z) · Review Moderation Expiry 29e6de73 SUCCESS · chat en vivo 46ef8835 SUCCESS («deligo-chat listening on port 8080») · Mesa Occupancy Cron c6b47906 SKIPPED (watch patterns)
+CLOUDINARY=el servicio DeliGO de Production tiene definidas CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET (sólo nombres vía describe-service; valores no leídos)
+SMOKES_PRODUCTION=sólo lectura y sin autenticación, sin archivos ni datos creados: / 307 → /cliente/ · /login, /cliente/share-target, /negocio/share-target, /operaciones/share-target, /operaciones/pyr 200 · GET ruta personal 405 (sólo POST) · POST ruta personal sin cookie 401 «sin_sesion» · cookie operativa falsa 401 + la borra · sólo cookie de dueño falsa 401 · sólo cookie de Terminal falsa 401 · ambas 401 · Origin ajeno 403 · POST adjunto Terminal sin sesión 401 · POST /api/upload?actorFamily=cliente|negocio sin sesión 401 · lectura de adjunto 404 genérico · GET /api/chat/mensajes 401
+ERRORES=sin errores de ejecución en el nuevo contenedor (sólo líneas de stderr habituales: arranque de bun, aviso de npm y aviso de actualización de Prisma) · HTTP Production última hora: 88 solicitudes, 0 5xx
+DEUDAS_ABIERTAS=F-T7-05 (sin idempotencia del adjunto PyR) · F-T7-06 (huérfanos en Cloudinary) · F-T7-07 (privacidad de adjuntos, PRIORIDAD ALTA) · F-T7-08 (contrato CRLF preexistente) · F-T7-10 (sin identificación de empleado/terminal; requiere migración) · F-T7-11 (revocación no estrictamente atómica; revisar antes de T7-F9) — NINGUNA se resuelve con este despliegue
+SIGUIENTE=esperar nuevas instrucciones del operador (T7-F5 no iniciada; prioridades en codex-reports/T7_ROADMAP_CONSOLIDADO.md)
+
+=== PRECEDING HANDOFF — F-T7-01/02/09 DESPLEGADAS EN TESTING (a3000e92) · PENDIENTE CERTIFICACIÓN MANUAL COMPLEMENTARIA (2026-12-02)
 
 REVISION=ChatGPT aprobó a3000e92 y verificó de forma independiente el CI 46820942059 / job 143254205726: 1449 pruebas aprobadas, 0 fallidas, 113/113 pasos, TypeScript completo y build
 PUSH=testing-codex fa425d7f → a3000e928a07f3c3b958981ea92511117d5aac28 (fast-forward, sin force, 06:05:41Z; sin cambios en prisma/) · codex/terminal-caja = a3000e92 · main = ac0b04de (Production sin cambios) · documentales e7032eee, 963dc066 y el de este registro sólo locales

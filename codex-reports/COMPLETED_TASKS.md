@@ -1,5 +1,16 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## F-T7-01 / F-T7-02 / F-T7-09 — PyR persistent attachments, chat with several sessions, personal PyR parity — CLOSED_PRODUCTION (operator, 2026-12-02)
+
+```text
+STATUS=CLOSED_PRODUCTION · SHA a3000e928a07f3c3b958981ea92511117d5aac28 (main = testing-codex) · code commits fa425d7f (F-T7-01/02) + a3000e92 (F-T7-09)
+SCOPE=F-T7-01 PyR attachments use the shared persistent storage (Cloudinary; 503 and no message on Railway when unavailable, never the local disk) · F-T7-02 chat uploads send ?actorFamily= so several sessions in one browser work · F-T7-09 the personal PyR operating account attaches images/PDFs through its own route and authority (re-validated before persisting), logic shared with the Terminal in src/lib/pyr-adjunto.ts
+CI=candidate 46820942059 / job 143254205726 (1449 passed, 0 failed, 113/113) · main 46934632704 / job 143652764420 SUCCESS (113/113)
+TESTING=manual 18/18 approved (B1–B4, C1, C2, D1–D3 on fa425d7f; T1, T2, P1–P4, L1, L2, C3 on a3000e92), no observations
+PRODUCTION=DeliGO e601ee39 (73 migrations, none pending) · Cloudinary names present · smokes OK · 0 HTTP 5xx
+OPEN_DEBTS=F-T7-05, F-T7-06, F-T7-07 (privacy, HIGH), F-T7-08, F-T7-10, F-T7-11 (non-atomic revocation; before T7-F9)
+```
+
 ## Nunito local — Google Fonts removed from the build — CLOSED_PRODUCTION (operator, 2026-12-02)
 
 ```text
