@@ -1,4 +1,13 @@
-## LATEST UPDATE — T7-F5 CORRECCIONES EN TESTING (51a14e80) · PENDIENTE R1–R6 + Q4 (2026-12-02)
+## LATEST UPDATE — T7-F5 R1–R6 APROBADAS EN TESTING (51a14e80) · Q4 APLAZADO (2026-12-02)
+
+Candidata `51a14e80` = `testing-codex` = `codex/terminal-caja`; Production = `main` = `a3000e92` (16 commits detrás de la
+candidata, sin cambios de esquema). Certificación focalizada: R1–R6 aprobadas (R5 repetida sin sesión de personal y
+confirmada en los logs: 403 «invalid» y luego un único pedido 201 «valid» vinculado); acumulado 14 aprobadas, 0 fallidas,
+Q4 aplazado (rate limit del registro; no aprobado). Pendiente: el operador ejecuta dos verificadores de solo lectura
+(`C:\Leo Campos\Trabajo\deligo-qa-t7-f5\`: R5/R6 en TESTING y slugs agregados de Production) → revisión →
+autorización de Production. Documentales desde 50cdcdd1 sólo locales.
+
+## PRECEDING UPDATE — T7-F5 CORRECCIONES EN TESTING (51a14e80) · PENDIENTE R1–R6 + Q4 (2026-12-02)
 
 `testing-codex` = `codex/terminal-caja` = `51a14e80` (fast-forward); Production = `main` = `a3000e92`. CI 46959471415:
 1673 pass / 0 fail. Railway TESTING DeliGO Copy a0f1c8a9 SUCCESS (73 migraciones, ninguna pendiente; sin 5xx). Smokes: los
