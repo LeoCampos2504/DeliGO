@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F5 ENLACES Y QR DE MESAS · IMPLEMENTADA LOCALMENTE (8db63cce, 2026-12-02)
+## LATEST UPDATE — T7-F5 CANDIDATA LOCAL CON P0-B UNIFICADA (8db63cce + 7afae21a, 2026-12-02)
+
+Production = `main` = `testing-codex` = `codex/terminal-caja` = `a3000e92`. Candidata local sin push: `8db63cce` (T7-F5) +
+`7afae21a` (F-T7-12) + commit documental, encima de los documentales `e7032eee`…`cad86268`. El dueño, la Terminal de Salón
+y la cuenta personal de Salón comparten la regla de ubicación calibrada para QR y enlace; el dueño ya no copia el «Link»
+sin calibrar (aviso hacia Config → «Confirmar ubicación del local»). Es un control de interfaz: una URL pública escrita a
+mano o un QR impreso siguen funcionando. Siguiente: revisión ChatGPT → push para CI → TESTING → certificación Q1–Q9.
+
+## PRECEDING UPDATE — T7-F5 ENLACES Y QR DE MESAS · IMPLEMENTADA LOCALMENTE (8db63cce, 2026-12-02)
 
 Production = `main` = `testing-codex` = `codex/terminal-caja` = `a3000e92`. T7-F5 en el commit local `8db63cce` (sin push),
 encima de los documentales locales `e7032eee`, `963dc066`, `f4e61727`, `45eb8fe1`. La Terminal de Salón y la cuenta
