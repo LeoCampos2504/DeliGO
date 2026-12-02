@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { EMPLEADO_NOMBRE_SELECT, nombreVisibleEmpleado } from "@/lib/empleado-identidad"
 import { noStore, resolveOperativoAreaForSlug } from "@/lib/operativo-mozo"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { qrMesasDisponible, rutaEnlaceMesa } from "@/lib/mesa-enlace"
 
 // ============================================
 // DeliGO Operaciones — Panel personal de Salón (SOLO LECTURA · Operaciones-1I)
@@ -44,7 +45,7 @@ export async function GET(
     // El negocio se deriva SIEMPRE del contexto seguro; nunca del cliente.
     const negocioId = auth.negocio.id
 
-    const [mesas, orders] = await Promise.all([
+    const [mesas, orders, ubicacionLocal] = await Promise.all([
       db.mesa.findMany({
         where: { negocioId, activa: true },
         orderBy: { numero: "asc" },
@@ -80,7 +81,15 @@ export async function GET(
           total: true,
         },
       }),
+      // T7-F5: sólo para decidir (P0-B) si hay enlace/QR de mesa; las coordenadas nunca salen de acá.
+      db.negocio.findUnique({
+        where: { id: negocioId },
+        select: { lat: true, lng: true, ubicacionCalibradaEn: true },
+      }),
     ])
+    // T7-F5: enlace de mesa (formato del dueño) con el slug del contexto seguro (auth.negocio.slug), nunca del
+    // parámetro de la URL. Sin ubicación calibrada (P0-B) no se entrega ningún enlace: ni QR, ni copia, ni compartir.
+    const qrDisponible = qrMesasDisponible(ubicacionLocal)
 
     // La ocupación actual es la única superficie operativa de la mesa. Los
     // pedidos anteriores siguen visibles como revisión, pero nunca se
@@ -114,6 +123,7 @@ export async function GET(
         zona: mesa.zona,
         capacidad: mesa.capacidad,
         activa: mesa.activa,
+        enlace: qrDisponible ? rutaEnlaceMesa(auth.negocio.slug, mesa.numero) : null,
         mozoAsignado: mesa.empleado
           ? { nombre: nombreVisibleEmpleado(mesa.empleado), codigo: mesa.empleado.codigo }
           : null,
@@ -141,6 +151,8 @@ export async function GET(
           pedidosAnteriores: orders.length - orders.filter((order) => order.ocupacionMesaId && mesas.some((mesa) => mesa.id === order.mesaId && mesa.ocupacionActualId === order.ocupacionMesaId)).length,
         },
         mesas: mesasOut,
+        // T7-F5: sólo el booleano de disponibilidad (nunca coordenadas ni fecha de calibración).
+        enlacesMesa: { disponible: qrDisponible },
         pedidosSinOcupacionVinculada,
       })
     )

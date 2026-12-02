@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { requireOperacionesScope, hasTerminalScope } from "@/lib/operaciones-terminal-access"
 import { getIngredientesQuitadosNombres } from "@/lib/pedido-item-personalizacion"
 import { conNombresHistoricosVisibles, EMPLEADO_NOMBRE_SELECT, nombreVisibleEmpleado } from "@/lib/empleado-identidad"
+import { qrMesasDisponible, rutaEnlaceMesa } from "@/lib/mesa-enlace"
 
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" }
 
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
     const puedeReasignarMesa = hasTerminalScope(auth.context, "salon.mesas.reasignar")
     const puedeLiberarMesa = hasTerminalScope(auth.context, "salon.mesas.liberar")
 
-    const [mesas, pedidosFilas, mozosFilas] = await Promise.all([
+    const [mesas, pedidosFilas, mozosFilas, ubicacionLocal] = await Promise.all([
       db.mesa.findMany({
         where: { negocioId, activa: true },
         orderBy: { numero: "asc" },
@@ -99,7 +100,15 @@ export async function GET(req: NextRequest) {
             select: { id: true, ...EMPLEADO_NOMBRE_SELECT },
           })
         : Promise.resolve([]),
+      // T7-F5: sólo para decidir (P0-B) si hay enlace/QR de mesa; las coordenadas nunca salen de acá.
+      db.negocio.findUnique({
+        where: { id: negocioId },
+        select: { lat: true, lng: true, ubicacionCalibradaEn: true },
+      }),
     ])
+    // T7-F5: enlace de mesa (formato del dueño) con el slug del contexto seguro de la terminal, nunca del cliente.
+    // Sin ubicación calibrada (P0-B) no se entrega ningún enlace: ni QR, ni copia, ni compartir.
+    const qrDisponible = qrMesasDisponible(ubicacionLocal)
     // BUG-001: identidad visible (regla única) para mozos, mesas y fotos históricas de pedidos.
     const mozosAsignables = mozosFilas
       .map((m) => ({ id: m.id, nombre: nombreVisibleEmpleado(m) }))
@@ -161,6 +170,7 @@ export async function GET(req: NextRequest) {
           nombre: m.nombre,
           zona: m.zona,
           capacidad: m.capacidad,
+          enlace: qrDisponible ? rutaEnlaceMesa(auth.context.negocio.slug, m.numero) : null,
           // El `id` del mozo asignado solo se expone a terminales que pueden reasignar
           // (para preseleccionarlo en el selector). El resto solo ve el nombre.
           empleado: m.empleado
@@ -169,6 +179,8 @@ export async function GET(req: NextRequest) {
               : { nombre: nombreVisibleEmpleado(m.empleado) }
             : null,
         })),
+        // T7-F5: sólo el booleano de disponibilidad (nunca coordenadas ni fecha de calibración).
+        enlacesMesa: { disponible: qrDisponible },
         // Solo con `salon.mesas.reasignar`; en caso contrario, lista vacía (forma consistente).
         mozosAsignables: puedeReasignarMesa ? mozosAsignables : [],
         pedidos: pedidosOut,

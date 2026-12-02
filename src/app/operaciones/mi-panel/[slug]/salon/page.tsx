@@ -30,6 +30,7 @@ import {
 } from "@/components/operativo/pedido-detalle"
 import { MesaOccupancyControl } from "@/components/operativo/mesa-occupancy-control"
 import { MesaCuentaDialog } from "@/components/operativo/mesa-cuenta-dialog"
+import { MesaEnlaceQrDialog } from "@/components/operativo/mesa-enlace-qr-dialog"
 
 // ============================================
 // DeliGO Operaciones — Panel personal de Salón (Operaciones-1I + 1J + 1K + UX-1)
@@ -76,6 +77,8 @@ interface MesaSalon {
   zona: string
   capacidad: number
   activa: boolean
+  // T7-F5: /n/{slug}?mesa={numero} armado por el servidor; null sin ubicación calibrada (P0-B).
+  enlace: string | null
   mozoAsignado: MozoAsignado | null
   pedidosActivos: PedidoActivo[]
   pedidosActivosCount: number
@@ -836,6 +839,8 @@ export default function SalonPersonalPage() {
                         />
                         {/* P2: única acción normal de cierre — "Cerrar cuenta" (comercial, con bloqueo por pendientes). El cierre técnico de MesaOccupancyControl queda oculto (allowClose=false) para no ofrecer un bypass junto a esta acción. */}
                         <MesaCuentaDialog mesaId={mesa.id} mesaNumero={mesa.numero} actorFamily="cuenta_operativa" />
+                        {/* T7-F5: QR y enlace de la mesa (sólo consulta; sin ubicación calibrada no hay enlace). */}
+                        <MesaEnlaceQrDialog mesa={mesa} enlace={mesa.enlace ?? null} accent={accent} />
                       </div>
                     </CardContent>
                   </Card>

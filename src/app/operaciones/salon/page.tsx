@@ -41,6 +41,7 @@ import {
 import { Logo } from "@/components/shared/logo"
 import { MesaOccupancyControl } from "@/components/operativo/mesa-occupancy-control"
 import { MesaCuentaDialog } from "@/components/operativo/mesa-cuenta-dialog"
+import { MesaEnlaceQrDialog } from "@/components/operativo/mesa-enlace-qr-dialog"
 import { cn, formatPrice } from "@/lib/utils"
 import { toast } from "sonner"
 import { getIngredientesQuitadosNombres } from "@/lib/pedido-item-personalizacion"
@@ -55,6 +56,8 @@ interface MesaPanel {
   nombre: string
   zona: string
   capacidad: number
+  // T7-F5: /n/{slug}?mesa={numero} armado por el servidor; null sin ubicación calibrada (P0-B).
+  enlace: string | null
   // `id` solo viene si la terminal puede reasignar (para preseleccionar el mozo).
   empleado: { id?: string; nombre: string } | null
 }
@@ -836,6 +839,8 @@ function SalonView({
                 {/* P2: única acción normal de cierre — "Cerrar cuenta" (comercial, con bloqueo por pendientes). El cierre técnico de MesaOccupancyControl queda oculto (allowClose=false) para no ofrecer un bypass junto a esta acción. */}
                 {/* P2-T41: Terminal Operativa es de solo lectura para el cierre comercial — el servidor ya lo deniega (403), y canClose={false} evita mostrar una acción que sería rechazada. */}
                 <MesaCuentaDialog mesaId={selectedMesaObj.id} mesaNumero={selectedMesaObj.numero} canClose={false} actorFamily="terminal" />
+                {/* T7-F5: QR y enlace de la mesa (sólo consulta, con salon.ver; sin ubicación calibrada no hay enlace). */}
+                <MesaEnlaceQrDialog mesa={selectedMesaObj} enlace={selectedMesaObj.enlace ?? null} accent={data.negocio.colorPrincipal} />
               </div>
             )}
             {selectedOrders.length === 0 ? (

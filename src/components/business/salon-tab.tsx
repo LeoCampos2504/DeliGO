@@ -70,6 +70,7 @@ import {
 import { cn, formatPrice } from "@/lib/utils"
 import { esAreaMozoEfectiva } from "@/lib/area-operativa"
 import { toast } from "sonner"
+import { generarQrMesaDataUrl, nombreArchivoQrMesa, qrMesasDisponible, rutaEnlaceMesa, urlEnlaceMesa } from "@/lib/mesa-enlace"
 import { TAB_COUNTS_KEY } from "./business-panel"
 import { MesaOccupancyControl } from "@/components/operativo/mesa-occupancy-control"
 import { MesaCuentaDialog } from "@/components/operativo/mesa-cuenta-dialog"
@@ -1261,7 +1262,8 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
       toast.error("Cargando configuración del local, probá de nuevo en un momento.")
       return
     }
-    if (negocioConfig?.lat == null || negocioConfig?.lng == null || !negocioConfig?.ubicacionCalibradaEn) {
+    // T7-F5: misma regla, ahora compartida con la Terminal y la cuenta personal de Salón (src/lib/mesa-enlace.ts).
+    if (!qrMesasDisponible(negocioConfig)) {
       toast.error("Confirmá la ubicación de tu local antes de generar códigos QR para las mesas.")
       return
     }
@@ -1269,13 +1271,9 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
     setQrLoading(true)
     setQrModalMesa(mesa)
     try {
-      const QRCode = (await import("qrcode")).default
-      const url = `${window.location.origin}/n/${negocio.slug}?mesa=${mesa.numero}`
-      const dataUrl = await QRCode.toDataURL(url, {
-        width: 300,
-        margin: 2,
-        color: { dark: "#000000", light: "#ffffff" },
-      })
+      // T7-F5: mismo formato (/n/{slug}?mesa={numero}) y mismas opciones de QR, desde la fuente compartida.
+      const url = urlEnlaceMesa(window.location.origin, rutaEnlaceMesa(negocio.slug, mesa.numero))
+      const dataUrl = await generarQrMesaDataUrl(url)
       setQrDataUrl(dataUrl)
     } catch {
       toast.error("Error generando código QR")
@@ -1283,12 +1281,12 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
     } finally {
       setQrLoading(false)
     }
-  }, [negocio.slug, negocioConfigLoading, negocioConfig?.lat, negocioConfig?.lng, negocioConfig?.ubicacionCalibradaEn])
+  }, [negocio.slug, negocioConfigLoading, negocioConfig])
 
   const downloadQR = useCallback(() => {
     if (!qrDataUrl || !qrModalMesa) return
     const link = document.createElement("a")
-    link.download = `mesa-${qrModalMesa.numero}-qr.png`
+    link.download = nombreArchivoQrMesa(qrModalMesa.numero)
     link.href = qrDataUrl
     link.click()
   }, [qrDataUrl, qrModalMesa])
@@ -1317,7 +1315,8 @@ function SalonFloorPlan({ negocio }: { negocio: SalonTabProps["negocio"] }) {
   }
 
   const copyMesaLink = async (mesaNumero: number, mesaId: string) => {
-    const url = `${window.location.origin}/n/${negocio.slug}?mesa=${mesaNumero}`
+    // Copiar el enlace NO exige la ubicación calibrada (comportamiento vigente del dueño, sin cambios en T7-F5).
+    const url = urlEnlaceMesa(window.location.origin, rutaEnlaceMesa(negocio.slug, mesaNumero))
     try {
       await navigator.clipboard.writeText(url)
       setCopiedId(mesaId)

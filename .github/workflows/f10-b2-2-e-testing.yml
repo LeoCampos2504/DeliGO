@@ -247,6 +247,12 @@ jobs:
       - run: bun --no-env-file test "src/app/api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.test.ts"
       # F-T7-01 paridad: adjuntos desde la cuenta operativa personal PyR (ruta y autoridad propias, revalidación).
       - run: bun --no-env-file test "src/app/api/operativo/pyr/pedidos/[id]/mensajes/adjunto/route.test.ts"
+      # T7-F5: enlace y QR de mesas en la Terminal de Salón y la cuenta personal de Salón (formato del dueño, P0-B,
+      # autoridades separadas, sólo lectura). Un paso por archivo: cada suite simula módulos distintos.
+      - run: bun --no-env-file test src/lib/mesa-enlace.test.ts
+      - run: bun --no-env-file test src/app/api/operaciones/salon/panel/route.enlace.test.ts
+      - run: bun --no-env-file test "src/app/api/operativo/salon/panel/[slug]/route.enlace.test.ts"
+      - run: bun --no-env-file test src/components/operativo/mesa-enlace-qr-dialog.test.tsx
       - run: bun --no-env-file test src/components/chat/chat-view.test.tsx src/components/chat/share-target-flow.test.tsx
       # T7-F4: catálogo del empleado (fotos, categorías sin duplicados, variantes nuevas, almacenamiento persistente),
       # integración sobre el postgres:16 efímero y la pantalla compartida (personal y terminal) en happy-dom.
