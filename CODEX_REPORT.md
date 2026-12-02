@@ -6,7 +6,20 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — F-T7-09 PARIDAD DE ADJUNTOS PyR PERSONAL PUBLICADA PARA CI (a3000e92, CI SUCCESS) (2026-12-02)
+=== LATEST HANDOFF — F-T7-01/02/09 DESPLEGADAS EN TESTING (a3000e92) · PENDIENTE CERTIFICACIÓN MANUAL COMPLEMENTARIA (2026-12-02)
+
+REVISION=ChatGPT aprobó a3000e92 y verificó de forma independiente el CI 46820942059 / job 143254205726: 1449 pruebas aprobadas, 0 fallidas, 113/113 pasos, TypeScript completo y build
+PUSH=testing-codex fa425d7f → a3000e928a07f3c3b958981ea92511117d5aac28 (fast-forward, sin force, 06:05:41Z; sin cambios en prisma/) · codex/terminal-caja = a3000e92 · main = ac0b04de (Production sin cambios) · documentales e7032eee, 963dc066 y el de este registro sólo locales
+RAILWAY_TESTING=DeliGO Copy 5d4c76c0 SUCCESS (commit a3000e92; «Compiled successfully in 18.6s»; «Ready in 83ms» 06:07:17Z) · Review Moderation Expiry 16ee7cc3 SUCCESS · chat en vivo e756cb1b SUCCESS («deligo-chat listening on port 8080») · Mesa Occupancy Cron e64a2546 SKIPPED (watch patterns)
+MIGRACIONES=73 carpetas en prisma/migrations de a3000e92 y ningún cambio en prisma/ desde fa425d7f; el despliegue anterior (5abd0b8d, 05:29:04Z) registró «73 migrations found» · «No pending migrations to apply»; en 5d4c76c0 el pre-deploy no dejó salida en los logs consultados (se informa sin presentarlo como leído) y el despliegue terminó SUCCESS
+LOGS=sin errores de arranque ni excepciones del nuevo build; las 2 líneas «Failed to find Server Action» de 06:06:43Z y 06:07:03Z las produjo el sondeo de disponibilidad (POST multipart a la ruta nueva) contra el contenedor ANTERIOR, que todavía no tenía la ruta; el registrador del proxy anota esas solicitudes como «→ 200» aunque la respuesta real fue otra · HTTP TESTING última hora: 1589 solicitudes, 0 5xx
+SMOKES=/login, /cliente/share-target, /negocio/share-target, /operaciones/share-target, /operaciones/pyr 200 · POST adjunto personal: sin cookie 401 «sin_sesion» · sin slug 400 · cookie operativa falsa 401 + la borra · SÓLO cookie de dueño falsa 401 · SÓLO cookie de Terminal falsa 401 · dueño + Terminal falsas 401 (no sustituyen a la sesión personal) · Origin ajeno 403 «Origen no permitido» · POST adjunto Terminal sin sesión o con cookie operativa falsa 401 «Sesión de terminal no válida» · lectura de adjunto Terminal 404 genérico · sin datos creados (todo se rechaza antes de leer el pedido)
+LIMITE_SMOKES=sin sesiones reales: la no sustitución con sesiones VÁLIDAS de dueño/Terminal está cubierta por el código (la ruta sólo lee deligo_operativo_session) y por la prueba estática del CI, no por un smoke con credenciales
+F-T7-11=ventana de concurrencia entre la revalidación de la autorización y la transacción de escritura: la revocación NO es estrictamente atómica en esta implementación · considerar su resolución antes de T7-F9 · F-T7-07 sigue como deuda de privacidad de prioridad alta · F-T7-10 trazabilidad sin migración
+MANUAL=conservadas B1–B4, C1, C2, D1–D3 (aprobadas sobre fa425d7f, no se repiten) · pendientes T1, T2, P1, P2, P3, P4, L1, L2, C3
+PENDIENTE=certificación manual complementaria del operador → autorización de Production
+
+=== PRECEDING HANDOFF — F-T7-09 PARIDAD DE ADJUNTOS PyR PERSONAL PUBLICADA PARA CI (a3000e92, CI SUCCESS) (2026-12-02)
 
 PUSH=codex/terminal-caja fa425d7f → a3000e928a07f3c3b958981ea92511117d5aac28 (fast-forward, sin force; incluye el documental ca271ecc, ancestro obligado) · testing-codex = fa425d7f y main = ac0b04de sin cambios · sin despliegue · e7032eee y este documental quedan sólo locales
 CI=run 46820942059 / job 143254205726 «F10-B2.2-E TESTING validation» SUCCESS (05:57:40Z–06:01:58Z): 113/113 pasos (112 + la nueva suite de adjuntos PyR personal, paso 99) · adjunto Terminal (paso 98) SUCCESS · «Typecheck completo» (108) SUCCESS · build (109) SUCCESS · única anotación: aviso de GitHub por Node.js 20 en actions/checkout@v4 · conteo total de pruebas no leído (los logs requieren autenticación y gh no está instalado aquí)

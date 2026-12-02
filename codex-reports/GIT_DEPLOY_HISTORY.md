@@ -1,5 +1,15 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## F-T7-01/02/09 (adjuntos PyR persistentes, chat con varias sesiones, paridad de adjuntos PyR personal) — TESTING deploy (2026-12-02, Claude Code)
+
+```text
+CANDIDATE=a3000e928a07f3c3b958981ea92511117d5aac28 · CI 46820942059 / job 143254205726 (1449 passed, 0 failed, 113/113; verified independently by ChatGPT) · review approved
+PUSH=fa425d7f..a3000e92 testing-codex (06:05:41 UTC, ff, no force; no prisma/ changes) · main unchanged ac0b04de
+RAILWAY_TESTING=DeliGO Copy 5d4c76c0 SUCCESS (Compiled 18.6s; Ready 83 ms) · Review Moderation Expiry 16ee7cc3 SUCCESS · chat en vivo e756cb1b SUCCESS · Mesa Occupancy Cron e64a2546 SKIPPED
+MIGRATIONS=73 in repo, none added; pre-deploy output not present in the queried logs for 5d4c76c0 (previous deploy 5abd0b8d: 73 found, no pending)
+SMOKE=pages 200 · personal attachment POST 401 without/with fake operational cookie (cookie cleared), 401 with only fake owner/Terminal cookies, 400 without slug, 403 foreign Origin · Terminal attachment POST 401 · reads 404 generic · 0 HTTP 5xx in the last hour
+```
+
 ## F-T7-01/02 (adjuntos persistentes de PyR y del chat con varias sesiones) — TESTING deploy (2026-12-02, Claude Code)
 
 ```text

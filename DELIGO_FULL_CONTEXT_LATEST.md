@@ -1,4 +1,12 @@
-## LATEST UPDATE — F-T7-09 PARIDAD DE ADJUNTOS PyR PERSONAL EN CI (a3000e92, CI SUCCESS) (2026-12-02)
+## LATEST UPDATE — F-T7-01/02/09 EN TESTING (a3000e92) · PENDIENTE CERTIFICACIÓN COMPLEMENTARIA (2026-12-02)
+
+`testing-codex` = `codex/terminal-caja` = `a3000e92` (CI 46820942059: 1449 pruebas, 0 fallidas, 113/113; DeliGO Copy
+5d4c76c0 SUCCESS). `main` = Production = `ac0b04de`. Smokes de la ruta personal: 401 sin sesión válida; cookies de dueño o
+Terminal no la sustituyen. Pendiente: certificación del operador T1, T2, P1–P4, L1, L2, C3 (B1–B4, C1, C2, D1–D3 ya
+aprobadas). Deudas: F-T7-11 (revocación no estrictamente atómica; resolver antes de T7-F9), F-T7-07 (privacidad, alta),
+F-T7-10 (trazabilidad). Documentales `e7032eee`, `963dc066` y siguiente sólo locales.
+
+## PRECEDING UPDATE — F-T7-09 PARIDAD DE ADJUNTOS PyR PERSONAL EN CI (a3000e92, CI SUCCESS) (2026-12-02)
 
 `codex/terminal-caja` = `a3000e92` (CI 46820942059 / job 143254205726 SUCCESS, 113/113, typecheck y build). `testing-codex` =
 `fa425d7f` (en TESTING), `main` = Production = `ac0b04de`. Documentales `e7032eee` y siguiente sólo locales. Comprobaciones
