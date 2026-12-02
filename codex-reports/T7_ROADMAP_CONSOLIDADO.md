@@ -30,6 +30,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | **T7-F15 Tickets, comprobantes e impresión** | **PROPUESTA — pendiente de priorización** (= C2/C3; gana valor con T7-F11) |
 | **T7-F16 Alertas de reposición** | **PROPUESTA — pendiente de priorización** (= C4) |
 | **T7-F17 Delivery propio simplificado desde el negocio** | **NUEVA — pendiente de diseño**; prioridad: después de las principales funcionalidades comerciales y ANTES de T7-F6 y T7-F7 |
+| **T7-F18 Cobertura geográfica y visibilidad de negocios** | **NUEVA — PENDIENTE DE DISEÑO** (operador, 2026-12-02); prioridad ALTA: necesaria antes de una campaña publicitaria nacional en redes sociales; inmediatamente después de T7-F5 y antes de T7-F8 |
 
 ### Alcance registrado de las etapas nuevas (requisitos del operador, sin diseño todavía)
 
@@ -79,6 +80,31 @@ tiempo real en esta modalidad, informando al cliente que la entrega propia no ti
 pedido, costos de envío, medios de pago y auditoría; sin repartidores ficticios; nunca asignado a la vez a un repartidor y a
 una entrega propia. **Pendiente de diseño:** configuración de reparto propio, asociado o ambos; elección de modalidad por
 pedido; transiciones, permisos y posibles implicaciones financieras.
+
+**T7-F18 — Cobertura geográfica y visibilidad de negocios (operador, 2026-12-02) — PENDIENTE DE DISEÑO, NO IMPLEMENTAR
+TODAVÍA.** Contexto: expansión de DeliGO a distintas ciudades y provincias de Argentina; un cliente en Jujuy no debe ver
+por defecto negocios de San Luis, Buenos Aires u otras localidades distantes. Cada negocio tendrá un **área de visibilidad
+comercial** configurable. *Requisitos del operador:* centro = ubicación del local; radio predeterminado razonable para una
+ciudad promedio asignado automáticamente; el dueño puede personalizarlo después. *Propuesta a evaluar (NO definitiva):*
+radio inicial de **10 km**; configuración con mapa y selector de distancia; límites mínimo y máximo a diseñar; círculo que
+muestre el área; el cliente usa su ubicación actual o elige otra localidad/ubicación y puede cambiarla; sin seguimiento GPS
+permanente para navegar; estado vacío comprensible cuando no hay negocios en la cobertura. *Independencia:* la visibilidad
+NO es una zona de delivery (ej.: visibilidad 10 km, delivery 3 km, cliente a 7 km → descubre el comercio, no puede pedir
+delivery a esa ubicación y puede retirar si el negocio lo permite). Se mantienen independientes: radio de visibilidad,
+zonas y precios de delivery, disponibilidad de retiro, geocerca de pedidos de mesa y acceso por enlaces directos. Los
+enlaces directos de los comercios siguen accesibles desde otras localidades (catálogos compartidos en redes) sin habilitar
+pedidos que incumplan las restricciones actuales de entrega o proximidad. *Evidencia técnica (revisada por ChatGPT y
+verificada por Claude en código, sólo lectura, 2026-12-02):* `Negocio` ya tiene `lat`, `lng`, `ubicacionCalibradaEn`,
+`zonasDelivery`, `zonaDeliveryActiva`, `ofreceDelivery` y `ofreceRetiro` (`prisma/schema.prisma`); `src/app/api/negocios/route.ts`
+y `src/app/api/negocios/promocionados/route.ts` filtran por estado, rubro, nombre y promoción, sin ningún filtro
+geográfico. *Requisitos técnicos para el diseño:* filtro desde el SERVIDOR; alcanzar inicio del cliente, buscadores,
+categorías, destacados y promociones; inventariar TODAS las superficies públicas de descubrimiento; una autoridad
+compartida de visibilidad; consultas geográficas eficientes, índices y paginación (nunca descargar todos los negocios del
+país para filtrar en el navegador); localidades pequeñas, rurales, grandes ciudades y localidades vecinas; transición de
+negocios existentes sin ubicación confirmada, sin visibilidad nacional por defecto para negocios sin coordenadas y sin
+ocultar comercios existentes de forma inesperada; privacidad de la ubicación del cliente sin almacenar datos innecesarios;
+compatibilidad con clientes sin cuenta; evaluar cambios de esquema, estrategia de migración y activación gradual ANTES de
+implementar. Coordinar su diseño con T7-F8 cuando convenga, sin convertirlas obligatoriamente en una sola implementación.
 
 **T7-F14 / T7-F15 / T7-F16** formalizan como etapas los hallazgos C1 (venta por peso), C2/C3 (tickets, comprobantes e
 impresión) y C4 (alertas de reposición) de la §2.1; su evidencia y estado actual están allí. Pendientes de priorización.
@@ -181,12 +207,22 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 - **T7-F9 Multifunción** ← modelo de áreas del empleado (hoy un único `areaOperativa`), terminales (T7-F2) y
   notificaciones (T7-F6); conviene antes de que T7-F11 agregue permisos individuales de fiado.
 - **T7-F8 Buscadores** → mejora directa de la selección manual de presentaciones (T7-F10) y de clientes (T7-F11).
+- **T7-F18 Cobertura geográfica** ← ubicación confirmada del local (`lat`/`lng`/`ubicacionCalibradaEn`, la misma de P0-B)
+  y transición de negocios sin coordenadas; **↔ T7-F8** (los buscadores son una superficie de descubrimiento: diseño
+  coordinado, implementaciones separables); independiente de las zonas de delivery, del retiro, de la geocerca de mesa
+  (`src/lib/mesa-geofence.ts`) y de los enlaces directos (`/n/{slug}`).
 - **T7-F5 QR** independiente.
 - **C4 Alertas de reposición** ← compras (C6) y, para packs, T7-F10.
 
 ## 4. Orden propuesto por el operador (provisional) y recomendación
 
-Orden provisional del operador: Nunito → T7-F5 → T7-F9 → T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
+**Priorización vigente (operador, 2026-12-02 — reemplaza en sus primeros puestos al orden provisional y a la
+recomendación de abajo):** 1. finalizar **T7-F5** · 2. **T7-F18** cobertura geográfica · 3. **T7-F8** normalización de
+buscadores · 4. **T7-F9** empleados multifunción · 5. continuar el roadmap comercial existente. Se conservan todas las
+demás etapas, incluida **T7-F17** antes de **T7-F6** (notificaciones push) y **T7-F7** (GPS). T7-F18 y T7-F8 pueden
+diseñarse coordinadamente sin ser obligatoriamente una sola implementación.
+
+Orden provisional del operador (anterior): Nunito → T7-F5 → T7-F9 → T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
 
 **Recomendación de prioridad comercial (para aprobación del operador):**
 

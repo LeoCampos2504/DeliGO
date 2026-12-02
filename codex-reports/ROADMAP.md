@@ -80,6 +80,13 @@
   real, aviso al cliente), conservando el sistema de repartidores asociados; prioridad después de las funcionalidades
   comerciales principales y antes de T7-F6/T7-F7. **Propuestas pendientes de priorización:** T7-F14 venta por peso,
   T7-F15 tickets/comprobantes/impresión, T7-F16 alertas de reposición. Detalle: `T7_ROADMAP_CONSOLIDADO.md`.
+- **T7-F18 Cobertura geográfica y visibilidad de negocios (operador, 2026-12-02) — PENDIENTE DE DISEÑO, PRIORIDAD ALTA
+  (antes de una campaña publicitaria nacional; después de T7-F5 y antes de T7-F8):** área de visibilidad comercial por
+  negocio centrada en la ubicación del local, radio predeterminado (propuesta 10 km, NO definitiva) personalizable por el
+  dueño; independiente de delivery, retiro, geocerca de mesa y enlaces directos; filtro en el servidor sobre todas las
+  superficies públicas de descubrimiento. NO implementar en esta etapa. Detalle y requisitos:
+  `T7_ROADMAP_CONSOLIDADO.md` §1 y §3. **Priorización vigente:** T7-F5 → T7-F18 → T7-F8 → T7-F9 → roadmap comercial
+  (T7-F17 antes de T7-F6 y T7-F7).
 - **ORDEN PROVISIONAL (operador, 2026-12-02), sujeto a la revisión de los hallazgos:** Nunito → T7-F5 → T7-F9 →
   T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
 

@@ -18,6 +18,7 @@ ACCESO_PANELES=Terminal GET /api/operaciones/salon/panel: 401 sin cookie, con co
 DATOS=no se crearon datos, sesiones, pedidos ni archivos
 MANUAL=pendientes Q1–Q9 (instrucciones entregadas al operador); los QR siguen siendo estáticos y permanentes por mesa (/n/{slug}?mesa={numero}), sin vínculo con sesiones, clientes, pedidos ni ocupaciones; propuesta de QR/sesiones dinámicas de mesa: DESCARTADA, no incorporada
 ABIERTOS=F-T7-13 · F-T7-14 (order-transition-cas-mesa.test.ts NO aprobado: no forma parte del CI) · F-T7-05/06/07/08/10/11
+ROADMAP=T7-F18 «Cobertura geográfica y visibilidad de negocios» registrada (operador, 2026-12-02): PENDIENTE DE DISEÑO, prioridad ALTA antes de una campaña publicitaria nacional; radio de 10 km y demás propuestas NO definitivas; independiente de delivery, retiro, geocerca de mesa y enlaces directos; filtro en el servidor sobre todas las superficies de descubrimiento (hoy src/app/api/negocios/route.ts y promocionados/route.ts no filtran por ubicación) · NO IMPLEMENTAR TODAVÍA · priorización vigente: T7-F5 → T7-F18 → T7-F8 → T7-F9 → roadmap comercial (T7-F17 antes de T7-F6/T7-F7) · detalle en codex-reports/T7_ROADMAP_CONSOLIDADO.md §1, §3, §4
 PENDIENTE=certificación manual Q1–Q9 del operador → autorización de Production
 
 === PRECEDING HANDOFF — T7-F5 PUBLICADA EN codex/terminal-caja (33b60800) · CI APROBADO · SIN DESPLIEGUE (2026-12-02)

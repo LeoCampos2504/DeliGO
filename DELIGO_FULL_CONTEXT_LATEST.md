@@ -4,6 +4,9 @@ Production = `main` = `a3000e92`. `testing-codex` = `codex/terminal-caja` = `33b
 DeliGO Copy 61b43553 SUCCESS (73 migraciones, ninguna pendiente; Ready 108 ms; sin 5xx). Paneles de Salón rechazan sin
 sesión válida (401) y no aceptan escrituras (405). Sin datos creados. Pendiente: certificación manual Q1–Q9 → autorización
 de Production. Documentales locales sin push desde 480ad7ca.
+Roadmap: registrada **T7-F18 Cobertura geográfica y visibilidad de negocios** (PENDIENTE DE DISEÑO, prioridad alta antes
+de una campaña nacional; NO implementar todavía). Priorización vigente: T7-F5 → T7-F18 → T7-F8 → T7-F9 → roadmap
+comercial (T7-F17 antes de T7-F6/T7-F7). Detalle: `codex-reports/T7_ROADMAP_CONSOLIDADO.md`.
 
 ## PRECEDING UPDATE — T7-F5 PUBLICADA EN codex/terminal-caja (33b60800) · CI APROBADO (2026-12-02)
 
