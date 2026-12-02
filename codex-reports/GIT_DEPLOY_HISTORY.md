@@ -1,5 +1,24 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## Nunito local (sin Google Fonts en el build) — Production deploy (2026-12-02, Claude Code)
+
+```text
+AUTHORIZATION=operator «Nunito local — Autorización de publicación en Production» (ac0b04de only, ff, no force; b9e2d987 excluded) · visual certification N1–N5 APPROVED in TESTING
+PUSH=7205b178..ac0b04de main (04:58:48 UTC) · main = testing-codex = ac0b04de
+RAILWAY_PRODUCTION=DeliGO 7feb223d-ccd2-47fe-ba24-4f041c24a353 SUCCESS (Compiled successfully 17.5s, no font download; 73 found, no pending migrations; Ready 129 ms) · Review Moderation Expiry 8b1819a4 SUCCESS · chat en vivo 987b0d68 SUCCESS · Mesa Occupancy Cron 42d45d19 SKIPPED (watch patterns)
+SMOKE=deligo.ar pages 200 with local WOFF2 preload, 0 Google Fonts references · WOFF2 200 font/woff2 100924 B, SHA-256 identical to the repo blob, immutable cache · 7 @font-face 300–900 · browser: fonts loaded, single local font request, only the expected 401 · Caja APIs 401 without session · 0 HTTP 5xx · no data written
+CI_MAIN=46813729897 / job 143230065695 (push on main, ac0b04de) SUCCESS — 110/110 steps
+```
+
+## Nunito local (sin Google Fonts en el build) — TESTING deploy (2026-12-02, Claude Code)
+
+```text
+CANDIDATE=ac0b04de866ab547e8f17b4a4c60e7bde91b708c · CI 46811712447 / job 143223305904 (1391 passed, 0 failed, 110/110) · ChatGPT review approved
+PUSH=7205b178..ac0b04de testing-codex (04:51:23 UTC, ff, no force) · main unchanged 7205b178
+RAILWAY_TESTING=DeliGO Copy a58fc0b1 SUCCESS (Compiled successfully 18.3s, no font download; 73 found, no pending migrations; Ready 70 ms) · Review Moderation Expiry 05128cb4 SUCCESS · chat en vivo 933c375e SUCCESS · Mesa Occupancy Cron 11140522 SKIPPED (watch patterns)
+SMOKE=pages 200 with local WOFF2 preload · WOFF2 200 font/woff2 100924 B, SHA-256 identical to repo, immutable cache · 7 @font-face 300–900 · 0 Google Fonts references · browser: fonts loaded, single local font request · 0 HTTP 5xx
+```
+
 ## T7-F4 Catálogo de productos para empleados — Production deploy (2026-12-01/02, Claude Code)
 
 ```text

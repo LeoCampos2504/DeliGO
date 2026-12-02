@@ -1,5 +1,16 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## Nunito local — Google Fonts removed from the build — CLOSED_PRODUCTION (operator, 2026-12-02)
+
+```text
+NUNITO_STATUS=CLOSED_PRODUCTION · SHA ac0b04de866ab547e8f17b4a4c60e7bde91b708c (main = testing-codex)
+SCOPE=next/font/google → next/font/local with the official Nunito 3.602 variable WOFF2 (google/fonts 8b0a1d0f, lossless), OFL 1.1 and provenance; same 7 weight faces 300–900 and --font-nunito; 0 outline/advance differences against what Google served
+CI=candidate 46811712447 / job 143223305904 (1391 passed, 0 failed, 110/110) · main 46813729897 / job 143230065695 SUCCESS (110/110)
+TESTING=DeliGO Copy a58fc0b1 · visual certification N1 Cliente, N2 Dueño, N3 Empleado, N4 Mozo/Salón, N5 phone + dark mode APPROVED, no observations
+PRODUCTION=DeliGO 7feb223d (Compiled successfully, no font download, 73 migrations, none pending) · WOFF2 served with the repo SHA-256 · fonts loaded · 0 HTTP 5xx
+NEXT=operator decides priorities in codex-reports/T7_ROADMAP_CONSOLIDADO.md
+```
+
 ## T7-F4 — Catálogo de productos para empleados — CLOSED_PRODUCTION (operator, 2026-12-02)
 
 ```text

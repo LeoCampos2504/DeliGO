@@ -16,7 +16,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | T7-F2 Terminal de Caja | Cerrada y publicada (`ac39101f`); físico diferido: lector USB sin concretar venta (M5) |
 | T7-F3 Imágenes en Caja | Publicada (`6a4215fe`) |
 | T7-F4 Catálogo de empleados | Cerrada y publicada (`7205b178`); D4 (lector USB/Bluetooth HID) físico diferido |
-| Nunito local (deuda prioritaria) | Candidata `ac0b04de` publicada en `codex/terminal-caja` para CI; sin desplegar |
+| Nunito local (deuda prioritaria) | **Cerrada y publicada en Production** (`ac0b04de`, 2026-12-02) |
 | T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | Pendiente (el QR de mesa sólo existe en el panel del dueño: `salon-tab.tsx`, `salon-config.tsx`; no en `src/app/operaciones`) |
 | T7-F6 Correcciones de notificaciones | Pendiente (alcance a definir; ver F-T6-01) |
 | T7-F7 Seguimiento GPS | Pendiente (P2-T23/T24 excluidos de Production en T5/P0-08; historial conservado) |

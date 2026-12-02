@@ -6,7 +6,29 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — NUNITO PUBLICADO PARA CI (ac0b04de, CI SUCCESS) · ROADMAP T7 CONSOLIDADO CON T7-F9…F13 E INVENTARIO AUDITADO (2026-12-02)
+=== LATEST HANDOFF — NUNITO LOCAL CERRADO Y PUBLICADO EN PRODUCTION (ac0b04de, 2026-12-02)
+
+NUNITO_STATUS=CLOSED_PRODUCTION · deuda técnica prioritaria (Google Fonts en el build) CERRADA
+CERTIFICACION_VISUAL_TESTING=operador: N1 Cliente, N2 Dueño, N3 Empleado, N4 Mozo y Salón, N5 Celular y modo oscuro APROBADOS; sin observaciones
+PUSH=main 7205b178 → ac0b04de (fast-forward, sin force, 04:58:48Z) · main = testing-codex = codex/terminal-caja = ac0b04de · documentales b9e2d987 y este cierre sólo en local
+RAILWAY_PRODUCTION=DeliGO 7feb223d SUCCESS (Compiled successfully 17.5s sin descargas de fuentes; 73 migraciones, «No pending migrations»; Ready 129 ms) · Review Moderation Expiry 8b1819a4 SUCCESS (18.8s) · chat en vivo 987b0d68 SUCCESS · Mesa Occupancy Cron 42d45d19 SKIPPED (watch patterns; sigue 1b0bc362)
+SMOKES_PRODUCTION=deligo.ar / 307 · /login /cliente /operaciones/caja /mozo /negocio 200 con preload del WOFF2 local y 0 referencias a Google Fonts · WOFF2 /_next/static/media/Nunito_Variable-s.p.7747ddf1.woff2 → 200, font/woff2, 100 924 B, SHA-256 fd0bff4b…ab6b80 = blob de ac0b04de, Cache-Control immutable · CSS: 7 @font-face 300–900 → ese archivo + fallback ajustado · navegador en deligo.ar/login: fuentes cargadas (400–800 en uso), único recurso de fuente el WOFF2 local (200), consola sólo con el 401 esperado sin sesión · APIs de Caja sin sesión 401 · 0 HTTP 5xx · sin errores de ejecución · sin escrituras en Production
+CI_MAIN=46813729897 / job 143230065695 (push en main, ac0b04de) SUCCESS — 110/110 pasos
+PENDIENTE=decisión del operador sobre prioridades y pendientes de T7_ROADMAP_CONSOLIDADO.md; F-T7-01/02 no iniciados; T7-F5 no iniciada
+
+=== PRECEDING HANDOFF — NUNITO LOCAL DESPLEGADO EN TESTING (ac0b04de) · PENDIENTE CERTIFICACIÓN VISUAL DEL OPERADOR (2026-12-02)
+
+REVISION=ChatGPT aprobó ac0b04de (CI 46811712447 / job 143223305904: 1391 pruebas, 0 fallidas, 110/110; únicos cambios funcionales: layout.tsx + archivos de Nunito)
+PUSH=testing-codex 7205b178 → ac0b04de (fast-forward, sin force, 04:51:23Z) · main = 7205b178 (Production sin cambios) · documental b9e2d987 sólo local, separado
+RAILWAY_TESTING=DeliGO Copy a58fc0b1 SUCCESS · Review Moderation Expiry 05128cb4 SUCCESS · chat en vivo 933c375e SUCCESS (todos commitHash ac0b04de) · Mesa Occupancy Cron 11140522 SKIPPED (watch patterns; sigue aa1c6eee) · Postgres: 1 aviso ya existente
+BUILD=«✓ Compiled successfully in 18.3s» (DeliGO Copy) / 18.5s (Review), sin líneas de descarga ni errores de fuentes
+MIGRACIONES=«73 migrations found» · «No pending migrations to apply» (sin migraciones nuevas; sin respaldo ni ensayo por no tocar la base)
+NUNITO_SERVIDO=/login, /cliente, /operaciones/caja, /mozo, /negocio 200 con <link rel=preload … Nunito_Variable-s.p.7747ddf1.woff2 type=font/woff2>, 0 referencias a Google Fonts · GET del WOFF2 → 200, font/woff2, 100 924 B, SHA-256 fd0bff4b…ab6b80 (idéntico al del repo), Cache-Control public, max-age=31536000, immutable · CSS: 7 @font-face 300–900 (swap) → ese archivo + fallback ajustado; --font-nunito:"nunito","nunito Fallback"
+NAVEGADOR=/login: font-family del body nunito…; document.fonts.check 400/700 true; caras 400–800 loaded (300/900 unloaded por no usarse en esa página: carga perezosa normal); un único recurso de fuente (el WOFF2 local, 200); consola: sólo el 401 esperado sin sesión
+LOGS=0 HTTP 5xx, sin errores de ejecución
+PENDIENTE=certificación visual manual breve del operador (Cliente, Dueño, Caja, Mozo/Salón) → autorización de Production
+
+=== PRECEDING HANDOFF — NUNITO PUBLICADO PARA CI (ac0b04de, CI SUCCESS) · ROADMAP T7 CONSOLIDADO CON T7-F9…F13 E INVENTARIO AUDITADO (2026-12-02)
 
 NUNITO=ac0b04de866ab547e8f17b4a4c60e7bde91b708c publicado SÓLO en codex/terminal-caja (fast-forward 7205b178..ac0b04de; incluye el documental 8fcfdeda) · CI run 46811712447 / job 143223305904 SUCCESS, 110/110 pasos (Typecheck completo y build incluidos; el total de pruebas sólo figura en el log autenticado) · main = testing-codex = 7205b178 · sin despliegue · CSP sin cambios · pendiente: revisión de ChatGPT sobre ac0b04de y autorización de TESTING
 ROADMAP_T7=registradas T7-F9 (empleados multifunción), T7-F10 (unidad y pack), T7-F11 (fiados, ex F2), T7-F12 (consulta privada, ex F3), T7-F13 (promociones/combos, ex F8) como PENDIENTES de diseño; orden provisional del operador Nunito → F5 → F9 → F11 → F12 → F10 → F13 → F8 → F6 → F7

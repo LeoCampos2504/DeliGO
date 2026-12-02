@@ -1,4 +1,11 @@
-## LATEST UPDATE — NUNITO LOCAL EN CI · ROADMAP T7 CONSOLIDADO (2026-12-02)
+## LATEST UPDATE — NUNITO LOCAL CERRADO Y PUBLICADO EN PRODUCTION (ac0b04de, 2026-12-02)
+
+`main` = `testing-codex` = `ac0b04de` (Production). El build ya no descarga fuentes de Google: Nunito 3.602 local
+(`src/app/fonts/nunito/`), certificación visual N1–N5 aprobada en TESTING, CI de main 46813729897 SUCCESS. Roadmap T7
+consolidado con T7-F9…F13 pendientes de diseño (`codex-reports/T7_ROADMAP_CONSOLIDADO.md`); prioridades a decidir por el
+operador. Ninguna etapa nueva iniciada.
+
+## PRECEDING UPDATE — NUNITO LOCAL EN CI · ROADMAP T7 CONSOLIDADO (2026-12-02)
 
 `main` = `testing-codex` = `7205b178` (Production). Candidata Nunito local `ac0b04de` publicada sólo en
 `codex/terminal-caja` (CI 46811712447 SUCCESS), sin desplegar. T7 suma las etapas pendientes T7-F9 (multifunción),
