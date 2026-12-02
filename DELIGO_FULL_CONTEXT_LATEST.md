@@ -1,4 +1,13 @@
-## LATEST UPDATE — F-T7-01/02/09 CERRADAS Y PUBLICADAS EN PRODUCTION (a3000e92, 2026-12-02)
+## LATEST UPDATE — T7-F5 ENLACES Y QR DE MESAS · IMPLEMENTADA LOCALMENTE (8db63cce, 2026-12-02)
+
+Production = `main` = `testing-codex` = `codex/terminal-caja` = `a3000e92`. T7-F5 en el commit local `8db63cce` (sin push),
+encima de los documentales locales `e7032eee`, `963dc066`, `f4e61727`, `45eb8fe1`. La Terminal de Salón y la cuenta
+personal de Salón muestran, descargan, copian y comparten el QR/enlace de cada mesa activa (`/n/{slug}?mesa={numero}`,
+armado en el servidor); sin ubicación calibrada (P0-B) no hay enlace para el personal. Dueño sin cambios de
+comportamiento; decisión pendiente sobre su copia de enlace sin calibrar. 43 pruebas nuevas en el CI. Siguiente: revisión
+ChatGPT → push para CI → TESTING → certificación Q1–Q7.
+
+## PRECEDING UPDATE — F-T7-01/02/09 CERRADAS Y PUBLICADAS EN PRODUCTION (a3000e92, 2026-12-02)
 
 Production = `main` = `testing-codex` = `codex/terminal-caja` = `a3000e92`. Certificación manual 18/18 aprobada. CI de main
 46934632704 SUCCESS (113/113); DeliGO e601ee39 SUCCESS con 73 migraciones y ninguna pendiente; Cloudinary configurado (sólo

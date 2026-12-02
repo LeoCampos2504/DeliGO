@@ -55,6 +55,7 @@
     imágenes, editar bien variantes, agregar variantes después de guardar el producto ni escanear códigos como el
     formulario del dueño. Corregir reutilizando los componentes del dueño, con permisos individuales, autoridad de
     inventario y auditoría.
+- **T7-F5 — EN DESARROLLO LOCAL (`8db63cce`, 2026-12-02, sin push):** enlaces y QR de mesas en la Terminal de Salón y la cuenta personal de Salón; P0-B conservada; decisión pendiente sobre la copia del enlace del dueño sin calibrar. Detalle en `CODEX_REPORT.md`.
 - Pendientes posteriores: **T7-F5** enlaces y QR de mesas en Terminal y Salón · **T7-F6** correcciones de
   notificaciones · **T7-F7** mejoras del seguimiento GPS.
 - **T7-F8 — Normalización de buscadores** (operador, 2026-12-01) — PENDIENTE, sin implementar, fuera de la candidata

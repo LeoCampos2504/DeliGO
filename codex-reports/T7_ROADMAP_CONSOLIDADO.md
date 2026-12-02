@@ -17,7 +17,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | T7-F3 Imágenes en Caja | Publicada (`6a4215fe`) |
 | T7-F4 Catálogo de empleados | Cerrada y publicada (`7205b178`); D4 (lector USB/Bluetooth HID) físico diferido |
 | Nunito local (deuda prioritaria) | **Cerrada y publicada en Production** (`ac0b04de`, 2026-12-02) |
-| T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | Pendiente (el QR de mesa sólo existe en el panel del dueño: `salon-tab.tsx`, `salon-config.tsx`; no en `src/app/operaciones`) |
+| T7-F5 Enlaces y QR de mesas en Terminal y Salón personal | **EN DESARROLLO LOCAL** (`8db63cce`, 2026-12-02, sin push): helper único `src/lib/mesa-enlace.ts`, enlace armado en el servidor con el negocio del contexto seguro, P0-B conservada (sin ubicación calibrada no hay enlace para el personal), diálogo compartido. Decisión pendiente: copia del enlace del dueño sin calibrar. `salon-config.tsx` sin uso, no tocado |
 | T7-F6 Correcciones de notificaciones | Pendiente (alcance a definir; ver F-T6-01) |
 | T7-F7 Seguimiento GPS | Pendiente (P2-T23/T24 excluidos de Production en T5/P0-08; historial conservado) |
 | T7-F8 Normalización de buscadores | Pendiente (alcance definido en ROADMAP) |
@@ -118,7 +118,7 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 | C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | PLANNED_NOT_STARTED; decisiones conservadas |
 | C24 | CLIENTE-2 Puntos · CLIENTE-3 Sorteos · DeliGO Proveedores · DeliGO Inteligencia | **5** | ROADMAP (FUTURE BACKLOG / IDEA_FUTURE); no autorizados |
 | C25 | Variantes con imagen propia | **5** | Idea futura registrada en T7-F4 |
-| C26 | Paridad de enlaces/QR de mesa | **4** | = T7-F5 (verificado en código, ver §1) |
+| C26 | Paridad de enlaces/QR de mesa | **3** (implementado localmente en `8db63cce`, sin publicar) — antes 4 | = T7-F5 |
 | C27 | Normalización de buscadores | **4** | = T7-F8 |
 
 ### 2.2 Seguridad, infraestructura y operación
