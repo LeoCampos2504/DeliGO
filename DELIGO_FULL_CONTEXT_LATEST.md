@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F18-A CON F-T7-25 EN TESTING (31686b6e) · PENDIENTE CERTIFICACIÓN MANUAL CONSOLIDADA (2026-12-03)
+## LATEST UPDATE — T7-F18-A CERTIFICADA EN TESTING (31686b6e) · CORRECCIÓN VISUAL 5b0df6a7 PENDIENTE CI Y TESTING (2026-12-03)
+
+Certificación manual consolidada de `31686b6e`: 25 obligatorias aprobadas, 0 fallidas, A3 opcional omitida (CI). Pedidos
+#3c81gy (paola-vinal, $100) y #mstus7 (burgerking, $200). Observación visual: el selector mostraba «Gratis» sin cotización
+válida → corregida en `5b0df6a7` (sólo presentación). Rama `codex/t7-f18-a-base-geografica` adelante de `testing-codex` =
+`31686b6e`; `main` = `51a14e80` = Production. Próximo: CI → revisión → TESTING → certificación complementaria mínima.
+Hallazgo lateral F-T7-26 (mesas-public 401, preexistente). Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A CON F-T7-25 EN TESTING (31686b6e) · PENDIENTE CERTIFICACIÓN MANUAL CONSOLIDADA (2026-12-03)
 
 `testing-codex` = `31686b6e` (ff; CI 47032940192 SUCCESS 134/134; rama 47031629646 SUCCESS), Railway TESTING DeliGO Copy
 3dcb7f3c SUCCESS, 73 migraciones sin pendientes, 0 5xx. Production intacta (`main` = `51a14e80`, DeliGO fb49f457). Smokes:
