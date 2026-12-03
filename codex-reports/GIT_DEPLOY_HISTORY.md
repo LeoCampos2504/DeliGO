@@ -13,6 +13,22 @@ LIMITS=no orders, occupancies, accounts or movements created in Production; no n
 TAG=prod-2026-12-02-51a14e80 (annotated) → 51a14e8029ccc82d8c20f800703f78c15ee61262 (tag push only; no branch moved, no deploy) · note: the a3000e92 publication has no prod-* tag
 ```
 
+## T7-F18-A + corrección F-T7-25 — TESTING deploy (2026-12-03, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F18-A — Integración de la candidata F-T7-25 en TESTING» (31686b6e only, ff, no force, no merge commit) after ChatGPT independent review (APROBADA TÉCNICAMENTE PARA TESTING)
+CANDIDATE=31686b6e522dd57cba41a3c20a4313898def7243 (implementation d8c0f085) · CI codex/t7-f18-a-base-geografica 47031629646 / job 143997624867 SUCCESS 134/134 · 3 commits over 5e70d6ac, 17 files, no prisma/ changes
+PUSH=5e70d6ac..31686b6e testing-codex (04:08:00 UTC, ff verified, no force) · main unchanged 51a14e80 (Production)
+CI_TESTING_CODEX=47032940192 / job 144001985670 validate SUCCESS 134/134 (04:08:08–04:12:09 UTC) · runs for the SHA: exactly 2 (branch + testing-codex)
+RAILWAY_TESTING=DeliGO Copy 3dcb7f3c SUCCESS (Compiled 19.7s; Ready 76 ms 04:09:41Z) · Review Moderation Expiry ed78a755 SUCCESS · chat en vivo dd98239f SUCCESS · Mesa Occupancy Cron 261ff7ea SKIPPED (watch patterns: no changed file matches) — all on commit 31686b6e
+MIGRATIONS=«73 migrations found in prisma/migrations» · «No pending migrations to apply.» · no backup (no schema/data change) · runtime logs after boot: no errors
+SMOKE_F_T7_25=GET /api/negocio/delivery-zonas without session: paola-vinal (expert) at the business location → 200 {delivery:true, precioDelivery:100, mode:expert, zonaNombre:"Zona 1"}; ~100 km away → 200 {delivery:false, reason:outside_zones, mode:expert} · burgerking (simple) → 200 {delivery:true, precioDelivery:200, mode:simple, zonaNombre:null} · only quote keys, Cache-Control «private, no-store» on every answer · lat abc / lat 95 / lng Infinity → 400 · slug «a b» / «../config» → 400 · unknown business → 404 · GET /api/negocio/config without session → 401 · POST and HEAD on the exempted route → 401 · GET /api/negocio/delivery-zonas/extra → 401
+SMOKE_BASIC=GET / 307 (usual redirect) · GET /api/negocios 200 · GET /n/burgerking 200 · POST /api/public/mesa-geofence {slug:paola-vinal, mesaNumero:1} without location → 200 status missing, occupancyReady false (a first call with the wrong field name «mesa» got the route's expected 400)
+HTTP=DeliGO Copy last hour: 42 requests, 0 5xx, 19 4xx (all from the smokes of both deploys)
+PRODUCTION=untouched: main 51a14e80, DeliGO fb49f457 still latest
+LIMITS=no orders, configurations or sessions created; consolidated manual certification pending (not executed)
+```
+
 ## T7-F18-A base geográfica compartida (F-T7-19/20/21/24) — TESTING deploy (2026-12-03, Claude Code)
 
 ```text

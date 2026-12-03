@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F18-A CORRECCIÓN F-T7-25 IMPLEMENTADA (d8c0f085) · PENDIENTE CI, REVISIÓN Y TESTING (2026-12-03)
+## LATEST UPDATE — T7-F18-A CON F-T7-25 EN TESTING (31686b6e) · PENDIENTE CERTIFICACIÓN MANUAL CONSOLIDADA (2026-12-03)
+
+`testing-codex` = `31686b6e` (ff; CI 47032940192 SUCCESS 134/134; rama 47031629646 SUCCESS), Railway TESTING DeliGO Copy
+3dcb7f3c SUCCESS, 73 migraciones sin pendientes, 0 5xx. Production intacta (`main` = `51a14e80`, DeliGO fb49f457). Smokes:
+la cotización pública responde sin sesión (paola-vinal $100 «Zona 1», fuera de zona outside_zones, burgerking $200), 400/404
+ante entradas inválidas y las rutas administrativas siguen en 401. Pendiente: certificación manual consolidada A–D
+(ninguna prueba ejecutada). Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A CORRECCIÓN F-T7-25 IMPLEMENTADA (d8c0f085) · PENDIENTE CI, REVISIÓN Y TESTING (2026-12-03)
 
 Rama `codex/t7-f18-a-base-geografica`: `5e70d6ac` → `968a90c7` (doc) → `d8c0f085` (corrección) → doc. `testing-codex` =
 `5e70d6ac`, `main` = `51a14e80` = Production, ambos sin tocar. F-T7-25: excepción EXACTA del proxy sólo para
