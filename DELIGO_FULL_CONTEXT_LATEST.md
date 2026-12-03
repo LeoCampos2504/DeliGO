@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F18-A CORRECCIÓN VISUAL EN TESTING (4361ac67) · PENDIENTE CERTIFICACIÓN COMPLEMENTARIA (2026-12-03)
+## LATEST UPDATE — T7-F18-A CERTIFICADA EN TESTING 31/31 · CANDIDATA 4361ac67 LISTA PARA AUTORIZACIÓN DE PRODUCTION (2026-12-03)
+
+Certificación completa: 25 obligatorias sobre `31686b6e` + 6 complementarias (V1–V6) sobre `4361ac67`, 0 fallidas, A3
+opcional omitida. Pedido real #rt842d (paola-vinal, $100): logs con una sola creación 201, cotización pública 200, 0 5xx;
+evidencia de base pendiente del script `scripts/qa/testing-verificacion-t7-f18-a-complementaria.ps1` (operador).
+CI 135/135 en rama y testing-codex; sin cambios de esquema. Production intacta (`main` = `51a14e80`, DeliGO fb49f457).
+Plan de publicación P0–P9 preparado en `CODEX_REPORT.md`, NO ejecutado. Estado: READY_FOR_PRODUCTION_AUTHORIZATION.
+
+## PRECEDING UPDATE — T7-F18-A CORRECCIÓN VISUAL EN TESTING (4361ac67) · PENDIENTE CERTIFICACIÓN COMPLEMENTARIA (2026-12-03)
 
 `testing-codex` = `4361ac67` (ff; CI de rama y de testing-codex SUCCESS), Railway TESTING DeliGO Copy d6164fed SUCCESS,
 73 migraciones sin pendientes, 0 5xx, smokes correctos. Production intacta (`main` = `51a14e80`). Evidencia de base de la
