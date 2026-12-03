@@ -1,4 +1,13 @@
-## LATEST UPDATE — T7-F18-A PUBLICADA EN PRODUCTION (4361ac67) · CERRADA (2026-12-03)
+## LATEST UPDATE — T7-F18-B/C/D DISEÑO TÉCNICO PREPARADO, SIN IMPLEMENTAR (2026-12-03)
+
+Production = `main` = `testing-codex` = `4361ac67` (T7-F18-A cerrada). Rama local nueva
+`codex/t7-f18-bcd-cobertura-comercial` (desde `7e6a4bf7`, conserva los documentales). Diseño integrado B/C/D en
+`codex-reports/T7_F18_BCD_DISENO_TECNICO.md`; pendientes P1 (adaptación), P2 (cambios de ubicación), P3 (activación) y
+P4 (fuente de localidades). Aclaración del operador: de los 13 negocios de Production sólo Paola Vinal y Mody son
+reales; los otros 11 son demostraciones (sin excepciones ni cambios automáticos). Nada publicado; sin código ni
+migraciones. Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A PUBLICADA EN PRODUCTION (4361ac67) · CERRADA (2026-12-03)
 
 `main` = `testing-codex` = `4361ac67` = Production (DeliGO d7d78bfc SUCCESS, 73 migraciones sin pendientes), tag
 `prod-2026-12-03-4361ac67`. CI de main 47044698924 SUCCESS. Cotización pública sin sesión 401 → 200; validaciones 400/404, rutas protegidas 401,

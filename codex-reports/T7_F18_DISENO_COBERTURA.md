@@ -64,6 +64,9 @@ geometría (punto en polígono con borde semiabierto fijado por prueba, haversin
 distancia en zonas de delivery (F-T7-20); pruebas geográficas en el CI obligatorio (F-T7-21). F-T7-22 sigue sin
 verificar. Sin esquema, sin migraciones y sin bloqueo comercial. T7-F18-B/C/D: no implementados.
 
+**Continuación (2026-12-03)**: T7-F18-A publicada en Production (`4361ac67`). El diseño técnico integrado de
+T7-F18-B/C/D está en `T7_F18_BCD_DISENO_TECNICO.md` (complementa este documento; no reabre D2–D13).
+
 ## 1. Resumen del sistema geográfico existente
 
 DeliGO ya tiene **tres piezas geográficas probadas**, todas en TypeScript puro:

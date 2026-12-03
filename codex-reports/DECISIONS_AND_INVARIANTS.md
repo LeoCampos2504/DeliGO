@@ -1,5 +1,12 @@
 # CURRENT DECISIONS AND INVARIANTS — POST-P2-T02-R6 (2026-09-13)
 
+## T7-F18-B/C/D — commercial coverage context (operator, 2026-12-03)
+
+- B, C and D are ONE integrated cycle (design, implementation, review, CI, TESTING, one consolidated certification,
+  one Production publication); internal commits/sub-stages allowed. Approved D2, D4–D13 are not re-asked.
+- Production: 13 negocios registrados (13 aprobados, 12 activos; 1 activo con ubicación confirmada, 8 con coordenadas válidas sin confirmar, 3 sin coordenadas) pero sólo DOS son negocios reales — Paola Vinal y Mody —; los otros 11 son de demostración comercial (presentar DeliGO a potenciales clientes) · el riesgo comercial de la adaptación se evalúa sobre 2 negocios reales, coordinables directamente · no se asume cuál de los dos tiene la ubicación confirmada · se mantiene el mecanismo general de adaptación para negocios actuales y futuros · sin excepciones permanentes de seguridad o cobertura para las demostraciones, sin eliminarlas, desactivarlas, reclasificarlas ni modificarlas automáticamente y sin un sistema especial de demos sin autorización adicional · fuente: sólo los agregados ya obtenidos (cobertura-agregados-t7-f18-20261203T014535Z.json); no se vuelve a consultar Production en esta etapa
+- Technical design: `codex-reports/T7_F18_BCD_DISENO_TECNICO.md` (proposal; P1–P4 pending operator approval).
+
 ## T7-F1 — personal merchandise withdrawals from Caja (operator, 2026-11-27)
 
 - Priority: first T7 feature (before presenting DeliGO to businesses); table link/QR parity becomes second.
