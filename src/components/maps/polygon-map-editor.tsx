@@ -103,7 +103,8 @@ export function PolygonMapEditor({
     mapaRef.current = mapa
     const puntos = vertices.length >= 3 ? vertices : (referencia ?? [])
     if (puntos.length >= 3) {
-      mapa.fitBounds(L.latLngBounds(puntos.map((p) => [p.lat, p.lng] as [number, number])), { padding: [24, 24] })
+      const limites = L.latLngBounds(puntos.map((p) => [p.lat, p.lng] as [number, number]))
+      mapa.fitBounds(limites.extend([centro.lat, centro.lng]), { padding: [24, 24] })
     }
     return () => {
       mapa.remove()

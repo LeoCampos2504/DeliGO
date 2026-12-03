@@ -22,7 +22,7 @@ export interface UbicacionExploracion {
   lat: number
   lng: number
   etiqueta: string
-  origen: "localidad" | "gps" | "direccion"
+  origen: "localidad" | "gps" | "direccion" | "mapa"
 }
 
 export interface ResultadoExploracion {
@@ -50,7 +50,7 @@ export function ubicacionExploracionValida(valor: unknown): valor is UbicacionEx
     typeof v.etiqueta === "string" &&
     v.etiqueta.length > 0 &&
     v.etiqueta.length <= 200 &&
-    (v.origen === "localidad" || v.origen === "gps" || v.origen === "direccion")
+    (v.origen === "localidad" || v.origen === "gps" || v.origen === "direccion" || v.origen === "mapa")
   )
 }
 

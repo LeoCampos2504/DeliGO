@@ -40,6 +40,11 @@ interface ResumenCobertura {
   ventanaDias: number
   intentos: number
   pedidosEfectivos: number
+  replays: number
+  rechazosComerciales: number
+  rechazosHistoricos: number
+  pedidosNuevosObserve: number
+  pedidosHabriaRechazadoObserve: number
   porcentajeHabriaRechazado: number | null
   porMotivo: Array<{ resultado: string; motivo: string; cantidad: number }>
   porLectura: Array<{ lectura: string; cantidad: number }>
@@ -140,11 +145,15 @@ export function CoberturaSuperadminSection() {
       <div className="grid grid-cols-2 gap-2 text-xs">
         <Dato titulo="Días efectivos en OBSERVE" valor={`${r.diasObserveEfectivos} / ${r.observeDiasMinimosEnforce}`} />
         <Dato titulo="Negocios sin ubicación confirmada" valor={String(r.negociosAprobadosSinUbicacionConfirmada)} />
-        <Dato titulo={`Intentos (${r.ventanaDias} d)`} valor={String(r.intentos)} />
-        <Dato titulo={`Pedidos efectivos (${r.ventanaDias} d)`} valor={String(r.pedidosEfectivos)} />
+        <Dato titulo={`Intentos registrados (${r.ventanaDias} d)`} valor={String(r.intentos)} />
+        <Dato titulo={`Pedidos nuevos (${r.ventanaDias} d)`} valor={String(r.pedidosEfectivos)} />
+        <Dato titulo="Reintentos idempotentes" valor={String(r.replays)} />
+        <Dato titulo="Rechazos comerciales" valor={String(r.rechazosComerciales)} />
+        <Dato titulo="Rechazos históricos registrados" valor={String(r.rechazosHistoricos)} />
+        <Dato titulo="Pedidos nuevos en OBSERVE" valor={String(r.pedidosNuevosObserve)} />
         <Dato
-          titulo="Habría rechazado (informativo)"
-          valor={r.porcentajeHabriaRechazado === null ? "—" : `${r.porcentajeHabriaRechazado.toLocaleString("es-AR")} %`}
+          titulo="Habría rechazado en OBSERVE (informativo)"
+          valor={r.porcentajeHabriaRechazado === null ? "—" : `${r.pedidosHabriaRechazadoObserve} de ${r.pedidosNuevosObserve} pedidos nuevos · ${r.porcentajeHabriaRechazado.toLocaleString("es-AR")} %`}
         />
         <Dato titulo="Inicio de adaptación" valor={r.adaptacionInicio ? new Date(r.adaptacionInicio).toLocaleDateString("es-AR") : "—"} />
       </div>
@@ -166,7 +175,7 @@ export function CoberturaSuperadminSection() {
       )}
       {r.porLectura.length > 0 && <Tabla titulo="Lecturas de GPS" filas={r.porLectura.map((f) => [f.lectura, f.cantidad])} />}
       {r.porNegocio.length > 0 && (
-        <Tabla titulo="Por negocio" filas={r.porNegocio.map((f) => [`${f.negocio || f.negocioId.slice(0, 8)} · ${f.resultado}`, f.cantidad])} />
+        <Tabla titulo="Por negocio" filas={r.porNegocio.map((f) => [`${f.negocio} · ${f.resultado}`, f.cantidad])} />
       )}
 
       <div className="flex flex-wrap gap-2">

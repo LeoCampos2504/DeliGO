@@ -1,5 +1,12 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F18-B/C/D — correcciones pre-TESTING sobre 269dd257 (2026-12-03, Codex)
+
+- Publicación autorizada únicamente por fast-forward en `codex/t7-f18-bcd-cobertura-comercial`. El SHA exacto y el
+  run/job final se registran en el informe de la candidata. `main` y `testing-codex` siguen en `4361ac67`.
+- Sin integración ni despliegue de B/C/D, ni aplicación de la migración 74 en Railway. Respaldo, restauración
+  aislada y verificación de la migración requieren la autorización de TESTING.
+
 ## T7-F5 — PRODUCTION publication 51a14e80 · tag prod-2026-12-02-51a14e80 (2026-12-02, Claude Code)
 
 ```text

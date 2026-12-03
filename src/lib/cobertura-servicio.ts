@@ -117,6 +117,12 @@ export function versionCobertura(negocio: { coberturaActualizadaEn: Date | null;
   return `${negocio.coberturaActualizadaEn?.toISOString() ?? "-"}|${negocio.ubicacionCalibradaEn?.toISOString() ?? "-"}`
 }
 
+// Las fechas de las dos partes forman la versión. Cada escritura avanza su
+// parte incluso si dos transacciones toman el mismo milisegundo del reloj.
+function avanzarFechaVersion(ahora: Date, anterior: Date | null): Date {
+  return anterior && anterior >= ahora ? new Date(anterior.getTime() + 1) : ahora
+}
+
 // --- Lectura transaccional para la creación de pedidos (§2.2) ----------------
 export interface NegocioCoberturaPedido {
   lat: number | null
@@ -124,6 +130,7 @@ export interface NegocioCoberturaPedido {
   ubicacionCalibradaEn: Date | null
   coberturaPoligono: string | null
   createdAt: Date
+  ofreceRetiro: boolean
   ofreceDelivery: boolean
   deliveryMode: string
   precioDelivery: number
@@ -154,7 +161,7 @@ export async function leerCoberturaParaPedido(
   const config = aConfig(filas[0])
   if (config.modo === "OFF") return { config, negocio: null }
   const negocios = await tx.$queryRaw<NegocioCoberturaPedido[]>`
-    SELECT "lat", "lng", "ubicacionCalibradaEn", "coberturaPoligono", "createdAt", "ofreceDelivery", "deliveryMode",
+    SELECT "lat", "lng", "ubicacionCalibradaEn", "coberturaPoligono", "createdAt", "ofreceRetiro", "ofreceDelivery", "deliveryMode",
            "precioDelivery", "precioDeliveryDefault", "zonaDeliveryActiva", "zonasDelivery"
     FROM "negocios"
     WHERE "id" = ${negocioId}
@@ -304,8 +311,11 @@ export async function calibrarUbicacionNegocio(
       data: {
         lat: input.lat,
         lng: input.lng,
-        ubicacionCalibradaEn: ahora,
-        ...(nuevoPoligono !== negocio.coberturaPoligono ? { coberturaPoligono: nuevoPoligono, coberturaActualizadaEn: ahora } : {}),
+        ubicacionCalibradaEn: avanzarFechaVersion(ahora, negocio.ubicacionCalibradaEn),
+        ...(nuevoPoligono !== negocio.coberturaPoligono ? {
+          coberturaPoligono: nuevoPoligono,
+          coberturaActualizadaEn: avanzarFechaVersion(ahora, negocio.coberturaActualizadaEn),
+        } : {}),
       },
       select: { lat: true, lng: true, ubicacionCalibradaEn: true, coberturaPoligono: true, coberturaActualizadaEn: true },
     })
@@ -397,7 +407,7 @@ export async function guardarCoberturaNegocio(
     }
     const actualizado = await tx.negocio.update({
       where: { id: input.negocioId },
-      data: { coberturaPoligono: nuevoPoligono, coberturaActualizadaEn: ahora },
+      data: { coberturaPoligono: nuevoPoligono, coberturaActualizadaEn: avanzarFechaVersion(ahora, negocio.coberturaActualizadaEn) },
       select: { id: true, lat: true, lng: true, ubicacionCalibradaEn: true, coberturaPoligono: true, coberturaActualizadaEn: true },
     })
     await auditar(tx, {
@@ -608,20 +618,24 @@ export async function resumenCobertura(db: Db, input: { dias: number; ahora?: Da
   const [config, historial, porResultado, porMotivo, porLectura, porNegocio, negociosSinConfirmar] = await Promise.all([
     leerConfigCobertura(db),
     historialModos(db),
-    db.evaluacionCobertura.groupBy({ by: ["modo", "resultado"], where: { fecha: { gte: desde } }, _count: { _all: true } }),
+    db.evaluacionCobertura.groupBy({ by: ["modo", "resultado"], where: { fecha: { gte: desde } }, _count: { _all: true, pedidoId: true } }),
     db.evaluacionCobertura.groupBy({ by: ["resultado", "motivo"], where: { fecha: { gte: desde } }, _count: { _all: true } }),
     db.evaluacionCobertura.groupBy({ by: ["lectura"], where: { fecha: { gte: desde } }, _count: { _all: true } }),
     db.evaluacionCobertura.groupBy({ by: ["negocioId", "resultado"], where: { fecha: { gte: desde } }, _count: { _all: true } }),
     db.negocio.count({ where: { aprobado: true, suspendido: false, ubicacionCalibradaEn: null } }),
   ])
-  const pedidosEfectivos = await db.evaluacionCobertura.count({ where: { fecha: { gte: desde }, pedidoId: { not: null } } })
   const ids = [...new Set(porNegocio.map((f) => f.negocioId))]
   const nombres = ids.length
     ? await db.negocio.findMany({ where: { id: { in: ids } }, select: { id: true, nombre: true } })
     : []
   const nombrePorId = new Map(nombres.map((n) => [n.id, n.nombre]))
-  const total = porResultado.reduce((s, f) => s + f._count._all, 0)
-  const habrianRechazado = porResultado.filter((f) => f.resultado === "habria_rechazado").reduce((s, f) => s + f._count._all, 0)
+  const contar = (resultado: EvaluacionCoberturaInput["resultado"]) => porResultado
+    .filter((f) => f.resultado === resultado)
+    .reduce((s, f) => s + f._count._all, 0)
+  const creaciones = porResultado.filter((f) => f.resultado === "permitido" || f.resultado === "habria_rechazado")
+  const creacionesObserve = creaciones.filter((f) => f.modo === "OBSERVE")
+  const pedidosHabriaRechazadoObserve = creacionesObserve.find((f) => f.resultado === "habria_rechazado")?._count.pedidoId ?? 0
+  const pedidosNuevosObserve = creacionesObserve.reduce((s, f) => s + f._count.pedidoId, 0)
   return {
     modo: config.modo,
     adaptacionInicio: config.adaptacionInicio?.toISOString() ?? null,
@@ -629,14 +643,24 @@ export async function resumenCobertura(db: Db, input: { dias: number; ahora?: Da
     observeDiasMinimosEnforce: OBSERVE_DIAS_MINIMOS_ENFORCE,
     negociosAprobadosSinUbicacionConfirmada: negociosSinConfirmar,
     ventanaDias: input.dias,
-    intentos: total,
-    pedidosEfectivos,
+    intentos: porResultado.reduce((s, f) => s + f._count._all, 0),
+    pedidosEfectivos: creaciones.reduce((s, f) => s + f._count.pedidoId, 0),
+    replays: contar("replay"),
+    rechazosComerciales: contar("rechazado"),
+    rechazosHistoricos: contar("rechazado_historico"),
+    pedidosNuevosObserve,
+    pedidosHabriaRechazadoObserve,
     // Indicador informativo (P3): nunca un umbral ni una activación automática.
-    porcentajeHabriaRechazado: total > 0 ? Math.round((habrianRechazado / total) * 1000) / 10 : null,
+    porcentajeHabriaRechazado: pedidosNuevosObserve > 0
+      ? Math.round((pedidosHabriaRechazadoObserve / pedidosNuevosObserve) * 1000) / 10
+      : null,
     porModoResultado: porResultado.map((f) => ({ modo: f.modo, resultado: f.resultado, cantidad: f._count._all })),
     porMotivo: porMotivo.map((f) => ({ resultado: f.resultado, motivo: f.motivo, cantidad: f._count._all })),
     porLectura: porLectura.map((f) => ({ lectura: f.lectura, cantidad: f._count._all })),
-    porNegocio: porNegocio.map((f) => ({ negocioId: f.negocioId, negocio: nombrePorId.get(f.negocioId) ?? "", resultado: f.resultado, cantidad: f._count._all })),
+    porNegocio: porNegocio.flatMap((f) => {
+      const negocio = nombrePorId.get(f.negocioId)
+      return negocio === undefined ? [] : [{ negocioId: f.negocioId, negocio, resultado: f.resultado, cantidad: f._count._all }]
+    }),
     historialModos: historial.map((h) => ({ fecha: h.fecha.toISOString(), desde: h.desde, hasta: h.hasta })),
   }
 }

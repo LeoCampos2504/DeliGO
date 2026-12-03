@@ -40,13 +40,15 @@ export function camposUbicacionPedido(lectura: ClientGeolocationResult | null, e
 }
 
 // Sólo retiro y delivery fuera de OFF leen el GPS al confirmar. Mesa nunca
-// (tiene su propia geocerca) y en OFF no hay espera de GPS.
+// (tiene su propia geocerca). Un 403 de GPS del servidor prevalece sobre una
+// ficha atrasada para el próximo envío manual del mismo intento.
 export function requiereLecturaGpsCobertura(params: {
   metodoEntrega: string
   cobertura: EstadoCoberturaNegocio | undefined | null
+  gpsRequeridoPorServidor?: boolean
 }): boolean {
   if (params.metodoEntrega !== "retiro" && params.metodoEntrega !== "domicilio") return false
-  return params.cobertura?.requiereUbicacionParaPedir === true
+  return params.cobertura?.requiereUbicacionParaPedir === true || params.gpsRequeridoPorServidor === true
 }
 
 export function esRechazoCobertura(status: number, code: unknown): code is string {

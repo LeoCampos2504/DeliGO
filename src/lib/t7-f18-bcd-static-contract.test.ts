@@ -119,7 +119,8 @@ describe("geolocalización del cliente (§2.3)", () => {
 
   test("el carrito sólo espera al GPS fuera de OFF y nunca en mesa", () => {
     const cart = leer("src", "components", "cart", "cart-panel.tsx")
-    expect(cart).toContain("if (!isMesaOrder && requiereLecturaGpsCobertura({ metodoEntrega, cobertura: negocio.cobertura })) {")
+    expect(plano(cart)).toContain("if (!isMesaOrder && requiereLecturaGpsCobertura({ metodoEntrega, cobertura: negocio.cobertura, gpsRequeridoPorServidor: intentoRequiereGpsRef.current === idempotencyKey, })) {")
+    expect(cart).toContain("intentoRequiereGpsRef.current = idempotencyKey")
   })
 })
 
@@ -130,6 +131,7 @@ describe("exploración separada de la entrega (§2.4)", () => {
     const selector = leer("src", "components", "location", "exploration-location-selector.tsx")
     expect(selector).not.toMatch(/setDeliveryAddress|addSavedAddress|useCartStore/)
     expect(selector).toContain("LOCALIDADES_DATASET_URL")
+    expect(leer("src", "components", "cart", "cart-panel.tsx")).not.toMatch(/exploracion-store|useExploracionStore/)
   })
 
   test("sin consultas externas en tiempo de ejecución para localidades", () => {
@@ -140,7 +142,7 @@ describe("exploración separada de la entrega (§2.4)", () => {
 })
 
 describe("mantenimiento y protecciones", () => {
-  test("la purga de 180 días reutiliza el cron existente y queda aislada", () => {
+  test("la purga de 180 días también corre al invocar el cleanup y queda aislada", () => {
     const cleanup = plano(leer("src", "app", "api", "chat", "cleanup", "route.ts"))
     expect(cleanup).toContain("try { coberturaEvaluacionesPurgadas = await purgarEvaluacionesVencidas(db) } catch (error) {")
   })
@@ -156,6 +158,8 @@ describe("mantenimiento y protecciones", () => {
       "src/lib/localidades-busqueda.test.ts",
       "src/lib/t7-f18-bcd-static-contract.test.ts",
       "src/lib/t7-f18-bcd-cobertura.integration.test.ts",
+      "src/components/location/exploration-location-selector.test.tsx",
+      "scripts/qa/t7-f18-bcd-fechas-testing.test.ts",
     ]) {
       expect(WORKFLOW).toContain(archivo)
     }

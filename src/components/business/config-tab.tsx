@@ -47,7 +47,10 @@ import { recordPushDebugEvent } from "@/lib/push-debug-trace"
 import { useAuthStore } from "@/store/auth-store"
 import { clearPushManualOptOut, setPushManualOptOut } from "@/lib/push-manual-optout"
 import { DeliveryZonesSection } from "./delivery-zones-section"
-import { CoberturaComercialSection } from "./cobertura-comercial-section"
+import { CoberturaComercialSection, PolygonMapEditor, useEstadoCoberturaDueno } from "./cobertura-comercial-section"
+import type { PuntoMapa } from "@/components/maps/polygon-map-editor"
+
+type AccionCoberturaCalibracion = { accion: "restablecer" } | { accion: "personalizar"; poligono: PuntoMapa[] }
 import { TerminalesOperativasSection } from "./terminales-operativas-section"
 
 // ============================================
@@ -224,7 +227,7 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
   const saveSection = async (section: string, data: Partial<NegocioConfig>) => {
     setSaving(section)
     try {
-      // Clean data: remove internal hacks like _showLocationPicker
+      // Excluir metadatos locales del formulario antes de enviar.
       const cleanData = Object.fromEntries(
         Object.entries(data).filter(([key]) => !key.startsWith("_"))
       ) as Partial<NegocioConfig>
@@ -261,28 +264,64 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
   // coordenadas elegidas no se pierden si la request falla — solo se cierra
   // y solo se muestra éxito tras una respuesta HTTP exitosa.
   const [calibrating, setCalibrating] = useState(false)
-  // T7-F18-B/C/D: la calibración es transaccional en el servidor (control
-  // acumulado de cambios y cobertura asociada). Si la cobertura personalizada
-  // deja de ser válida con la nueva ubicación (409), el dueño elige
-  // explícitamente restablecer la automática: nunca se reemplaza sola.
-  const calibrarUbicacion = async (lat: number, lng: number, cobertura?: { accion: "restablecer" }) => {
-    if (calibrating) return
+  const [sesionCalibracion, setSesionCalibracion] = useState<{
+    version: string | null
+    lat?: number
+    lng?: number
+    logoUrl?: string
+  } | null>(null)
+  const [reparacion, setReparacion] = useState<{ punto: PuntoMapa; poligono: PuntoMapa[]; editando: boolean } | null>(null)
+  const [conflictoCalibracion, setConflictoCalibracion] = useState(false)
+  const coberturaDueno = useEstadoCoberturaDueno(negocio.id)
+
+  const abrirCalibracion = () => {
+    if (!coberturaDueno.data) return
+    setSesionCalibracion({
+      version: coberturaDueno.data.version,
+      lat: mergedInfo.lat ?? undefined,
+      lng: mergedInfo.lng ?? undefined,
+      logoUrl: mergedImages.logoUrl ?? undefined,
+    })
+    setConflictoCalibracion(false)
+  }
+  const cerrarCalibracion = () => {
+    setSesionCalibracion(null)
+    setReparacion(null)
+    setConflictoCalibracion(false)
+  }
+  const recargarCalibracion = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["negocio-config", negocio.id] })
+    const vigente = await coberturaDueno.refetch()
+    if (vigente.isSuccess) {
+      setSesionCalibracion((previa) => previa?.version === null ? { ...previa, version: vigente.data.version } : previa)
+    }
+  }
+
+  const calibrarUbicacion = async (lat: number, lng: number, cobertura?: AccionCoberturaCalibracion) => {
+    if (calibrating || !sesionCalibracion?.version) return
+    const version = sesionCalibracion.version
     setCalibrating(true)
+    setConflictoCalibracion(false)
     try {
       const res = await fetch(`/api/negocio/config`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ calibrarUbicacion: true, lat, lng, negocioId: negocio.id, ...(cobertura ? { cobertura } : {}) }),
+        body: JSON.stringify({ calibrarUbicacion: true, lat, lng, version, negocioId: negocio.id, ...(cobertura ? { cobertura } : {}) }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
+        if (res.status === 409 && data.code === "CONFIGURACION_DESACTUALIZADA") {
+          setSesionCalibracion((previa) => previa && { ...previa, version: null })
+          setReparacion(null)
+          setConflictoCalibracion(true)
+          await recargarCalibracion()
+          return
+        }
         if (res.status === 409 && data.code === "COBERTURA_INVALIDA_CON_NUEVA_UBICACION") {
-          toast.error(data.error || "Tu cobertura personalizada deja de ser válida con la nueva ubicación.", {
-            duration: 15000,
-            action: {
-              label: "Restablecer automática y confirmar",
-              onClick: () => void calibrarUbicacion(lat, lng, { accion: "restablecer" }),
-            },
+          setReparacion({
+            punto: { lat, lng },
+            poligono: coberturaDueno.data?.version === version ? coberturaDueno.data.poligono ?? [] : [],
+            editando: false,
           })
           return
         }
@@ -303,10 +342,7 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
       queryClient.invalidateQueries({ queryKey: ["negocio-cobertura", negocio.id] })
 
       // Cerrar el picker solo tras una confirmación real del servidor.
-      setInfo((p) => {
-        const { _showLocationPicker, ...rest } = p as Record<string, unknown>
-        return rest as Partial<NegocioConfig>
-      })
+      cerrarCalibracion()
       const calibracion = data.calibracion as
         | { sinCambios?: boolean; tipo?: string; distanciaMetros?: number | null; coberturaAccion?: string | null; alertas?: string[] }
         | undefined
@@ -523,10 +559,8 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
                   size="sm"
                   variant="outline"
                   className="rounded-xl text-xs gap-1.5"
-                  disabled={calibrating}
-                  onClick={() => {
-                    setInfo((p) => ({ ...p, _showLocationPicker: true as unknown as number }))
-                  }}
+                  disabled={calibrating || !coberturaDueno.data || !!sesionCalibracion}
+                  onClick={abrirCalibracion}
                 >
                   {calibrating ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -548,10 +582,8 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
                   type="button"
                   size="sm"
                   className="rounded-xl text-xs gap-1.5 w-full"
-                  disabled={calibrating}
-                  onClick={() => {
-                    setInfo((p) => ({ ...p, _showLocationPicker: true as unknown as number }))
-                  }}
+                  disabled={calibrating || !coberturaDueno.data || !!sesionCalibracion}
+                  onClick={abrirCalibracion}
                 >
                   {calibrating ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -567,28 +599,89 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
           {/* T7-F18-B/C/D: cobertura comercial (independiente de las zonas de delivery). */}
           <CoberturaComercialSection negocioId={negocio.id} colorPrincipal={negocio.colorPrincipal} />
 
-          {/* Location Picker Modal — única instancia. Abrir el selector,
-              obtener el GPS, hacer click en el mapa o arrastrar el marcador
-              NUNCA persiste nada por sí solo: solo "Confirmar ubicación"
-              (el botón propio de LocationPickerInline) dispara
-              calibrarUbicacion, y el selector permanece abierto si la
-              request falla, para no perder la posición ya elegida. */}
-          {Boolean((info as Record<string, unknown>)._showLocationPicker) && (
-            <LocationPickerInline
-              initialLat={mergedInfo.lat ?? undefined}
-              initialLng={mergedInfo.lng ?? undefined}
-              colorPrincipal={negocio.colorPrincipal}
-              logoUrl={mergedImages.logoUrl ?? undefined}
-              onConfirm={(lat, lng) => {
-                void calibrarUbicacion(lat, lng)
-              }}
-              onCancel={() => {
-                setInfo((p) => {
-                  const { _showLocationPicker, ...rest } = p as Record<string, unknown>
-                  return rest as Partial<NegocioConfig>
-                })
-              }}
-            />
+          {sesionCalibracion && (
+            <>
+              {conflictoCalibracion && (
+                <div role="status" className="space-y-2 rounded-xl border p-3 text-sm">
+                  <p>La ubicación o la cobertura cambió en otra sesión. Revisá los datos del local y volvé a confirmar el punto elegido.</p>
+                  {!sesionCalibracion.version && !calibrating && (
+                    <Button type="button" variant="outline" size="sm" disabled={coberturaDueno.isFetching} onClick={() => void recargarCalibracion()}>
+                      Recargar configuración
+                    </Button>
+                  )}
+                </div>
+              )}
+              <div hidden={!!reparacion}>
+                <LocationPickerInline
+                  initialLat={sesionCalibracion.lat}
+                  initialLng={sesionCalibracion.lng}
+                  colorPrincipal={negocio.colorPrincipal}
+                  logoUrl={sesionCalibracion.logoUrl}
+                  bloqueado={calibrating}
+                  confirmacionBloqueada={!sesionCalibracion.version}
+                  onConfirm={(lat, lng) => void calibrarUbicacion(lat, lng)}
+                  onCancel={cerrarCalibracion}
+                />
+              </div>
+              {reparacion && (
+                <div className="space-y-3 rounded-xl border p-3">
+                  <p className="text-sm">La cobertura personalizada ya no es válida con la ubicación elegida.</p>
+                  {reparacion.editando && (
+                    <>
+                      <PolygonMapEditor
+                        centro={reparacion.punto}
+                        vertices={reparacion.poligono}
+                        onChange={(poligono) => setReparacion((actual) => actual && { ...actual, poligono })}
+                        limiteMetros={coberturaDueno.data?.parametros.distanciaMaxMetros}
+                        color={negocio.colorPrincipal}
+                      />
+                      <p className="text-xs text-muted-foreground">Agregá, mové o quitá vértices. El local debe quedar dentro del polígono.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={calibrating || reparacion.poligono.length < 3}
+                          onClick={() => void calibrarUbicacion(reparacion.punto.lat, reparacion.punto.lng, {
+                            accion: "personalizar",
+                            poligono: reparacion.poligono,
+                          })}
+                        >
+                          Guardar ubicación y cobertura
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={calibrating || reparacion.poligono.length === 0}
+                          onClick={() => setReparacion({ ...reparacion, poligono: [] })}
+                        >
+                          Dibujar desde cero
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {!reparacion.editando && (
+                      <Button type="button" size="sm" disabled={calibrating} onClick={() => setReparacion({ ...reparacion, editando: true })}>
+                        Corregir polígono
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={calibrating}
+                      onClick={() => void calibrarUbicacion(reparacion.punto.lat, reparacion.punto.lng, { accion: "restablecer" })}
+                    >
+                      Restablecer automática y confirmar
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" disabled={calibrating} onClick={cerrarCalibracion}>
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           <div>

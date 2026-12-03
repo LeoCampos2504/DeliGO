@@ -14,6 +14,10 @@
 
 ### T7 — FUNCIONALIDADES (operador, 2026-11-30)
 
+- **Continuidad T7-F18-B/C/D (2026-12-03).** La candidata corregida incorpora los cuatro hallazgos de revisión
+  de `269dd257` y el script QA de fechas. Sigue la revisión independiente antes de autorizar respaldo, ensayo e
+  integración en TESTING. Un único ciclo integrado. Ver diseño técnico §20 y §25.
+
 - **T7-F1 Retiros personales** — PUBLICADA EN PRODUCTION (`f0a04f9d`); verificador de base de Production DIFERIDO por
   decisión del operador.
 - **T7-F2 Terminal de Caja** — CERRADA Y PUBLICADA (`ac39101f`, 2026-12-01; CI de main 46564924694 SUCCESS; verificador

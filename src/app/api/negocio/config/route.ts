@@ -380,6 +380,8 @@ export async function PATCH(req: NextRequest) {
       if (accionCobertura === "invalida") {
         return noStoreJson({ error: "cobertura.accion debe ser conservar, restablecer o personalizar" }, { status: 400 })
       }
+      // Las sesiones abiertas con el cliente anterior todavía pueden omitir
+      // la versión. El cliente actual envía la que vio al iniciar la edición.
       if (body.version !== undefined && body.version !== null && (typeof body.version !== "string" || body.version.length > 100)) {
         return noStoreJson({ error: "Versión inválida" }, { status: 400 })
       }

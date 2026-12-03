@@ -18,7 +18,7 @@ import type { PuntoMapa } from "@/components/maps/polygon-map-editor"
 // plataforma: no hay controles para cambiarlos. El servidor valida todo y
 // exige la `version` leída (409 si otra sesión la cambió).
 
-const PolygonMapEditor = dynamic(() => import("@/components/maps/polygon-map-editor").then((m) => m.PolygonMapEditor), {
+export const PolygonMapEditor = dynamic(() => import("@/components/maps/polygon-map-editor").then((m) => m.PolygonMapEditor), {
   ssr: false,
   loading: () => (
     <div className="h-72 w-full rounded-xl border border-border flex items-center justify-center text-xs text-muted-foreground">
@@ -44,16 +44,21 @@ function formatearFecha(iso: string): string {
   return new Date(iso).toLocaleDateString("es-AR", { dateStyle: "medium" })
 }
 
-export function CoberturaComercialSection({ negocioId, colorPrincipal }: { negocioId: string; colorPrincipal: string }) {
-  const queryClient = useQueryClient()
-  const { data, isLoading, isError, refetch } = useQuery<EstadoCoberturaDueno>({
+export function useEstadoCoberturaDueno(negocioId: string, retry?: false) {
+  return useQuery<EstadoCoberturaDueno>({
     queryKey: ["negocio-cobertura", negocioId],
     queryFn: async () => {
       const res = await fetch("/api/negocio/cobertura", { cache: "no-store" })
       if (!res.ok) throw new Error("cobertura")
       return res.json()
     },
+    retry,
   })
+}
+
+export function CoberturaComercialSection({ negocioId, colorPrincipal }: { negocioId: string; colorPrincipal: string }) {
+  const queryClient = useQueryClient()
+  const { data, isLoading, isError, refetch } = useEstadoCoberturaDueno(negocioId)
   const [editando, setEditando] = useState<PuntoMapa[] | null>(null)
   const [guardando, setGuardando] = useState(false)
 
@@ -212,15 +217,7 @@ export function CoberturaComercialSection({ negocioId, colorPrincipal }: { negoc
 // Aviso compacto del panel del dueño (P1): sólo fuera de OFF y mientras la
 // ubicación no esté confirmada. Comparte la consulta con la sección.
 export function CoberturaAdaptacionBanner({ negocioId, onIrAConfiguracion }: { negocioId: string; onIrAConfiguracion: () => void }) {
-  const { data } = useQuery<EstadoCoberturaDueno>({
-    queryKey: ["negocio-cobertura", negocioId],
-    queryFn: async () => {
-      const res = await fetch("/api/negocio/cobertura", { cache: "no-store" })
-      if (!res.ok) throw new Error("cobertura")
-      return res.json()
-    },
-    retry: false,
-  })
+  const { data } = useEstadoCoberturaDueno(negocioId, false)
   if (!data || data.modo === "OFF" || data.confirmada || !data.adaptacion.iniciada) return null
   return (
     <div className="mx-4 mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 flex items-start gap-2">

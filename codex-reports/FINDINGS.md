@@ -1,5 +1,18 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Revisión independiente de T7-F18-B/C/D (269dd257, 2026-12-03)
+
+| Hallazgo confirmado en el código de la candidata original | Consecuencia y verificación en la candidata corregida |
+|---|---|
+| D10 incompleta. El selector carecía de mapa y el validador no admitía `mapa`. | La opción faltaba. Verificado en DOM que el mapa permite marcar, cancelar, confirmar y persistir sin solicitar GPS ni tocar la dirección. Pendiente recorrido manual en TESTING. |
+| La calibración del dueño omitía la versión y sólo ofrecía restablecer una personalizada inválida. | El riesgo de sobrescritura provenía del PATCH sin versión. Dos sesiones con la misma versión se probaron contra PostgreSQL y sólo una escribe. También se verificaron rollback por polígono inválido y guardado atómico al corregir. |
+| SuperAdmin contaba filas con `pedidoId` no nulo, incluidos replays. | La prueba con un pedido, dos replays y ambos modos sólo cuenta una creación. Se verificaron rechazos comerciales e históricos por separado, denominador de OBSERVE y desglose sin IDs de negocios eliminados. |
+| La decisión transaccional omitía `ofreceRetiro`. | La carrera se reprodujo de forma controlada con un escritor real y la compuerta esperando un bloqueo. La candidata corregida rechaza con 409 sin efectos, conserva el 400 histórico sin carrera y conserva OFF. |
+
+El 400 histórico en un replay si el método ya está deshabilitado se reproduce y se conserva. La existencia y
+periodicidad del invocador de `/api/chat/cleanup` no quedaron confirmadas en Railway. La purga oportunista y la de
+ese endpoint quedan documentadas con retención aproximada de 180 días. Ver §25 del diseño técnico.
+
 ## T7 findings (2026-12-02, auditoría del roadmap — sólo registro, sin corrección)
 
 ```text

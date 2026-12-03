@@ -24,7 +24,11 @@ import {
   calibrarUbicacionNegocio,
   cambiarModoCobertura,
   CoberturaServicioError,
+  estadoCoberturaDueno,
+  resumenCobertura,
+  versionCobertura,
 } from "@/lib/cobertura-servicio"
+import { ejecutarPlan, prepararPlan } from "../../scripts/qa/t7-f18-bcd-fechas-testing"
 
 setDefaultTimeout(120_000)
 
@@ -165,6 +169,7 @@ async function cleanup() {
     await db.evaluacionCobertura.deleteMany({ where: { negocioId: { in: ids } } })
     await db.notificacion.deleteMany({ where: { negocioId: { in: ids } } })
     await db.auditLog.deleteMany({ where: { recursoId: { in: ids } } })
+    await db.reservaStock.deleteMany({ where: { negocioId: { in: ids } } })
     await db.pedido.deleteMany({ where: { negocioId: { in: ids } } })
     await db.producto.deleteMany({ where: { negocioId: { in: ids } } })
     await db.negocio.deleteMany({ where: { id: { in: ids } } })
@@ -199,6 +204,7 @@ afterAll(async () => {
 
 const dentro = puntoDestino(CENTRO, 3000, 40)
 const fuera = puntoDestino(CENTRO, 12000, 40)
+const poligonoAlrededor = (centro: GeoPoint) => [45, 135, 225, 315].map((rumbo) => puntoDestino(centro, 1500, rumbo))
 
 describe("Compuerta de pedidos por modo", () => {
   test("OFF: retiro sin GPS → 201 histórico, sin evaluación registrada", async () => {
@@ -289,6 +295,71 @@ describe("Compuerta de pedidos por modo", () => {
 })
 
 describe("Concurrencia real (FOR SHARE / FOR UPDATE)", () => {
+  test.each([[false], [true]])("retiro revalida bajo bloqueo con stock controlado=%s", async (controlStock) => {
+    await setModo("ENFORCE")
+    const configuracion = await db.configPlataforma.findUniqueOrThrow({ where: { clave: PLATFORM_CONFIG_KEY } })
+    const n = await negocio(`retiro-carrera-${controlStock}`, { rubro: "negocio" })
+    const p = await producto(n.id)
+    const cliente = `retiro-carrera-${controlStock}`
+    if (controlStock) {
+      await db.producto.update({ where: { id: p }, data: { controlStock: true, stockCantidad: 4 } })
+      await db.configPlataforma.update({ where: { clave: PLATFORM_CONFIG_KEY }, data: { stockReservaModo: "ON" } })
+    }
+    const key = randomUUID()
+    const listo = deferred()
+    const liberar = deferred()
+    const escritor = otroCliente.$transaction(async (tx) => {
+      await tx.negocio.update({ where: { id: n.id }, data: { ofreceRetiro: false } })
+      listo.resolve()
+      await liberar.promise
+    }, { timeout: 15_000 })
+    const pendiente = pedir(n.id, p, {
+      key, cliente, gps: lectura(dentro),
+      hooks: { beforeIdempotencyPrecheck: () => listo.promise },
+    })
+    try {
+      try {
+        expect(await esperarLockEnConsulta('FROM "negocios"')).toBe(true)
+      } finally {
+        liberar.resolve()
+        await escritor
+      }
+      const rechazo = await pendiente
+      expect(rechazo.status).toBe(409)
+      expect(rechazo.body.code).toBe("CONFIGURACION_NEGOCIO_CAMBIO")
+      expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(0)
+      expect(await db.reservaStock.count({ where: { negocioId: n.id } })).toBe(0)
+      expect(await db.movimientoInventario.count({ where: { negocioId: n.id } })).toBe(0)
+      if (controlStock) expect((await db.producto.findUniqueOrThrow({ where: { id: p } })).stockCantidad).toBe(4)
+      const historico = await pedir(n.id, p, { key, cliente, gps: lectura(dentro) })
+      expect(historico).toEqual({ status: 400, body: { error: "El negocio no ofrece retiro" } })
+      await otroCliente.negocio.update({ where: { id: n.id }, data: { ofreceRetiro: true } })
+      expect((await pedir(n.id, p, { key, cliente, gps: lectura(dentro) })).status).toBe(201)
+      expect(await db.reservaStock.count({ where: { negocioId: n.id } })).toBe(controlStock ? 1 : 0)
+    } finally {
+      if (controlStock) {
+        await db.configPlataforma.update({
+          where: { clave: PLATFORM_CONFIG_KEY }, data: { stockReservaModo: configuracion.stockReservaModo },
+        })
+      }
+    }
+  })
+
+  test("OFF conserva la decisión histórica de retiro aunque un escritor cambie su disponibilidad", async () => {
+    await setModo("OFF", null)
+    const n = await negocio("retiro-off")
+    const p = await producto(n.id)
+    const pedido = await pedir(n.id, p, {
+      hooks: {
+        beforeIdempotencyPrecheck: async () => {
+          await otroCliente.negocio.update({ where: { id: n.id }, data: { ofreceRetiro: false } })
+        },
+      },
+    })
+    expect(pedido.status).toBe(201)
+    expect(await db.evaluacionCobertura.count({ where: { negocioId: n.id } })).toBe(0)
+  })
+
   test("OFF → OBSERVE espera al pedido en curso; ningún pedido posterior queda con OFF", async () => {
     await setModo("OFF", null)
     await db.auditLog.deleteMany({ where: { accion: ACCION_MODO_COBERTURA } })
@@ -368,6 +439,50 @@ describe("Concurrencia real (FOR SHARE / FOR UPDATE)", () => {
 })
 
 describe("Calibración y cobertura atómicas", () => {
+  test("dos sesiones con la misma versión detectan el conflicto incluso dentro del mismo milisegundo", async () => {
+    const ahora = new Date()
+    const n = await negocio("version-sesiones", { ubicacionCalibradaEn: ahora })
+    const version = versionCobertura(n)
+    const a = puntoDestino(CENTRO, 800, 0)
+    const b = puntoDestino(CENTRO, 800, 180)
+    const resultados = await Promise.allSettled([
+      calibrarUbicacionNegocio(db, { negocioId: n.id, ...a, version, ahora: () => ahora }),
+      calibrarUbicacionNegocio(otroCliente, { negocioId: n.id, ...b, version, ahora: () => ahora }),
+    ])
+    const aplicado = resultados.find((r) => r.status === "fulfilled")
+    const rechazado = resultados.find((r) => r.status === "rejected")
+    expect(aplicado?.value.tipo).toBe("cambio")
+    expect(rechazado?.reason).toMatchObject({ code: "CONFIGURACION_DESACTUALIZADA", status: 409 })
+    const vigente = await estadoCoberturaDueno(db, n.id)
+    expect(vigente.version).not.toBe(version)
+    expect(vigente.ubicacion?.lat).toBe(aplicado?.value.negocio.lat ?? NaN)
+    expect(await db.cambioUbicacionNegocio.count({ where: { negocioId: n.id } })).toBe(1)
+  })
+
+  test("personalización inválida revierte todo y el polígono corregido se guarda con la nueva ubicación", async () => {
+    const n = await negocio("reparacion", { coberturaPoligono: JSON.stringify(poligonoAlrededor(CENTRO)), coberturaActualizadaEn: new Date() })
+    const version = versionCobertura(n)
+    const nueva = puntoDestino(CENTRO, 3000, 90)
+    await expect(calibrarUbicacionNegocio(db, {
+      negocioId: n.id, ...nueva, version, cobertura: { accion: "personalizar", poligono: poligonoAlrededor(CENTRO) },
+    })).rejects.toMatchObject({ code: "COBERTURA_INVALIDA" })
+    const intacto = await estadoCoberturaDueno(db, n.id)
+    expect(intacto.ubicacion).toEqual(CENTRO)
+    expect(intacto.version).toBe(version)
+    expect(await db.cambioUbicacionNegocio.count({ where: { negocioId: n.id } })).toBe(0)
+    const r = await calibrarUbicacionNegocio(db, {
+      negocioId: n.id, ...nueva, version, cobertura: { accion: "personalizar", poligono: poligonoAlrededor(nueva) },
+    })
+    expect(r.coberturaAccion).toBe("personalizada_nueva")
+    const final = await estadoCoberturaDueno(db, n.id)
+    expect(final.ubicacion?.lat ?? NaN).toBeCloseTo(nueva.lat, 9)
+    expect(final.ubicacion?.lng ?? NaN).toBeCloseTo(nueva.lng, 9)
+    expect(final.version).not.toBe(version)
+    expect(final.invalida).toBe(false)
+    expect(final.poligono).toHaveLength(4)
+    expect(await db.cambioUbicacionNegocio.count({ where: { negocioId: n.id, coberturaAccion: "personalizada_nueva" } })).toBe(1)
+  })
+
   test("personalizada inválida con la nueva ubicación → 409 sin escribir; restablecer en la misma solicitud → atómico", async () => {
     const cuadrado = [
       puntoDestino(CENTRO, 1500, 45),
@@ -403,6 +518,27 @@ describe("Calibración y cobertura atómicas", () => {
 })
 
 describe("Cambio de modo (P1/P3)", () => {
+  test("carrito abierto en OFF: ENFORCE rechaza GPS ausente y permite el reintento manual con la misma clave", async () => {
+    await setModo("OFF", null)
+    const n = await negocio("carrito-off")
+    const p = await producto(n.id)
+    const key = randomUUID()
+    const intento = await pedir(n.id, p, {
+      key, cliente: "carrito-off",
+      hooks: {
+        beforeIdempotencyPrecheck: async () => {
+          await setModo("OBSERVE", new Date(Date.now() - 8 * DIA))
+          await setModo("ENFORCE", new Date(Date.now() - 8 * DIA))
+        },
+      },
+    })
+    expect(intento.status).toBe(403)
+    expect(intento.body.code).toBe("COBERTURA_GPS_AUSENTE")
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(0)
+    const reintento = await pedir(n.id, p, { key, cliente: "carrito-off", gps: lectura(dentro) })
+    expect(reintento.status).toBe(201)
+  })
+
   test("el inicio se fija una vez; alternar no lo reinicia; ENFORCE exige 7 días efectivos y precondiciones", async () => {
     await setModo("OFF", null)
     await db.auditLog.deleteMany({ where: { accion: ACCION_MODO_COBERTURA } })
@@ -423,6 +559,117 @@ describe("Cambio de modo (P1/P3)", () => {
     expect(vuelta.adaptacionInicio?.getTime()).toBe(t0)
     await cambiarModoCobertura(db, { ...base, desde: "OBSERVE", hasta: "OFF", ahora: reloj(11) })
     await expect(cambiarModoCobertura(db, { ...base, desde: "OFF", hasta: "ENFORCE", confirmaPrecondiciones: true, ahora: reloj(12) })).rejects.toMatchObject({ code: "TRANSICION_NO_PERMITIDA" })
+  })
+})
+
+describe("Idempotencia y métricas de intentos comerciales", () => {
+  test("dos replays tras cambiar la cobertura y el modo no duplican el pedido ni entran en el porcentaje de OBSERVE", async () => {
+    await setModo("OBSERVE")
+    const antes = await resumenCobertura(db, { dias: 1 })
+    const zona = JSON.stringify([{ id: "zona", nombre: "Centro", precio: 900, puntos: poligonoAlrededor(CENTRO) }])
+    const n = await negocio("metricas-review", { deliveryMode: "expert", zonaDeliveryActiva: true, zonasDelivery: zona })
+    const p = await producto(n.id)
+    const key = randomUUID()
+    const creado = await pedir(n.id, p, { key, cliente: "metricas-review" })
+    expect(creado.status).toBe(201)
+    await db.negocio.update({ where: { id: n.id }, data: { coberturaPoligono: JSON.stringify(poligonoAlrededor(CENTRO)) } })
+    const replayObserve = await pedir(n.id, p, { key, cliente: "metricas-review", gps: lectura(dentro) })
+    expect(replayObserve.status).toBe(200)
+    expect(replayObserve.body.id).toBe(creado.body.id)
+
+    await setModo("ENFORCE")
+    const replayEnforce = await pedir(n.id, p, { key, cliente: "metricas-review" })
+    expect(replayEnforce.status).toBe(200)
+    expect(replayEnforce.body.id).toBe(creado.body.id)
+    expect((await pedir(n.id, p, { gps: lectura(dentro) })).body.code).toBe("COBERTURA_CLIENTE_FUERA")
+    expect((await pedir(n.id, p, { metodo: "domicilio", destino: fuera })).status).toBe(400)
+
+    const despues = await resumenCobertura(db, { dias: 1 })
+    expect(despues).toMatchObject({
+      intentos: antes.intentos + 5,
+      pedidosEfectivos: antes.pedidosEfectivos + 1,
+      replays: antes.replays + 2,
+      rechazosComerciales: antes.rechazosComerciales + 1,
+      rechazosHistoricos: antes.rechazosHistoricos + 1,
+      pedidosNuevosObserve: antes.pedidosNuevosObserve + 1,
+      pedidosHabriaRechazadoObserve: antes.pedidosHabriaRechazadoObserve + 1,
+      porcentajeHabriaRechazado: Math.round((antes.pedidosHabriaRechazadoObserve + 1) / (antes.pedidosNuevosObserve + 1) * 1000) / 10,
+    })
+    expect(despues.porMotivo).toContainEqual(expect.objectContaining({ resultado: "rechazado_historico", motivo: "destino_fuera_zona" }))
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(1)
+  })
+
+  test("los replays conservan los rechazos históricos de retiro y delivery deshabilitados", async () => {
+    await setModo("ENFORCE")
+    const n = await negocio("replay-disponibilidad")
+    const p = await producto(n.id)
+    const retiroKey = randomUUID()
+    const deliveryKey = randomUUID()
+    const cliente = "replay-disponibilidad"
+    expect((await pedir(n.id, p, { key: retiroKey, cliente, gps: lectura(CENTRO) })).status).toBe(201)
+    expect((await pedir(n.id, p, { key: deliveryKey, cliente, gps: lectura(CENTRO), metodo: "domicilio" })).status).toBe(201)
+    await db.negocio.update({ where: { id: n.id }, data: { ofreceRetiro: false, ofreceDelivery: false } })
+    expect(await pedir(n.id, p, { key: retiroKey, cliente })).toEqual({ status: 400, body: { error: "El negocio no ofrece retiro" } })
+    expect(await pedir(n.id, p, { key: deliveryKey, cliente, metodo: "domicilio" })).toEqual({ status: 400, body: { error: "El negocio no ofrece delivery" } })
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(2)
+    expect(await db.evaluacionCobertura.count({ where: { negocioId: n.id, resultado: "replay" } })).toBe(0)
+  })
+
+  test("la actividad histórica de un negocio que ya no existe sólo queda en totales agregados", async () => {
+    const antes = await resumenCobertura(db, { dias: 1 })
+    const eliminada = await db.evaluacionCobertura.create({
+      data: {
+        negocioId: randomUUID(), modo: "ENFORCE", metodo: "retiro", resultado: "rechazado",
+        motivo: "cliente_fuera", lectura: "valida", negocioConfigurado: true,
+      },
+    })
+    try {
+      const despues = await resumenCobertura(db, { dias: 1 })
+      expect(despues.intentos).toBe(antes.intentos + 1)
+      expect(JSON.stringify(despues)).not.toContain(eliminada.negocioId)
+    } finally {
+      await db.evaluacionCobertura.delete({ where: { id: eliminada.id } })
+    }
+  })
+})
+
+describe("Simulación temporal de QA contra la base efímera", () => {
+  test("plan de solo lectura, intervalo simulado, verificación de identidad y restauración exacta", async () => {
+    await setModo("OFF", null)
+    await db.auditLog.deleteMany({ where: { accion: ACCION_MODO_COBERTURA, userId: ADMIN } })
+    const destino = new URL(testDatabaseUrl)
+    const base = destino.pathname.slice(1)
+    const puerto = Number(destino.port || "5432")
+    const slug = `qa-t7-f18-${randomUUID()}`
+    const n = await negocio("fechas-qa", { slug, ubicacionCalibradaEn: null })
+    const cambio = { superAdminId: ADMIN, motivo: "Prueba local de simulación de fechas" }
+    try {
+      await cambiarModoCobertura(db, { ...cambio, desde: "OFF", hasta: "OBSERVE" })
+      const original = await db.configPlataforma.findUniqueOrThrow({ where: { clave: PLATFORM_CONFIG_KEY } })
+      const plan = await prepararPlan(db, base, puerto, slug)
+      expect(plan.original.inicio).toBe(original.coberturaAdaptacionInicio?.toISOString() ?? "")
+      expect((await db.negocio.findUniqueOrThrow({ where: { id: n.id } })).createdAt).toEqual(n.createdAt)
+      expect(await db.auditLog.count({ where: { id: { in: plan.auditoriaIds } } })).toBe(0)
+      await expect(ejecutarPlan(db, base, puerto, { ...plan, identidad: { ...plan.identidad, oid: "0" } }, "aplicar"))
+        .rejects.toThrow("otra base PostgreSQL")
+      await ejecutarPlan(db, base, puerto, plan, "aplicar")
+      await expect(ejecutarPlan(db, base, puerto, plan, "aplicar")).rejects.toThrow("El estado actual difiere")
+      expect((await resumenCobertura(db, { dias: 1 })).diasObserveEfectivos).toBeGreaterThanOrEqual(7)
+      expect((await estadoCoberturaDueno(db, n.id)).adaptacion.vencida).toBe(true)
+      await cambiarModoCobertura(db, { ...cambio, desde: "OBSERVE", hasta: "ENFORCE", confirmaPrecondiciones: true })
+      await expect(ejecutarPlan(db, base, puerto, plan, "restaurar")).rejects.toThrow("Activá OBSERVE")
+      await cambiarModoCobertura(db, { ...cambio, desde: "ENFORCE", hasta: "OBSERVE" })
+      await ejecutarPlan(db, base, puerto, plan, "restaurar")
+      expect((await db.configPlataforma.findUniqueOrThrow({ where: { clave: PLATFORM_CONFIG_KEY } })).coberturaAdaptacionInicio)
+        .toEqual(original.coberturaAdaptacionInicio)
+      expect((await db.negocio.findUniqueOrThrow({ where: { id: n.id } })).createdAt).toEqual(n.createdAt)
+      expect(await db.auditLog.count({ where: { id: { in: plan.auditoriaIds } } })).toBe(0)
+      expect(await db.auditLog.count({ where: { accion: ACCION_MODO_COBERTURA, userId: ADMIN } })).toBe(3)
+      expect((await estadoCoberturaDueno(db, n.id)).adaptacion.vencida).toBe(false)
+    } finally {
+      await db.notificacion.deleteMany({ where: { negocioId: n.id } })
+      await db.negocio.delete({ where: { id: n.id } })
+    }
   })
 })
 

@@ -74,6 +74,9 @@ export async function evaluarCoberturaEnTransaccion(
   const { config, negocio } = await leerCoberturaParaPedido(tx, entrada.negocioId)
   if (config.modo === "OFF") return null
   if (!negocio) throw new CoberturaConfiguracionCambioError()
+  // La validación histórica anterior leyó retiro habilitado. Si cambió antes
+  // de adquirir FOR SHARE, el pedido nuevo debe volver a revisar su método.
+  if (entrada.metodo === "retiro" && !negocio.ofreceRetiro) throw new CoberturaConfiguracionCambioError()
 
   let origenDelivery: OrigenDelivery | null = null
   if (entrada.metodo === "domicilio") {

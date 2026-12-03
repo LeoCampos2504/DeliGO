@@ -1,4 +1,16 @@
-## LATEST UPDATE — T7-F18-B/C/D IMPLEMENTACIÓN INTEGRADA COMPLETA EN LA RAMA CANDIDATA (2026-12-03)
+## LATEST UPDATE — T7-F18-B/C/D CORRECCIONES DE REVISIÓN ANTES DE TESTING (2026-12-03)
+
+Codex continúa como agente técnico ejecutor de DeliGO. El operador conserva las decisiones y autorizaciones y
+ChatGPT revisa independientemente. Rama `codex/t7-f18-bcd-cobertura-comercial` sobre `269dd257`, con el baseline
+`4361ac67` en `main` y `testing-codex`. La candidata incorpora mapa de exploración D10, calibración con versión y
+corrección atómica del polígono, métricas de creaciones sin replays y revalidación de retiro bajo bloqueo fuera de OFF.
+
+El script de fechas queda preparado para uso autorizado en TESTING y ensayado sólo sobre PostgreSQL local ficticio.
+La migración 74 queda intacta, pendiente de respaldo y ensayo sobre una restauración aislada de TESTING. Próximo gate:
+revisión independiente de candidata y CI. Ver `CODEX_REPORT.md` y `codex-reports/T7_F18_BCD_DISENO_TECNICO.md`,
+§20 y §25. El SHA y CI exactos se informan al operador.
+
+## PRECEDING UPDATE — T7-F18-B/C/D IMPLEMENTACIÓN INTEGRADA COMPLETA EN LA RAMA CANDIDATA (2026-12-03)
 
 Production = `main` = `testing-codex` = `4361ac67` (sin cambios). La rama `codex/t7-f18-bcd-cobertura-comercial`
 contiene la implementación integrada de B/C/D sobre el diseño `bf51c8bf`, con las correcciones §2.1–§2.9 de la

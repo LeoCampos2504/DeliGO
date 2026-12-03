@@ -9,6 +9,14 @@ import {
 } from "./cobertura-exploracion"
 import { camposUbicacionPedido, esCambioConfiguracionNegocio, esRechazoCobertura, rechazoCoberturaReintentable, requiereLecturaGpsCobertura } from "./cobertura-cliente"
 
+test("un GPS rechazado por ENFORCE pide una lectura nueva en el próximo intento aunque la ficha conserve OFF", () => {
+  const coberturaOff = { requiereUbicacionParaPedir: false, pedidosOnlineSuspendidos: false, configurada: true }
+  expect(requiereLecturaGpsCobertura({ metodoEntrega: "retiro", cobertura: coberturaOff })).toBe(false)
+  expect(requiereLecturaGpsCobertura({ metodoEntrega: "retiro", cobertura: coberturaOff, gpsRequeridoPorServidor: true })).toBe(true)
+  expect(requiereLecturaGpsCobertura({ metodoEntrega: "mesa", cobertura: coberturaOff, gpsRequeridoPorServidor: true })).toBe(false)
+  expect(camposUbicacionPedido(null, Date.now())).toEqual({})
+})
+
 describe("lotes de exploración", () => {
   test("divide en lotes de 50, redondea el punto a 3 decimales y combina", async () => {
     const llamadas: Array<{ punto: { lat: number; lng: number }; ids: string[] }> = []
@@ -37,6 +45,8 @@ describe("lotes de exploración", () => {
   test("redondeo y validación de la ubicación guardada", () => {
     expect(redondearPuntoExploracion({ lat: 1.23456, lng: -2.34567 })).toEqual({ lat: 1.235, lng: -2.346 })
     expect(ubicacionExploracionValida({ lat: -34, lng: -58, etiqueta: "X", origen: "localidad" })).toBe(true)
+    expect(ubicacionExploracionValida({ lat: -27, lng: -59, etiqueta: "Punto en el mapa", origen: "mapa" })).toBe(true)
+    expect(ubicacionExploracionValida({ lat: -27, lng: -190, etiqueta: "Punto en el mapa", origen: "mapa" })).toBe(false)
     expect(ubicacionExploracionValida({ lat: Number.NaN, lng: -58, etiqueta: "X", origen: "localidad" })).toBe(false)
     expect(ubicacionExploracionValida({ lat: -34, lng: -58, etiqueta: "", origen: "localidad" })).toBe(false)
     expect(ubicacionExploracionValida({ lat: -34, lng: -58, etiqueta: "X", origen: "otro" })).toBe(false)

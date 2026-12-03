@@ -267,6 +267,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
   // se regenera en cada render ni justo antes de un retry. Vive solo en memoria
   // (ref), nunca en localStorage/sessionStorage, y nunca se loguea.
   const idempotencyKeyRef = useRef<string | null>(null)
+  const intentoRequiereGpsRef = useRef<string | null>(null)
 
   const deliveryAddress = useCartStore((s) => s.deliveryAddress)
   const setActiveNegocio = useCartStore((s) => s.setActiveNegocio)
@@ -461,7 +462,11 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
     // la dirección de entrega nunca se usa como ubicación del cliente. En OFF
     // no se espera al GPS.
     let lecturaCobertura: ClientGeolocationResult | null = null
-    if (!isMesaOrder && requiereLecturaGpsCobertura({ metodoEntrega, cobertura: negocio.cobertura })) {
+    if (!isMesaOrder && requiereLecturaGpsCobertura({
+      metodoEntrega,
+      cobertura: negocio.cobertura,
+      gpsRequeridoPorServidor: intentoRequiereGpsRef.current === idempotencyKey,
+    })) {
       lecturaCobertura = await getFreshClientLocation()
     }
     try {
@@ -503,6 +508,12 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
         // T7-F18-B/C/D: rechazo por cobertura comercial (ENFORCE). Se conserva
         // la key: el contenido del pedido no cambió.
         if (esRechazoCobertura(res.status, data.code)) {
+          // Una ficha abierta en OFF puede estar atrasada. El próximo envío
+          // manual de este intento pide GPS aunque falle el refresco.
+          if (rechazoCoberturaReintentable(data.code)) {
+            intentoRequiereGpsRef.current = idempotencyKey
+            void onRefreshAvailability?.()
+          }
           throw new CoberturaRechazadaError(data.error || "Este negocio no toma pedidos desde tu ubicación actual.", data.code)
         }
         if (res.status === 409 || res.status === 400) {

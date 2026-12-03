@@ -661,13 +661,12 @@ Todo o nada: dos solicitudes simultáneas nunca superan el límite porque el blo
 ### Pedido
 
 1. **Búsqueda previa idempotente** (existente):
-   - si ya existe un pedido para `(negocioId, key)`, **se omite la evaluación de cobertura previa**;
-   - la transacción aplica la comprobación histórica de huella, cliente y negocio y devuelve ese pedido.
-   - **Un reintento legítimo nunca se bloquea** porque haya cambiado la ubicación, no haya GPS, haya cambiado la
-     cobertura o haya cambiado el modo.
+   - si ya existe un pedido para `(negocioId, key)`, siguen las validaciones históricas de la ruta. Si el replay
+     llega a la transacción, ésta aplica la comprobación de huella, cliente y negocio y devuelve ese pedido;
+   - la cobertura y el GPS no condicionan la resolución idempotente dentro de la transacción.
    - Se registra `resultado: replay` (en `OBSERVE`/`ENFORCE`).
-2. **Evaluación previa** (si no existe ese pedido): rechaza temprano en `ENFORCE`, antes de tocar stock, reservas o
-   bloqueos de stock.
+2. **Preparación del pedido.** Las reglas históricas se aplican en su orden. La decisión de cobertura se toma
+   dentro de la transacción y antes de stock y reservas.
 3. **Dentro de la transacción, en la rama de creación** (siempre, aun si la búsqueda previa había encontrado un pedido
    que ya no está):
    - si el modo vigente no es `OFF`, se releen el modo, los parámetros, el negocio (ubicación, cobertura, versión,
@@ -680,9 +679,9 @@ Todo o nada: dos solicitudes simultáneas nunca superan el límite porque el blo
        `409 CONFIGURACION_NEGOCIO_CAMBIO` («revisá tu pedido»), para que la decisión comercial y el importe cobrado
        sean coherentes.
    - **Un pedido nuevo nunca se crea sin pasar por las validaciones vigentes.**
-4. **Linealización** (READ COMMITTED, como el resto de la ruta): el pedido queda ordenado antes de cualquier cambio de
-   ubicación, cobertura o modo que se confirme después de su lectura transaccional. No se bloquea la fila del negocio
-   en los pedidos, para no serializar los pedidos concurrentes de un mismo negocio.
+4. **Linealización.** Se lee la plataforma con `FOR SHARE` y luego, fuera de OFF, la fila del negocio con el mismo
+   bloqueo compartido. Los pedidos concurrentes pueden seguir compartiendo la fila. Los cambios de configuración que
+   escriban las filas esperan al commit, o se leen antes de decidir. El flujo de stock conserva su runner Serializable.
 5. **Confirmaciones simultáneas:**
    - con la misma clave: se mantienen el bloqueo existente `order-idempotency:negocioId:key` y el único
      `(negocioId, idempotencyKey)`;
@@ -719,10 +718,10 @@ Todo o nada: dos solicitudes simultáneas nunca superan el límite porque el blo
 
 ### Métricas de intentos y de pedidos (`EvaluacionCobertura`, sólo en `OBSERVE`/`ENFORCE`)
 
-Se registra un intento por cada confirmación de retiro o delivery que llega al servidor:
+El registro best-effort cubre los resultados instrumentados de retiro y delivery que se detallan en §25.7:
 - `permitido` y `habria_rechazado` con `pedidoId` cuando se creó el pedido;
-- `rechazado` sin pedido;
-- `replay`.
+- `rechazado` y `rechazado_historico` sin pedido;
+- `replay` con el identificador del pedido original.
 
 Motivos medidos:
 
@@ -741,7 +740,8 @@ Motivos medidos:
 | destino fuera de zonas | `destino_fuera_zona` |
 | negocio sin ubicación confirmada | `en_plazo` / `negocio_sin_adaptar` |
 
-- **Intentos y pedidos efectivos se distinguen** porque `pedidoId` es nulo o no lo es.
+- **Los pedidos efectivos registrados** tienen `pedidoId` y resultado `permitido` o `habria_rechazado`.
+  Los replays se contabilizan por separado.
 - **Abandonos:**
   - `grupoIntento` permite estimar los checkouts que terminaron sin pedido después de un rechazo; es sólo una
     estimación;
@@ -890,10 +890,11 @@ Todas son nuevas, entran al workflow obligatorio y al contrato estático. Ningun
 | A3 | Cobertura personalizada | OFF | arrastrar, eliminar y agregar vértices; guardar | 200; versión nueva; auditoría |
 | A4 | Validez geométrica y 20 km | OFF | autointersección; vértice a más de 20 km; local fuera; local sobre el borde | 400 con el motivo exacto; nada guardado |
 | A5 | Restablecer | OFF | volver a la automática | `coberturaPoligono` nulo |
-| A6 | Cambio con la personalizada | OFF | cambio con la personalizada válida → conservada; inválida → 409 → restablecer en la misma solicitud | atómico; registro `coberturaAccion` |
+| A6 | Cambio con la personalizada | OFF | conservar la válida. Si queda inválida, cancelar y comprobar que ambos datos siguen iguales. Repetir y corregir el polígono o restablecer explícitamente | ubicación y cobertura se confirman en una solicitud atómica, con `coberturaAccion` |
 | A7 | Cambios acumulativos | OFF | corrección de 300 m; otra de 300 m (consume un cambio); cambio de 2,5 km (alerta); alcanzar el límite → 429; excepción de SuperAdmin → permitido | `cambios_ubicacion_negocio`, alertas y auditoría |
 | A8 | Permisos | OFF | un empleado intenta acceder a cobertura y calibración | 401/403 |
 | A9 | Re-confirmación sin cambio (§2.6) | OFF | volver a confirmar la misma ubicación (< 1 m) | 200 sin escritura: ningún cambio consumido ni fila nueva |
+| A10 | Dos sesiones del dueño | OFF | dejar el selector abierto en dos sesiones, guardar en la primera y confirmar en la segunda | 409, recarga de la versión y conservación del punto. Sólo hay escritura si el dueño vuelve a confirmar explícitamente |
 | B1 | Modos | — | `OFF → OBSERVE` (fija el inicio del plazo); `OBSERVE → ENFORCE`; `ENFORCE → OBSERVE` inmediato; `OBSERVE → OFF → OBSERVE` (el inicio **no** cambia) | auditoría de modos; inicio sin cambios |
 | B2 | Precondiciones de ENFORCE (§2.5) | OBSERVE | intentar ENFORCE con < 7 días efectivos; sin la casilla; motivo corto; `OFF → ENFORCE` | 409 `OBSERVE_INSUFICIENTE` / 400 `PRECONDICIONES_NO_CONFIRMADAS` / 400 `MOTIVO_INVALIDO` / 400 `TRANSICION_NO_PERMITIDA`; modo sin cambios |
 | C1 | Localidades | OBSERVE | buscar «cordoba», «Córdoba», «san martin» (varias provincias) | coincidencias parciales, provincia visible, atribución a Georef |
@@ -904,6 +905,7 @@ Todas son nuevas, entran al workflow obligatorio y al contrato estático. Ningun
 | C6 | Acceso directo por slug | ENFORCE | abrir el slug desde fuera de la zona | catálogo con aviso; al confirmar decide el servidor |
 | C7 | Estado inicial sin exploración (§2.4) | OBSERVE/ENFORCE | cliente sin ubicación de exploración | listado completo, sin etiquetas, acción «Elegí dónde explorar»; sin pedido de GPS; direcciones sin cambios |
 | C8 | Error del lote (§2.4) | OBSERVE | lote de exploración fallido (red cortada desde las herramientas del navegador) | negocios como «desconocido»: nunca ocultos ni marcados fuera; al cambiar rápido de localidad sólo vale la última respuesta |
+| C9 | Mapa de exploración (D10) | OBSERVE/ENFORCE | en móvil y escritorio con GPS denegado, mover el mapa a otra localidad y marcar un punto. Cancelar, volver a elegir y confirmar. Recargar la página | al cancelar se mantiene la exploración anterior. Al confirmar se guarda el origen `mapa`. La dirección de entrega y las guardadas siguen iguales. El punto del mapa jamás llega como GPS de autorización |
 | D1 | GPS: permiso | ENFORCE | permiso denegado | 403 `COBERTURA_GPS_DENEGADO`, carrito intacto, intento `rechazado` |
 | D2 | GPS: precisión | ENFORCE | precisión > 200 m (si el navegador permite simularla; si no, cubierto por el CI) | 403 `COBERTURA_GPS_IMPRECISO` |
 | D3 | Retiro | ENFORCE | dentro → **M1** 201; fuera → 403 sin pedido | intento `permitido` con pedido / `rechazado` |
@@ -912,10 +914,11 @@ Todas son nuevas, entran al workflow obligatorio y al contrato estático. Ningun
 | D6 | Borde | ENFORCE | punto sobre el límite de la cobertura (si la simulación lo permite) | permitido (borde incluido); si no, cubierto por el CI |
 | E1 | OBSERVE | OBSERVE | GPS denegado o cliente fuera → **M3** creado | `habria_rechazado` con motivo; validaciones históricas intactas |
 | E2 | Adaptación | OBSERVE → ENFORCE | negocio sin confirmar: en plazo → pedidos normales; plazo vencido (inicio con fecha pasada **sólo en TESTING**) en `OBSERVE` → sin bloqueo; en `ENFORCE` → sin listado, slug con aviso y retiro/delivery 403 | motivos `en_plazo` / `negocio_sin_adaptar` |
-| E3 | Idempotencia | ENFORCE | reintentar M1 con la misma clave sin GPS o con otra ubicación | devuelve M1; ningún pedido nuevo; intento `replay` |
-| E4 | Concurrencia | ENFORCE | cambiar la cobertura entre la apertura del carrito y la confirmación | se evalúa con la configuración vigente (403/409 coherente); la cotización previa no autoriza |
+| E3 | Idempotencia | ENFORCE | reintentar M1 con la misma clave sin GPS tras cambiar el modo o la cobertura, manteniendo método y disponibilidad | devuelve M1 si pasan las validaciones históricas; ningún pedido nuevo; intento `replay` |
+| E4 | Concurrencia | ENFORCE | comprobación de CI con PostgreSQL: cambiar cobertura o deshabilitar retiro antes del bloqueo del pedido | decide con la configuración vigente. El retiro que dejó de estar disponible devuelve 409 sin pedidos, reservas ni movimientos |
 | E5 | Privacidad | — | revisar logs, `evaluaciones_cobertura` y la auditoría | sin coordenadas del cliente ni del negocio |
-| E6 | Métricas (§2.8) | OBSERVE/ENFORCE | revisar las filas generadas por D1–D5, E1 y E3 y por un rechazo histórico de delivery (destino fuera de zonas) | una fila por intento; `rechazado` ≠ `rechazado_historico`; `pedidoId` sólo en permitido / habria_rechazado / replay; resumen de SuperAdmin agregado |
+| E6 | Métricas (§2.8) | OBSERVE/ENFORCE | revisar los registros de D1–D5, E1, E3 y un destino fuera de zonas | replays, rechazos comerciales e históricos por separado. Sólo pedidos nuevos de OBSERVE en el denominador informativo. Motivos y cantidades absolutas |
+| E7 | Carrito abierto en OFF | OFF → OBSERVE → ENFORCE | abrir el carrito antes del cambio de modo y enviar sin GPS. Reintentar con lectura válida como parte de M1 | 403 con carrito y clave conservados. El reintento manual obtiene GPS nuevo pese a la ficha atrasada |
 | R1 | Regresión: mesa | ENFORCE | pedido por mesa con geocerca | sin cambios |
 | R2 | Regresión: internos | ENFORCE | venta de Caja y Terminal; pedido de Mozo | sin cambios ni pedido de GPS |
 | R3 | Regresión: seguimiento | — | seguimiento del repartidor de M2 | sin cambios |
@@ -925,9 +928,9 @@ Todas son nuevas, entran al workflow obligatorio y al contrato estático. Ningun
 **Transiciones y vencimientos en TESTING (§2.5):** el servidor calcula los días efectivos de `OBSERVE` desde la
 auditoría de modos y el vencimiento desde `coberturaAdaptacionInicio`; el código no tiene bypass. Para certificar B1
 (`OBSERVE → ENFORCE`), E2 (vencido) y los casos en `ENFORCE` hay dos caminos: esperar 7 días reales de `OBSERVE` en
-TESTING, o un **script QA específico, autorizado por el operador y sólo para la base de TESTING**, que retroceda las
-fechas de la auditoría de modos y del inicio de adaptación. Las pruebas de integración ya cubren ambos casos con
-reloj inyectable. Nunca se modifican fechas de Production.
+TESTING, o el script QA de §25.11 con autorización expresa. Agrega dos entradas identificadas de auditoría de QA y
+ajusta el inicio de adaptación y, si hace falta, el alta de un negocio ficticio. Las transiciones se hacen desde el
+panel de SuperAdmin. Nunca se modifican fechas de Production.
 
 **Evidencia:**
 - HTTP y logs `[Cobertura]` sanitizados;
@@ -1075,7 +1078,7 @@ Commits: 115988ce (núcleo, migración, compuerta, endpoints) · 93239965 (local
 | §2.5 Activación | Ver §25.9. Sin nombres ni slugs de negocios en el código. Reloj inyectable sólo en pruebas. |
 | §2.6 Acumulativo | Re-confirmación < 1 m: `sinCambios`, sin escritura. Distancias redondeadas hacia arriba (`Math.ceil`). La excepción de SuperAdmin concede **exactamente un** cambio adicional (prueba: 3 cambios → 429; excepción → 1 más; el siguiente → 429). `FOR UPDATE` + versión. Personalizada inválida con la nueva ubicación → 409 `COBERTURA_INVALIDA_CON_NUEVA_UBICACION` sin escribir; el dueño puede restablecer la automática en la misma solicitud (atómico). |
 | §2.7 Geometría | Borde incluido con tolerancia fija de 1 m (no depende del GPS); negocio estrictamente dentro (D13); 6 decimales; 32 vértices inscriptos (pérdida ≤ 48,2 m, probada en todo el rango argentino); prefiltro de 20 km coherente (ningún punto a ≤ 20 km se descarta sin evaluar el polígono). Zonas de delivery con su convención histórica. |
-| §2.8 Observabilidad | Una fila de `evaluaciones_cobertura` por intento, escrita después del resultado final y fuera de la transacción (best-effort): `permitido`, `habria_rechazado`, `rechazado`, `rechazado_historico` (rechazo histórico de delivery, con sus mensajes intactos) y `replay`; GPS ausente incluido. Sin coordenadas, direcciones, IP, cookies ni claves: `grupoIntento` es un hash SHA-256 truncado a 16. Purga de 180 días: oportunista (1/200 inserciones, hasta 1000 filas) + el cron existente `/api/chat/cleanup` (aislado con try/catch). **Retención aproximada.** Resúmenes de SuperAdmin agregados (ventanas 1/7/30 días). |
+| §2.8 Observabilidad | Hasta una evaluación por solicitud que llega a un resultado instrumentado, escrita fuera de la transacción (best-effort). Ver §25.7 para el detalle de resultados y exclusiones. Purga aproximada de 180 días, oportunista (1/200 inserciones, hasta 1000 filas) y al invocar `/api/chat/cleanup` (aislada con try/catch). |
 | §2.9 Cotización | `resolveDeliveryQuoteConOrigen` devuelve la misma cotización más un origen interno; `resolveDeliveryQuote` delega y no cambia. `outside_zones` y `no_delivery` nunca cuentan como «sin zonas»: un negocio con zonas activas y destino fuera de ellas no pasa a la regla de delivery simple. Pruebas de equivalencia con F18-A. |
 
 ### 25.2 Arquitectura y archivos
@@ -1157,6 +1160,12 @@ replay posterior lo devuelve) y ante un 409 refresca la ficha y avisa.
 
 ### 25.6 Pruebas
 
+- **Correcciones de revisión de `269dd257`**: 25/25 contra PostgreSQL 12 efímero (migraciones 1–74),
+  incluyendo READ COMMITTED, stock Serializable, colisión de versión, métricas, replays y el ciclo de fechas
+  de QA. La prueba de DOM verifica confirmación, cancelación, marcador, persistencia y la dirección intacta.
+  El contrato geográfico de F18-A pasó 32/32 al repetirlo de forma aislada tras un timeout local.
+  El typecheck local reproduce sólo los dos TS2307 conocidos. La verificación integral corresponde al CI.
+- **Implementación integrada original** (historial):
 - **Nuevas (todas en el workflow obligatorio):** `cobertura-comercial.test.ts` (49), `cobertura-exploracion.test.ts`
   (10), `localidades-busqueda.test.ts` (9), `t7-f18-bcd-static-contract.test.ts` (17) y
   `t7-f18-bcd-cobertura.integration.test.ts` (15, PostgreSQL real, incluye las 3 de concurrencia).
@@ -1176,19 +1185,54 @@ replay posterior lo devuelve) y ante un 409 refresca la ficha y avisa.
 
 ### 25.7 Hallazgos
 
-Sin hallazgos nuevos que requieran corrección. Siguen registrados F-T7-22, F-T7-23, F-T7-26 y F-T7-27.
+La revisión de `269dd257` confirmó cuatro hallazgos registrados en FINDINGS. La candidata corregida se revisa como un
+solo ciclo antes de solicitar integración en TESTING.
+
+- **D10.** El selector muestra «Elegir ubicación en el mapa». Usa Leaflet y las teselas de OpenStreetMap ya usadas
+  en DeliGO. La confirmación explícita persiste `mapa` en el store de exploración. Cancelar conserva su estado anterior.
+- **Calibración.** La interfaz congela la versión al abrir el selector. Un 409 de versión recarga la configuración,
+  conserva el marcador y requiere confirmación del dueño. Si el polígono queda inválido, se puede cancelar, dibujar
+  un reemplazo o volver explícitamente a automática. La ubicación y la acción de cobertura viajan en el mismo PATCH.
+  La versión sigue opcional en el endpoint para sesiones con el cliente anterior. Las escrituras que modifican la
+  ubicación o cobertura hacen avanzar su versión aun si el reloj conserva el mismo milisegundo.
+- **Métricas.** El numerador cuenta pedidos creados con `habria_rechazado` en OBSERVE. El denominador cuenta los
+  pedidos nuevos registrados en OBSERVE (`permitido` + `habria_rechazado` con `pedidoId`). Se excluyen replays,
+  rechazos y ENFORCE. El porcentaje es informativo, junto con cantidades y motivos. Un negocio eliminado sólo
+  aporta a los agregados generales, sin identificarlo en el desglose.
+- **Retiro.** Fuera de OFF se relee `ofreceRetiro` bajo el bloqueo del negocio, después de resolver el replay.
+  Si la lectura histórica permitió retiro y la transaccional observa que se deshabilitó, devuelve el 409 de cambio
+  de configuración. Un retiro ya deshabilitado en la lectura inicial conserva el 400 histórico. La compuerta bloquea
+  primero plataforma y luego negocio. El escritor de modo bloquea plataforma y sólo lee los negocios. Los escritores
+  de ubicación, cobertura, excepción y disponibilidad operan sobre el negocio sin tomar después el bloqueo de plataforma.
+
+**Observabilidad efectiva.** En OBSERVE/ENFORCE se registran las creaciones evaluadas que se confirman, los rechazos
+de la compuerta, los replays resueltos y el rechazo histórico por destino fuera de zonas. Las validaciones que
+terminan antes (p. ej. sesión, entrada, rate limit, método deshabilitado), conflictos de configuración o stock y
+envíos que no llegan al servidor pueden quedar fuera. El registro best-effort puede fallar sin revertir pedidos.
+No se almacenan coordenadas personales, direcciones, IP, cookies ni claves. `grupoIntento` usa un hash truncado.
+
+**Idempotencia.** Los replays que llegan a la resolución transaccional se resuelven antes de la compuerta, aun sin GPS
+y tras cambiar el modo o la cobertura. Validaciones históricas anteriores como retiro/delivery deshabilitado,
+cotización, datos de producto y límites de solicitud conservan su precedencia. Un carrito abierto con una ficha OFF
+puede recibir un 403 por GPS al activarse ENFORCE. Ese 403 conserva la clave y exige una lectura nueva al próximo
+envío manual del mismo intento, incluso si la recarga de la ficha no prospera.
+
+Siguen registrados F-T7-22, F-T7-23, F-T7-26 y F-T7-27.
 
 ### 25.8 Desvíos respecto del diseño y limitaciones
 
 - SuperAdmin usa `/api/superadmin/cobertura` (GET resumen, PATCH modo) en lugar de extender `/api/superadmin/config` y
   un `/resumen` separado.
 - Los parámetros son constantes, no columnas (§2.1).
-- `evaluaciones_cobertura` no tiene FK (ni a `pedidos` ni a `negocios`): es un registro de métricas independiente que
-  no bloquea borrados ni depende de ellos; la purga la gobierna.
+- `evaluaciones_cobertura` carece de FK a `pedidos` y `negocios` para que el registro best-effort no bloquee sus
+  borrados. El total representa creaciones registradas en su momento. El desglose omite negocios eliminados.
 - El editor de zonas de delivery no se extrajo: se creó un editor de polígono nuevo y el de zonas quedó intacto.
-- Exploración: origen adicional «dirección» (acción explícita); **elegir un punto en el mapa no está implementado**.
+- Exploración: orígenes «dirección» y «mapa», ambos elegidos explícitamente.
 - El dataset se generó desde `localidades.json` (el diseño mencionaba el CSV; mismo contenido oficial).
-- Retención de 180 días **aproximada** (purga oportunista + cron existente).
+- Retención de 180 días **aproximada**. La purga se ejecuta de forma oportunista y también al invocar
+  `/api/chat/cleanup`. En Railway se vieron activos los crons de moderación y ocupación en los dos entornos.
+  No se pudo confirmar programación o tráfico periódico del cleanup de chat. Las consultas fueron de infraestructura,
+  sin conexiones a bases.
 - La notificación de adaptación se envía una sola vez, al fijarse el inicio; no hay recordatorios periódicos.
 - `src/proxy.ts` sólo cambió para la protección de Origin de la ruta del dueño.
 
@@ -1221,6 +1265,36 @@ Sin hallazgos nuevos que requieran corrección. Siguen registrados F-T7-22, F-T7
 **Recuperación:** OFF inmediato desde SuperAdmin; redeploy de `4361ac67` sin tocar la base; si la migración fallara, la
 transacción no deja cambios parciales y el despliegue no arranca → se corrige y se reintenta (el respaldo queda como
 última instancia).
+
+### 25.11 Simular fechas para la certificación de TESTING
+
+Procedimiento para el operador, tras autorización expresa, migración 74 verificada y con un negocio ficticio,
+aprobado y sin ubicación confirmada cuyo slug empiece en `qa-t7-f18-`. Activar OBSERVE normalmente y certificar
+primero el comportamiento con menos de siete días. Revisar en Railway que el proxy TCP exacto de Postgres TESTING
+siga siendo el fijado en el script. Si cambió, detenerse para volver a verificar la identidad.
+
+```powershell
+$proyecto = '49d4d9c7-d095-4002-834e-247198c6b6b9'
+$testing = 'f37d0c49-b737-49e8-be89-a00c13734fae'
+$postgres = '4271f29d-b1e9-4f9c-9896-39e82ac3f494'
+$respaldo = 'C:/ruta-fuera-del-repo/fechas-t7-f18-testing.json'
+railway run -p $proyecto -e $testing -s $postgres --no-local -- bun --no-env-file scripts/qa/t7-f18-bcd-fechas-testing.ts plan $respaldo qa-t7-f18-certificacion
+railway run -p $proyecto -e $testing -s $postgres --no-local -- bun --no-env-file scripts/qa/t7-f18-bcd-fechas-testing.ts aplicar $respaldo $sha256DelPlan
+# Al terminar la certificación temporal, volver a OBSERVE desde SuperAdmin.
+railway run -p $proyecto -e $testing -s $postgres --no-local -- bun --no-env-file scripts/qa/t7-f18-bcd-fechas-testing.ts restaurar $respaldo $sha256DelPlan
+```
+
+`plan` es de solo lectura en PostgreSQL, deja un respaldo local nuevo y muestra las fechas y filas previstas,
+sin secretos. Revisar el plan y asignar el SHA-256 impreso a `$sha256DelPlan` antes de aplicar. Se comprueban
+proyecto, entorno, servicio, proxy exacto, base efectiva, puerto interno, esquema, migración y la identidad del
+clúster y base contra el respaldo. Se crea un intervalo cerrado de siete días de OBSERVE anterior a la primera
+transición real. Sólo se cambian las fechas imprescindibles para vencer P1. El inicio es global, por lo que durante
+la prueba puede afectar la adaptación de otros negocios de TESTING. El slug limita cualquier cambio de alta a un
+único negocio ficticio.
+
+Si hay diferencias respecto del respaldo, ambas escrituras abortan. Restaurar verifica las fechas exactas y retira
+sólo las dos filas de QA. Las transiciones certificadas por el operador se conservan en la auditoría real. Guardar
+el JSON y su bitácora `.log` fuera de Git y confirmar que las dos operaciones quedaron verificadas.
 
 ## Hallazgos y observaciones que siguen registrados (sin ampliar el alcance)
 

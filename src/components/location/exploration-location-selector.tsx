@@ -1,12 +1,14 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Compass, Crosshair, Home, Loader2, MapPin, Search, X } from "lucide-react"
+import dynamic from "next/dynamic"
+import { Compass, Crosshair, Home, Loader2, Map, MapPin, Search, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { getFreshClientLocation } from "@/lib/client-geolocation"
+import type { UbicacionExploracion } from "@/lib/cobertura-exploracion"
 import {
   crearIndiceLocalidades,
   validarDatasetLocalidades,
@@ -27,6 +29,11 @@ import type { DeliveryAddress } from "@/store/cart-store"
 // El dataset de localidades se descarga sólo al abrir el buscador.
 
 let indiceCache: Promise<IndiceLocalidades> | null = null
+
+const ExplorationMap = dynamic(() => import("./exploration-map").then((module) => module.ExplorationMap), {
+  ssr: false,
+  loading: () => <p className="grid h-64 place-items-center text-sm text-muted-foreground">Cargando mapa…</p>,
+})
 
 function cargarIndice(): Promise<IndiceLocalidades> {
   if (!indiceCache) {
@@ -89,6 +96,7 @@ export function ExplorationLocationSelector({ deliveryAddress }: { deliveryAddre
       {abierto && (
         <ExplorationDialog
           deliveryAddress={deliveryAddress}
+          ubicacion={ubicacion}
           onClose={() => setAbierto(false)}
           onElegir={(u) => {
             setUbicacion(u)
@@ -102,18 +110,21 @@ export function ExplorationLocationSelector({ deliveryAddress }: { deliveryAddre
 
 function ExplorationDialog({
   deliveryAddress,
+  ubicacion,
   onClose,
   onElegir,
 }: {
   deliveryAddress: DeliveryAddress | null
+  ubicacion: UbicacionExploracion | null
   onClose: () => void
-  onElegir: (u: { lat: number; lng: number; etiqueta: string; origen: "localidad" | "gps" | "direccion" }) => void
+  onElegir: (u: UbicacionExploracion) => void
 }) {
   const [indice, setIndice] = useState<IndiceLocalidades | null>(null)
   const [errorCarga, setErrorCarga] = useState(false)
   const [intento, setIntento] = useState(0)
   const [consulta, setConsulta] = useState("")
   const [leyendoGps, setLeyendoGps] = useState(false)
+  const [mostrarMapa, setMostrarMapa] = useState(false)
   const montado = useRef(true)
 
   useEffect(() => {
@@ -150,7 +161,7 @@ function ExplorationDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className={mostrarMapa ? "max-h-[90dvh] overflow-y-auto sm:max-w-2xl" : "max-h-[90dvh] overflow-y-auto sm:max-w-md"}>
         <DialogHeader>
           <DialogTitle>¿Dónde querés explorar?</DialogTitle>
           <DialogDescription>
@@ -158,7 +169,13 @@ function ExplorationDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
+        {mostrarMapa ? (
+          <ExplorationMap
+            centro={ubicacion ?? deliveryAddress}
+            onConfirmar={(punto) => onElegir({ ...punto, etiqueta: "Punto en el mapa", origen: "mapa" })}
+            onCancelar={() => setMostrarMapa(false)}
+          />
+        ) : <div className="space-y-3">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -210,6 +227,10 @@ function ExplorationDialog({
           </div>
 
           <div className="grid gap-2">
+            <Button type="button" variant="outline" onClick={() => setMostrarMapa(true)} disabled={leyendoGps} className="justify-start">
+              <Map className="h-4 w-4" />
+              Elegir ubicación en el mapa
+            </Button>
             <Button type="button" variant="outline" onClick={usarGps} disabled={leyendoGps} className="justify-start">
               {leyendoGps ? <Loader2 className="h-4 w-4 animate-spin" /> : <Crosshair className="h-4 w-4" />}
               Usar mi ubicación actual
@@ -235,7 +256,7 @@ function ExplorationDialog({
           </div>
 
           <p className="text-[10px] text-muted-foreground">Fuente: {LOCALIDADES_ATRIBUCION}</p>
-        </div>
+        </div>}
       </DialogContent>
     </Dialog>
   )

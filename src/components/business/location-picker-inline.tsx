@@ -85,6 +85,8 @@ export function LocationPickerInline({
   logoUrl,
   onConfirm,
   onCancel,
+  bloqueado = false,
+  confirmacionBloqueada = false,
 }: {
   initialLat?: number
   initialLng?: number
@@ -92,6 +94,8 @@ export function LocationPickerInline({
   logoUrl?: string | null
   onConfirm: (lat: number, lng: number) => void
   onCancel: () => void
+  bloqueado?: boolean
+  confirmacionBloqueada?: boolean
 }) {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<L.Map | null>(null)
@@ -276,6 +280,7 @@ export function LocationPickerInline({
           size="sm"
           className="rounded-xl flex-1 gap-1.5 font-semibold"
           style={{ backgroundColor: colorPrincipal }}
+          disabled={bloqueado || confirmacionBloqueada}
           onClick={() => onConfirm(selectedPos[0], selectedPos[1])}
         >
           <MapPin className="h-3.5 w-3.5" />
@@ -286,6 +291,7 @@ export function LocationPickerInline({
           size="sm"
           variant="outline"
           className="rounded-xl"
+          disabled={bloqueado}
           onClick={onCancel}
         >
           Cancelar
