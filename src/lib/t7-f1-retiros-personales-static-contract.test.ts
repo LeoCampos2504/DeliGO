@@ -122,12 +122,12 @@ describe("T7-F1 — migración aditiva", () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "decision_recupero_retiro_items_vigente_key" ON "decision_recupero_retiro_items"("retiroId") WHERE "vigente";')
   })
 
-  test("es la migración 71 (las anteriores siguen siendo 70) y después sólo vienen las de T7-F2 y T7-F4", () => {
+  test("es la migración 71 (las anteriores siguen siendo 70) y después sólo vienen las de T7-F2, T7-F4 y T7-F18-B/C/D", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
     expect(dirs[70]).toBe("20261127200000_t7_retiros_personales")
     expect(dirs[69]).toBe("20261127120000_f10_d1_conciliacion_recupero_egresos")
-    // T7-F2 (2026-11-30) y T7-F4 (2026-12-01) agregan cada una exactamente una migración aditiva posterior.
-    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial"])
+    // T7-F2 (2026-11-30), T7-F4 (2026-12-01) y T7-F18-B/C/D (2026-12-03) agregan cada una exactamente una migración aditiva posterior.
+    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial", "20261203120000_t7_f18_bcd_cobertura_comercial"])
   })
 })
 

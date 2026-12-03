@@ -1166,6 +1166,12 @@ replay posterior lo devuelve) y ante un 409 refresca la ficha y avisa.
 - **Preexistentes ajenas:** F-T7-23 (`route.stock-mode.test.ts`) y `chat-historical-cleanup.integration.test.ts`, que
   sin `CLEANUP_SECRET` local responde 404 por diseño (fail-closed; con un valor ficticio local pasa 10/10; no está en
   el CI).
+- **Contratos de la lista de migraciones:** el primer CI de la candidata (`fb7ff865`) falló en el paso de
+  `t7-f1-retiros-personales-static-contract.test.ts`, que enumera exactamente las migraciones posteriores a la 71.
+  Se registró la migración 74 en las tres listas exactas (T7-F1, T7-F2 y T7-F4), igual que hizo T7-F4 (`adc14420`) con
+  la 73: las listas siguen siendo exactas y ninguna aserción se relajó. Locales en verde: esos contratos (77), los
+  contratos y pruebas puras que leen archivos tocados (447), `negocio-salon` con PostgreSQL (56) y las integraciones
+  `empleado-identidad` (5), `f10-b2-1-turnos` (44), `mesa-ocupacion-familia` (4), `t3-sesiones-simultaneas` (12).
 - Suite completa y build: en el CI de GitHub.
 
 ### 25.7 Hallazgos
