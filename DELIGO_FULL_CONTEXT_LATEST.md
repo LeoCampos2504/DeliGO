@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F18-A EN TESTING (5e70d6ac) · F-T7-25 PREEXISTENTE · PENDIENTE CERTIFICACIÓN (2026-12-03)
+## LATEST UPDATE — T7-F18-A CORRECCIÓN F-T7-25 IMPLEMENTADA (d8c0f085) · PENDIENTE CI, REVISIÓN Y TESTING (2026-12-03)
+
+Rama `codex/t7-f18-a-base-geografica`: `5e70d6ac` → `968a90c7` (doc) → `d8c0f085` (corrección) → doc. `testing-codex` =
+`5e70d6ac`, `main` = `51a14e80` = Production, ambos sin tocar. F-T7-25: excepción EXACTA del proxy sólo para
+`GET /api/negocio/delivery-zonas` (resto de `/api/negocio` protegido); la ruta sólo lee, respeta la visibilidad pública,
+valida slug y coordenadas y responde sólo la cotización; carrito y página del negocio verifican `res.ok`, distinguen
+válida / fuera de zona / no disponible / consultando / error, permiten reintentar y el carrito no confirma delivery sin
+cotización válida de la dirección vigente. Próximo: CI → revisión independiente → autorización para TESTING. Detalle:
+`CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A EN TESTING (5e70d6ac) · F-T7-25 PREEXISTENTE · PENDIENTE CERTIFICACIÓN (2026-12-03)
 
 `testing-codex` = `5e70d6ac` (ff; CI 47028139558 SUCCESS 133/133; rama 47026901570 SUCCESS), Railway TESTING DeliGO Copy
 434c0354 SUCCESS, 73 migraciones sin pendientes, 0 5xx. Production intacta (`main` = `51a14e80`, DeliGO fb49f457). Los
