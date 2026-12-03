@@ -6,7 +6,20 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F18-A CANDIDATA CORREGIDA (F-T7-24) PUBLICADA EN codex/t7-f18-a-base-geografica · PENDIENTE CI DE LA NUEVA CANDIDATA Y AUTORIZACIÓN PARA TESTING (2026-12-03)
+=== LATEST HANDOFF — T7-F18-A DESPLEGADA EN TESTING (5e70d6ac) · F-T7-25 PREEXISTENTE DETECTADO EN SMOKES · PENDIENTE DECISIÓN DEL OPERADOR Y CERTIFICACIÓN MANUAL (2026-12-03)
+
+AUTORIZACION=operador «T7-F18-A — Autorización de integración y despliegue en TESTING» (sólo 5e70d6ac por fast-forward en testing-codex; sin main, sin Production, sin cambios de código/esquema/infraestructura)
+ESTADO_GIT=testing-codex = origin/codex/t7-f18-a-base-geografica = 5e70d6ac31aa44b51146db0eee32563c68cc0366 (push ff 51a14e80..5e70d6ac 03:30:11Z, sin force) · main = 51a14e80 = Production · el documental local posterior a 5e70d6ac queda sin push (no cambia el SHA certificable)
+CI=rama 47026901570/143981926305 SUCCESS 133/133 · testing-codex 47028139558/143986084502 SUCCESS 133/133 · candidata anterior 1d1845b7: 47025273791/143976504223 SUCCESS 133/133
+RAILWAY_TESTING=DeliGO Copy 434c0354 SUCCESS (Compiled 18.4s, Ready 78 ms) · Review Moderation Expiry 2db7dbb4 SUCCESS · chat en vivo e95eb6e3 SUCCESS · Mesa Occupancy Cron 35a66853 SKIPPED (ningún archivo cambiado coincide con sus watch patterns) · 73 migraciones, ninguna pendiente · 0 HTTP 5xx · Production intacta (DeliGO fb49f457 = 51a14e80)
+SMOKES=inicio 307 (redirección habitual) · listado 200 · /n/burgerking 200 · API del negocio 200 · geocerca paola-vinal mesa 1 sin ubicación 200 «missing» · slug inválido 400 · vista previa GET /api/negocio/delivery-zonas → 401 para todo pedido sin sesión de negocio (proxy) → F-T7-25
+F-T7-25=PREEXISTENTE desde 0e96d4db (también en Production): la vista previa de delivery del carrito y de la página del negocio nunca llega a la ruta para clientes/invitados (src/proxy.ts protege /api/negocio/* con rol negocio); el carrito cae al precio plano y no detecta «fuera de zona»; el pedido cobra la zona/predeterminado o rechaza. La corrección F-T7-19 de la ruta es correcta pero inalcanzable sin sesión de negocio. Corrección propuesta (requiere autorización): dejar pasar exactamente GET /api/negocio/delivery-zonas en el proxy + contrato de prueba
+RIESGO_MENOR=timeout local del contrato estático t7-f18-a (la primera lectura de src/ con caché fría superó 5 s; repetido 0,8 s; el paso del CI no fija --timeout) · registrado, sin cambios ni nueva candidata por este motivo
+CERTIFICACION=preparada (A precios/cobertura, B validaciones del dueño, C regresiones) · NINGUNA prueba ejecutada ni aprobada todavía · A «vista previa = pedido» no certificable para clientes mientras exista F-T7-25
+PENDIENTE=decisión del operador sobre F-T7-25 (corregir antes de certificar A, o certificar ahora B, C y el cobro del servidor) · certificación manual · F-T7-22 abierto sin verificar · F-T7-23 deuda preexistente
+PROXIMO=el operador decide sobre F-T7-25; luego certificación manual focalizada en TESTING
+
+=== PRECEDING HANDOFF — T7-F18-A CANDIDATA CORREGIDA (F-T7-24) PUBLICADA EN codex/t7-f18-a-base-geografica · PENDIENTE CI DE LA NUEVA CANDIDATA Y AUTORIZACIÓN PARA TESTING (2026-12-03)
 
 AUTORIZACION=operador «T7-F18-A — Autorización de publicación de candidata para CI» (push exclusivo de 1d1845b7 a origin/codex/t7-f18-a-base-geografica) y luego «T7-F18-A — Corrección focalizada previa a TESTING» (sólo la excepción histórica del validador de zonas + pruebas + documentación + push normal a la misma rama + su CI) · NO testing-codex/main, NO Railway, NO esquema/datos/infraestructura, NO Production, NO T7-F18-B/C/D ni T7-F19
 CANDIDATA_ANTERIOR=1d1845b72dc66c6be8b09caa32e3ec93bfe25829 publicada sin force · CI run 47025273791 (F10-B2.2-E TESTING validation, push) · job validate 143976504223 SUCCESS 133/133 pasos (03:08:08–03:12:41 UTC) · único run para ese SHA · verificado también por ChatGPT

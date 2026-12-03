@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F18-A CANDIDATA CORREGIDA (F-T7-24) EN codex/t7-f18-a-base-geografica · PENDIENTE CI Y TESTING (2026-12-03)
+## LATEST UPDATE — T7-F18-A EN TESTING (5e70d6ac) · F-T7-25 PREEXISTENTE · PENDIENTE CERTIFICACIÓN (2026-12-03)
+
+`testing-codex` = `5e70d6ac` (ff; CI 47028139558 SUCCESS 133/133; rama 47026901570 SUCCESS), Railway TESTING DeliGO Copy
+434c0354 SUCCESS, 73 migraciones sin pendientes, 0 5xx. Production intacta (`main` = `51a14e80`, DeliGO fb49f457). Los
+smokes revelaron F-T7-25 (preexistente desde el inicio): la vista previa de delivery del carrito responde 401 a clientes e
+invitados porque el proxy protege `/api/negocio/*`; el carrito muestra el precio plano. Pendiente: decisión del operador
+sobre F-T7-25 y certificación manual focalizada (ninguna prueba ejecutada). Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A CANDIDATA CORREGIDA (F-T7-24) EN codex/t7-f18-a-base-geografica · PENDIENTE CI Y TESTING (2026-12-03)
 
 Production = `main` = `testing-codex` = `51a14e80`. Candidata anterior `1d1845b7` publicada en
 `origin/codex/t7-f18-a-base-geografica`: CI run 47025273791, job `validate` 143976504223 SUCCESS 133/133. En la revisión

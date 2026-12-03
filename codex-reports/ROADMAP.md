@@ -80,7 +80,7 @@
   real, aviso al cliente), conservando el sistema de repartidores asociados; prioridad después de las funcionalidades
   comerciales principales y antes de T7-F6/T7-F7. **Propuestas pendientes de priorización:** T7-F14 venta por peso,
   T7-F15 tickets/comprobantes/impresión, T7-F16 alertas de reposición. Detalle: `T7_ROADMAP_CONSOLIDADO.md`.
-- **T7-F18 Cobertura geográfica y visibilidad de negocios (operador, 2026-12-02) — DISEÑO CONSOLIDADO (`T7_F18_DISENO_COBERTURA.md`, 2026-12-02); DECISIONES D2–D13 APROBADAS (parámetros de D5/D8 sin definir); CICLO 1 T7-F18-A IMPLEMENTADO LOCALMENTE (rama `codex/t7-f18-a-base-geografica`, sin push; pendiente revisión, CI y TESTING); B/C/D NO IMPLEMENTAR TODAVÍA; PRIORIDAD ALTA
+- **T7-F18 Cobertura geográfica y visibilidad de negocios (operador, 2026-12-02) — DISEÑO CONSOLIDADO (`T7_F18_DISENO_COBERTURA.md`, 2026-12-02); DECISIONES D2–D13 APROBADAS (parámetros de D5/D8 sin definir); CICLO 1 T7-F18-A DESPLEGADO EN TESTING (`5e70d6ac`, 2026-12-03; pendiente decisión sobre F-T7-25 y certificación manual); B/C/D NO IMPLEMENTAR TODAVÍA; PRIORIDAD ALTA
   (antes de una campaña publicitaria nacional; después de T7-F5 y antes de T7-F8):** área de visibilidad comercial por
   negocio con la misma geometría de polígonos que las zonas de delivery y el editor existente (aprobado), generada
   automáticamente desde la ubicación confirmada (propuesta ≈ radio 10 km / máximo 20 km, NO definitivas) y personalizable por el

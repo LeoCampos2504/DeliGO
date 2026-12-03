@@ -13,6 +13,20 @@ LIMITS=no orders, occupancies, accounts or movements created in Production; no n
 TAG=prod-2026-12-02-51a14e80 (annotated) → 51a14e8029ccc82d8c20f800703f78c15ee61262 (tag push only; no branch moved, no deploy) · note: the a3000e92 publication has no prod-* tag
 ```
 
+## T7-F18-A base geográfica compartida (F-T7-19/20/21/24) — TESTING deploy (2026-12-03, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F18-A — Autorización de integración y despliegue en TESTING» (5e70d6ac only, ff, no force, no merge commit)
+CANDIDATE=5e70d6ac31aa44b51146db0eee32563c68cc0366 · CI codex/t7-f18-a-base-geografica 47026901570 / job 143981926305 SUCCESS 133/133 (previous candidate 1d1845b7: 47025273791 / 143976504223 SUCCESS 133/133) · reviewed independently by ChatGPT
+PUSH=51a14e80..5e70d6ac testing-codex (03:30:11 UTC, ff verified, no force; no prisma/ changes) · main unchanged 51a14e80 (Production)
+CI_TESTING_CODEX=47028139558 / job 143986084502 validate SUCCESS 133/133 (03:30:15–03:35:10 UTC) · runs for the SHA: exactly 2 (branch + testing-codex), none duplicated
+RAILWAY_TESTING=DeliGO Copy 434c0354 SUCCESS (Compiled 18.4s; Ready 78 ms 03:31:49Z) · Review Moderation Expiry 2db7dbb4 SUCCESS · chat en vivo e95eb6e3 SUCCESS · Mesa Occupancy Cron 35a66853 SKIPPED (watch patterns: no changed file matches) — all on commit 5e70d6ac
+MIGRATIONS=«73 migrations found in prisma/migrations» · «No pending migrations to apply.» · no backup (no schema/data change)
+SMOKE=GET / 307 (redirect, as usual) · GET /api/negocios 200 · GET /n/burgerking 200 · GET /api/negocios/burgerking 200 · POST /api/public/mesa-geofence paola-vinal mesa 1 without location → 200 status missing, occupancyReady false · invalid slug → 400 · GET /api/negocio/delivery-zonas (any params, no session) → 401 «Se requiere autenticación de negocio» from src/proxy.ts (PRE-EXISTING since 0e96d4db, see F-T7-25) · 0 HTTP 5xx (21 requests / 1 h), no runtime errors after boot
+PRODUCTION=untouched: main 51a14e80, DeliGO fb49f457 still latest
+LIMITS=no orders, configurations or sessions created; preview route behaviour behind the proxy covered only by CI route tests; focused manual certification pending
+```
+
 ## T7-F5 correcciones F-T7-15 / F-T7-16 / F-T7-17 — TESTING deploy (2026-12-02, Claude Code)
 
 ```text
