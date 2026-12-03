@@ -1,0 +1,22 @@
+{
+  "fuente": "Servicio de Normalización de Datos Geográficos de Argentina (Georef) — Localidades (JSON)",
+  "organismo": "Jefatura de Gabinete de Ministros (datos.gob.ar)",
+  "url": "https://infra.datos.gob.ar/georef/localidades.json",
+  "catalogo": "https://datos.gob.ar/dataset/servicio-de-normalizacion-de-direcciones-y-unidades-territoriales-de-argentina1",
+  "versionFuente": "catalogo 2023-12-05; archivo servido 2026-08-19",
+  "licencia": "CC BY 4.0",
+  "licenciaUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "atribucion": "Localidades: Servicio Georef – argentina.gob.ar/georef (datos.gob.ar, CC BY 4.0). Datos reducidos por DeliGO.",
+  "sha256Fuente": "1513bfeacbcffe535faa552a23e0af39935c97fc2a5dd7767a4a92621f105a74",
+  "bytesFuente": 1448637,
+  "cantidadFuente": 4028,
+  "cantidadPublicada": 3923,
+  "duplicadosDescartados": 105,
+  "provincias": 24,
+  "departamentos": 527,
+  "decimales": 5,
+  "formato": "{ v, provincias: string[], departamentos: [nombre, índiceProvincia][], localidades: [id, nombre, índiceDepartamento, lat, lng][] }",
+  "sha256Publicado": "813a5976298c7d70ac26c240a22a88320ccb8e874db57d2c1681f6ca983b773a",
+  "bytesPublicado": 214939,
+  "generado": "2026-12-03"
+}

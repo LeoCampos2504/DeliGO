@@ -67,6 +67,9 @@ import { mesaClienteCuentaSessionKey } from "@/lib/mesa-cliente-cuenta-ui"
 import { AuthModal } from "@/components/auth/auth-modal"
 import { useAuth } from "@/hooks/use-auth"
 import { getFreshClientLocation } from "@/lib/client-geolocation"
+import { useCoberturaExploracion, useModoCobertura } from "@/hooks/use-cobertura-exploracion"
+import { useExploracionStore } from "@/store/exploracion-store"
+import type { EstadoCoberturaNegocio } from "@/lib/cobertura-cliente"
 import { resolveEffectiveMesa, shouldFetchCustomerMesaData } from "@/lib/mesa-checkout-transition"
 import { nombrePublicoMostrable } from "@/lib/empleado-identidad"
 import { getCatalogoPathActual } from "@/lib/cliente-catalog-navigation"
@@ -190,6 +193,8 @@ interface NegocioAPI {
   // T20-DK1: booleano sanitizado — mismo patrón que salonHabilitado. Decide
   // si el badge/checkout puede ofrecer Retiro como método de entrega.
   retiroHabilitado?: boolean
+  // T7-F18-B/C/D: estado público de cobertura comercial (sólo booleanos).
+  cobertura?: EstadoCoberturaNegocio
   productos: ProductoAPI[]
   productosSinSeccion: ProductoAPI[]
   secciones: SeccionAPI[]
@@ -477,6 +482,24 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
 
   const isOpen = negocio?.isOpen ?? false
   const isRopa = negocio?.rubro === "ropa"
+
+  // T7-F18-B/C/D: acceso directo siempre permitido (catálogo visible); sólo
+  // avisos. Mesa nunca depende de la cobertura comercial.
+  const modoCobertura = useModoCobertura()
+  const ubicacionExploracion = useExploracionStore((s) => s.ubicacion)
+  const negocioIdCobertura = negocio?.id
+  const idsNegocioCobertura = useMemo(() => (negocioIdCobertura ? [negocioIdCobertura] : []), [negocioIdCobertura])
+  const exploracionNegocio = useCoberturaExploracion({
+    negocioIds: idsNegocioCobertura,
+    ubicacion: ubicacionExploracion,
+    modo: modoCobertura,
+  })
+  const pedidosOnlineSuspendidos = !isEffectiveMesaOrder && negocio?.cobertura?.pedidosOnlineSuspendidos === true
+  const fueraDeZonaExplorada =
+    !isEffectiveMesaOrder &&
+    !pedidosOnlineSuspendidos &&
+    !!negocio?.id &&
+    exploracionNegocio.estados[negocio.id] === "fuera"
 
   // Cart store
   const cartItems = useCartStore((s) => s.items)
@@ -958,6 +981,24 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           verificandoUbicacion={mesaGeofenceState === "checking"}
           onAccesoPerdido={ocultarUbicacionConfirmada}
         />
+      )}
+
+      {/* ===== T7-F18-B/C/D: AVISOS DE COBERTURA COMERCIAL ===== */}
+      {!isPreview && pedidosOnlineSuspendidos && (
+        <div className="mx-4 mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50">
+          <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Este negocio no está tomando pedidos online por el momento</p>
+          <p className="text-xs text-amber-700/80 dark:text-amber-400/80">Podés ver su catálogo igual.</p>
+        </div>
+      )}
+      {!isPreview && fueraDeZonaExplorada && (
+        <div className="mx-4 mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50">
+          <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Fuera de tu zona</p>
+          <p className="text-xs text-amber-700/80 dark:text-amber-400/80">
+            {modoCobertura === "ENFORCE"
+              ? `Este negocio no toma pedidos en ${ubicacionExploracion?.etiqueta ?? "la zona que estás explorando"}.`
+              : `Puede que este negocio no tome pedidos en ${ubicacionExploracion?.etiqueta ?? "la zona que estás explorando"}.`}
+          </p>
+        </div>
       )}
 
       {/* ===== CLOSED BANNER ===== */}

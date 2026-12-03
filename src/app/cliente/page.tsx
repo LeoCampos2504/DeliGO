@@ -5,6 +5,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useSoloDeliveryCoverage } from "@/hooks/use-solo-delivery-coverage"
+import { useCoberturaExploracion, useModoCobertura } from "@/hooks/use-cobertura-exploracion"
+import { aplicarExploracion } from "@/lib/cobertura-exploracion"
+import { useExploracionStore } from "@/store/exploracion-store"
+import { ExplorationLocationSelector } from "@/components/location/exploration-location-selector"
 import { fetchDeliveryPreciosBatched } from "@/lib/delivery-precios-batch"
 import { useRouter, useSearchParams } from "next/navigation"
 
@@ -411,6 +415,29 @@ function HomePageContent() {
       return precio.delivery !== false
     })
   }, [negocios, deliveryPrecios, deliveryAddress, soloDelivery, soloDeliveryCoverage])
+
+  // T7-F18-B/C/D (§11–§12): cobertura comercial sobre la lista ya filtrada por
+  // las reglas históricas (deuda, T20-DK2 de zonas de delivery, toggle). Son
+  // capas independientes: la exploración nunca mira zonas ni precios. Sin
+  // ubicación de exploración, en OFF o ante error: nada se oculta ni etiqueta.
+  const modoCobertura = useModoCobertura()
+  const ubicacionExploracion = useExploracionStore((s) => s.ubicacion)
+  const negocioIdsHome = useMemo(() => negocios.map((n) => n.id), [negocios])
+  const exploracion = useCoberturaExploracion({
+    negocioIds: negocioIdsHome,
+    ubicacion: hydrated ? ubicacionExploracion : null,
+    modo: modoCobertura,
+  })
+  const negociosExplorados = useMemo(
+    () =>
+      aplicarExploracion(filteredNegocios, {
+        modo: modoCobertura,
+        hayExploracion: exploracion.hayExploracion,
+        estados: exploracion.estados,
+      }),
+    [filteredNegocios, modoCobertura, exploracion]
+  )
+  const mostrarSelectorExploracion = hydrated && !!modoCobertura && modoCobertura !== "OFF"
 
   const totalPromos = useMemo(
     () => filteredNegocios.reduce((sum, n) => sum + n.totalPromociones, 0),
@@ -874,9 +901,16 @@ function HomePageContent() {
           <h2 className="font-bold text-base">Locales disponibles</h2>
         </div>
 
+        {/* T7-F18-B/C/D: «Explorando en» — separado de «Entregar en». */}
+        {mostrarSelectorExploracion && (
+          <div className="pb-3 -mt-1">
+            <ExplorationLocationSelector deliveryAddress={deliveryAddress} />
+          </div>
+        )}
+
         {/* Business Grid */}
         <div className="px-4 pb-4">
-          {isLoading || soloDeliveryCoverage.isBusy ? (
+          {isLoading || soloDeliveryCoverage.isBusy || (modoCobertura === "ENFORCE" && exploracion.cargando) ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {Array.from({ length: 6 }).map((_, i) => (
                 <CardSkeleton key={i} />
@@ -884,11 +918,19 @@ function HomePageContent() {
             </div>
           ) : filteredNegocios.length === 0 ? (
             <EmptyState />
+          ) : negociosExplorados.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center px-6">
+              <span className="text-4xl mb-3">🧭</span>
+              <h3 className="font-bold text-base">Ningún local toma pedidos en esa zona todavía</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Estás explorando en {ubicacionExploracion?.etiqueta}. Probá con otra localidad desde «Explorando en».
+              </p>
+            </div>
           ) : (
             <div
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
             >
-              {filteredNegocios.map((negocio) => (
+              {negociosExplorados.map((negocio) => (
                 <div key={negocio.id}>
                   <BusinessCard
                     negocio={negocio}
@@ -898,6 +940,13 @@ function HomePageContent() {
                     deliveryPrecio={deliveryPrecios?.[negocio.id]}
                     hasDeliveryAddress={!!deliveryAddress}
                     isOutsideZone={!!negocioOutsideZone[negocio.id]}
+                    avisoCobertura={
+                      negocio.presentacionCobertura === "fuera_etiquetado"
+                        ? "Fuera de tu zona"
+                        : negocio.presentacionCobertura === "sin_confirmar_etiquetado"
+                        ? "Ubicación sin confirmar"
+                        : null
+                    }
                   />
                 </div>
               ))}
@@ -986,6 +1035,7 @@ function BusinessCard({
   deliveryPrecio,
   hasDeliveryAddress = false,
   isOutsideZone = false,
+  avisoCobertura = null,
 }: {
   negocio: NegocioHome
   isFavorite?: boolean
@@ -994,6 +1044,8 @@ function BusinessCard({
   deliveryPrecio?: DeliveryPrecio
   hasDeliveryAddress?: boolean
   isOutsideZone?: boolean
+  // T7-F18-B/C/D (OBSERVE): etiqueta informativa de cobertura comercial.
+  avisoCobertura?: string | null
 }) {
   const isOpen = negocio.isOpen
 
@@ -1121,6 +1173,12 @@ function BusinessCard({
               </div>
             )}
           </div>
+
+          {avisoCobertura && (
+            <Badge variant="outline" className="mt-2 text-[10px] font-semibold border-amber-300 text-amber-700 dark:text-amber-400">
+              {avisoCobertura}
+            </Badge>
+          )}
 
           {/* Delivery + Promos + Ventas info row */}
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-2.5">

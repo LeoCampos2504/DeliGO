@@ -1,5 +1,6 @@
 "use client"
 
+import { useMemo } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
@@ -18,6 +19,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { cn, formatPrice } from "@/lib/utils"
 import { HorariosPopover } from "@/components/shared/horarios-popover"
 import { getClienteCatalogoPath } from "@/lib/cliente-catalog-navigation"
+import { useCoberturaExploracion, useModoCobertura } from "@/hooks/use-cobertura-exploracion"
+import { useExploracionStore } from "@/store/exploracion-store"
 
 // ============================================
 // Types
@@ -46,6 +49,8 @@ interface NegocioFavorito {
   aprobado: boolean
   mostrarVentas: boolean
   totalVentas: number
+  // T7-F18-B/C/D: booleano sanitizado del servidor (ENFORCE + plazo vencido).
+  pedidosOnlineSuspendidos?: boolean
 }
 
 // ============================================
@@ -90,6 +95,18 @@ export function ClientFavoritesPanel() {
 
   const favoritos = data ?? []
 
+  // T7-F18-B/C/D [D7]: los favoritos nunca se ocultan por cobertura; sólo se
+  // avisa «Fuera de tu zona» (zona explorada) o pedidos online suspendidos.
+  const modoCobertura = useModoCobertura()
+  const ubicacionExploracion = useExploracionStore((s) => s.ubicacion)
+  const favoritoIds = useMemo(() => (data ?? []).map((f) => f.id), [data])
+  const exploracion = useCoberturaExploracion({ negocioIds: favoritoIds, ubicacion: ubicacionExploracion, modo: modoCobertura })
+  const avisoCobertura = (negocio: NegocioFavorito): string | null => {
+    if (negocio.pedidosOnlineSuspendidos) return "No está tomando pedidos online por el momento"
+    if (!modoCobertura || modoCobertura === "OFF" || !exploracion.hayExploracion) return null
+    return exploracion.estados[negocio.id] === "fuera" ? "Fuera de tu zona" : null
+  }
+
   return (
     <div className="flex-1 bg-background">
       {/* Header */}
@@ -133,6 +150,7 @@ export function ClientFavoritesPanel() {
                   negocio={negocio}
                   onToggle={() => toggleMutation.mutate(negocio.id)}
                   isToggling={toggleMutation.isPending}
+                  avisoCobertura={avisoCobertura(negocio)}
                 />
               ))}
             </AnimatePresence>
@@ -150,10 +168,12 @@ function FavoriteCard({
   negocio,
   onToggle,
   isToggling,
+  avisoCobertura = null,
 }: {
   negocio: NegocioFavorito
   onToggle: () => void
   isToggling: boolean
+  avisoCobertura?: string | null
 }) {
   const isOpen = negocio.isOpen
   const rubroLabel =
@@ -294,6 +314,12 @@ function FavoriteCard({
                 </div>
               )}
             </div>
+
+            {avisoCobertura && (
+              <Badge variant="outline" className="mt-2 text-[10px] font-semibold border-amber-300 text-amber-700 dark:text-amber-400">
+                {avisoCobertura}
+              </Badge>
+            )}
 
             {/* Delivery info */}
             <div className="flex items-center gap-3 mt-2">

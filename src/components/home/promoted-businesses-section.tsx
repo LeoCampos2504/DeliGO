@@ -17,6 +17,9 @@ import { formatPrice } from "@/lib/utils"
 import Link from "next/link"
 import { cn } from "@/lib/utils"
 import { useSoloDeliveryCoverage } from "@/hooks/use-solo-delivery-coverage"
+import { useCoberturaExploracion, useModoCobertura } from "@/hooks/use-cobertura-exploracion"
+import { aplicarExploracion } from "@/lib/cobertura-exploracion"
+import { useExploracionStore } from "@/store/exploracion-store"
 import { getClienteCatalogoPath } from "@/lib/cliente-catalog-navigation"
 
 // ============================================
@@ -181,10 +184,24 @@ export function PromotedBusinessesSection({
   // Show all promoted businesses (out-of-zone ones show as pickup-only) —
   // T20-DK2A: salvo un "solo delivery" fuera de cobertura, que nunca se
   // muestra (no tiene ningún canal utilizable para esta ubicación).
+  // T7-F18-B/C/D: misma exploración que el listado (ENFORCE oculta los
+  // negocios fuera de la zona explorada; OBSERVE los manda al final). La
+  // exclusión por zonas de delivery (T20-DK2) se mantiene aparte.
+  const modoCobertura = useModoCobertura()
+  const ubicacionExploracion = useExploracionStore((s) => s.ubicacion)
+  const promocionadoIds = useMemo(() => (data?.negocios ?? []).map((n) => n.id), [data])
+  const exploracion = useCoberturaExploracion({
+    negocioIds: promocionadoIds,
+    ubicacion: locationReady ? ubicacionExploracion : null,
+    modo: modoCobertura,
+  })
   const filteredNegocios = useMemo(() => {
     if (!data?.activo || !data.negocios.length) return []
-    return data.negocios.filter((n) => soloDeliveryCoverage.isVisible(n))
-  }, [data, soloDeliveryCoverage])
+    return aplicarExploracion(
+      data.negocios.filter((n) => soloDeliveryCoverage.isVisible(n)),
+      { modo: modoCobertura, hayExploracion: exploracion.hayExploracion, estados: exploracion.estados }
+    )
+  }, [data, soloDeliveryCoverage, modoCobertura, exploracion])
 
   // Entrance animation
   useEffect(() => {

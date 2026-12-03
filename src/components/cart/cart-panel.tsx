@@ -32,7 +32,15 @@ import { formatOptionalPriceDelta } from "@/lib/product-own-sections"
 import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-store"
 import { toast } from "sonner"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
-import { getFreshClientLocation } from "@/lib/client-geolocation"
+import { getFreshClientLocation, type ClientGeolocationResult } from "@/lib/client-geolocation"
+import {
+  camposUbicacionPedido,
+  esCambioConfiguracionNegocio,
+  esRechazoCobertura,
+  rechazoCoberturaReintentable,
+  requiereLecturaGpsCobertura,
+  type EstadoCoberturaNegocio,
+} from "@/lib/cobertura-cliente"
 import { defaultMetodoEntregaManual, resolveMetodoEntrega } from "@/lib/mesa-checkout-transition"
 import { useDeliveryQuote, destinoCotizacion } from "@/hooks/use-delivery-quote"
 import {
@@ -77,6 +85,9 @@ interface NegocioAPI {
   lat?: number | null
   lng?: number | null
   direccion?: string | null
+  // T7-F18-B/C/D: estado público de cobertura comercial (sólo booleanos).
+  // `undefined` (contrato viejo) = OFF: nunca se pide GPS.
+  cobertura?: EstadoCoberturaNegocio
   // P2-T56-R3A-I4: catálogo público vigente (stockDisponible por producto /
   // variante) para validar el carrito en negocio genérico.
   productos?: ReadonlyArray<CatalogStockProduct>
@@ -121,6 +132,15 @@ class MesaOccupancyBlockedError extends Error {}
 
 // P2-T56-R3A-I4: 409 STOCK_INSUFFICIENT del servidor — nunca limpia el
 // carrito; identifica los productos afectados y permite corregir.
+// T7-F18-B/C/D: 403 COBERTURA_* (sólo ENFORCE). El carrito nunca se vacía y
+// la Idempotency-Key se conserva (el servidor revirtió todo: la clave no quedó
+// consumida y un reintento es el mismo intento).
+class CoberturaRechazadaError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message)
+  }
+}
+
 class CartStockConflictError extends Error {
   constructor(readonly productos: string[]) {
     super("No hay stock suficiente para uno o más productos del pedido")
@@ -202,6 +222,9 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
   const activeNegocioId = useCartStore((s) => s.activeNegocioId)
 
   const isMesaOrder = !!mesaNumero
+  // T7-F18-B/C/D (P1): ENFORCE + adaptación vencida sin ubicación confirmada.
+  // Mesa no depende de la cobertura comercial.
+  const pedidosOnlineSuspendidos = !isMesaOrder && negocio.cobertura?.pedidosOnlineSuspendidos === true
   // Service fee disabled for mesa orders
   const displayTarifaServicio = isMesaOrder ? 0 : tarifaServicio
 
@@ -351,6 +374,10 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
     useDragToDismiss(() => handleOpenChange(false))
 
   const handleCheckout = async () => {
+    if (pedidosOnlineSuspendidos) {
+      toast.error("Este negocio no está tomando pedidos online por el momento.")
+      return
+    }
     // Auth gate: require login before submitting order
     if (!canOrder && onRequireAuth) {
       if (!onRequireAuth()) return
@@ -428,6 +455,15 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
         return
       }
     }
+    // T7-F18-B/C/D (§2.3): retiro/delivery fuera de OFF — una lectura fresca
+    // justo antes de confirmar. Nunca bloquea en el cliente (en OBSERVE un
+    // problema de GPS no impide el pedido; en ENFORCE decide el servidor), y
+    // la dirección de entrega nunca se usa como ubicación del cliente. En OFF
+    // no se espera al GPS.
+    let lecturaCobertura: ClientGeolocationResult | null = null
+    if (!isMesaOrder && requiereLecturaGpsCobertura({ metodoEntrega, cobertura: negocio.cobertura })) {
+      lecturaCobertura = await getFreshClientLocation()
+    }
     try {
       const res = await fetch("/api/pedidos", {
         method: "POST",
@@ -459,10 +495,16 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
           lng: metodoEntrega === "domicilio" && deliveryAddress ? deliveryAddress.lng : null,
           mesaNumero: isMesaOrder ? mesaNumero : undefined,
           mesaGeolocation,
+          ...camposUbicacionPedido(lecturaCobertura, Date.now()),
         }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
+        // T7-F18-B/C/D: rechazo por cobertura comercial (ENFORCE). Se conserva
+        // la key: el contenido del pedido no cambió.
+        if (esRechazoCobertura(res.status, data.code)) {
+          throw new CoberturaRechazadaError(data.error || "Este negocio no toma pedidos desde tu ubicación actual.", data.code)
+        }
         if (res.status === 409 || res.status === 400) {
           // Conflicto de idempotencia o key inválida: reintentar con la misma
           // key no serviría de nada — se libera para que el próximo intento
@@ -489,6 +531,13 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
         }
         // P2-T56-R3A-I4: el servidor rechazó por stock. Se identifican los
         // productos con el detalle del 409; el carrito nunca se vacía.
+        // T7-F18-B/C/D: la configuración del negocio cambió mientras se
+        // confirmaba (precio/zona/cobertura). Nada quedó registrado: se
+        // refresca la ficha y el cliente revisa y vuelve a confirmar.
+        if (esCambioConfiguracionNegocio(res.status, data.code)) {
+          void onRefreshAvailability?.()
+          throw new Error("El negocio actualizó su configuración. Revisá el pedido y confirmá de nuevo.")
+        }
         if (res.status === 409 && data.code === "STOCK_INSUFFICIENT") {
           const lineas = Array.isArray(data.details?.lineas) ? data.details.lineas : null
           throw new CartStockConflictError(nombresDeLineasRechazadas(items, lineas))
@@ -525,6 +574,14 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
           description: err.productos.length > 0
             ? `Revisá: ${err.productos.join(", ")}`
             : "Revisá las cantidades de tu carrito.",
+        })
+      } else if (err instanceof CoberturaRechazadaError) {
+        // Carrito, productos y notas intactos. Los problemas de GPS se
+        // corrigen y se reintenta; fuera de cobertura no hay reintento útil.
+        toast.error(err.message, {
+          description: rechazoCoberturaReintentable(err.code)
+            ? "Tu carrito se conserva. Cuando la ubicación esté disponible, confirmá de nuevo."
+            : "Tu carrito se conserva. Podés elegir otro negocio cercano.",
         })
       } else if (err instanceof MesaOccupancyBlockedError) {
         // Mismo tratamiento no destructivo: carrito, productos, cantidades y
@@ -741,7 +798,12 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                           </span>
                           <span className="font-bold">{formatPrice(totalProductos)}</span>
                         </div>
-                        {!isOpen ? (
+                        {pedidosOnlineSuspendidos ? (
+                          <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-sm text-center bg-muted text-muted-foreground flex items-center justify-center gap-2 px-3">
+                            <X className="h-4 w-4 shrink-0" />
+                            Pedidos online no disponibles por el momento
+                          </div>
+                        ) : !isOpen ? (
                           <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-base text-center bg-muted text-muted-foreground flex items-center justify-center gap-2">
                             <Clock className="h-4 w-4" />
                             Local cerrado
@@ -804,7 +866,18 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                             </span>
                           </div>
                         </div>
-                        {!isOpen ? (
+                        {!isMesaOrder && !pedidosOnlineSuspendidos && requiereLecturaGpsCobertura({ metodoEntrega, cobertura: negocio.cobertura }) && (
+                          <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            Al confirmar vamos a verificar tu ubicación actual.
+                          </p>
+                        )}
+                        {pedidosOnlineSuspendidos ? (
+                          <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-sm text-center bg-muted text-muted-foreground flex items-center justify-center gap-2 px-3">
+                            <X className="h-4 w-4 shrink-0" />
+                            Pedidos online no disponibles por el momento
+                          </div>
+                        ) : !isOpen ? (
                           <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-base text-center bg-muted text-muted-foreground flex items-center justify-center gap-2">
                             <Clock className="h-4 w-4" />
                             Local cerrado

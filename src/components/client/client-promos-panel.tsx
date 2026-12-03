@@ -18,6 +18,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
 import { cn, formatPrice } from "@/lib/utils"
 import { getClienteCatalogoPath } from "@/lib/cliente-catalog-navigation"
+import { useCoberturaExploracion, useModoCobertura } from "@/hooks/use-cobertura-exploracion"
+import { presentacionExploracion } from "@/lib/cobertura-exploracion"
+import { useExploracionStore } from "@/store/exploracion-store"
 
 // ============================================
 // Types
@@ -115,10 +118,25 @@ export function ClientPromosPanel({ deliveryPrecios, hasDeliveryAddress }: Clien
     },
   })
 
+  // T7-F18-B/C/D: en ENFORCE no se muestran promociones de negocios fuera de
+  // la zona explorada (OBSERVE no oculta nada). Sin exploración o ante error,
+  // sin cambios. Independiente del filtro de zonas de delivery de abajo.
+  const modoCobertura = useModoCobertura()
+  const ubicacionExploracion = useExploracionStore((s) => s.ubicacion)
+  const negocioIdsPromos = useMemo(() => (data ?? []).map((p) => p.negocio.id), [data])
+  const exploracion = useCoberturaExploracion({ negocioIds: negocioIdsPromos, ubicacion: ubicacionExploracion, modo: modoCobertura })
+
   // Filter by delivery zone + search
   const promociones = useMemo(() => {
     if (!data) return []
-    let filtered = data
+    let filtered = data.filter(
+      (p) =>
+        presentacionExploracion({
+          modo: modoCobertura,
+          hayExploracion: exploracion.hayExploracion,
+          estado: exploracion.estados[p.negocio.id],
+        }) !== "oculto"
+    )
 
     // Filter by delivery zone
     if (hasDeliveryAddress && deliveryPrecios) {
@@ -143,7 +161,7 @@ export function ClientPromosPanel({ deliveryPrecios, hasDeliveryAddress }: Clien
     }
 
     return filtered
-  }, [data, searchQuery, deliveryPrecios, hasDeliveryAddress])
+  }, [data, searchQuery, deliveryPrecios, hasDeliveryAddress, modoCobertura, exploracion])
 
   // Stats
   const uniqueNegocios = useMemo(() => {

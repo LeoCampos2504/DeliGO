@@ -13,8 +13,11 @@
 //   - Nunca envía datos a servicios de terceros — esta función no hace
 //     ningún fetch, solo envuelve la API nativa del navegador.
 
+// T7-F18-B/C/D (§2.3): `timestamp` es el momento de CAPTURA de la posición
+// (`position.timestamp`, ms epoch). Campo agregado de forma compatible: los
+// consumidores de mesa lo ignoran. Nunca se reemplaza por la hora de envío.
 export type ClientGeolocationResult =
-  | { ok: true; lat: number; lng: number; accuracy: number }
+  | { ok: true; lat: number; lng: number; accuracy: number; timestamp: number }
   | { ok: false; reason: "unsupported" | "denied" | "timeout" | "unavailable" }
 
 const GEOLOCATION_TIMEOUT_MS = 12000
@@ -33,6 +36,7 @@ export function getFreshClientLocation(): Promise<ClientGeolocationResult> {
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           accuracy: position.coords.accuracy,
+          timestamp: position.timestamp,
         })
       },
       (error) => {
