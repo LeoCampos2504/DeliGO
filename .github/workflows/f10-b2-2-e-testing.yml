@@ -287,6 +287,9 @@ jobs:
       - run: bun --no-env-file test src/lib/tracking-movement.test.ts src/lib/delivery-navigation.test.ts src/lib/delivery-navigation-static-contract.test.ts
       - run: bun --no-env-file test src/hooks/use-repartidor-tracking.test.ts
       - run: bun --no-env-file test src/app/api/negocio/delivery-zonas/route.test.ts
+      # T7-F18-A (F-T7-25): cotización pública — estados y errores de la consulta en el cliente (el acceso exacto por el
+      # proxy lo cubre src/proxy.test.ts, ya en este workflow).
+      - run: bun --no-env-file test src/lib/delivery-quote-client.test.ts
       - run: bun --no-env-file test src/app/api/negocio/config/route.delivery-validation.test.ts
       - run: bun --no-env-file test src/lib/discovery-solo-delivery-coverage.integration.test.ts
       - run: bun --no-env-file test src/lib/dark-kitchen-solo-delivery.integration.test.ts

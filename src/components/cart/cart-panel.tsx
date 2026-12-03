@@ -34,6 +34,13 @@ import { toast } from "sonner"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
 import { getFreshClientLocation } from "@/lib/client-geolocation"
 import { defaultMetodoEntregaManual, resolveMetodoEntrega } from "@/lib/mesa-checkout-transition"
+import { useDeliveryQuote, destinoCotizacion } from "@/hooks/use-delivery-quote"
+import {
+  debeCambiarARetiro,
+  deliveryNoDisponible,
+  puedeConfirmarDelivery,
+  type EstadoCotizacionDelivery,
+} from "@/lib/delivery-quote-client"
 import {
   STOCK_LIMIT_MESSAGE,
   buildCatalogAvailability,
@@ -225,8 +232,6 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
     if (v !== "mesa") setMetodoEntregaManual(v)
   }
 
-  // Track whether delivery is unavailable due to zone
-  const [deliveryUnavailable, setDeliveryUnavailable] = useState(false)
   const [metodoPago, setMetodoPago] = useState<"efectivo" | "transferencia">("efectivo")
   const [notas, setNotas] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -240,7 +245,6 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
   const idempotencyKeyRef = useRef<string | null>(null)
 
   const deliveryAddress = useCartStore((s) => s.deliveryAddress)
-  const storePrecioDelivery = useCartStore((s) => s.precioDelivery)
   const setActiveNegocio = useCartStore((s) => s.setActiveNegocio)
 
   // Si el usuario cambia algo que define el contenido del pedido después de un
@@ -251,64 +255,49 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
     idempotencyKeyRef.current = null
   }, [items, metodoEntrega, metodoPago, notas, deliveryAddress])
 
-  // Delivery zone check state
-  const [deliveryZoneInfo, setDeliveryZoneInfo] = useState<{
-    checked: boolean
-    delivery: boolean
-    precioDelivery: number
-    zonaNombre: string | null
-    reason: string | null
-    mode: string | null
-  } | null>(null)
-  const [checkingZone, setCheckingZone] = useState(false)
-
-  // Check delivery zone when address changes (check regardless of metodoEntrega so we know if delivery is available)
-  useEffect(() => {
-    if (!deliveryAddress?.lat || !deliveryAddress?.lng || !negocio.ofreceDelivery) {
-      setDeliveryZoneInfo(null)
-      setDeliveryUnavailable(false)
-      return
-    }
-    let cancelled = false
-    setCheckingZone(true)
-    fetch(`/api/negocio/delivery-zonas?slug=${negocio.slug}&lat=${deliveryAddress.lat}&lng=${deliveryAddress.lng}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (cancelled) return
-        const zoneInfo = {
-          checked: true,
-          delivery: data.delivery ?? false,
-          precioDelivery: data.precioDelivery ?? negocio.precioDelivery,
-          zonaNombre: data.zonaNombre ?? null,
-          reason: data.reason ?? null,
-          mode: data.mode ?? null,
-        }
-        setDeliveryZoneInfo(zoneInfo)
-        const outsideZone = zoneInfo.checked && !zoneInfo.delivery && zoneInfo.reason === "outside_zones"
-        setDeliveryUnavailable(outsideZone)
+  // T7-F18-A (F-T7-25): cotización de delivery para la dirección vigente.
+  // Sólo una respuesta válida (2xx con forma correcta) es una cotización; un
+  // error HTTP/de red queda como `error` y se puede reintentar. Una respuesta
+  // de una dirección anterior nunca se aplica (clave slug+coordenadas). Se
+  // consulta aunque el método sea retiro, para saber si el delivery existe.
+  const destinoDelivery = destinoCotizacion(
+    negocio.slug,
+    deliveryAddress?.lat,
+    deliveryAddress?.lng,
+    negocio.ofreceDelivery
+  )
+  const { estado: cotizacion, reintentar: reintentarCotizacion } = useDeliveryQuote(
+    destinoDelivery,
+    useCallback(
+      (resultado: EstadoCotizacionDelivery) => {
         // T20-DK1: solo cae a retiro si el negocio realmente lo ofrece — un
-        // negocio "solo delivery" nunca debe terminar en metodoEntrega
-        // "retiro" por este fallback (Retiro no es una opción para él).
-        if (outsideZone && metodoEntrega === "domicilio" && negocio.retiroHabilitado !== false) {
-          setMetodoEntrega("retiro")
+        // negocio "solo delivery" nunca termina en metodoEntrega "retiro".
+        if (debeCambiarARetiro(resultado, metodoEntrega, negocio.retiroHabilitado)) {
+          setMetodoEntregaManual("retiro")
         }
-        // Update cart store with the zone-specific price
-        if (data.delivery) {
-          setActiveNegocio(negocio.id, negocio.slug, negocio.nombre, data.precioDelivery ?? negocio.precioDelivery)
+        if (resultado.estado === "valida") {
+          setActiveNegocio(negocio.id, negocio.slug, negocio.nombre, resultado.precioDelivery)
         }
-        setCheckingZone(false)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setDeliveryZoneInfo(null)
-        setDeliveryUnavailable(false)
-        setCheckingZone(false)
-      })
-    return () => { cancelled = true }
-  }, [deliveryAddress?.lat, deliveryAddress?.lng, negocio.slug, negocio.id, negocio.nombre, negocio.precioDelivery, setActiveNegocio, negocio.ofreceDelivery, negocio.retiroHabilitado, metodoEntrega])
-
-  const deliveryFee = metodoEntrega === "domicilio" ? storePrecioDelivery : 0
-  const isOutsideDeliveryZone = deliveryZoneInfo?.checked && !deliveryZoneInfo.delivery && deliveryZoneInfo.reason === "outside_zones"
+      },
+      [metodoEntrega, negocio.retiroHabilitado, negocio.id, negocio.slug, negocio.nombre, setActiveNegocio]
+    )
+  )
+  const checkingZone = cotizacion.estado === "consultando"
+  const deliveryUnavailable = deliveryNoDisponible(cotizacion)
+  const cotizacionDeliveryValida = puedeConfirmarDelivery(cotizacion, destinoDelivery)
+  // Formato histórico que muestra DeliveryOptions (sólo con una respuesta final).
+  const deliveryZoneInfo =
+    cotizacion.estado === "valida"
+      ? { checked: true, delivery: true, precioDelivery: cotizacion.precioDelivery, zonaNombre: cotizacion.zonaNombre, reason: null, mode: cotizacion.mode }
+      : cotizacion.estado === "fuera_de_zona"
+        ? { checked: true, delivery: false, precioDelivery: 0, zonaNombre: null, reason: "outside_zones", mode: "expert" }
+        : null
+  // Delivery con dirección: se exige una cotización válida para esa dirección.
+  const requiereCotizacionDelivery = metodoEntrega === "domicilio" && destinoDelivery !== null
+  // Nunca se muestra como confirmado un precio que no salió de una cotización
+  // válida de la dirección vigente (ni el plano ni uno anterior).
+  const deliveryFee = metodoEntrega === "domicilio" && cotizacion.estado === "valida" ? cotizacion.precioDelivery : 0
+  const isOutsideDeliveryZone = cotizacion.estado === "fuera_de_zona"
   const finalTotal = totalProductos + displayTarifaServicio + deliveryFee
   const totalItems = items.reduce((sum, i) => sum + i.cantidad, 0)
 
@@ -365,6 +354,16 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
     // Location gate: require address before submitting order
     if (!canOrder && onRequireLocation) {
       if (!onRequireLocation()) return
+    }
+    // T7-F18-A (F-T7-25): delivery con dirección sólo con cotización válida
+    // para esa dirección (el botón ya lo impide; esto cubre carreras).
+    if (requiereCotizacionDelivery && !cotizacionDeliveryValida) {
+      toast.error(
+        cotizacion.estado === "consultando"
+          ? "Estamos calculando el costo del delivery. Esperá un momento."
+          : "No pudimos confirmar el delivery para tu dirección. Reintentá o elegí retiro."
+      )
+      return
     }
     // Se genera una sola vez por intento — si ya existe (reintento del mismo
     // submit tras un error de red/timeout), se reutiliza tal cual.
@@ -718,8 +717,10 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                         mesaNumero={mesaNumero}
                         deliveryZoneInfo={deliveryZoneInfo}
                         isOutsideDeliveryZone={isOutsideDeliveryZone ?? false}
-                        checkingZone={checkingZone ?? false}
+                        checkingZone={checkingZone}
                         deliveryUnavailable={deliveryUnavailable}
+                        cotizacionEstado={cotizacion.estado}
+                        onReintentarCotizacion={reintentarCotizacion}
                         disabled={isSubmitting}
                       />
                     )}
@@ -788,7 +789,13 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                               <span className="text-muted-foreground">
                                 Delivery
                               </span>
-                              <span>{deliveryFee > 0 ? formatPrice(deliveryFee) : "Gratis"}</span>
+                              <span>
+                                {cotizacion.estado === "valida"
+                                  ? deliveryFee > 0 ? formatPrice(deliveryFee) : "Gratis"
+                                  : checkingZone
+                                    ? "Calculando…"
+                                    : "A confirmar"}
+                              </span>
                             </div>
                           )}
                           <Separator />
@@ -808,6 +815,24 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                           <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-base text-center bg-destructive/10 text-destructive flex items-center justify-center gap-2">
                             <X className="h-4 w-4" />
                             Fuera de zona de delivery
+                          </div>
+                        ) : requiereCotizacionDelivery && cotizacion.estado === "no_disponible" ? (
+                          <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-base text-center bg-destructive/10 text-destructive flex items-center justify-center gap-2">
+                            <X className="h-4 w-4" />
+                            Delivery no disponible
+                          </div>
+                        ) : requiereCotizacionDelivery && cotizacion.estado === "error" ? (
+                          <Button
+                            onClick={reintentarCotizacion}
+                            variant="outline"
+                            className="w-full h-13 py-3.5 rounded-2xl font-bold text-base"
+                          >
+                            Reintentar cálculo del delivery
+                          </Button>
+                        ) : requiereCotizacionDelivery && !cotizacionDeliveryValida ? (
+                          <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-base text-center bg-muted text-muted-foreground flex items-center justify-center gap-2">
+                            <span className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                            Calculando costo de delivery…
                           </div>
                         ) : (
                           <Button
@@ -1171,6 +1196,8 @@ function CartCheckoutStep({
   isOutsideDeliveryZone,
   checkingZone,
   deliveryUnavailable = false,
+  cotizacionEstado,
+  onReintentarCotizacion,
   disabled,
 }: {
   negocio: NegocioAPI
@@ -1195,6 +1222,8 @@ function CartCheckoutStep({
   isOutsideDeliveryZone: boolean
   checkingZone: boolean
   deliveryUnavailable?: boolean
+  cotizacionEstado?: EstadoCotizacionDelivery["estado"]
+  onReintentarCotizacion?: () => void
   disabled?: boolean
 }) {
   // T20-DK1: qué botones de método puede ver el Cliente. Retiro solo existe
@@ -1364,9 +1393,13 @@ function CartCheckoutStep({
           <div className="mt-2 flex items-center gap-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800">
             <Store className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
             <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
-              {showRetiroButton
-                ? "Tu ubicación está fuera de la zona de delivery. Solo podés retirar en local."
-                : "El delivery no está disponible para esta ubicación."}
+              {cotizacionEstado === "no_disponible"
+                ? showRetiroButton
+                  ? "El delivery no está disponible en este momento. Podés retirar en local."
+                  : "El delivery no está disponible en este momento."
+                : showRetiroButton
+                  ? "Tu ubicación está fuera de la zona de delivery. Solo podés retirar en local."
+                  : "El delivery no está disponible para esta ubicación."}
             </p>
           </div>
         )}
@@ -1457,6 +1490,24 @@ function CartCheckoutStep({
             <div className="mt-2 flex items-center gap-2 p-2.5 rounded-xl bg-muted/50">
               <span className="h-3.5 w-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
               <p className="text-[11px] text-muted-foreground">Verificando zona de delivery...</p>
+            </div>
+          )}
+
+          {/* T7-F18-A (F-T7-25): error al cotizar — nunca se asume cobertura ni precio */}
+          {deliveryAddress && cotizacionEstado === "error" && (
+            <div className="mt-2 flex items-center gap-2 p-2.5 rounded-xl bg-destructive/5 border border-destructive/20">
+              <X className="h-3.5 w-3.5 text-destructive shrink-0" />
+              <p className="flex-1 text-[11px] font-medium text-destructive">No pudimos calcular el costo del delivery.</p>
+              {onReintentarCotizacion && (
+                <button
+                  type="button"
+                  onClick={onReintentarCotizacion}
+                  disabled={disabled}
+                  className="text-[11px] font-semibold text-primary underline-offset-2 hover:underline"
+                >
+                  Reintentar
+                </button>
+              )}
             </div>
           )}
           </>

@@ -74,6 +74,37 @@ describe("T7-F18-A — validación de configuración antes de escribir (F-T7-20)
   })
 })
 
+describe("T7-F18-A (F-T7-25) — cotización pública y consumidores", () => {
+  test("el proxy exceptúa SÓLO el GET exacto de la cotización (sin prefijos ni otros métodos)", () => {
+    const proxy = leer("src/proxy.ts")
+    const bloque = proxy.slice(proxy.indexOf("const PUBLIC_EXACT_API_ROUTES"), proxy.indexOf("function isPublicExactApiRoute"))
+    expect(bloque.match(/\{ pathname: "/g)?.length).toBe(1) // una sola entrada literal
+    expect(bloque).toContain('{ pathname: "/api/negocio/delivery-zonas", method: "GET" }')
+    const prefijosPublicos = proxy.slice(proxy.indexOf("const PUBLIC_API_PREFIXES"), proxy.indexOf("/** Role-specific protected route prefixes"))
+    expect(prefijosPublicos).not.toContain("/api/negocio/")
+    expect(proxy).toMatch(/ruta\.pathname === pathname && ruta\.method === method/)
+  })
+
+  test("carrito y página del negocio consultan con useDeliveryQuote (nunca fetch directo sin res.ok)", () => {
+    for (const ruta of ["src/components/cart/cart-panel.tsx", "src/app/n/[slug]/page.tsx"]) {
+      const fuente = leer(ruta)
+      expect(fuente).toContain('from "@/hooks/use-delivery-quote"')
+      expect(fuente).toMatch(/useDeliveryQuote\(/)
+      expect(fuente).not.toContain("fetch(`/api/negocio/delivery-zonas")
+    }
+  })
+
+  test("el carrito no confirma delivery sin cotización válida de la dirección vigente ni usa el precio plano como confirmado", () => {
+    const fuente = leer("src/components/cart/cart-panel.tsx")
+    const checkout = fuente.slice(fuente.indexOf("const handleCheckout = async"))
+    const guarda = checkout.indexOf("if (requiereCotizacionDelivery && !cotizacionDeliveryValida)")
+    expect(guarda).toBeGreaterThan(0)
+    expect(guarda).toBeLessThan(checkout.indexOf('fetch("/api/pedidos"'))
+    expect(fuente).toContain("puedeConfirmarDelivery(cotizacion, destinoDelivery)")
+    expect(fuente).not.toContain("storePrecioDelivery")
+  })
+})
+
 describe("T7-F18-A — pruebas geográficas en el CI obligatorio (F-T7-21)", () => {
   const workflow = leer(".github/workflows/f10-b2-2-e-testing.yml")
   const requeridas = [
@@ -97,6 +128,9 @@ describe("T7-F18-A — pruebas geográficas en el CI obligatorio (F-T7-21)", () 
     "src/lib/discovery-solo-delivery-coverage.integration.test.ts",
     "src/lib/dark-kitchen-solo-delivery.integration.test.ts",
     "src/app/api/pedidos/route.test.ts",
+    // F-T7-25: autoridad efectiva del proxy y manejo de errores de la cotización.
+    "src/proxy.test.ts",
+    "src/lib/delivery-quote-client.test.ts",
   ]
   for (const prueba of requeridas) {
     test(prueba, () => {

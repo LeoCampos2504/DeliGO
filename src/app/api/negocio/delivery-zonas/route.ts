@@ -3,32 +3,57 @@ import { db } from "@/lib/db"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { resolveDeliveryQuote } from "@/lib/delivery-coverage"
 import { isFiniteCoordinate } from "@/lib/geo"
+import { parseSlugPublico } from "@/lib/slug-publico"
 
 // GET /api/negocio/delivery-zonas?slug=xxx&lat=xxx&lng=xxx
-// Public endpoint - checks if a point is within any delivery zone of a negocio
+// Cotización PÚBLICA de delivery del checkout (carrito y página del negocio).
 //
-// T7-F18-A (F-T7-19): vista previa del checkout calculada con la autoridad
-// comercial única (`resolveDeliveryQuote`), la misma que aplica
-// `POST /api/pedidos` al crear y cobrar el pedido. Antes esta ruta tenía
-// reglas propias: ignoraba `zonaDeliveryActiva`, trataba "experto sin zonas"
-// como "sin delivery" y devolvía el precio de zona sin el predeterminado ni el
-// redondeo — podía mostrar "sin delivery" u otro precio donde el servidor
-// aceptaba el pedido. El formato de la respuesta no cambia.
+// T7-F18-A (F-T7-19): calculada con la autoridad comercial única
+// (`resolveDeliveryQuote`), la misma que aplica `POST /api/pedidos` al crear y
+// cobrar el pedido.
+//
+// T7-F18-A (F-T7-25): `src/proxy.ts` la exceptúa de la sesión de negocio sólo
+// para este GET exacto (antes respondía 401 a clientes e invitados). Por eso:
+//   - sólo lee; nunca crea ni autoriza pedidos (el pedido vuelve a cotizar en
+//     el servidor al confirmarse);
+//   - respeta la visibilidad pública del catálogo: negocio no aprobado o
+//     suspendido → 404, igual que GET /api/negocios/[slug];
+//   - valida slug (formato público compartido) y coordenadas (números finitos
+//     en rango, sin aceptar texto con basura al final);
+//   - devuelve sólo lo necesario para cotizar: disponibilidad, precio, modo y
+//     nombre de la zona; nunca la geometría, ids internos ni la configuración.
+const SIN_CACHE = { "Cache-Control": "private, no-store" }
+
+// Número decimal estricto (admite exponente, como `String(number)` de JS).
+const NUMERO = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
+
+function parseCoordenada(raw: string | null): number {
+  if (raw === null) return NaN
+  const texto = raw.trim()
+  return NUMERO.test(texto) ? Number(texto) : NaN
+}
+
+function respuesta(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, { status, headers: SIN_CACHE })
+}
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
-    const slug = searchParams.get("slug")
-    const lat = parseFloat(searchParams.get("lat") ?? "")
-    const lng = parseFloat(searchParams.get("lng") ?? "")
+    const slug = parseSlugPublico(searchParams.get("slug"))
+    const lat = parseCoordenada(searchParams.get("lat"))
+    const lng = parseCoordenada(searchParams.get("lng"))
 
     if (!slug || !isFiniteCoordinate(lat, lng)) {
-      return NextResponse.json({ error: "Parámetros inválidos" }, { status: 400 })
+      return respuesta({ error: "Parámetros inválidos" }, 400)
     }
 
     const negocio = await db.negocio.findUnique({
       where: { slug },
       select: {
         id: true,
+        aprobado: true,
+        suspendido: true,
         ofreceDelivery: true,
         deliveryMode: true,
         precioDelivery: true,
@@ -38,38 +63,28 @@ export async function GET(req: NextRequest) {
       },
     })
 
-    if (!negocio) {
-      return NextResponse.json({ error: "Negocio no encontrado" }, { status: 404 })
+    if (!negocio || !negocio.aprobado || negocio.suspendido) {
+      return respuesta({ error: "Negocio no encontrado" }, 404)
     }
 
     const quote = resolveDeliveryQuote(negocio, lat, lng)
 
     if (!quote.delivery) {
-      return NextResponse.json(
+      return respuesta(
         quote.reason === "no_delivery"
           ? { delivery: false, reason: "no_delivery" }
           : { delivery: false, reason: "outside_zones", mode: "expert" }
       )
     }
 
-    if (quote.mode === "simple") {
-      return NextResponse.json({
-        delivery: true,
-        precioDelivery: quote.precioDelivery,
-        mode: "simple",
-        zonaNombre: null,
-      })
-    }
-
-    return NextResponse.json({
+    return respuesta({
       delivery: true,
       precioDelivery: quote.precioDelivery,
-      mode: "expert",
-      zonaNombre: quote.zonaNombre ?? null,
-      ...(quote.zonaId !== undefined ? { zonaId: quote.zonaId } : {}),
+      mode: quote.mode,
+      zonaNombre: quote.mode === "expert" ? (quote.zonaNombre ?? null) : null,
     })
   } catch (error) {
     console.error("Error checking delivery zone:", safeErrorForLog(error))
-    return NextResponse.json({ error: "Error al verificar zona" }, { status: 500 })
+    return respuesta({ error: "Error al verificar zona" }, 500)
   }
 }

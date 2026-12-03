@@ -759,3 +759,67 @@ describe("AUTH02 — /api/chat/cleanup permanece público, ajeno a este mecanism
     expect(res.status).not.toBe(401)
   })
 })
+
+describe("T7-F18-A (F-T7-25) — cotización pública de delivery: excepción EXACTA de ruta y método", () => {
+  const COTIZACION = "/api/negocio/delivery-zonas?slug=paola-vinal&lat=-34.6&lng=-58.4"
+
+  test("GET exacto sin sesión → pasa el proxy (antes 401 «Se requiere autenticación de negocio»)", () => {
+    const res = proxy(req(COTIZACION))
+    expect(res.status).not.toBe(401)
+    expect(res.headers.get("x-middleware-next")).toBe("1")
+  })
+
+  test("GET exacto con sesión de cliente → pasa (y nunca se reenvía la sesión del cliente como de negocio)", () => {
+    const res = proxy(req(COTIZACION, { [CLIENTE_COOKIE]: uuid() }))
+    expect(res.status).not.toBe(401)
+    expect(res.headers.get("x-middleware-next")).toBe("1")
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
+
+  test("GET exacto con sesión de negocio → pasa como antes", () => {
+    const token = uuid()
+    const res = proxy(req(COTIZACION, { [NEGOCIO_COOKIE]: token }))
+    expect(res.status).not.toBe(401)
+    expect(forwardedCookie(res)).toContain(`${LEGACY_COOKIE}=${token}`)
+  })
+
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
+    test(`${method} a la misma ruta sin sesión → sigue protegido (401)`, () => {
+      const res = proxy(req(COTIZACION, {}, { method }))
+      expect(res.status).toBe(401)
+    })
+  }
+
+  for (const ruta of [
+    "/api/negocio/delivery-zonas/",
+    "/api/negocio/delivery-zonas/extra",
+    "/api/negocio/delivery-zonas-admin",
+    "/api/negocio/Delivery-zonas",
+    "/api/negocio/delivery-zonas%2F..%2Fconfig",
+    "/api/negocio",
+  ]) {
+    test(`GET ${ruta} (sufijo, subruta o variante) sin sesión → 401`, () => {
+      expect(proxy(req(ruta)).status).toBe(401)
+    })
+  }
+
+  for (const ruta of [
+    "/api/negocio/config",
+    "/api/negocio/caja/ventas",
+    "/api/negocio/pedidos",
+    "/api/negocio/empleados",
+    "/api/negocio/proveedores",
+    "/api/negocio/productos",
+    "/api/negocio/dashboard",
+  ]) {
+    test(`rutas administrativas siguen protegidas: GET ${ruta} sin sesión y con sesión de cliente → 401`, () => {
+      expect(proxy(req(ruta)).status).toBe(401)
+      expect(proxy(req(ruta, { [CLIENTE_COOKIE]: uuid() })).status).toBe(401)
+    })
+  }
+
+  test("PATCH /api/negocio/config (configuración de zonas y precios) con sesión de cliente → 401", () => {
+    const res = proxy(req("/api/negocio/config", { [CLIENTE_COOKIE]: uuid() }, { method: "PATCH" }))
+    expect(res.status).toBe(401)
+  })
+})

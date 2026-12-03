@@ -415,6 +415,22 @@ function hasHandlerManagedAuth(pathname: string, method: string): boolean {
   return pathname === "/api/negocio/mesas-assign" && method === "POST"
 }
 
+/**
+ * T7-F18-A (F-T7-25): excepciones públicas EXACTAS (ruta + método) dentro de
+ * prefijos protegidos por rol. La cotización de delivery del checkout la
+ * consultan clientes e invitados; antes caía bajo `/api/negocio` (rol
+ * negocio) y respondía 401 a todos ellos. Comparación exacta: ningún sufijo,
+ * subruta, barra final ni otro método queda exceptuado, y el resto de
+ * `/api/negocio/*` sigue exigiendo la sesión del negocio.
+ */
+const PUBLIC_EXACT_API_ROUTES: ReadonlyArray<{ pathname: string; method: string }> = [
+  { pathname: "/api/negocio/delivery-zonas", method: "GET" },
+]
+
+function isPublicExactApiRoute(pathname: string, method: string): boolean {
+  return PUBLIC_EXACT_API_ROUTES.some((ruta) => ruta.pathname === pathname && ruta.method === method)
+}
+
 function checkRouteProtection(
   request: NextRequest,
   pathname: string,
@@ -424,6 +440,11 @@ function checkRouteProtection(
 ): RouteCheckResult {
   // 1. Public routes — always allowed
   if (matchesPrefix(pathname, PUBLIC_API_PREFIXES)) {
+    return { allowed: true }
+  }
+
+  // 1b. Exact public route + method inside a role-protected prefix (F-T7-25).
+  if (isPublicExactApiRoute(pathname, method)) {
     return { allowed: true }
   }
 

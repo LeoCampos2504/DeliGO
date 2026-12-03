@@ -51,6 +51,7 @@ import {
   type ClientProductoVariante,
 } from "@/lib/client-product-variants"
 import { useCartStore, type CartItem, type CartItemAgregado, type CartItemSecciones, generateCartItemKey } from "@/store/cart-store"
+import { useDeliveryQuote, destinoCotizacion } from "@/hooks/use-delivery-quote"
 import {
   STOCK_LIMIT_MESSAGE,
   buildCatalogAvailability,
@@ -513,32 +514,19 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
     return true
   }
 
-  // Delivery zone price based on client's location
-  const [zoneDeliveryPrice, setZoneDeliveryPrice] = useState<number | null>(null)
-  const [isOutsideDeliveryZone, setIsOutsideDeliveryZone] = useState(false)
+  // T7-F18-A (F-T7-25): cotización de delivery para la dirección vigente
+  // (estados explícitos; un error HTTP/de red nunca se toma como cobertura).
+  const { estado: cotizacionDelivery, reintentar: reintentarCotizacionDelivery } = useDeliveryQuote(
+    destinoCotizacion(negocio?.slug, deliveryAddress?.lat, deliveryAddress?.lng, negocio?.ofreceDelivery === true)
+  )
+  const isOutsideDeliveryZone = cotizacionDelivery.estado === "fuera_de_zona"
+  const deliveryNoDisponibleAhora = cotizacionDelivery.estado === "no_disponible"
 
-  useEffect(() => {
-    if (!negocio) return
-    if (!negocio.ofreceDelivery || !deliveryAddress?.lat || !deliveryAddress?.lng) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset external delivery-zone state when inputs become ineligible
-      setZoneDeliveryPrice(null)
-      setIsOutsideDeliveryZone(false)
-      return
-    }
-    fetch(`/api/negocio/delivery-zonas?slug=${negocio.slug}&lat=${deliveryAddress.lat}&lng=${deliveryAddress.lng}`)
-      .then(r => r.json())
-      .then(data => {
-        setZoneDeliveryPrice(data.delivery ? data.precioDelivery : null)
-        setIsOutsideDeliveryZone(data.delivery === false && data.reason === "outside_zones")
-      })
-      .catch(() => {
-        setZoneDeliveryPrice(null)
-        setIsOutsideDeliveryZone(false)
-      })
-  }, [negocio?.slug, negocio?.ofreceDelivery, deliveryAddress?.lat, deliveryAddress?.lng])
-
-  // Effective delivery price: zone price if available, otherwise negocio's base price
-  const effectiveDeliveryPrice = zoneDeliveryPrice ?? negocio?.precioDelivery ?? 0
+  // Precio informativo para el encabezado y el carrito inicial: el cotizado
+  // para la dirección vigente; sin dirección, el precio base del negocio (sin
+  // consulta). El carrito vuelve a cotizar y es el que confirma el precio.
+  const effectiveDeliveryPrice =
+    cotizacionDelivery.estado === "valida" ? cotizacionDelivery.precioDelivery : negocio?.precioDelivery ?? 0
 
   // Set active negocio when data loads
   useEffect(() => {
@@ -1005,12 +993,30 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
             </span>
           </button>
         )}
-        {negocio.ofreceDelivery && !isOutsideDeliveryZone && (
+        {negocio.ofreceDelivery && !isOutsideDeliveryZone && !deliveryNoDisponibleAhora && (
           <span className={cn("flex items-center gap-1 text-xs", isRopa ? "text-muted-foreground" : "text-muted-foreground")}>
             <Bike className="h-3.5 w-3.5 text-primary" />
-            <span className={cn("font-semibold", isRopa ? "text-muted-foreground" : "text-foreground")}>
-              {effectiveDeliveryPrice > 0 ? formatPrice(effectiveDeliveryPrice) : "Gratis"}
-            </span>
+            {cotizacionDelivery.estado === "consultando" ? (
+              <span className="font-semibold text-muted-foreground">Calculando…</span>
+            ) : cotizacionDelivery.estado === "error" ? (
+              <button
+                type="button"
+                onClick={reintentarCotizacionDelivery}
+                className="font-semibold text-muted-foreground underline-offset-2 hover:underline"
+              >
+                Costo a confirmar · Reintentar
+              </button>
+            ) : (
+              <span className={cn("font-semibold", isRopa ? "text-muted-foreground" : "text-foreground")}>
+                {effectiveDeliveryPrice > 0 ? formatPrice(effectiveDeliveryPrice) : "Gratis"}
+              </span>
+            )}
+          </span>
+        )}
+        {deliveryNoDisponibleAhora && (
+          <span className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
+            <X className="h-3.5 w-3.5" />
+            <span className="font-semibold">Delivery no disponible en este momento</span>
           </span>
         )}
         {isOutsideDeliveryZone && negocio.retiroHabilitado !== false && (
