@@ -103,7 +103,13 @@ export function DeliveryZonesSection({ negocio }: DeliveryZonesSectionProps) {
           zonaDeliveryActiva: deliveryMode === "expert" && zonas.length > 0,
         }),
       })
-      if (!res.ok) throw new Error("Error guardando")
+      if (!res.ok) {
+        // T7-F18-A (F-T7-20): el servidor valida zonas y precios; se muestra
+        // su motivo (p. ej. "La zona "Centro" tiene lados que se cruzan entre sí").
+        const detalle = await res.json().catch(() => null)
+        toast.error(typeof detalle?.error === "string" ? detalle.error : "Error al guardar la configuración")
+        return
+      }
       const data = await res.json()
       // Immediately update cache with server response
       queryClient.setQueryData(["negocio-config", negocio.id], (old: Record<string, unknown> | undefined) =>

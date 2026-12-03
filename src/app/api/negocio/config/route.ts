@@ -7,6 +7,11 @@ import { desactivarSalonSiPermitido } from "@/lib/negocio-salon"
 import { mensajeBloqueoDesactivacionSalon } from "@/lib/negocio-salon-contract"
 import { tieneAlMenosUnCanalDePedido, SIN_CANALES_PEDIDO_ERROR } from "@/lib/negocio-canales-pedido"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import {
+  traeCamposDelivery,
+  validarConfigDelivery,
+  type ResultadoValidacionDelivery,
+} from "@/lib/delivery-config-validation"
 
 // Seguridad-6B: respuesta de config de negocio nunca debe quedar en caché
 // (propia del navegador o de un proxy intermedio) — contiene datos privados
@@ -52,6 +57,27 @@ async function quedariaSinCanalesDePedido(
     ofreceRetiro: cambios.ofreceRetiro !== undefined ? cambios.ofreceRetiro === true : current.ofreceRetiro,
   }
   return !tieneAlMenosUnCanalDePedido(next)
+}
+
+// T7-F18-A (F-T7-20): lee la configuración de delivery guardada sólo cuando el
+// body trae algún campo de delivery, y la valida con
+// `validarConfigDelivery` (sólo lectura). Reutilizada por PUT y PATCH.
+async function validarCamposDeliveryDelBody(
+  negocioId: string,
+  body: Record<string, unknown>
+): Promise<ResultadoValidacionDelivery> {
+  if (!traeCamposDelivery(body)) return { ok: true }
+  const guardada = await db.negocio.findUnique({
+    where: { id: negocioId },
+    select: {
+      zonasDelivery: true,
+      deliveryMode: true,
+      precioDelivery: true,
+      precioDeliveryDefault: true,
+      zonaDeliveryActiva: true,
+    },
+  })
+  return validarConfigDelivery(body, guardada)
 }
 
 // GET - Get negocio config
@@ -181,6 +207,15 @@ export async function PUT(req: NextRequest) {
       return noStoreJson({ error: "ofreceRetiro debe ser true o false" }, { status: 400 })
     }
 
+    // T7-F18-A (F-T7-20): validación de servidor de zonas, modo, precios y
+    // zonaDeliveryActiva ANTES de cualquier escritura — si algo es inválido no
+    // se guarda ningún campo. Los valores idénticos a los ya guardados se
+    // aceptan siempre (compatibilidad con configuraciones históricas).
+    const validacionDelivery = await validarCamposDeliveryDelBody(negocioId, body)
+    if (!validacionDelivery.ok) {
+      return noStoreJson({ error: validacionDelivery.error }, { status: 400 })
+    }
+
     if (body.ofreceDelivery !== undefined || body.ofreceRetiro !== undefined) {
       const sinCanales = await quedariaSinCanalesDePedido(negocioId, {
         ofreceDelivery: body.ofreceDelivery,
@@ -288,6 +323,15 @@ export async function PATCH(req: NextRequest) {
     // T20-DK1: booleano real, nunca coercionar "true"/"false" (string).
     if (body.ofreceRetiro !== undefined && typeof body.ofreceRetiro !== "boolean") {
       return noStoreJson({ error: "ofreceRetiro debe ser true o false" }, { status: 400 })
+    }
+
+    // T7-F18-A (F-T7-20): validación de servidor de zonas, modo, precios y
+    // zonaDeliveryActiva ANTES de cualquier escritura — si algo es inválido no
+    // se guarda ningún campo. Los valores idénticos a los ya guardados se
+    // aceptan siempre (compatibilidad con configuraciones históricas).
+    const validacionDelivery = await validarCamposDeliveryDelBody(negocioId, body)
+    if (!validacionDelivery.ok) {
+      return noStoreJson({ error: validacionDelivery.error }, { status: 400 })
     }
 
     // T20-DK1: ningún cambio de canal (Salón/Delivery/Retiro) puede dejar al

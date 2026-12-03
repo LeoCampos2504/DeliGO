@@ -17,6 +17,7 @@ import {
   parseSubscriptionEndpoint,
 } from "@/lib/salon-new-order-notification"
 import { notifyPyrNewOrder } from "@/lib/pyr-new-order-notification"
+import { resolveDeliveryQuote } from "@/lib/delivery-coverage"
 import {
   evaluateMesaGeofence,
   logMesaGeofenceObservation,
@@ -596,19 +597,6 @@ function splitSharedOptionId(value: string): { sharedId: string; optionName: str
   }
 }
 
-// Point-in-polygon algorithm (ray casting) — same as delivery-zonas route
-function pointInPolygon(lat: number, lng: number, polygon: { lat: number; lng: number }[]): boolean {
-  let inside = false
-  const n = polygon.length
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = polygon[i].lat, yi = polygon[i].lng
-    const xj = polygon[j].lat, yj = polygon[j].lng
-    const intersect = ((yi > lng) !== (yj > lng)) &&
-      (lat < (xj - xi) * (lng - yi) / (yj - yi) + xi)
-    if (intersect) inside = !inside
-  }
-  return inside
-}
 
 // ============================================
 // IDEMPOTENCIA PERSISTENTE (Seguridad-5C)
@@ -1574,36 +1562,27 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
         )
       }
 
-      if (negocio.zonaDeliveryActiva && negocio.deliveryMode === "expert") {
-        // Expert mode: must be within a zone
-        const zonas = safeParseJSON<
-          Array<{ precio?: number; nombre?: string; puntos?: Array<{ lat: number; lng: number }> }>
-        >(negocio.zonasDelivery, [])
-        let foundZone: { precio?: number; nombre?: string } | null = null
-        for (const zona of zonas) {
-          if (
-            Array.isArray(zona.puntos) &&
-            zona.puntos.length >= 3 &&
-            pointInPolygon(pedidoInput.lat, pedidoInput.lng, zona.puntos)
-          ) {
-            foundZone = zona
-            break
-          }
-        }
-        if (!foundZone && zonas.length > 0) {
-          return NextResponse.json(
-            { error: "Tu ubicación está fuera de la zona de delivery" },
-            { status: 400 }
-          )
-        }
-        // Use the server-validated zone price (don't trust client)
-        finalPrecioDelivery = roundMoney(
-          foundZone?.precio ?? negocio.precioDeliveryDefault ?? negocio.precioDelivery ?? 0
+      // T7-F18-A (F-T7-19): autoridad comercial única de delivery
+      // (`resolveDeliveryQuote`, la misma que usa la vista previa del
+      // checkout). Reglas, precios (redondeo incluido) y mensajes idénticos a
+      // los que esta ruta aplicaba en línea: experto sólo con zona activa,
+      // primera zona que contiene el destino, precio predeterminado si la
+      // zona no tiene precio o si no hay zonas, rechazo si hay zonas y
+      // ninguna contiene el destino.
+      const deliveryQuote = resolveDeliveryQuote(negocio, pedidoInput.lat, pedidoInput.lng)
+      if (!deliveryQuote.delivery) {
+        return NextResponse.json(
+          {
+            error:
+              deliveryQuote.reason === "no_delivery"
+                ? "El negocio no ofrece delivery"
+                : "Tu ubicación está fuera de la zona de delivery",
+          },
+          { status: 400 }
         )
-      } else {
-        // Simple mode: use the negocio's flat price
-        finalPrecioDelivery = roundMoney(negocio.precioDelivery ?? 0)
       }
+      // Use the server-validated zone price (don't trust client)
+      finalPrecioDelivery = deliveryQuote.precioDelivery
     }
     const finalDireccion = isMesaOrder ? null : pedidoInput.direccion
     const finalReferencia = isMesaOrder ? null : pedidoInput.referencia

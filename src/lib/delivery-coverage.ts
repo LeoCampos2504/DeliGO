@@ -8,10 +8,17 @@
 // también por la política de visibilidad en discovery (T20-DK2) para no
 // duplicar el algoritmo de polígonos.
 //
-// No toca el gate independiente de `POST /api/pedidos` (creación real de
-// pedido) ni el de `/api/negocio/delivery-zonas` (checkout de un solo
-// negocio) — esos siguen siendo su propia defensa en profundidad, tal como
-// exige T20-DK1.
+// T7-F18-A (F-T7-19): `resolveDeliveryQuote` es la ÚNICA autoridad comercial
+// de delivery por ubicación. La usan, con el mismo resultado: la creación real
+// del pedido (`POST /api/pedidos`, que cobra), la vista previa del checkout
+// (`GET /api/negocio/delivery-zonas`) y el cálculo en lote del home
+// (`resolveDeliveryCoverage`, mismo formato de salida de siempre). Su
+// semántica es exactamente la que ya aplicaba el servidor al crear pedidos;
+// antes la vista previa usaba reglas propias y podía mostrar otro precio o
+// "sin delivery" donde el servidor aceptaba el pedido. La geometría vive en
+// `geo.ts`.
+
+import { isFiniteCoordinate, pointInPolygon as pointInPolygonCompartido } from "@/lib/geo"
 
 // T20-DK2B: única fuente de verdad del límite de `negocioIds` por request de
 // `POST /api/negocios/delivery-precios` — usada tanto por el endpoint (para
@@ -59,70 +66,107 @@ function tryParseJSON(value: string): unknown {
   }
 }
 
-// Point-in-polygon (ray-casting), idéntico al que ya usaba delivery-precios.
-export function pointInPolygon(lat: number, lng: number, polygon: { lat: number; lng: number }[]): boolean {
-  let inside = false
-  const n = polygon.length
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = polygon[i].lat
-    const yi = polygon[i].lng
-    const xj = polygon[j].lat
-    const yj = polygon[j].lng
-    const intersect = yi > lng !== yj > lng && lat < ((xj - xi) * (lng - yi)) / (yj - yi) + xi
-    if (intersect) inside = !inside
-  }
-  return inside
+// Point-in-polygon (ray-casting): re-exportado desde `geo.ts` (mismo
+// algoritmo que usaba delivery-precios; sin cambios de resultado).
+export const pointInPolygon = pointInPolygonCompartido
+
+// Mismo redondeo que aplica `POST /api/pedidos` a todo importe cobrado.
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100
 }
 
-// Comportamiento idéntico al bucle histórico de `delivery-precios`: mismo
-// orden de casos (sin delivery -> modo simple -> modo experto sin zonas ->
-// modo experto con zonas), mismos campos de salida.
+export type DeliveryQuote =
+  | {
+      delivery: true
+      precioDelivery: number
+      mode: "simple" | "expert"
+      zonaNombre?: string
+      zonaId?: string
+    }
+  | {
+      delivery: false
+      precioDelivery: number
+      mode: "none" | "expert"
+      reason: "no_delivery" | "outside_zones"
+    }
+
+/**
+ * Autoridad comercial única de delivery por ubicación de entrega — reglas
+ * exactas de `POST /api/pedidos` (las que efectivamente se cobran):
+ * 1. sin `ofreceDelivery` → no hay delivery;
+ * 2. modo experto sólo si `zonaDeliveryActiva` Y `deliveryMode === "expert"`;
+ *    cualquier otro caso (vacío, "simple", experto con zonas inactivas) →
+ *    precio plano `precioDelivery`;
+ * 3. experto: la PRIMERA zona (en el orden guardado) con ≥3 puntos que
+ *    contiene el destino fija el precio (`precio` de la zona, o el
+ *    predeterminado si la zona no tiene precio); si hay zonas guardadas y
+ *    ninguna lo contiene → fuera de zona; si no hay ninguna zona guardada →
+ *    precio predeterminado (sin bloquear);
+ * 4. todo importe se redondea a centavos como al cobrar.
+ * Datos malformados (JSON inválido o que no es lista) cuentan como "sin
+ * zonas"; entradas que no son objetos se ignoran pero siguen contando como
+ * zonas guardadas (igual que el conteo histórico del servidor).
+ */
+export function resolveDeliveryQuote(negocio: NegocioConCoberturaDelivery, lat: number, lng: number): DeliveryQuote {
+  if (!negocio.ofreceDelivery) {
+    return { delivery: false, precioDelivery: 0, mode: "none", reason: "no_delivery" }
+  }
+
+  if (!(negocio.zonaDeliveryActiva && negocio.deliveryMode === "expert")) {
+    return { delivery: true, precioDelivery: roundMoney(negocio.precioDelivery ?? 0), mode: "simple" }
+  }
+
+  const zonas = safeParseZonas(negocio.zonasDelivery)
+  const precioPredeterminado = negocio.precioDeliveryDefault ?? negocio.precioDelivery ?? 0
+  let encontrada: ZonaDelivery | null = null
+  for (const zona of zonas) {
+    if (
+      typeof zona === "object" &&
+      zona !== null &&
+      Array.isArray(zona.puntos) &&
+      zona.puntos.length >= 3 &&
+      pointInPolygon(lat, lng, zona.puntos)
+    ) {
+      encontrada = zona
+      break
+    }
+  }
+
+  if (!encontrada && zonas.length > 0) {
+    return { delivery: false, precioDelivery: roundMoney(precioPredeterminado), mode: "expert", reason: "outside_zones" }
+  }
+
+  return {
+    delivery: true,
+    precioDelivery: roundMoney(encontrada?.precio ?? precioPredeterminado),
+    mode: "expert",
+    ...(encontrada?.nombre !== undefined ? { zonaNombre: encontrada.nombre } : {}),
+    ...(encontrada?.id !== undefined ? { zonaId: encontrada.id } : {}),
+  }
+}
+
+// Formato histórico de `delivery-precios` (lo consumen el home y la política
+// de visibilidad de discovery), calculado con la autoridad única. Única
+// diferencia deliberada respecto del bucle anterior (F-T7-19): una zona sin
+// `precio` muestra el precio predeterminado — el que el servidor cobra — en
+// lugar de 0; y los importes se redondean a centavos como al cobrar.
 export function resolveDeliveryCoverage(
   negocio: NegocioConCoberturaDelivery,
   lat: number,
   lng: number
 ): DeliveryCoverageResult {
-  if (!negocio.ofreceDelivery) {
-    return { precioDelivery: 0, mode: "none", delivery: false, reason: "no_delivery" }
+  const quote = resolveDeliveryQuote(negocio, lat, lng)
+  if (!quote.delivery) {
+    return { precioDelivery: quote.precioDelivery, mode: quote.mode, delivery: false, reason: quote.reason }
   }
-
-  if (!negocio.zonaDeliveryActiva || negocio.deliveryMode !== "expert") {
-    return { precioDelivery: negocio.precioDelivery ?? 0, mode: "simple" }
+  if (quote.mode === "simple") {
+    return { precioDelivery: quote.precioDelivery, mode: "simple" }
   }
-
-  const zonas = safeParseZonas(negocio.zonasDelivery)
-
-  if (zonas.length === 0) {
-    return {
-      precioDelivery: negocio.precioDeliveryDefault ?? negocio.precioDelivery ?? 0,
-      mode: "expert",
-      zonaNombre: undefined,
-    }
-  }
-
-  for (const zona of zonas) {
-    if (zona.puntos && Array.isArray(zona.puntos) && zona.puntos.length >= 3 && pointInPolygon(lat, lng, zona.puntos)) {
-      return { precioDelivery: zona.precio ?? 0, zonaNombre: zona.nombre, mode: "expert" }
-    }
-  }
-
-  return {
-    precioDelivery: negocio.precioDeliveryDefault ?? negocio.precioDelivery ?? 0,
-    mode: "expert",
-    delivery: false,
-    reason: "outside_zones",
-  }
+  return { precioDelivery: quote.precioDelivery, zonaNombre: quote.zonaNombre, mode: "expert" }
 }
 
-// Rango válido compartido — única fuente de verdad para "¿esta lat/lng es
-// geográficamente válida?", reutilizada tanto por el parseo desde string
-// (query params) como desde number (props/body ya numéricos).
-function isFiniteCoordinate(lat: number, lng: number): boolean {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false
-  if (lat < -90 || lat > 90) return false
-  if (lng < -180 || lng > 180) return false
-  return true
-}
+// Rango válido compartido: `isFiniteCoordinate` de `geo.ts` (única fuente de
+// verdad), reutilizada por el parseo desde string y desde number.
 
 // T20-DK2: parseo estricto de lat/lng recibidos como query params — nunca
 // lanza, nunca produce un error Prisma/raw. Coordenadas ausentes o

@@ -8,6 +8,8 @@
 // Geolocation watcher or a React commit cycle (see
 // src/lib/tracking-movement.test.ts).
 
+import { haversineDistanceMeters as haversineCompartida } from "@/lib/geo"
+
 export interface TrackingLocationSample {
   lat: number
   lng: number
@@ -56,24 +58,15 @@ export function sanitizeAccuracy(accuracy: unknown): number {
   return isFiniteNumber(accuracy) && accuracy >= 0 ? accuracy : INVALID_ACCURACY_FALLBACK_METERS
 }
 
-// Distancia great-circle en metros entre dos puntos lat/lng — fórmula de
-// Haversine pura, sin dependencia externa (correcta para las distancias
-// cortas/urbanas relevantes a una entrega a domicilio).
+// Distancia great-circle en metros entre dos puntos lat/lng. T7-F18-A: delega
+// en la haversine compartida de `geo.ts` (misma esfera de 6 371 000 m; antes
+// había aquí una copia con `asin`, matemáticamente idéntica). Se conserva la
+// firma por objetos que usan el seguimiento y la navegación del repartidor.
 export function haversineDistanceMeters(
   a: { lat: number; lng: number },
   b: { lat: number; lng: number }
 ): number {
-  const EARTH_RADIUS_METERS = 6371000
-  const toRad = (deg: number) => (deg * Math.PI) / 180
-
-  const dLat = toRad(b.lat - a.lat)
-  const dLng = toRad(b.lng - a.lng)
-  const lat1 = toRad(a.lat)
-  const lat2 = toRad(b.lat)
-
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
-  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(Math.min(1, h)))
+  return haversineCompartida(a.lat, a.lng, b.lat, b.lng)
 }
 
 // Presupuesto de error conservador: un movimiento aparente sólo cuenta como

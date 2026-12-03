@@ -277,6 +277,20 @@ jobs:
       - run: bun --no-env-file test src/lib/negocio-salon.test.ts src/lib/negocio-salon-static-contract.test.ts
       - run: bun --no-env-file test src/lib/p2-t06-terminal-hardening.integration.test.ts src/lib/p2-t07-terminal-pairing.integration.test.ts
       # Full project typecheck: diagnostics anywhere must fail the candidate.
+      # T7-F18-A (F-T7-19/20/21): base geográfica compartida (src/lib/geo.ts) — una sola geometría, una sola autoridad
+      # comercial de delivery (pedidos = vista previa del checkout = home/discovery), validación de servidor de zonas y
+      # precios antes de escribir, prueba propia de la geocerca de mesa y las pruebas existentes de delivery,
+      # descubrimiento, pedidos y seguimiento del repartidor (haversine compartida) que no estaban en el CI. Un paso por
+      # suite de ruta o de hook (simulan módulos distintos); las de integración escriben sólo en el postgres:16 efímero.
+      - run: bun --no-env-file test src/lib/geo.test.ts src/lib/mesa-geofence.test.ts src/lib/delivery-coverage.test.ts src/lib/delivery-quote-coherence.test.ts src/lib/delivery-config-validation.test.ts src/lib/delivery-precios-batch.test.ts src/lib/business-discovery-visibility.test.ts src/lib/negocio-canales-pedido.test.ts src/lib/t7-f18-a-geo-static-contract.test.ts
+      - run: bun --no-env-file test src/hooks/use-solo-delivery-coverage.test.ts
+      - run: bun --no-env-file test src/lib/tracking-movement.test.ts src/lib/delivery-navigation.test.ts src/lib/delivery-navigation-static-contract.test.ts
+      - run: bun --no-env-file test src/hooks/use-repartidor-tracking.test.ts
+      - run: bun --no-env-file test src/app/api/negocio/delivery-zonas/route.test.ts
+      - run: bun --no-env-file test src/app/api/negocio/config/route.delivery-validation.test.ts
+      - run: bun --no-env-file test src/lib/discovery-solo-delivery-coverage.integration.test.ts
+      - run: bun --no-env-file test src/lib/dark-kitchen-solo-delivery.integration.test.ts
+      - run: bun --no-env-file test --timeout 60000 src/app/api/pedidos/route.test.ts
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build

@@ -7,6 +7,8 @@
 // nuevo y POST /api/pedidos), que le pasa acá únicamente los datos ya
 // resueltos. Esto la mantiene testeable con casos conocidos sin mocks.
 
+import { haversineDistanceMeters } from "@/lib/geo"
+
 // Política global de DeliGO — no configurable por negocio, nunca aceptada
 // desde el cliente.
 export const MESA_GEOFENCE_RADIUS_METERS = 200
@@ -41,28 +43,10 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value)
 }
 
-// Distancia entre dos puntos sobre la superficie terrestre (metros). Función
-// pura, sin dependencias externas, sin mapas ni geocodificación — solo
-// trigonometría. Testeable con casos conocidos (ver sección 18 del reporte).
-export function haversineDistanceMeters(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number
-): number {
-  const EARTH_RADIUS_METERS = 6371000
-  const toRadians = (degrees: number) => (degrees * Math.PI) / 180
-
-  const dLat = toRadians(lat2 - lat1)
-  const dLng = toRadians(lng2 - lng1)
-
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) ** 2
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-
-  return EARTH_RADIUS_METERS * c
-}
+// Distancia entre dos puntos sobre la superficie terrestre (metros). T7-F18-A:
+// la implementación vive sin cambios en `geo.ts` (primitivas compartidas); se
+// re-exporta con el mismo nombre para no tocar a ningún consumidor.
+export { haversineDistanceMeters }
 
 // Evalúa la geocerca a partir de datos ya resueltos — nunca confía en un
 // booleano "estaDentro" del cliente, ni en radio/precisión enviados por él:
