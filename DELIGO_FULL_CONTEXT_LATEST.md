@@ -1,4 +1,21 @@
-## LATEST UPDATE — T7-F18-B/C/D DISEÑO CONSOLIDADO Y PUBLICADO · P1–P4 APROBADAS · LISTO PARA REVISIÓN INDEPENDIENTE (2026-12-03)
+## LATEST UPDATE — T7-F18-B/C/D IMPLEMENTACIÓN INTEGRADA COMPLETA EN LA RAMA CANDIDATA (2026-12-03)
+
+Production = `main` = `testing-codex` = `4361ac67` (sin cambios). La rama `codex/t7-f18-bcd-cobertura-comercial`
+contiene la implementación integrada de B/C/D sobre el diseño `bf51c8bf`, con las correcciones §2.1–§2.9 de la
+revisión independiente:
+- cobertura comercial por negocio (automática de 10 km / 32 vértices o personalizada ≤ 20 km) con editor propio;
+- compuerta de pedidos de retiro/delivery DENTRO de la transacción (FOR SHARE, sin rechazo temprano, replay sin
+  compuerta, 409 si la configuración cambió);
+- modos OFF/OBSERVE/ENFORCE desde SuperAdmin, adaptación de 14 días y control acumulativo de cambios de ubicación;
+- exploración por localidad (dataset Georef CC BY 4.0 estático), GPS o dirección, separada de la entrega;
+- métricas de intentos sin datos personales (retención aproximada de 180 días).
+
+Migración única y aditiva (`20261203120000_t7_f18_bcd_cobertura_comercial`, OFF por defecto) ensayada sólo en un
+clúster local efímero con datos ficticios; NO ejecutada en Railway. Sin despliegues. Estado:
+`IMPLEMENTATION_COMPLETE — READY_FOR_INDEPENDENT_REVIEW`. Detalle: `CODEX_REPORT.md` y
+`codex-reports/T7_F18_BCD_DISENO_TECNICO.md` §25.
+
+## PRECEDING UPDATE — T7-F18-B/C/D DISEÑO CONSOLIDADO Y PUBLICADO · P1–P4 APROBADAS · LISTO PARA REVISIÓN INDEPENDIENTE (2026-12-03)
 
 Production = `main` = `testing-codex` = `4361ac67` (sin cambios). La rama `codex/t7-f18-bcd-cobertura-comercial` se
 publicó en origin por fast-forward con commits sólo documentales. El diseño consolidado está en
