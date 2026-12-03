@@ -425,3 +425,75 @@ describe("Cambio de modo (P1/P3)", () => {
     await expect(cambiarModoCobertura(db, { ...base, desde: "OFF", hasta: "ENFORCE", confirmaPrecondiciones: true, ahora: reloj(12) })).rejects.toMatchObject({ code: "TRANSICION_NO_PERMITIDA" })
   })
 })
+
+describe("Control acumulado: la excepción concede UN cambio extra (§2.6)", () => {
+  test("3 cambios → 429; excepción → exactamente 1 cambio más; el siguiente vuelve a 429", async () => {
+    const n = await negocio("excepcion")
+    let actual = CENTRO
+    const mover = async () => {
+      actual = puntoDestino(actual, 1500, 90)
+      return calibrarUbicacionNegocio(db, { negocioId: n.id, lat: actual.lat, lng: actual.lng })
+    }
+    for (let i = 0; i < 3; i++) expect((await mover()).tipo).toBe("cambio")
+    await expect(mover()).rejects.toMatchObject({ status: 429 })
+    const { concederExcepcionUbicacion } = await import("@/lib/cobertura-servicio")
+    await expect(concederExcepcionUbicacion(db, { negocioId: n.id, superAdminId: ADMIN, motivo: "corto" })).rejects.toMatchObject({ code: "MOTIVO_INVALIDO" })
+    await concederExcepcionUbicacion(db, { negocioId: n.id, superAdminId: ADMIN, motivo: "Mudanza verificada por soporte" })
+    expect((await mover()).tipo).toBe("cambio")
+    await expect(mover()).rejects.toMatchObject({ status: 429 })
+    // Los intentos rechazados no dejaron registros ni movieron el negocio.
+    expect(await db.cambioUbicacionNegocio.count({ where: { negocioId: n.id, tipo: "cambio" } })).toBe(4)
+  })
+})
+
+describe("Endpoints públicos de descubrimiento", () => {
+  test("lote de exploración: validación, no-store, sólo negocios visibles, sin polígonos", async () => {
+    const { GET: modoGet, POST: lote } = await import("@/app/api/negocios/cobertura/route")
+    await setModo("OBSERVE")
+    const confirmado = await negocio("explora-ok")
+    const sinConfirmar = await negocio("explora-sin", { ubicacionCalibradaEn: null })
+    const suspendido = await negocio("explora-susp", { suspendido: true })
+    const llamar = (body: unknown) =>
+      lote(new NextRequest("http://localhost/api/negocios/cobertura", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }))
+
+    expect((await llamar({ lat: 200, lng: 0, negocioIds: [confirmado.id] })).status).toBe(400)
+    expect((await llamar({ lat: CENTRO.lat, lng: CENTRO.lng, negocioIds: [] })).status).toBe(400)
+    expect((await llamar({ lat: CENTRO.lat, lng: CENTRO.lng, negocioIds: Array.from({ length: 51 }, (_, i) => `x${i}`) })).status).toBe(400)
+
+    const res = await llamar({ lat: dentro.lat, lng: dentro.lng, negocioIds: [confirmado.id, sinConfirmar.id, suspendido.id, "inexistente"] })
+    expect(res.status).toBe(200)
+    expect(res.headers.get("cache-control")).toContain("no-store")
+    const json = (await res.json()) as { modo: string; estados: Record<string, string> }
+    expect(json.modo).toBe("OBSERVE")
+    expect(json.estados).toEqual({ [confirmado.id]: "dentro", [sinConfirmar.id]: "sin_configurar" })
+    expect(JSON.stringify(json)).not.toContain("poligono")
+
+    const lejos = puntoDestino(CENTRO, 15000, 0)
+    const fuera = (await (await llamar({ lat: lejos.lat, lng: lejos.lng, negocioIds: [confirmado.id] })).json()) as { estados: Record<string, string> }
+    expect(fuera.estados[confirmado.id]).toBe("fuera")
+
+    const modo = await modoGet()
+    expect(((await modo.json()) as { modo: string }).modo).toBe("OBSERVE")
+  })
+
+  test("ENFORCE oculta del listado al negocio sin ubicación con plazo vencido; el acceso directo sigue con aviso (sólo booleanos)", async () => {
+    const { GET: listado } = await import("@/app/api/negocios/route")
+    const { GET: ficha } = await import("@/app/api/negocios/[slug]/route")
+    const vencido = await negocio("enforce-vencido", { ubicacionCalibradaEn: null, createdAt: new Date(Date.now() - 60 * DIA) })
+    const confirmado = await negocio("enforce-ok")
+    await setModo("ENFORCE", new Date(Date.now() - 30 * DIA))
+    const lista = (await (await listado(new NextRequest(`http://localhost/api/negocios?search=${prefix}enforce`))).json()) as Array<{ id: string }>
+    const ids = lista.map((n) => n.id)
+    expect(ids).toContain(confirmado.id)
+    expect(ids).not.toContain(vencido.id)
+
+    const res = await ficha(new NextRequest(`http://localhost/api/negocios/${vencido.slug}`), { params: Promise.resolve({ slug: vencido.slug }) })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { cobertura: Record<string, unknown> }
+    expect(body.cobertura).toEqual({ requiereUbicacionParaPedir: true, configurada: false, pedidosOnlineSuspendidos: true })
+
+    await setModo("OBSERVE", new Date(Date.now() - 30 * DIA))
+    const listaObserve = (await (await listado(new NextRequest(`http://localhost/api/negocios?search=${prefix}enforce`))).json()) as Array<{ id: string }>
+    expect(listaObserve.map((n) => n.id)).toContain(vencido.id)
+  })
+})

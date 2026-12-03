@@ -296,6 +296,13 @@ jobs:
       - run: bun --no-env-file test src/lib/discovery-solo-delivery-coverage.integration.test.ts
       - run: bun --no-env-file test src/lib/dark-kitchen-solo-delivery.integration.test.ts
       - run: bun --no-env-file test --timeout 60000 src/app/api/pedidos/route.test.ts
+      # T7-F18-B/C/D: cobertura comercial — autoridad pura (política fija, geometría, GPS, decisión, control acumulado),
+      # exploración y cliente (lotes, presentación por modo, timestamp de captura), dataset de localidades versionado
+      # (integridad contra su metadata), contrato estático (orden de la compuerta, sin controles de la política, migración
+      # aditiva, privacidad) e integración real sobre el postgres:16 efímero (ruta POST /api/pedidos, concurrencia con
+      # bloqueos observados en pg_stat_activity, servicios transaccionales y endpoints públicos).
+      - run: bun --no-env-file test src/lib/cobertura-comercial.test.ts src/lib/cobertura-exploracion.test.ts src/lib/localidades-busqueda.test.ts src/lib/t7-f18-bcd-static-contract.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f18-bcd-cobertura.integration.test.ts
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build
