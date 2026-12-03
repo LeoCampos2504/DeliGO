@@ -1,4 +1,16 @@
-## LATEST UPDATE — T7-F18 DISEÑO ENTREGADO · PENDIENTES DECISIONES D1–D10 · SIN IMPLEMENTACIÓN (2026-12-02)
+## LATEST UPDATE — T7-F18 DISEÑO CONSOLIDADO · PENDIENTES D2, D4–D13 · SIN IMPLEMENTACIÓN (2026-12-02)
+
+Production = `main` = `testing-codex` = `51a14e80`. T7-F18 consolidado tras la revisión del operador y ChatGPT
+(`codex-reports/T7_F18_DISENO_COBERTURA.md`, versión única): aprobados polígonos con el editor de zonas, dueño
+configura, cobertura inicial automática para negocios con ubicación confirmada, lectura al ingresar con permiso y lectura
+nueva al confirmar, sin excepciones, invitados (T7-F19 = CLIENTE-1) con el mismo tratamiento. Propuestas no definitivas:
+polígono inicial ≈ 10 km (32 vértices, implícito), máximo 20 km a cualquier vértice, GPS ≤ 200 m. Plan: 2 ciclos (A;
+luego B+C+D) y activación OFF → OBSERVE → ENFORCE por configuración. Bloqueos reales: la IP no bloquea nada; dispositivo
+sólo con sesión; F-T7-22 (IP derivada del primer X-Forwarded-For, no verificado). Consulta agregada de Production lista
+para el operador (`C:\Leo Campos\Trabajo\deligo-qa-t7-f18\`), validada localmente, NO ejecutada. Documentales locales en
+`codex/terminal-caja` (sin push). Nada implementado.
+
+## PRECEDING UPDATE — T7-F18 DISEÑO ENTREGADO · PENDIENTES DECISIONES D1–D10 · SIN IMPLEMENTACIÓN (2026-12-02)
 
 Production = `main` = `testing-codex` = `51a14e80` (T7-F5 cerrada). T7-F18: sólo inspección y diseño, autorizados por el
 operador; informe `codex-reports/T7_F18_DISENO_COBERTURA.md`. Propuesta: autoridad única de cobertura comercial
