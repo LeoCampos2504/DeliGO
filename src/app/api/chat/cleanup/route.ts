@@ -7,6 +7,7 @@ import {
   resolveChatAttachmentDeletionTargets,
 } from "@/lib/chat-attachment-deletion"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { purgarEvaluacionesVencidas } from "@/lib/cobertura-servicio"
 
 // ============================================
 // GET/POST /api/chat/cleanup
@@ -204,7 +205,19 @@ async function runCleanup(req: NextRequest) {
     }
     console.log(`[Chat Cleanup] Deleted ${deletedEmptyCount} empty messages`)
 
+    // T7-F18-B/C/D (§16): retención de 180 días de las evaluaciones de
+    // cobertura reutilizando ESTE mantenimiento periódico (sin un servicio
+    // nuevo). Aislado: un fallo acá nunca afecta el cleanup de chat ni su
+    // respuesta. La inserción también purga de forma oportunista.
+    let coberturaEvaluacionesPurgadas: number | null = null
+    try {
+      coberturaEvaluacionesPurgadas = await purgarEvaluacionesVencidas(db)
+    } catch (error) {
+      console.error("[Cobertura] Purga de evaluaciones falló:", safeErrorForLog(error))
+    }
+
     return NextResponse.json({
+      coberturaEvaluacionesPurgadas,
       success: true,
       outbox: outboxResult,
       cutoff: cutoff.toISOString(),

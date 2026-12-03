@@ -47,6 +47,7 @@ import { recordPushDebugEvent } from "@/lib/push-debug-trace"
 import { useAuthStore } from "@/store/auth-store"
 import { clearPushManualOptOut, setPushManualOptOut } from "@/lib/push-manual-optout"
 import { DeliveryZonesSection } from "./delivery-zones-section"
+import { CoberturaComercialSection } from "./cobertura-comercial-section"
 import { TerminalesOperativasSection } from "./terminales-operativas-section"
 
 // ============================================
@@ -260,17 +261,31 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
   // coordenadas elegidas no se pierden si la request falla — solo se cierra
   // y solo se muestra éxito tras una respuesta HTTP exitosa.
   const [calibrating, setCalibrating] = useState(false)
-  const calibrarUbicacion = async (lat: number, lng: number) => {
+  // T7-F18-B/C/D: la calibración es transaccional en el servidor (control
+  // acumulado de cambios y cobertura asociada). Si la cobertura personalizada
+  // deja de ser válida con la nueva ubicación (409), el dueño elige
+  // explícitamente restablecer la automática: nunca se reemplaza sola.
+  const calibrarUbicacion = async (lat: number, lng: number, cobertura?: { accion: "restablecer" }) => {
     if (calibrating) return
     setCalibrating(true)
     try {
       const res = await fetch(`/api/negocio/config`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ calibrarUbicacion: true, lat, lng, negocioId: negocio.id }),
+        body: JSON.stringify({ calibrarUbicacion: true, lat, lng, negocioId: negocio.id, ...(cobertura ? { cobertura } : {}) }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
+        if (res.status === 409 && data.code === "COBERTURA_INVALIDA_CON_NUEVA_UBICACION") {
+          toast.error(data.error || "Tu cobertura personalizada deja de ser válida con la nueva ubicación.", {
+            duration: 15000,
+            action: {
+              label: "Restablecer automática y confirmar",
+              onClick: () => void calibrarUbicacion(lat, lng, { accion: "restablecer" }),
+            },
+          })
+          return
+        }
         throw new Error(data.error || "No se pudo confirmar la ubicación")
       }
 
@@ -285,13 +300,30 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
           : old
       )
       queryClient.invalidateQueries({ queryKey: ["negocio-config", negocio.id] })
+      queryClient.invalidateQueries({ queryKey: ["negocio-cobertura", negocio.id] })
 
       // Cerrar el picker solo tras una confirmación real del servidor.
       setInfo((p) => {
         const { _showLocationPicker, ...rest } = p as Record<string, unknown>
         return rest as Partial<NegocioConfig>
       })
-      toast.success("Ubicación del local confirmada")
+      const calibracion = data.calibracion as
+        | { sinCambios?: boolean; tipo?: string; distanciaMetros?: number | null; coberturaAccion?: string | null; alertas?: string[] }
+        | undefined
+      if (calibracion?.sinCambios) {
+        toast.success("La ubicación no cambió", { description: "No se consumió ningún cambio de ubicación." })
+      } else if (calibracion?.tipo === "correccion") {
+        toast.success("Ubicación corregida", { description: `Corrección de ${calibracion.distanciaMetros ?? 0} m.` })
+      } else if (calibracion?.tipo === "cambio") {
+        toast.success("Ubicación cambiada", {
+          description: `Desplazamiento de ${calibracion.distanciaMetros ?? 0} m. Cuenta como uno de los cambios permitidos en 30 días.`,
+        })
+      } else {
+        toast.success("Ubicación del local confirmada")
+      }
+      if (calibracion?.coberturaAccion === "restablecida") {
+        toast.info("Se restableció la cobertura automática de 10 km.")
+      }
     } catch (err) {
       // No cerrar el picker ni descartar la posición elegida: el admin puede
       // reintentar sin volver a buscar/arrastrar el marcador.
@@ -531,6 +563,9 @@ export function ConfigTab({ negocio, horarioMode: horarioModeProp, abiertoManual
               </>
             )}
           </div>
+
+          {/* T7-F18-B/C/D: cobertura comercial (independiente de las zonas de delivery). */}
+          <CoberturaComercialSection negocioId={negocio.id} colorPrincipal={negocio.colorPrincipal} />
 
           {/* Location Picker Modal — única instancia. Abrir el selector,
               obtener el GPS, hacer click en el mapa o arrastrar el marcador

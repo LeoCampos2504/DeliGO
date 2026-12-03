@@ -27,6 +27,7 @@ import { Switch } from "@/components/ui/switch"
 import { Logo } from "@/components/shared/logo"
 import { NotificationBell } from "@/components/shared/notification-center"
 import { cn } from "@/lib/utils"
+import { CoberturaAdaptacionBanner } from "./cobertura-comercial-section"
 import { useAuth } from "@/hooks/use-auth"
 import type { NotificationItem } from "@/store/notification-store"
 import { DashboardTab } from "./dashboard-tab"
@@ -510,6 +511,8 @@ export function BusinessPanel({ negocio }: BusinessPanelProps) {
 
       {/* ===== TAB CONTENT ===== */}
       <main className="flex-1 max-w-4xl mx-auto w-full">
+        {/* T7-F18-B/C/D: aviso de adaptación (sólo OBSERVE/ENFORCE sin ubicación confirmada). */}
+        <CoberturaAdaptacionBanner negocioId={negocio.id} onIrAConfiguracion={() => setActiveTab("config")} />
         <AnimatePresence mode="wait">
           <motion.div
             // Caja and Administración share one container so switching between them never remounts «Vender».

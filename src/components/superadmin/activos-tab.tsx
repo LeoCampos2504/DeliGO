@@ -23,6 +23,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { useSuperAdminStore } from "@/store/superadmin-store"
+import { UbicacionExcepcionButton } from "./cobertura-superadmin"
 import { cn, formatPrice } from "@/lib/utils"
 import { toast } from "sonner"
 import Link from "next/link"
@@ -202,7 +203,7 @@ function NegocioActivoCard({ negocio }: { negocio: NegocioActivo }) {
       </div>
 
       {/* Actions */}
-      <div className="flex gap-2 mt-3 pt-3 border-t border-border/30">
+      <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-border/30">
         <Link href={`/n/${negocio.slug}`} className="flex-1" target="_blank">
           <Button variant="outline" className="w-full gap-2 rounded-xl h-9 text-xs">
             <Eye className="h-3.5 w-3.5" />
@@ -221,6 +222,9 @@ function NegocioActivoCard({ negocio }: { negocio: NegocioActivo }) {
           {actionLoading === "suspender" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}
           Suspender
         </Button>
+
+        {/* T7-F18-B/C/D: un cambio de ubicación adicional, con motivo auditado. */}
+        <UbicacionExcepcionButton negocioId={negocio.id} negocioNombre={negocio.nombre} />
 
         {negocio.whatsapp && (
           <a
