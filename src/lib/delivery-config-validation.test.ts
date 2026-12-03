@@ -158,3 +158,69 @@ describe("T7-F18-A — compatibilidad con configuraciones históricas (lo idént
     expect(validarConfigDelivery({ zonasDelivery: [zona({ puntos: monio })] }, roto).ok).toBe(false)
   })
 })
+
+describe("F-T7-24 — la excepción histórica cuenta ocurrencias: conservar sí, multiplicar no", () => {
+  const guardar = (zonas: unknown[]): ConfigDeliveryGuardada => ({ ...guardadaVacia, deliveryMode: "expert", zonaDeliveryActiva: true, zonasDelivery: JSON.stringify(zonas) })
+  const invalida = zona({ id: "vieja", nombre: "Vieja", puntos: monio })
+  const valida = zona({ id: "ok" })
+  const historicasMas50 = Array.from({ length: MAX_ZONAS_DELIVERY + 5 }, (_, i) => zona({ id: `h${i}` }))
+  const limite = { ok: false, error: `Se admiten como máximo ${MAX_ZONAS_DELIVERY} zonas de delivery` }
+
+  test("una zona válida existente repetida 60 veces → rechazo por el máximo", () => {
+    const r = validarConfigDelivery({ zonasDelivery: Array.from({ length: 60 }, () => valida) }, guardar([valida]))
+    expect(r).toEqual(limite)
+  })
+
+  test("una zona histórica inválida repetida varias veces → rechazo (la copia adicional se valida completa)", () => {
+    const r = validarConfigDelivery({ zonasDelivery: [invalida, invalida, invalida] }, guardar([invalida]))
+    expect(r).toEqual({ ok: false, error: 'La zona "Vieja" tiene lados que se cruzan entre sí' })
+  })
+
+  test("configuración histórica inválida idéntica → aceptación", () => {
+    expect(validarConfigDelivery({ zonasDelivery: [invalida, valida] }, guardar([invalida, valida]))).toEqual({ ok: true })
+  })
+
+  test("duplicados ya guardados sin aumentar sus ocurrencias → aceptación (también reordenados o con claves reordenadas)", () => {
+    const guardada = guardar([invalida, invalida, valida])
+    expect(validarConfigDelivery({ zonasDelivery: [invalida, invalida, valida] }, guardada)).toEqual({ ok: true })
+    const claves = Object.fromEntries(Object.entries(invalida).reverse())
+    expect(validarConfigDelivery({ zonasDelivery: [valida, claves, invalida] }, guardada)).toEqual({ ok: true })
+    expect(validarConfigDelivery({ zonasDelivery: [invalida, valida] }, guardada)).toEqual({ ok: true })
+  })
+
+  test("duplicados ya guardados con una ocurrencia más → rechazo", () => {
+    const r = validarConfigDelivery({ zonasDelivery: [invalida, invalida, invalida, valida] }, guardar([invalida, invalida, valida]))
+    expect(r.ok).toBe(false)
+  })
+
+  test(`configuración histórica de más de ${MAX_ZONAS_DELIVERY} zonas sin cambios → aceptación`, () => {
+    expect(validarConfigDelivery({ zonasDelivery: historicasMas50 }, guardar(historicasMas50))).toEqual({ ok: true })
+  })
+
+  test(`reducir una configuración histórica de más de ${MAX_ZONAS_DELIVERY} zonas → aceptación (aunque siga por encima y cambie el orden)`, () => {
+    const guardada = guardar(historicasMas50)
+    expect(validarConfigDelivery({ zonasDelivery: historicasMas50.slice(0, MAX_ZONAS_DELIVERY + 2) }, guardada)).toEqual({ ok: true })
+    expect(validarConfigDelivery({ zonasDelivery: [...historicasMas50].reverse().slice(1) }, guardada)).toEqual({ ok: true })
+    expect(validarConfigDelivery({ zonasDelivery: historicasMas50.slice(0, 10) }, guardada)).toEqual({ ok: true })
+  })
+
+  test(`aumentar una configuración histórica de más de ${MAX_ZONAS_DELIVERY} zonas → rechazo (zona nueva, copia repetida o reemplazo)`, () => {
+    const guardada = guardar(historicasMas50)
+    expect(validarConfigDelivery({ zonasDelivery: [...historicasMas50, zona({ id: "nueva" })] }, guardada)).toEqual(limite)
+    expect(validarConfigDelivery({ zonasDelivery: [...historicasMas50, historicasMas50[0]] }, guardada)).toEqual(limite)
+    expect(validarConfigDelivery({ zonasDelivery: [...historicasMas50.slice(1), zona({ id: "reemplazo" })] }, guardada)).toEqual(limite)
+  })
+
+  test(`configuraciones válidas nuevas dentro del límite → aceptación (exactamente ${MAX_ZONAS_DELIVERY})`, () => {
+    const zonas = Array.from({ length: MAX_ZONAS_DELIVERY }, (_, i) => zona({ id: `n${i}` }))
+    expect(validarConfigDelivery({ zonasDelivery: zonas }, guardadaVacia)).toEqual({ ok: true })
+    expect(validarConfigDelivery({ zonasDelivery: zonas }, guardar([valida]))).toEqual({ ok: true })
+  })
+
+  test("el validador no reordena ni normaliza: sólo responde ok/error", () => {
+    const enviadas = [valida, invalida]
+    const copia = JSON.stringify(enviadas)
+    validarConfigDelivery({ zonasDelivery: enviadas }, guardar([invalida, valida]))
+    expect(JSON.stringify(enviadas)).toBe(copia)
+  })
+})

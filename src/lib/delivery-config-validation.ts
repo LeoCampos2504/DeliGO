@@ -9,7 +9,9 @@
 // Compatibilidad con configuraciones históricas: un valor idéntico al que ya
 // está guardado nunca se rechaza (el panel reenvía la configuración completa
 // en cada guardado, así que una zona antigua imperfecta no puede impedir
-// guardar otra cosa). Lo nuevo o modificado sí debe ser válido. Las zonas con
+// guardar otra cosa). Las zonas se comparan por ocurrencias (F-T7-24): una
+// zona guardada puede reenviarse tantas veces como está guardada, no más. Lo
+// nuevo, modificado o repetido de más sí debe ser válido. Las zonas con
 // menos de 3 puntos se aceptan como borradores (el editor las guarda así
 // mientras se dibujan y la autoridad de delivery las ignora), pero sus puntos
 // deben ser coordenadas válidas.
@@ -145,14 +147,34 @@ export function validarConfigDelivery(
     if (!Array.isArray(body.zonasDelivery)) {
       return { ok: false, error: "Las zonas de delivery deben ser una lista" }
     }
-    const previas = new Set(Array.isArray(zonasGuardadas) ? zonasGuardadas.map(canonico) : [])
-    if (body.zonasDelivery.length > MAX_ZONAS_DELIVERY && body.zonasDelivery.some((z) => !previas.has(canonico(z)))) {
+    // F-T7-24: la excepción histórica cuenta OCURRENCIAS (multiconjunto), no
+    // sólo existencia. Cada zona guardada cubre a lo sumo tantas zonas
+    // enviadas idénticas como veces está guardada; una copia adicional es
+    // nueva y se valida completa. Así una zona histórica (válida o inválida)
+    // puede conservarse pero no multiplicarse, y la excepción no sirve para
+    // superar el máximo de zonas. Sólo se cuenta: el orden enviado se respeta
+    // tal cual (la primera zona que coincide sigue fijando el precio).
+    const disponibles = new Map<string, number>()
+    if (Array.isArray(zonasGuardadas)) {
+      for (const zona of zonasGuardadas) {
+        const clave = canonico(zona)
+        disponibles.set(clave, (disponibles.get(clave) ?? 0) + 1)
+      }
+    }
+    const nuevas: number[] = []
+    body.zonasDelivery.forEach((zona, i) => {
+      const clave = canonico(zona)
+      const restantes = disponibles.get(clave) ?? 0
+      if (restantes > 0) disponibles.set(clave, restantes - 1) // idéntica a una ocurrencia guardada
+      else nuevas.push(i)
+    })
+    // Por encima del máximo sólo se admite conservar o reducir una configuración
+    // histórica que ya lo superaba: ninguna zona nueva ni ocurrencia adicional.
+    if (body.zonasDelivery.length > MAX_ZONAS_DELIVERY && nuevas.length > 0) {
       return { ok: false, error: `Se admiten como máximo ${MAX_ZONAS_DELIVERY} zonas de delivery` }
     }
-    for (let i = 0; i < body.zonasDelivery.length; i++) {
-      const zona = body.zonasDelivery[i]
-      if (previas.has(canonico(zona))) continue // idéntica a una zona ya guardada
-      const error = validarZona(zona, i)
+    for (const i of nuevas) {
+      const error = validarZona(body.zonasDelivery[i], i)
       if (error) return { ok: false, error }
     }
   }

@@ -136,6 +136,23 @@ for (const metodo of ["PATCH", "PUT"] as const) {
       expect(escrituras.some((e) => e.op === "negocio.update")).toBe(true)
     })
 
+    test("F-T7-24: multiplicar la zona histórica imperfecta → 400 y NINGUNA escritura (ni de otros campos)", async () => {
+      const [vieja] = JSON.parse(guardado.zonasDelivery as string)
+      const res = await handler(req(metodo, { whatsapp: "1122334455", deliveryMode: "expert", zonasDelivery: [vieja, vieja] }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('La zona "Vieja" tiene lados que se cruzan entre sí')
+      expect(escrituras).toEqual([])
+    })
+
+    test("F-T7-24: repetir 60 veces una zona válida guardada → 400 por el máximo y NINGUNA escritura", async () => {
+      const valida = { id: "ok", nombre: "Ok", precio: 100, puntos: cuadrado }
+      guardado.zonasDelivery = JSON.stringify([valida])
+      const res = await handler(req(metodo, { whatsapp: "1122334455", zonasDelivery: Array.from({ length: 60 }, () => valida) }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe("Se admiten como máximo 50 zonas de delivery")
+      expect(escrituras).toEqual([])
+    })
+
     test("un body sin campos de delivery no se ve afectado", async () => {
       const res = await handler(req(metodo, { whatsapp: "1122334455" }))
       expect(res.status).toBe(200)
