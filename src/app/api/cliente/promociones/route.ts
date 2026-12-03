@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { estadoPublicoCobertura } from "@/lib/cobertura-comercial"
+import { leerConfigCobertura, type ConfigCobertura } from "@/lib/cobertura-servicio"
 import {
   isGenericBusinessStockScope,
   leerReservasActivasPorClave,
@@ -36,6 +38,11 @@ export async function GET(req: NextRequest) {
             rubro: true,
             logoUrl: true,
             colorPrincipal: true,
+            // T7-F18-B/C/D: server-only — se quitan antes de responder.
+            lat: true,
+            lng: true,
+            ubicacionCalibradaEn: true,
+            createdAt: true,
           },
         },
         // P2-T56-R3A-I4: server-only, para la disponibilidad pública.
@@ -54,8 +61,27 @@ export async function GET(req: NextRequest) {
       ...new Set(productos.filter((p) => isGenericBusinessStockScope(p.negocio.rubro)).map((p) => p.negocioId)),
     ]
     const reservedByKey = await leerReservasActivasPorClave(db, genericNegocioIds)
+    // T7-F18-B/C/D (P1): en ENFORCE no se promocionan productos de negocios
+    // ocultos por adaptación vencida. Sin configuración legible: sin cambios.
+    let configCobertura: ConfigCobertura | null = null
+    try {
+      configCobertura = await leerConfigCobertura(db)
+    } catch (error) {
+      console.error("[Cobertura] Promociones sin configuración de cobertura:", safeErrorForLog(error))
+    }
+    const ahora = new Date()
     const visibles = productos.filter(
-      (p) => !isGenericBusinessStockScope(p.negocio.rubro) || resolvePublicProductAvailability(p, reservedByKey).visible
+      (p) =>
+        (!isGenericBusinessStockScope(p.negocio.rubro) || resolvePublicProductAvailability(p, reservedByKey).visible) &&
+        !(
+          configCobertura?.modo === "ENFORCE" &&
+          estadoPublicoCobertura({
+            modo: configCobertura.modo,
+            adaptacionInicio: configCobertura.adaptacionInicio,
+            negocio: p.negocio,
+            ahora,
+          }).pedidosOnlineSuspendidos
+        )
     )
 
     const promociones = visibles.map((p) => {
@@ -80,7 +106,14 @@ export async function GET(req: NextRequest) {
         tipoDescuento: p.tipoDescuento,
         valorDescuento: p.valorDescuento,
         categoria: p.categoria,
-        negocio: p.negocio,
+        negocio: {
+          id: p.negocio.id,
+          nombre: p.negocio.nombre,
+          slug: p.negocio.slug,
+          rubro: p.negocio.rubro,
+          logoUrl: p.negocio.logoUrl,
+          colorPrincipal: p.negocio.colorPrincipal,
+        },
       }
     })
 

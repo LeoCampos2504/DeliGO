@@ -335,6 +335,8 @@ const NEGOCIO_ORIGIN_PROTECTED_PREFIXES = [
   "/api/negocio/categorias",
   // F10-C2a: purchase orders and goods receptions (approval moves stock, costs and supplier debt) — owner only.
   "/api/negocio/compras",
+  // T7-F18-B/C/D: cobertura comercial del dueño (PUT guarda el polígono).
+  "/api/negocio/cobertura",
   "/api/negocio/config",
   "/api/negocio/empleados",
   // F10-C2c: price-label confirmation activates sale prices — owner only (cashier route under "/api/operativo").

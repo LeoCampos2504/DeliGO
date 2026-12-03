@@ -140,6 +140,13 @@ model Negocio {
   // las coordenadas pueden venir de otro flujo (p. ej. delivery) sin haber
   // sido calibradas para validar pedidos de mesa. `null` = sin calibrar.
   ubicacionCalibradaEn DateTime?
+  // T7-F18-B/C/D: cobertura comercial. `null` = cobertura automática implícita
+  // (polígono de 32 vértices inscripto en 10 km alrededor de la ubicación
+  // confirmada, nunca persistido). Si no es null, JSON [{lat,lng}] normalizado
+  // a 6 decimales y validado en el servidor (≤ 20 km, negocio en el interior).
+  coberturaPoligono      String?
+  // Versión del editor de cobertura (comprobación de concurrencia del dueño).
+  coberturaActualizadaEn DateTime?
 
   // Configuración visual/panel
   mostrarVentas             Boolean   @default(false)
@@ -284,6 +291,8 @@ model Negocio {
   // T7-F4 catálogo de empleados: idempotencia de altas y stock inicial
   altasCatalogoEmpleado      AltaCatalogoEmpleado[]
   cargasStockInicial         CargaStockInicial[]
+  // T7-F18-B/C/D: registro estructurado de calibraciones (P2)
+  cambiosUbicacion           CambioUbicacionNegocio[]
   @@map("negocios")
 }
 
@@ -2834,9 +2843,62 @@ model ConfigPlataforma {
   // P2-T56-R3A-I1: ON | DRAINING | OFF (A0.1-9). Default OFF = comportamiento
   // actual sin reservas. Ningún runtime lo lee ni lo cambia en I1.
   stockReservaModo     String   @default("OFF")
+  // T7-F18-B/C/D: OFF | OBSERVE | ENFORCE (CHECK). Production recibe OFF.
+  // Los parámetros de cobertura (10 km, 20 km, 32 vértices, GPS 200 m) son
+  // política fija en src/lib/cobertura-comercial.ts, no columnas editables.
+  coberturaModo             String    @default("OFF")
+  // P1: se fija UNA vez, en la primera activación de OBSERVE; nunca se reinicia.
+  coberturaAdaptacionInicio DateTime?
   updatedAt            DateTime @updatedAt
 
   @@map("config_plataforma")
+}
+
+// ============================================
+// T7-F18-B/C/D — COBERTURA COMERCIAL
+// ============================================
+// Calibraciones de la ubicación del negocio (P2): append-only, escrito en la
+// MISMA transacción que la calibración. Guarda la distancia del paso (metros,
+// redondeada hacia arriba), nunca las coordenadas anterior o nueva.
+model CambioUbicacionNegocio {
+  id              String   @id @default(cuid())
+  negocioId       String
+  fecha           DateTime @default(now())
+  tipo            String // calibracion_inicial | correccion | cambio | excepcion_superadmin (CHECK)
+  distanciaMetros Int?
+  coberturaAccion String? // conservada | restablecida | personalizada_nueva (CHECK)
+  alerta          Boolean  @default(false)
+  superAdminId    String?
+  motivo          String?
+  negocio         Negocio  @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+
+  @@index([negocioId, fecha])
+  @@map("cambios_ubicacion_negocio")
+}
+
+// Intentos de pedido evaluados por la cobertura comercial (P3, sólo en
+// OBSERVE/ENFORCE): estados y códigos, sin coordenadas, sin cliente, sin IP,
+// sin dirección y sin clave de idempotencia en claro. Métrica best-effort:
+// nunca bloquea ni revierte un pedido. Sin FK a propósito (tabla de métricas
+// con retención aproximada de 180 días).
+model EvaluacionCobertura {
+  id                   String   @id @default(cuid())
+  fecha                DateTime @default(now())
+  negocioId            String
+  modo                 String // OBSERVE | ENFORCE
+  metodo               String // retiro | domicilio
+  resultado            String // permitido | habria_rechazado | rechazado | rechazado_historico | replay
+  motivo               String
+  lectura              String
+  precisionMetros      Int?
+  distanciaBordeMetros Int?
+  negocioConfigurado   Boolean
+  pedidoId             String?
+  grupoIntento         String?
+
+  @@index([fecha])
+  @@index([negocioId, fecha])
+  @@map("evaluaciones_cobertura")
 }
 
 // ============================================

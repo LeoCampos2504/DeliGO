@@ -19,6 +19,21 @@ import {
 import { notifyPyrNewOrder } from "@/lib/pyr-new-order-notification"
 import { resolveDeliveryQuote } from "@/lib/delivery-coverage"
 import {
+  codigoRechazoCobertura,
+  evaluarLecturaGps,
+  mensajeRechazoCobertura,
+  type DecisionCobertura,
+  type ResultadoLecturaGps,
+} from "@/lib/cobertura-comercial"
+import {
+  CoberturaConfiguracionCambioError,
+  CoberturaRechazadaError,
+  evaluarCoberturaEnTransaccion,
+  modoParaMetrica,
+  registrarIntentoCobertura,
+} from "@/lib/cobertura-pedido"
+import { CoberturaConfigInvalidaError } from "@/lib/cobertura-servicio"
+import {
   evaluateMesaGeofence,
   logMesaGeofenceObservation,
   MESA_GEOFENCE_MODE,
@@ -774,6 +789,11 @@ export interface PedidoRouteTestHooks {
   // key y comprobar que ninguna puede entrar a la sección crítica ni
   // liberar el lock ajeno mientras el dueño sigue activo.
   afterOrderLockAcquired?: () => Promise<void>
+  // T7-F18-B/C/D: punto de pausa SOLO para las pruebas de concurrencia real de
+  // la compuerta de cobertura (src/lib/t7-f18-bcd-cobertura.integration.test.ts):
+  // se dispara dentro de la transacción de creación, justo después de la
+  // evaluación, mientras se sostienen los bloqueos FOR SHARE.
+  afterCoberturaEvaluada?: () => Promise<void>
 }
 
 export async function POST(request: NextRequest) {
@@ -809,6 +829,9 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
   // antes, para que el `finally` de abajo jamás libere un lock que esta
   // request no llegó a sostener.
   let idempotencyLockKey: string | null = null
+  // T7-F18-B/C/D: datos mínimos para registrar la métrica de un rechazo de
+  // cobertura desde el `catch` (se asignan al entrar a la compuerta).
+  let coberturaMetricaFinal: { negocioId: string; metodo: "retiro" | "domicilio"; idempotencyKey: string | null } | null = null
 
   try {
     // P2-T25-R2: the old single rate limit here (session-token-or-IP,
@@ -849,6 +872,18 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
 
     const pedidoInput = payloadResult.value
     const requestedNegocioId = pedidoInput.negocioId
+
+    // T7-F18-B/C/D: lectura GPS al confirmar (sólo retiro/domicilio). Se evalúa
+    // acá de forma pura (sin DB ni reloj del servidor); decide únicamente la
+    // compuerta transaccional de más abajo y sólo fuera de OFF. Nunca se guarda,
+    // nunca se registra y nunca forma parte de la huella de idempotencia.
+    const pedidoComercial = pedidoInput.metodoEntrega === "retiro" || pedidoInput.metodoEntrega === "domicilio"
+    const lecturaGps: ResultadoLecturaGps | null = pedidoComercial
+      ? evaluarLecturaGps(
+          isPlainObject(rawPayload) ? rawPayload.ubicacionActual : undefined,
+          isPlainObject(rawPayload) ? rawPayload.ubicacionActualError : undefined
+        )
+      : null
 
     // ============================================
     // SERVER-SIDE PRICE VALIDATION (anti-manipulation)
@@ -1546,6 +1581,9 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
 
     // Determine delivery-specific fields
     let finalPrecioDelivery = 0
+    // T7-F18-B/C/D: cotización con la que se arma el pedido; la compuerta la
+    // compara con la recalculada dentro de la transacción (fuera de OFF).
+    let quoteParaCobertura: { delivery: boolean; precioDelivery: number } | null = null
 
     // Server-side delivery zone validation for delivery orders
     if (pedidoInput.metodoEntrega === "domicilio") {
@@ -1571,6 +1609,27 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
       // ninguna contiene el destino.
       const deliveryQuote = resolveDeliveryQuote(negocio, pedidoInput.lat, pedidoInput.lng)
       if (!deliveryQuote.delivery) {
+        // T7-F18-B/C/D (§2.8): el rechazo histórico por destino fuera de zona se
+        // contabiliza como intento (sólo fuera de OFF), sin cambiar su regla ni
+        // su mensaje y diferenciado de los rechazos de cobertura comercial.
+        if (deliveryQuote.reason === "outside_zones" && lecturaGps) {
+          const modoMetrica = await modoParaMetrica(db)
+          if (modoMetrica) {
+            await registrarIntentoCobertura(db, {
+              negocioId,
+              metodo: "domicilio",
+              resultado: "rechazado_historico",
+              modo: modoMetrica,
+              motivo: "destino_fuera_zona",
+              lectura: lecturaGps.lectura,
+              precisionMetros: lecturaGps.precisionMetros ?? null,
+              distanciaBordeMetros: null,
+              negocioConfigurado: negocio.ubicacionCalibradaEn != null,
+              pedidoId: null,
+              idempotencyKey,
+            })
+          }
+        }
         return NextResponse.json(
           {
             error:
@@ -1583,6 +1642,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
       }
       // Use the server-validated zone price (don't trust client)
       finalPrecioDelivery = deliveryQuote.precioDelivery
+      quoteParaCobertura = { delivery: deliveryQuote.delivery, precioDelivery: deliveryQuote.precioDelivery }
     }
     const finalDireccion = isMesaOrder ? null : pedidoInput.direccion
     const finalReferencia = isMesaOrder ? null : pedidoInput.referencia
@@ -1728,6 +1788,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     const useStockTransaction =
       isGenericBusinessStockScope(negocio.rubro) && stockLines.some((line) => line.controlStock)
 
+    let decisionCobertura: DecisionCobertura | null = null
     const createPedidoInTx = async (tx: Prisma.TransactionClient) => {
         // Idempotencia persistente: si ya vino una key, resolver PRIMERO si ya
         // existe un pedido con esa (negocioId, idempotencyKey) — antes de
@@ -1758,6 +1819,29 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
             }
             return { status: "idempotent" as const, pedido: existingPedido }
           }
+        }
+
+        // T7-F18-B/C/D: compuerta de cobertura comercial — SÓLO en la rama de
+        // creación (un replay ya resuelto arriba nunca se evalúa) y ANTES de
+        // cualquier efecto de stock o pedido. Fuera de OFF decide con una vista
+        // coherente (FOR SHARE) de modo, ubicación, cobertura y delivery; un
+        // rechazo (ENFORCE) o un cambio de configuración revierte toda la
+        // transacción. En OFF no cambia nada respecto del comportamiento
+        // histórico (sólo lee el modo con FOR SHARE).
+        decisionCobertura = null
+        if (lecturaGps && (pedidoInput.metodoEntrega === "retiro" || pedidoInput.metodoEntrega === "domicilio")) {
+          coberturaMetricaFinal = { negocioId, metodo: pedidoInput.metodoEntrega, idempotencyKey }
+          decisionCobertura = await evaluarCoberturaEnTransaccion(tx, {
+            negocioId,
+            metodo: pedidoInput.metodoEntrega,
+            lectura: lecturaGps,
+            destino:
+              pedidoInput.metodoEntrega === "domicilio" && pedidoInput.lat !== null && pedidoInput.lng !== null
+                ? { lat: pedidoInput.lat, lng: pedidoInput.lng }
+                : null,
+            quotePrevio: quoteParaCobertura,
+          })
+          await testHooks?.afterCoberturaEvaluada?.()
         }
 
         // P0-D.2: la ocupación solo se exige/vincula en la rama de creación
@@ -1939,6 +2023,44 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     const pedido = result.pedido
     const finalTotal = pedido.total
 
+    // T7-F18-B/C/D: UNA métrica por intento, después del resultado final y
+    // fuera de la transacción (best-effort: nunca bloquea ni revierte).
+    if (lecturaGps && (pedidoInput.metodoEntrega === "retiro" || pedidoInput.metodoEntrega === "domicilio")) {
+      const decisionFinal = decisionCobertura as DecisionCobertura | null
+      if (result.status === "created" && decisionFinal) {
+        await registrarIntentoCobertura(db, {
+          negocioId,
+          metodo: pedidoInput.metodoEntrega,
+          resultado: decisionFinal.resultado,
+          modo: decisionFinal.modo,
+          motivo: decisionFinal.motivo,
+          lectura: decisionFinal.lectura,
+          precisionMetros: decisionFinal.precisionMetros,
+          distanciaBordeMetros: decisionFinal.distanciaBordeMetros,
+          negocioConfigurado: decisionFinal.negocioConfigurado,
+          pedidoId: pedido.id,
+          idempotencyKey,
+        })
+      } else if (result.status === "idempotent") {
+        const modoMetrica = await modoParaMetrica(db)
+        if (modoMetrica) {
+          await registrarIntentoCobertura(db, {
+            negocioId,
+            metodo: pedidoInput.metodoEntrega,
+            resultado: "replay",
+            modo: modoMetrica,
+            motivo: "replay",
+            lectura: lecturaGps.lectura,
+            precisionMetros: lecturaGps.precisionMetros ?? null,
+            distanciaBordeMetros: null,
+            negocioConfigurado: negocio.ubicacionCalibradaEn != null,
+            pedidoId: pedido.id,
+            idempotencyKey,
+          })
+        }
+      }
+    }
+
     // Las notificaciones push solo tienen sentido para un pedido genuinamente
     // nuevo — un replay idempotente no debe volver a notificar al negocio/salón.
     if (result.status === "created") {
@@ -2084,6 +2206,52 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     }
     return pedidoResponse
   } catch (error) {
+    // T7-F18-B/C/D: rechazo de cobertura comercial (sólo ENFORCE). Nada se creó
+    // (rollback completo); el carrito se conserva y se puede reintentar.
+    if (error instanceof CoberturaRechazadaError) {
+      const decision = error.decision
+      if (coberturaMetricaFinal && (decision.modo === "OBSERVE" || decision.modo === "ENFORCE")) {
+        await registrarIntentoCobertura(db, {
+          negocioId: coberturaMetricaFinal.negocioId,
+          metodo: coberturaMetricaFinal.metodo,
+          resultado: "rechazado",
+          modo: decision.modo,
+          motivo: decision.motivo,
+          lectura: decision.lectura,
+          precisionMetros: decision.precisionMetros,
+          distanciaBordeMetros: decision.distanciaBordeMetros,
+          negocioConfigurado: decision.negocioConfigurado,
+          pedidoId: null,
+          idempotencyKey: coberturaMetricaFinal.idempotencyKey,
+        })
+      }
+      return NextResponse.json(
+        {
+          error: mensajeRechazoCobertura(decision.motivo, decision.precisionMetros),
+          code: codigoRechazoCobertura(decision.motivo),
+          coberturaMotivo: decision.motivo,
+          cercaDelBorde: decision.cercaDelBorde,
+          canRetry: true,
+        },
+        { status: 403 }
+      )
+    }
+    if (error instanceof CoberturaConfiguracionCambioError) {
+      return NextResponse.json(
+        {
+          error: "La configuración del negocio cambió mientras confirmabas. Revisá tu pedido e intentá de nuevo.",
+          code: error.code,
+          canRetry: true,
+        },
+        { status: 409 }
+      )
+    }
+    if (error instanceof CoberturaConfigInvalidaError) {
+      return NextResponse.json(
+        { error: "No pudimos validar la cobertura del negocio. Intentá de nuevo en unos minutos.", code: error.code },
+        { status: 503 }
+      )
+    }
     if (error instanceof PedidoIdempotencyConflictError) {
       return NextResponse.json(
         {

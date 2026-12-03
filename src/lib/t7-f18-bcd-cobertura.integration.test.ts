@@ -1,0 +1,427 @@
+/// <reference types="bun-types" />
+
+// ============================================
+// T7-F18-B/C/D — cobertura comercial contra PostgreSQL real (base efímera)
+// ============================================
+// Ejercita la ruta REAL `POST /api/pedidos` (POST_FOR_TESTS) y los servicios
+// transaccionales reales (calibración, cambio de modo) — nunca simula Prisma.
+// Las pruebas de concurrencia NO dependen de tiempos adivinados: pausan una
+// transacción de pedido con el hook `afterCoberturaEvaluada` (mientras sostiene
+// sus bloqueos FOR SHARE) y observan en `pg_stat_activity` que el escritor
+// concurrente está REALMENTE esperando un lock, o que otro pedido NO espera.
+// Sólo corre contra la base efímera declarada (DELIGO_EPHEMERAL_TEST_DB=1).
+
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { randomUUID } from "crypto"
+import { NextRequest } from "next/server"
+import { PrismaClient } from "@prisma/client"
+import { db } from "@/lib/db"
+import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth"
+import { puntoDestino, type GeoPoint } from "@/lib/geo"
+import { PLATFORM_CONFIG_KEY } from "@/lib/platform-settings"
+import {
+  ACCION_MODO_COBERTURA,
+  calibrarUbicacionNegocio,
+  cambiarModoCobertura,
+  CoberturaServicioError,
+} from "@/lib/cobertura-servicio"
+
+setDefaultTimeout(120_000)
+
+const testDatabaseUrl = process.env.DELIGO_TEST_DATABASE_URL
+if (!testDatabaseUrl || process.env.DATABASE_URL !== testDatabaseUrl) {
+  throw new Error("Esta suite requiere DELIGO_TEST_DATABASE_URL y DATABASE_URL apuntando a la misma base de prueba.")
+}
+if (process.env.DELIGO_EPHEMERAL_TEST_DB !== "1") {
+  throw new Error("La suite T7-F18-B/C/D requiere DELIGO_EPHEMERAL_TEST_DB=1; no se omite la prueba.")
+}
+
+const { POST_FOR_TESTS: crearPedido } = await import("@/app/api/pedidos/route")
+
+const prefix = "test-t7f18bcd-"
+const ADMIN = `${prefix}superadmin`
+const CENTRO: GeoPoint = { lat: -34.6037, lng: -58.3816 }
+const DIA = 24 * 60 * 60 * 1000
+const otroCliente = new PrismaClient()
+const observador = new PrismaClient()
+
+let configOriginal: { coberturaModo: string; coberturaAdaptacionInicio: Date | null } | null = null
+
+async function setModo(modo: "OFF" | "OBSERVE" | "ENFORCE", inicio: Date | null = new Date(Date.now() - DIA)) {
+  await db.configPlataforma.update({
+    where: { clave: PLATFORM_CONFIG_KEY },
+    data: { coberturaModo: modo, coberturaAdaptacionInicio: modo === "OFF" ? inicio : inicio ?? new Date() },
+  })
+}
+
+async function negocio(suffix: string, extra: Record<string, unknown> = {}) {
+  return db.negocio.create({
+    data: {
+      nombre: `${prefix}${suffix}`,
+      slug: `${prefix}${suffix}`,
+      usuario: `${prefix}${suffix}`,
+      email: `${prefix}${suffix}@example.test`,
+      password: "fixture",
+      aprobado: true,
+      suspendido: false,
+      horarioMode: "simple",
+      abiertoManual: true,
+      ofreceRetiro: true,
+      ofreceDelivery: true,
+      deliveryMode: "simple",
+      precioDelivery: 500,
+      lat: CENTRO.lat,
+      lng: CENTRO.lng,
+      ubicacionCalibradaEn: new Date(),
+      ...extra,
+    },
+  })
+}
+
+async function producto(negocioId: string) {
+  return (await db.producto.create({ data: { nombre: `${prefix}producto`, precio: 100, negocioId } })).id
+}
+
+function lectura(p: GeoPoint, accuracy = 25) {
+  const ahora = Date.now()
+  return { lat: p.lat, lng: p.lng, accuracy, capturadaEn: ahora - 2000, enviadaEn: ahora }
+}
+
+async function pedir(
+  negocioId: string,
+  productoId: string,
+  opciones: {
+    metodo?: "retiro" | "domicilio"
+    gps?: ReturnType<typeof lectura> | null
+    gpsError?: string
+    destino?: GeoPoint
+    key?: string
+    cliente?: string
+    hooks?: Parameters<typeof crearPedido>[1]
+  } = {}
+) {
+  const metodo = opciones.metodo ?? "retiro"
+  const clienteSuffix = opciones.cliente ?? randomUUID()
+  const cliente =
+    (await db.cliente.findFirst({ where: { email: `${prefix}${clienteSuffix}@example.test` } })) ??
+    (await db.cliente.create({ data: { nombre: `${prefix}${clienteSuffix}`, email: `${prefix}${clienteSuffix}@example.test`, telefono: "" } }))
+  const token = await createSession(cliente.id, "cliente")
+  const destino = opciones.destino ?? CENTRO
+  const body = {
+    negocioId,
+    items: [{ productoId, cantidad: 1, agregados: [], secciones: {}, ingredientesQuitados: [], talle: "", color: "" }],
+    metodoEntrega: metodo,
+    metodoPago: "efectivo",
+    notas: null,
+    direccion: metodo === "domicilio" ? "Calle Falsa 123" : null,
+    referencia: null,
+    lat: metodo === "domicilio" ? destino.lat : null,
+    lng: metodo === "domicilio" ? destino.lng : null,
+    mesaId: null,
+    mesaNumero: null,
+    empleadoCodigo: null,
+    fingerprint: null,
+    mesaGeolocation: null,
+    ...(opciones.gps ? { ubicacionActual: opciones.gps } : {}),
+    ...(opciones.gpsError ? { ubicacionActualError: opciones.gpsError } : {}),
+  }
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    "x-forwarded-for": randomUUID(),
+    cookie: `${SESSION_COOKIE_NAME}=${token}`,
+  }
+  if (opciones.key) headers["Idempotency-Key"] = opciones.key
+  const res = await crearPedido(new NextRequest("http://localhost/api/pedidos", { method: "POST", body: JSON.stringify(body), headers }), opciones.hooks ?? {})
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> }
+}
+
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+async function esperarLockEnConsulta(fragmento: string, timeoutMs = 2500): Promise<boolean> {
+  const inicio = Date.now()
+  while (Date.now() - inicio < timeoutMs) {
+    const filas = await observador.$queryRawUnsafe<Array<{ n: bigint }>>(
+      `SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE $1`,
+      `%${fragmento}%`
+    )
+    if (Number(filas[0]?.n ?? 0) > 0) return true
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  return false
+}
+
+async function cleanup() {
+  const negocios = await db.negocio.findMany({ where: { slug: { startsWith: prefix } }, select: { id: true } })
+  const ids = negocios.map((n) => n.id)
+  const clientes = await db.cliente.findMany({ where: { email: { startsWith: prefix } }, select: { id: true } })
+  const clienteIds = clientes.map((c) => c.id)
+  if (ids.length) {
+    await db.evaluacionCobertura.deleteMany({ where: { negocioId: { in: ids } } })
+    await db.notificacion.deleteMany({ where: { negocioId: { in: ids } } })
+    await db.auditLog.deleteMany({ where: { recursoId: { in: ids } } })
+    await db.pedido.deleteMany({ where: { negocioId: { in: ids } } })
+    await db.producto.deleteMany({ where: { negocioId: { in: ids } } })
+    await db.negocio.deleteMany({ where: { id: { in: ids } } })
+  }
+  if (clienteIds.length) {
+    await db.sesion.deleteMany({ where: { userId: { in: clienteIds } } })
+    await db.cliente.deleteMany({ where: { id: { in: clienteIds } } })
+  }
+  await db.auditLog.deleteMany({ where: { accion: ACCION_MODO_COBERTURA, userId: ADMIN } })
+}
+
+beforeAll(async () => {
+  configOriginal = await db.configPlataforma.findUnique({
+    where: { clave: PLATFORM_CONFIG_KEY },
+    select: { coberturaModo: true, coberturaAdaptacionInicio: true },
+  })
+  expect(configOriginal).not.toBeNull()
+  await cleanup()
+})
+
+afterAll(async () => {
+  await cleanup()
+  if (configOriginal) {
+    await db.configPlataforma.update({
+      where: { clave: PLATFORM_CONFIG_KEY },
+      data: { coberturaModo: configOriginal.coberturaModo, coberturaAdaptacionInicio: configOriginal.coberturaAdaptacionInicio },
+    })
+  }
+  await otroCliente.$disconnect()
+  await observador.$disconnect()
+})
+
+const dentro = puntoDestino(CENTRO, 3000, 40)
+const fuera = puntoDestino(CENTRO, 12000, 40)
+
+describe("Compuerta de pedidos por modo", () => {
+  test("OFF: retiro sin GPS → 201 histórico, sin evaluación registrada", async () => {
+    await setModo("OFF", null)
+    const n = await negocio("off")
+    const r = await pedir(n.id, await producto(n.id))
+    expect(r.status).toBe(201)
+    expect(await db.evaluacionCobertura.count({ where: { negocioId: n.id } })).toBe(0)
+  })
+
+  test("OBSERVE: GPS denegado → 201 + intento habria_rechazado con pedido, sin coordenadas", async () => {
+    await setModo("OBSERVE")
+    const n = await negocio("observe")
+    const r = await pedir(n.id, await producto(n.id), { gpsError: "denegado" })
+    expect(r.status).toBe(201)
+    const ev = await db.evaluacionCobertura.findMany({ where: { negocioId: n.id } })
+    expect(ev).toHaveLength(1)
+    expect(ev[0]).toMatchObject({ resultado: "habria_rechazado", motivo: "gps_denegado", lectura: "denegado", pedidoId: r.body.id, modo: "OBSERVE" })
+    expect(Object.keys(ev[0]).some((k) => /lat|lng|direccion|cliente|ip/i.test(k))).toBe(false)
+  })
+
+  test("ENFORCE: rechazo sin pedido ni clave consumida; reintento con GPS válido crea; replay sin GPS devuelve el original", async () => {
+    await setModo("ENFORCE")
+    const n = await negocio("enforce")
+    const p = await producto(n.id)
+    const key = randomUUID()
+    const rechazo = await pedir(n.id, p, { key, cliente: "enf" })
+    expect(rechazo.status).toBe(403)
+    expect(rechazo.body.code).toBe("COBERTURA_GPS_AUSENTE")
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(0)
+
+    const creado = await pedir(n.id, p, { key, cliente: "enf", gps: lectura(dentro) })
+    expect(creado.status).toBe(201)
+
+    const replay = await pedir(n.id, p, { key, cliente: "enf" })
+    expect(replay.status).toBe(200)
+    expect(replay.body.id).toBe(creado.body.id)
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(1)
+    const resultados = (await db.evaluacionCobertura.findMany({ where: { negocioId: n.id }, orderBy: { fecha: "asc" } })).map((e) => e.resultado)
+    expect(resultados).toEqual(["rechazado", "permitido", "replay"])
+  })
+
+  test("ENFORCE: cliente fuera e impreciso → 403 con su código", async () => {
+    await setModo("ENFORCE")
+    const n = await negocio("fuera")
+    const p = await producto(n.id)
+    expect((await pedir(n.id, p, { gps: lectura(fuera) })).body.code).toBe("COBERTURA_CLIENTE_FUERA")
+    expect((await pedir(n.id, p, { gps: lectura(dentro, 250) })).body.code).toBe("COBERTURA_GPS_IMPRECISO")
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(0)
+  })
+
+  test("ENFORCE: delivery simple exige destino en la cobertura; con zonas decide la zona", async () => {
+    await setModo("ENFORCE")
+    const simple = await negocio("simple")
+    const p = await producto(simple.id)
+    const rechazo = await pedir(simple.id, p, { metodo: "domicilio", gps: lectura(dentro), destino: fuera })
+    expect(rechazo.status).toBe(403)
+    expect(rechazo.body.code).toBe("COBERTURA_DESTINO_FUERA")
+    expect((await pedir(simple.id, p, { metodo: "domicilio", gps: lectura(dentro), destino: dentro })).status).toBe(201)
+
+    const zonaLejana = [fuera, puntoDestino(fuera, 2000, 90), puntoDestino(fuera, 2000, 0)].map((q) => ({ lat: q.lat, lng: q.lng }))
+    const destinoZona = puntoDestino(fuera, 500, 45)
+    const conZonas = await negocio("zonas", {
+      deliveryMode: "expert",
+      zonaDeliveryActiva: true,
+      precioDeliveryDefault: 700,
+      zonasDelivery: JSON.stringify([{ id: "z", nombre: "Lejos", precio: 900, puntos: zonaLejana }]),
+    })
+    const pz = await producto(conZonas.id)
+    const creado = await pedir(conZonas.id, pz, { metodo: "domicilio", gps: lectura(dentro), destino: destinoZona })
+    expect(creado.status).toBe(201)
+    expect(creado.body.precioDelivery).toBe(900)
+  })
+
+  test("Adaptación P1: en plazo permitido; vencido rechaza sólo en ENFORCE", async () => {
+    await setModo("ENFORCE", new Date(Date.now() - 30 * DIA))
+    const vencido = await negocio("vencido", { ubicacionCalibradaEn: null, createdAt: new Date(Date.now() - 60 * DIA) })
+    const p = await producto(vencido.id)
+    expect((await pedir(vencido.id, p, { gps: lectura(dentro) })).body.code).toBe("COBERTURA_NEGOCIO_SIN_ADAPTAR")
+    await setModo("OBSERVE", new Date(Date.now() - 30 * DIA))
+    expect((await pedir(vencido.id, p, { gps: lectura(dentro) })).status).toBe(201)
+    await setModo("ENFORCE", new Date(Date.now() - 30 * DIA))
+    const nuevo = await negocio("nuevo", { ubicacionCalibradaEn: null })
+    expect((await pedir(nuevo.id, await producto(nuevo.id))).status).toBe(201)
+    const ev = await db.evaluacionCobertura.findFirst({ where: { negocioId: nuevo.id } })
+    expect(ev?.motivo).toBe("en_plazo")
+  })
+})
+
+describe("Concurrencia real (FOR SHARE / FOR UPDATE)", () => {
+  test("OFF → OBSERVE espera al pedido en curso; ningún pedido posterior queda con OFF", async () => {
+    await setModo("OFF", null)
+    await db.auditLog.deleteMany({ where: { accion: ACCION_MODO_COBERTURA } })
+    const n = await negocio("modo-carrera")
+    const p = await producto(n.id)
+    const pausa = deferred()
+    const enPausa = deferred()
+    const pedidoA = pedir(n.id, p, {
+      hooks: {
+        afterCoberturaEvaluada: async () => {
+          enPausa.resolve()
+          await pausa.promise
+        },
+      },
+    })
+    await enPausa.promise
+    const cambio = cambiarModoCobertura(otroCliente, { superAdminId: ADMIN, desde: "OFF", hasta: "OBSERVE", motivo: "Prueba de concurrencia real" })
+    expect(await esperarLockEnConsulta("config_plataforma")).toBe(true)
+    pausa.resolve()
+    expect((await pedidoA).status).toBe(201)
+    expect((await cambio).modo).toBe("OBSERVE")
+    expect(await db.evaluacionCobertura.count({ where: { negocioId: n.id } })).toBe(0) // A decidió en OFF, antes del cambio
+
+    const b = await pedir(n.id, p, { gpsError: "denegado" })
+    expect(b.status).toBe(201)
+    expect(await db.evaluacionCobertura.count({ where: { negocioId: n.id, resultado: "habria_rechazado" } })).toBe(1)
+  })
+
+  test("pedidos concurrentes del mismo negocio NO se serializan; la calibración espera al pedido en curso", async () => {
+    await setModo("OBSERVE")
+    const n = await negocio("compartido")
+    const p = await producto(n.id)
+    const pausa = deferred()
+    const enPausa = deferred()
+    const pedidoA = pedir(n.id, p, {
+      gps: lectura(dentro),
+      hooks: {
+        afterCoberturaEvaluada: async () => {
+          enPausa.resolve()
+          await pausa.promise
+        },
+      },
+    })
+    await enPausa.promise
+    // B completa mientras A sigue sosteniendo FOR SHARE sobre la misma fila.
+    const b = await pedir(n.id, p, { gps: lectura(dentro) })
+    expect(b.status).toBe(201)
+    const calibracion = calibrarUbicacionNegocio(otroCliente, { negocioId: n.id, lat: dentro.lat, lng: dentro.lng })
+    expect(await esperarLockEnConsulta("FOR UPDATE")).toBe(true)
+    pausa.resolve()
+    expect((await pedidoA).status).toBe(201)
+    expect((await calibracion).tipo).toBe("cambio")
+  })
+
+  test("dos calibraciones simultáneas nunca superan el límite de 3 cambios", async () => {
+    const n = await negocio("limite")
+    await db.cambioUbicacionNegocio.createMany({
+      data: [
+        { negocioId: n.id, tipo: "cambio", distanciaMetros: 600 },
+        { negocioId: n.id, tipo: "cambio", distanciaMetros: 600 },
+      ],
+    })
+    const a = puntoDestino(CENTRO, 800, 0)
+    const b = puntoDestino(CENTRO, 800, 180)
+    const resultados = await Promise.allSettled([
+      calibrarUbicacionNegocio(db, { negocioId: n.id, lat: a.lat, lng: a.lng }),
+      calibrarUbicacionNegocio(otroCliente, { negocioId: n.id, lat: b.lat, lng: b.lng }),
+    ])
+    const ok = resultados.filter((r) => r.status === "fulfilled")
+    const rechazados = resultados.filter((r) => r.status === "rejected") as PromiseRejectedResult[]
+    expect(ok).toHaveLength(1)
+    expect(rechazados).toHaveLength(1)
+    expect(rechazados[0].reason).toBeInstanceOf(CoberturaServicioError)
+    expect((rechazados[0].reason as CoberturaServicioError).code).toBe("UBICACION_LIMITE_CAMBIOS")
+    expect(await db.cambioUbicacionNegocio.count({ where: { negocioId: n.id, tipo: "cambio" } })).toBe(3)
+  })
+})
+
+describe("Calibración y cobertura atómicas", () => {
+  test("personalizada inválida con la nueva ubicación → 409 sin escribir; restablecer en la misma solicitud → atómico", async () => {
+    const cuadrado = [
+      puntoDestino(CENTRO, 1500, 45),
+      puntoDestino(CENTRO, 1500, 135),
+      puntoDestino(CENTRO, 1500, 225),
+      puntoDestino(CENTRO, 1500, 315),
+    ].map((q) => ({ lat: Math.round(q.lat * 1e6) / 1e6, lng: Math.round(q.lng * 1e6) / 1e6 }))
+    const n = await negocio("atomica", { coberturaPoligono: JSON.stringify(cuadrado), coberturaActualizadaEn: new Date() })
+    const nueva = puntoDestino(CENTRO, 3000, 90)
+    await expect(calibrarUbicacionNegocio(db, { negocioId: n.id, lat: nueva.lat, lng: nueva.lng })).rejects.toMatchObject({
+      code: "COBERTURA_INVALIDA_CON_NUEVA_UBICACION",
+    })
+    const sinCambios = await db.negocio.findUniqueOrThrow({ where: { id: n.id } })
+    expect(sinCambios.lat).toBe(CENTRO.lat)
+    expect(sinCambios.coberturaPoligono).not.toBeNull()
+    expect(await db.cambioUbicacionNegocio.count({ where: { negocioId: n.id } })).toBe(0)
+
+    const r = await calibrarUbicacionNegocio(db, { negocioId: n.id, lat: nueva.lat, lng: nueva.lng, cobertura: { accion: "restablecer" } })
+    expect(r).toMatchObject({ tipo: "cambio", coberturaAccion: "restablecida" })
+    const final = await db.negocio.findUniqueOrThrow({ where: { id: n.id } })
+    expect(final.coberturaPoligono).toBeNull()
+    expect(final.lat).toBeCloseTo(nueva.lat, 9)
+    const auditoria = await db.auditLog.findFirst({ where: { recursoId: n.id, accion: "negocio.ubicacion_cambiada" } })
+    expect(auditoria?.detalle).not.toContain(String(nueva.lat).slice(0, 7))
+  })
+
+  test("re-confirmación sin cambio efectivo (< 1 m) no escribe nada", async () => {
+    const n = await negocio("igual")
+    const r = await calibrarUbicacionNegocio(db, { negocioId: n.id, lat: CENTRO.lat, lng: CENTRO.lng })
+    expect(r.sinCambios).toBe(true)
+    expect(await db.cambioUbicacionNegocio.count({ where: { negocioId: n.id } })).toBe(0)
+  })
+})
+
+describe("Cambio de modo (P1/P3)", () => {
+  test("el inicio se fija una vez; alternar no lo reinicia; ENFORCE exige 7 días efectivos y precondiciones", async () => {
+    await setModo("OFF", null)
+    await db.auditLog.deleteMany({ where: { accion: ACCION_MODO_COBERTURA } })
+    const t0 = Date.now() + DIA
+    const reloj = (dias: number) => () => new Date(t0 + dias * DIA)
+    const base = { superAdminId: ADMIN, motivo: "Activación de prueba controlada" }
+    const r1 = await cambiarModoCobertura(db, { ...base, desde: "OFF", hasta: "OBSERVE", ahora: reloj(0) })
+    expect(r1.adaptacionInicio?.getTime()).toBe(t0)
+    await cambiarModoCobertura(db, { ...base, desde: "OBSERVE", hasta: "OFF", ahora: reloj(2) })
+    const r3 = await cambiarModoCobertura(db, { ...base, desde: "OFF", hasta: "OBSERVE", ahora: reloj(3) })
+    expect(r3.adaptacionInicio?.getTime()).toBe(t0)
+    await expect(cambiarModoCobertura(db, { ...base, desde: "OBSERVE", hasta: "ENFORCE", confirmaPrecondiciones: true, ahora: reloj(7.9) })).rejects.toMatchObject({ code: "OBSERVE_INSUFICIENTE" })
+    await expect(cambiarModoCobertura(db, { ...base, desde: "OBSERVE", hasta: "ENFORCE", ahora: reloj(9) })).rejects.toMatchObject({ code: "PRECONDICIONES_NO_CONFIRMADAS" })
+    const enforce = await cambiarModoCobertura(db, { ...base, desde: "OBSERVE", hasta: "ENFORCE", confirmaPrecondiciones: true, ahora: reloj(9) })
+    expect(enforce.modo).toBe("ENFORCE")
+    await expect(cambiarModoCobertura(db, { ...base, desde: "OBSERVE", hasta: "OFF", ahora: reloj(9.5) })).rejects.toMatchObject({ code: "MODO_DESACTUALIZADO" })
+    const vuelta = await cambiarModoCobertura(db, { ...base, desde: "ENFORCE", hasta: "OBSERVE", ahora: reloj(10) })
+    expect(vuelta.adaptacionInicio?.getTime()).toBe(t0)
+    await cambiarModoCobertura(db, { ...base, desde: "OBSERVE", hasta: "OFF", ahora: reloj(11) })
+    await expect(cambiarModoCobertura(db, { ...base, desde: "OFF", hasta: "ENFORCE", confirmaPrecondiciones: true, ahora: reloj(12) })).rejects.toMatchObject({ code: "TRANSICION_NO_PERMITIDA" })
+  })
+})

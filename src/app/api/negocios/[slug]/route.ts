@@ -3,6 +3,8 @@ import { db } from "@/lib/db"
 import { getPlatformServiceFee } from "@/lib/platform-settings"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { getBusinessHoursState } from "@/lib/business-hours"
+import { estadoPublicoCobertura } from "@/lib/cobertura-comercial"
+import { leerConfigCobertura } from "@/lib/cobertura-servicio"
 import { normalizeOwnSectionOptions, type OwnSectionOption } from "@/lib/product-own-sections"
 import {
   isGenericBusinessStockScope,
@@ -341,6 +343,8 @@ export async function GET(
         // Solo se usan para calcular el booleano sanitizado mesaGeofenceReady.
         salonActivo: true,
         ubicacionCalibradaEn: true,
+        // T7-F18-B/C/D: server-only — sólo para el estado público de cobertura.
+        createdAt: true,
         mostrarVentas: true,
         aceptaTransferencia: true,
         aliasBancario: true,
@@ -422,6 +426,18 @@ export async function GET(
 
     // Public display only; POST /api/pedidos remains the financial authority.
     const tarifaServicio = await getPlatformServiceFee(db)
+
+    // T7-F18-B/C/D: sólo booleanos (nunca polígono, fechas ni coordenadas
+    // extra). Orienta la UI; la autoridad es la compuerta de POST /api/pedidos.
+    // Acceso directo: un negocio oculto del listado en ENFORCE sigue visible
+    // por su enlace, con los pedidos online suspendidos (P1).
+    const configCobertura = await leerConfigCobertura(db)
+    const cobertura = estadoPublicoCobertura({
+      modo: configCobertura.modo,
+      adaptacionInicio: configCobertura.adaptacionInicio,
+      negocio,
+      ahora: new Date(),
+    })
 
     // P2-T56-R3A-I4: en negocio genérico se ocultan los productos agotados o
     // deshabilitados (y las variantes agotadas). Una sola lectura agrupada de
@@ -532,6 +548,7 @@ export async function GET(
       resenas,
       totalVentas: negocio._count.pedidos,
       tarifaServicio,
+      cobertura,
     })
   } catch (error) {
     console.error("Error fetching negocio:", safeErrorForLog(error))

@@ -202,3 +202,101 @@ export function validarPoligono(puntos: unknown, opciones: { maxVertices: number
   if (Math.abs(doble) / 2 < AREA_MINIMA_M2) return { ok: false, motivo: "degenerado" }
   return { ok: true }
 }
+
+// ============================================
+// Primitivas de cobertura comercial (T7-F18-B/C/D)
+// ============================================
+// Siguen sin política: no conocen radios, límites ni modos. La política
+// (10 km, 20 km, 32 vértices, borde incluido con 1 m de tolerancia) vive en
+// `cobertura-comercial.ts`.
+
+const RADIO_TIERRA_METROS = 6371000
+const aRadianes = (grados: number) => (grados * Math.PI) / 180
+const aGrados = (radianes: number) => (radianes * 180) / Math.PI
+
+// Punto de destino sobre la esfera (misma esfera que `haversineDistanceMeters`)
+// partiendo de `origen`, recorriendo `distanciaMetros` con rumbo inicial
+// `rumboGrados` (0 = norte, 90 = este).
+export function puntoDestino(origen: GeoPoint, distanciaMetros: number, rumboGrados: number): GeoPoint {
+  const d = distanciaMetros / RADIO_TIERRA_METROS
+  const rumbo = aRadianes(rumboGrados)
+  const lat1 = aRadianes(origen.lat)
+  const lng1 = aRadianes(origen.lng)
+  const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(rumbo))
+  const lng2 = lng1 + Math.atan2(Math.sin(rumbo) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2))
+  return { lat: aGrados(lat2), lng: aGrados(lng2) }
+}
+
+/**
+ * Polígono regular de `vertices` lados INSCRIPTO en el círculo geodésico de
+ * `radioMetros` alrededor de `centro`: cada vértice está exactamente sobre el
+ * círculo, así que ningún punto del polígono supera el radio. Vértices en
+ * orden de rumbo creciente, sin repetir el primero al final.
+ */
+export function generarPoligonoCircular(centro: GeoPoint, radioMetros: number, vertices: number): GeoPoint[] {
+  const puntos: GeoPoint[] = []
+  for (let i = 0; i < vertices; i++) {
+    puntos.push(puntoDestino(centro, radioMetros, (360 * i) / vertices))
+  }
+  return puntos
+}
+
+// Redondea cada vértice a 6 decimales (≈ 0,11 m) y descarta vértices
+// consecutivos repetidos y el cierre repetido que el redondeo pudiera dejar.
+// Es la forma exacta en que se guarda y se valida un polígono de cobertura.
+export function normalizarPoligono(puntos: GeoPoint[]): GeoPoint[] {
+  const redondear = (v: number) => Math.round(v * 1e6) / 1e6
+  const anillo: GeoPoint[] = []
+  for (const p of puntos) {
+    const q = { lat: redondear(p.lat), lng: redondear(p.lng) }
+    const ultimo = anillo[anillo.length - 1]
+    if (!ultimo || ultimo.lat !== q.lat || ultimo.lng !== q.lng) anillo.push(q)
+  }
+  while (
+    anillo.length > 1 &&
+    anillo[0].lat === anillo[anillo.length - 1].lat &&
+    anillo[0].lng === anillo[anillo.length - 1].lng
+  ) {
+    anillo.pop()
+  }
+  return anillo
+}
+
+// Distancia (m) del punto al borde del polígono: mínima distancia a sus lados,
+// en una proyección local equirectangular CENTRADA EN EL PUNTO (error
+// despreciable a escala de decenas de kilómetros). No dice si está dentro o
+// fuera: eso lo decide `pointInPolygon`.
+export function distanciaAlBordeMetros(punto: GeoPoint, poligono: GeoPoint[]): number {
+  const n = poligono.length
+  if (n === 0) return Infinity
+  const k = Math.cos(aRadianes(punto.lat))
+  const xy = poligono.map((p) => [
+    aRadianes(p.lng - punto.lng) * RADIO_TIERRA_METROS * k,
+    aRadianes(p.lat - punto.lat) * RADIO_TIERRA_METROS,
+  ])
+  let minimo = Infinity
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = xy[i]
+    const [bx, by] = xy[(i + 1) % n]
+    const dx = bx - ax
+    const dy = by - ay
+    const largo2 = dx * dx + dy * dy
+    // Proyección del origen (el punto) sobre el segmento ab, acotada a [0,1].
+    const t = largo2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / largo2))
+    const px = ax + t * dx
+    const py = ay + t * dy
+    minimo = Math.min(minimo, Math.hypot(px, py))
+  }
+  return minimo
+}
+
+// Mayor distancia haversine (m) entre `centro` y un vértice del polígono. Como
+// la distancia al centro es convexa a esta escala, el punto del polígono más
+// alejado del centro es siempre un vértice.
+export function distanciaMaximaAVertice(centro: GeoPoint, poligono: GeoPoint[]): number {
+  let maximo = 0
+  for (const p of poligono) {
+    maximo = Math.max(maximo, haversineDistanceMeters(centro.lat, centro.lng, p.lat, p.lng))
+  }
+  return maximo
+}

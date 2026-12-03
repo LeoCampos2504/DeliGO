@@ -3,6 +3,8 @@ import { db } from "@/lib/db"
 import { getPlatformConfig } from "@/lib/platform-settings"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { getBusinessHoursState } from "@/lib/business-hours"
+import { estadoPublicoCobertura } from "@/lib/cobertura-comercial"
+import { leerConfigCobertura, type ConfigCobertura } from "@/lib/cobertura-servicio"
 import {
   isGenericBusinessStockScope,
   leerReservasActivasPorClave,
@@ -66,6 +68,11 @@ export async function GET() {
         horarioMode: true,
         abiertoManual: true,
         categorias: true,
+        // T7-F18-B/C/D: server-only — sólo para ocultar en ENFORCE (P1).
+        lat: true,
+        lng: true,
+        ubicacionCalibradaEn: true,
+        createdAt: true,
         productos: {
           where: { stock: true },
           select: {
@@ -90,15 +97,34 @@ export async function GET() {
       },
     })
 
+    // T7-F18-B/C/D (P1): mismo criterio que el listado general — en ENFORCE no
+    // se promocionan negocios ocultos por adaptación vencida. Sin
+    // configuración legible, no se altera la lista.
+    let configCobertura: ConfigCobertura | null = null
+    try {
+      configCobertura = await leerConfigCobertura(db)
+    } catch (error) {
+      console.error("[Cobertura] Promocionados sin configuración de cobertura:", safeErrorForLog(error))
+    }
+    const negociosVisibles = negociosPromocionados.filter((n) => {
+      if (configCobertura?.modo !== "ENFORCE") return true
+      return !estadoPublicoCobertura({
+        modo: configCobertura.modo,
+        adaptacionInicio: configCobertura.adaptacionInicio,
+        negocio: n,
+        ahora,
+      }).pedidosOnlineSuspendidos
+    })
+
     // P2-T56-R3A-I4 (decisión 6): en negocio genérico se quitan los productos
     // agotados de la vidriera; el negocio sigue visible aunque tenga alguno
     // agotado. Una sola lectura agrupada de reservas ACTIVA. Restaurante/Ropa:
     // sin cambios.
     const reservedByKey = await leerReservasActivasPorClave(
       db,
-      negociosPromocionados.filter((n) => isGenericBusinessStockScope(n.rubro)).map((n) => n.id)
+      negociosVisibles.filter((n) => isGenericBusinessStockScope(n.rubro)).map((n) => n.id)
     )
-    const negocios = negociosPromocionados.map((negocio) =>
+    const negocios = negociosVisibles.map((negocio) =>
       isGenericBusinessStockScope(negocio.rubro)
         ? {
             ...negocio,

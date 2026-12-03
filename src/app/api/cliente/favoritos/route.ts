@@ -3,6 +3,8 @@ import { db } from "@/lib/db"
 import { getAuthenticatedCliente } from "@/lib/cliente-auth"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { getBusinessHoursState } from "@/lib/business-hours"
+import { estadoPublicoCobertura } from "@/lib/cobertura-comercial"
+import { leerConfigCobertura, type ConfigCobertura } from "@/lib/cobertura-servicio"
 
 // Seguridad-6B.4: favoritos del cliente — preferencia privada ligada a la sesión, nunca cacheable.
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const
@@ -39,6 +41,11 @@ export async function GET(req: NextRequest) {
             mostrarVentas: true,
             horarioMode: true,
             abiertoManual: true,
+            // T7-F18-B/C/D: server-only — se quitan antes de responder.
+            lat: true,
+            lng: true,
+            ubicacionCalibradaEn: true,
+            createdAt: true,
             _count: {
               select: {
                 pedidos: {
@@ -52,10 +59,30 @@ export async function GET(req: NextRequest) {
       orderBy: { id: "desc" },
     })
 
+    // T7-F18-B/C/D: los favoritos nunca desaparecen por cobertura; en ENFORCE
+    // un negocio con adaptación vencida se muestra con los pedidos online
+    // suspendidos (booleano sanitizado). Sin configuración legible: OFF.
+    let configCobertura: ConfigCobertura | null = null
+    try {
+      configCobertura = await leerConfigCobertura(db)
+    } catch (error) {
+      console.error("[Cobertura] Favoritos sin configuración de cobertura:", safeErrorForLog(error))
+    }
+    const ahora = new Date()
+
     return NextResponse.json({
       ok: true,
-      favoritos: favoritos.map((f) => ({
-        ...f.negocio,
+      favoritos: favoritos.map((f) => {
+        const { lat, lng, ubicacionCalibradaEn, createdAt, ...negocio } = f.negocio
+        const cobertura = estadoPublicoCobertura({
+          modo: configCobertura?.modo ?? "OFF",
+          adaptacionInicio: configCobertura?.adaptacionInicio ?? null,
+          negocio: { lat, lng, ubicacionCalibradaEn, createdAt },
+          ahora,
+        })
+        return {
+        ...negocio,
+        pedidosOnlineSuspendidos: cobertura.pedidosOnlineSuspendidos,
         ...getBusinessHoursState({
           horarios: f.negocio.horarios,
           horarioMode: f.negocio.horarioMode,
@@ -64,7 +91,8 @@ export async function GET(req: NextRequest) {
         }),
         favoritoId: f.id,
         totalVentas: f.negocio._count.pedidos,
-      })),
+        }
+      }),
     }, { headers: NO_STORE_HEADERS })
   } catch (error) {
     console.error("Cliente favoritos GET error:", safeErrorForLog(error))

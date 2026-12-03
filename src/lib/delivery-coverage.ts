@@ -90,6 +90,8 @@ export type DeliveryQuote =
       reason: "no_delivery" | "outside_zones"
     }
 
+export type OrigenDelivery = "sin_delivery" | "simple" | "zona" | "fuera_de_zonas" | "predeterminado_sin_zonas"
+
 /**
  * Autoridad comercial única de delivery por ubicación de entrega — reglas
  * exactas de `POST /api/pedidos` (las que efectivamente se cobran):
@@ -107,13 +109,17 @@ export type DeliveryQuote =
  * zonas"; entradas que no son objetos se ignoran pero siguen contando como
  * zonas guardadas (igual que el conteo histórico del servidor).
  */
-export function resolveDeliveryQuote(negocio: NegocioConCoberturaDelivery, lat: number, lng: number): DeliveryQuote {
+function resolverQuoteConOrigen(
+  negocio: NegocioConCoberturaDelivery,
+  lat: number,
+  lng: number
+): { quote: DeliveryQuote; origen: OrigenDelivery } {
   if (!negocio.ofreceDelivery) {
-    return { delivery: false, precioDelivery: 0, mode: "none", reason: "no_delivery" }
+    return { quote: { delivery: false, precioDelivery: 0, mode: "none", reason: "no_delivery" }, origen: "sin_delivery" }
   }
 
   if (!(negocio.zonaDeliveryActiva && negocio.deliveryMode === "expert")) {
-    return { delivery: true, precioDelivery: roundMoney(negocio.precioDelivery ?? 0), mode: "simple" }
+    return { quote: { delivery: true, precioDelivery: roundMoney(negocio.precioDelivery ?? 0), mode: "simple" }, origen: "simple" }
   }
 
   const zonas = safeParseZonas(negocio.zonasDelivery)
@@ -133,16 +139,52 @@ export function resolveDeliveryQuote(negocio: NegocioConCoberturaDelivery, lat: 
   }
 
   if (!encontrada && zonas.length > 0) {
-    return { delivery: false, precioDelivery: roundMoney(precioPredeterminado), mode: "expert", reason: "outside_zones" }
+    return {
+      quote: { delivery: false, precioDelivery: roundMoney(precioPredeterminado), mode: "expert", reason: "outside_zones" },
+      origen: "fuera_de_zonas",
+    }
   }
 
   return {
-    delivery: true,
-    precioDelivery: roundMoney(encontrada?.precio ?? precioPredeterminado),
-    mode: "expert",
-    ...(encontrada?.nombre !== undefined ? { zonaNombre: encontrada.nombre } : {}),
-    ...(encontrada?.id !== undefined ? { zonaId: encontrada.id } : {}),
+    quote: {
+      delivery: true,
+      precioDelivery: roundMoney(encontrada?.precio ?? precioPredeterminado),
+      mode: "expert",
+      ...(encontrada?.nombre !== undefined ? { zonaNombre: encontrada.nombre } : {}),
+      ...(encontrada?.id !== undefined ? { zonaId: encontrada.id } : {}),
+    },
+    // Sin zona encontrada sólo se llega acá si no hay ninguna zona guardada.
+    origen: encontrada ? "zona" : "predeterminado_sin_zonas",
   }
+}
+
+export function resolveDeliveryQuote(negocio: NegocioConCoberturaDelivery, lat: number, lng: number): DeliveryQuote {
+  return resolverQuoteConOrigen(negocio, lat, lng).quote
+}
+
+/**
+ * T7-F18-B/C/D: la MISMA resolución que `resolveDeliveryQuote` (mismo código,
+ * mismo resultado `quote`), más el discriminador interno `origen` que usa la
+ * cobertura comercial para decidir si el destino se valida por zonas o por la
+ * cobertura. Nunca se expone en respuestas públicas.
+ * - `sin_delivery`: el negocio no ofrece delivery (`no_delivery`);
+ * - `simple`: precio plano (sin modo experto activo);
+ * - `zona`: modo experto con zonas guardadas y una zona contiene el destino;
+ * - `fuera_de_zonas`: modo experto con zonas guardadas y ninguna contiene el
+ *   destino (`outside_zones`) — sigue siendo "con zonas activas";
+ * - `predeterminado_sin_zonas`: modo experto activo sin ninguna zona guardada.
+ * "Zonas activas" ⇔ `zona` o `fuera_de_zonas` (ver `tieneZonasActivas`).
+ */
+export function resolveDeliveryQuoteConOrigen(
+  negocio: NegocioConCoberturaDelivery,
+  lat: number,
+  lng: number
+): { quote: DeliveryQuote; origen: OrigenDelivery } {
+  return resolverQuoteConOrigen(negocio, lat, lng)
+}
+
+export function tieneZonasActivas(origen: OrigenDelivery): boolean {
+  return origen === "zona" || origen === "fuera_de_zonas"
 }
 
 // Formato histórico de `delivery-precios` (lo consumen el home y la política

@@ -7,6 +7,8 @@ import { desactivarSalonSiPermitido } from "@/lib/negocio-salon"
 import { mensajeBloqueoDesactivacionSalon } from "@/lib/negocio-salon-contract"
 import { tieneAlMenosUnCanalDePedido, SIN_CANALES_PEDIDO_ERROR } from "@/lib/negocio-canales-pedido"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { getClientIp } from "@/lib/rate-limit"
+import { calibrarUbicacionNegocio, CoberturaServicioError, leerAccionCobertura } from "@/lib/cobertura-servicio"
 import {
   traeCamposDelivery,
   validarConfigDelivery,
@@ -367,28 +369,44 @@ export async function PATCH(req: NextRequest) {
         return noStoreJson({ error: "Longitud inválida" }, { status: 400 })
       }
 
-      const previo = await db.negocio.findUnique({
-        where: { id: negocioId },
-        select: { ubicacionCalibradaEn: true },
-      })
+      // T7-F18-B/C/D (P2): calibración transaccional — FOR UPDATE sobre la
+      // fila del negocio, clasificación (inicial / corrección ≤ 500 m
+      // acumulados / cambio ordinario, 3 por ventana de 30 días), cobertura
+      // personalizada resuelta en la MISMA transacción (conservar si sigue
+      // válida; si no, 409 salvo restablecer/personalizar explícito), registro
+      // estructurado, auditoría transaccional sin coordenadas y alertas a
+      // SuperAdmin. Una re-confirmación < 1 m no escribe nada.
+      const accionCobertura = leerAccionCobertura(body.cobertura)
+      if (accionCobertura === "invalida") {
+        return noStoreJson({ error: "cobertura.accion debe ser conservar, restablecer o personalizar" }, { status: 400 })
+      }
+      if (body.version !== undefined && body.version !== null && (typeof body.version !== "string" || body.version.length > 100)) {
+        return noStoreJson({ error: "Versión inválida" }, { status: 400 })
+      }
+      let calibracion
+      try {
+        calibracion = await calibrarUbicacionNegocio(db, {
+          negocioId,
+          lat: latValue,
+          lng: lngValue,
+          version: typeof body.version === "string" ? body.version : null,
+          cobertura: accionCobertura,
+          ip: getClientIp(req),
+        })
+      } catch (calibracionError) {
+        if (calibracionError instanceof CoberturaServicioError) {
+          return noStoreJson(
+            { error: calibracionError.message, code: calibracionError.code, ...calibracionError.extra },
+            { status: calibracionError.status }
+          )
+        }
+        throw calibracionError
+      }
 
-      const calibrado = await db.negocio.update({
-        where: { id: negocioId },
-        data: { lat: latValue, lng: lngValue, ubicacionCalibradaEn: new Date() },
-      })
-
-      // Auditoría best-effort (mismo patrón que el resto de este archivo):
-      // nunca se registran coordenadas, solo si había una calibración previa.
-      await auditLog({
-        userId: negocioId,
-        userType: "negocio",
-        accion: previo?.ubicacionCalibradaEn
-          ? "negocio.ubicacion_recalibrada"
-          : "negocio.ubicacion_calibrada",
-        recurso: "negocio",
-        recursoId: negocioId,
-        detalle: { teniaCalibracionPrevia: !!previo?.ubicacionCalibradaEn },
-      })
+      const calibrado = await db.negocio.findUnique({ where: { id: negocioId } })
+      if (!calibrado) {
+        return noStoreJson({ error: "Negocio no encontrado" }, { status: 404 })
+      }
 
       const parsedCalibrado = {
         ...calibrado,
@@ -403,7 +421,16 @@ export async function PATCH(req: NextRequest) {
       const { password: _cp, pushSubscription: _cpu, tokenEmpleados: _cte, tokenSalon: _cts, ...safeCalibrado } =
         parsedCalibrado
 
-      return noStoreJson(safeCalibrado)
+      return noStoreJson({
+        ...safeCalibrado,
+        calibracion: {
+          sinCambios: calibracion.sinCambios,
+          tipo: calibracion.tipo,
+          distanciaMetros: calibracion.distanciaMetros,
+          coberturaAccion: calibracion.coberturaAccion,
+          alertas: calibracion.alertas,
+        },
+      })
     }
 
     // Tarea 20 (Dark Kitchen): apagar Salón (true -> false) es la ÚNICA

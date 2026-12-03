@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { getBusinessHoursState } from "@/lib/business-hours"
+import { estadoPublicoCobertura, tieneUbicacionConfirmada } from "@/lib/cobertura-comercial"
+import { leerConfigCobertura, type ConfigCobertura } from "@/lib/cobertura-servicio"
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,10 +39,32 @@ export async function GET(request: NextRequest) {
       },
     })
 
+    // T7-F18-B/C/D (P1): en ENFORCE se ocultan del listado general los
+    // negocios sin ubicación confirmada con el plazo de adaptación vencido.
+    // Si la configuración no se puede leer, el listado no se altera (la
+    // compuerta de pedidos sigue siendo la autoridad y falla cerrada).
+    let configCobertura: ConfigCobertura | null = null
+    try {
+      configCobertura = await leerConfigCobertura(db)
+    } catch (error) {
+      console.error("[Cobertura] Listado sin configuración de cobertura:", safeErrorForLog(error))
+    }
+    const ahora = new Date()
+
     // Filter out businesses that hit their debt limit
     const filtered = allNegocios.filter((n) => {
       const limite = n.limiteDeuda ?? 10000
-      return n.deudaTarifa < limite
+      if (n.deudaTarifa >= limite) return false
+      if (configCobertura?.modo === "ENFORCE") {
+        const estado = estadoPublicoCobertura({
+          modo: configCobertura.modo,
+          adaptacionInicio: configCobertura.adaptacionInicio,
+          negocio: n,
+          ahora,
+        })
+        if (estado.pedidosOnlineSuspendidos) return false
+      }
+      return true
     })
 
     // Sort
@@ -94,6 +118,9 @@ export async function GET(request: NextRequest) {
       totalPromociones: n.productos.length,
       mostrarVentas: n.mostrarVentas,
       totalVentas: n._count.pedidos,
+      // T7-F18-B/C/D: booleano sanitizado — la UI lo usa para la etiqueta
+      // "ubicación sin confirmar" en OBSERVE. Nunca fechas ni polígono.
+      ubicacionConfirmada: tieneUbicacionConfirmada(n),
       }
     })
 
