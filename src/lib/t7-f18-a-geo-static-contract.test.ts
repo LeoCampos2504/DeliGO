@@ -131,6 +131,8 @@ describe("T7-F18-A — pruebas geográficas en el CI obligatorio (F-T7-21)", () 
     // F-T7-25: autoridad efectiva del proxy y manejo de errores de la cotización.
     "src/proxy.test.ts",
     "src/lib/delivery-quote-client.test.ts",
+    // Observación visual de la certificación de 31686b6e: texto del costo por estado.
+    "src/lib/delivery-quote-label.test.ts",
   ]
   for (const prueba of requeridas) {
     test(prueba, () => {

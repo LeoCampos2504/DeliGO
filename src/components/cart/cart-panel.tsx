@@ -41,6 +41,7 @@ import {
   puedeConfirmarDelivery,
   type EstadoCotizacionDelivery,
 } from "@/lib/delivery-quote-client"
+import { etiquetaPrecioDelivery } from "@/lib/delivery-quote-label"
 import {
   STOCK_LIMIT_MESSAGE,
   buildCatalogAvailability,
@@ -297,6 +298,9 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
   // Nunca se muestra como confirmado un precio que no salió de una cotización
   // válida de la dirección vigente (ni el plano ni uno anterior).
   const deliveryFee = metodoEntrega === "domicilio" && cotizacion.estado === "valida" ? cotizacion.precioDelivery : 0
+  // Texto del costo (selector y resumen): `deliveryFee` vale 0 también sin
+  // cotización válida, así que nunca se usa para decidir «Gratis».
+  const etiquetaDelivery = etiquetaPrecioDelivery(cotizacion, formatPrice)
   const isOutsideDeliveryZone = cotizacion.estado === "fuera_de_zona"
   const finalTotal = totalProductos + displayTarifaServicio + deliveryFee
   const totalItems = items.reduce((sum, i) => sum + i.cantidad, 0)
@@ -711,7 +715,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                         setMetodoPago={setMetodoPago}
                         notas={notas}
                         setNotas={setNotas}
-                        deliveryFee={deliveryFee}
+                        etiquetaDelivery={etiquetaDelivery}
                         deliveryAddress={deliveryAddress}
                         isMesaOrder={isMesaOrder}
                         mesaNumero={mesaNumero}
@@ -789,13 +793,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                               <span className="text-muted-foreground">
                                 Delivery
                               </span>
-                              <span>
-                                {cotizacion.estado === "valida"
-                                  ? deliveryFee > 0 ? formatPrice(deliveryFee) : "Gratis"
-                                  : checkingZone
-                                    ? "Calculando…"
-                                    : "A confirmar"}
-                              </span>
+                              <span>{etiquetaDelivery}</span>
                             </div>
                           )}
                           <Separator />
@@ -1188,7 +1186,7 @@ function CartCheckoutStep({
   setMetodoPago,
   notas,
   setNotas,
-  deliveryFee,
+  etiquetaDelivery,
   deliveryAddress,
   isMesaOrder,
   mesaNumero,
@@ -1207,7 +1205,8 @@ function CartCheckoutStep({
   setMetodoPago: (v: "efectivo" | "transferencia") => void
   notas: string
   setNotas: (v: string) => void
-  deliveryFee: number
+  /** Texto del costo de delivery según la cotización vigente (etiquetaPrecioDelivery). */
+  etiquetaDelivery: string
   deliveryAddress: DeliveryAddress | null
   isMesaOrder?: boolean
   mesaNumero?: number | null
@@ -1374,7 +1373,8 @@ function CartCheckoutStep({
                 Delivery
               </span>
               <span className="text-[10px] text-muted-foreground">
-                {deliveryFee > 0 ? formatPrice(deliveryFee) : "Gratis"} · ~{negocio.tiempoEntrega} min
+                {etiquetaDelivery}
+                {!deliveryUnavailable && <> · ~{negocio.tiempoEntrega} min</>}
               </span>
               {metodoEntrega === "domicilio" && (
                 <div
