@@ -1,816 +1,1045 @@
-# T7-F18-B/C/D — Cobertura comercial integrada · diseño técnico y plan (2026-12-03)
+# T7-F18-B/C/D — Cobertura comercial integrada · diseño técnico consolidado (2026-12-03)
 
-Autorización: operador, «T7-F18-B/C/D — Inicio de cobertura comercial integrada». En esta etapa sólo se autorizan el
-análisis técnico y el diseño. **No hay código funcional, migraciones, despliegues ni acceso a datos de Production.**
-Esta etapa no modifica `main`, no publica commits y no cambia configuraciones reales.
+## Historial del documento
 
+1. **Versión inicial:** «T7-F18-B/C/D — Inicio de cobertura comercial integrada» (commit `d6a2bf69`).
+2. **Versión consolidada (esta):** «T7-F18-B/C/D — Aprobación comercial y revisión técnica definitiva».
+   - Incorpora P1–P4 **aprobadas** con las modificaciones del operador.
+   - Resuelve las precisiones técnicas obligatorias: §7 GPS, §8 geometría, §13 desplazamientos acumulativos, §14
+     concurrencia e idempotencia, §16 observabilidad y privacidad, §5 migración y §12 localidades.
+
+## Alcance y punto de partida
+
+- **Sólo diseño:** sin código funcional, sin migraciones, sin despliegues y sin acceso a datos de Production. No se
+  modifica `main` ni `testing-codex`.
 - **Baseline inspeccionado:** `4361ac679181a5c74cb3af46067a23bdc67f8f64` (= `main` = `testing-codex` = Production, tag
   `prod-2026-12-03-4361ac67`). Las referencias `archivo:línea` corresponden a esa versión.
-- **Rama de trabajo:** `codex/t7-f18-bcd-cobertura-comercial`, local. Parte de `7e6a4bf7` y conserva los documentales
-  `700b8fa3`, `8d430dfb` y `7e6a4bf7`.
-- **Documento de base:** este diseño **complementa** a `T7_F18_DISENO_COBERTURA.md` (diseño consolidado y decisiones
-  D2–D13 aprobadas). Donde ambos difieren, prevalece este documento sólo en lo que es técnico. Las decisiones
-  comerciales aprobadas no se reabren.
+- **Rama:** `codex/t7-f18-bcd-cobertura-comercial`.
+- **Diseño de base:** complementa a `T7_F18_DISENO_COBERTURA.md` (diseño consolidado y D2–D13 aprobadas). No reabre
+  ninguna decisión comercial.
 
-Convención:
+## Convención
+
 - **[APROBADO]** decisión del operador.
-- **[DISEÑO]** regla técnica que se adopta salvo objeción, porque no cambia ninguna decisión comercial.
-- **[PENDIENTE]** requiere autorización del operador; ver §22.
+- **[DISEÑO]** regla técnica que se adopta porque no altera ninguna decisión comercial.
+- **[POLÍTICA]** constante de código que materializa un valor aprobado; se cambia sólo con una nueva decisión y una
+  publicación.
 
 ---
 
-## 1. Análisis del estado actual del código
+## 0. Decisiones comerciales
 
-### Base geográfica (F18-A, certificada en Production)
+**Aprobadas previamente:** A1–A11 y D2, D4–D13 (`T7_F18_DISENO_COBERTURA.md` §0 y §11). Se conservan íntegras.
 
-| Pieza | Dónde | Estado |
-|---|---|---|
-| Punto en polígono | `src/lib/geo.ts:48` `pointInPolygon` | Ray-casting en el plano lat/lng. Borde semiabierto determinista, fijado por pruebas (un punto sobre el borde puede quedar dentro o fuera según la orientación del lado). |
-| Distancia | `src/lib/geo.ts:65` `haversineDistanceMeters` | Esfera de 6 371 000 m. Única implementación; el contrato estático lo exige. |
-| Coordenadas | `src/lib/geo.ts:21` `isFiniteCoordinate` | Valores finitos y en rango. |
-| Validación de polígonos | `src/lib/geo.ts:153` `validarPoligono` | Entre 3 y el máximo de vértices. Coordenadas válidas. Tolera vértices repetidos consecutivos y el cierre repetido. Rechaza polígonos degenerados (área menor a 1 m²) y autointersecciones (O(n²)). Usa una proyección local equirectangular. |
-| Autoridad de delivery | `src/lib/delivery-coverage.ts` `resolveDeliveryQuote` | Fija la regla que se cobra. Se usa en `POST /api/pedidos`, en la cotización pública y en el descubrimiento (precios). |
-| Validación de delivery | `src/lib/delivery-config-validation.ts` | Valida antes de escribir. Compatibilidad histórica por ocurrencias (F-T7-24). 50 zonas como máximo, 100 vértices por zona. Las zonas de delivery no tienen límites de distancia. |
-| Geocerca de mesa | `src/lib/mesa-geofence.ts` | Radio de 200 m y precisión máxima de 150 m. Modo `enforce` como constante de código. Es la plantilla de evaluación: entrada no confiable, la precisión nunca se suma y el log se sanitiza. |
-| Lectura del dispositivo | `src/lib/client-geolocation.ts` `getFreshClientLocation` | Una lectura con `enableHighAccuracy`, `maximumAge: 0` y 12 s de espera. Nunca persiste. |
+### Aprobadas en esta ronda (2026-12-03)
+
+**P1 — Adaptación [APROBADO]**
+- **Plazo de 14 días** desde la **primera activación de `OBSERVE`**.
+- El plazo **no se reinicia** al alternar entre modos.
+- Banner de advertencia al dueño y notificación.
+- Coordinación directa con **Paola Vinal y Mody**, los únicos negocios reales de Production.
+- **Durante el plazo:** los negocios sin ubicación confirmada conservan su operativa pública histórica.
+- **Vencido el plazo, y sólo en `ENFORCE`,** los negocios sin ubicación confirmada:
+  - no aparecen en el listado comercial general;
+  - siguen accesibles por enlace directo y favoritos, con aviso;
+  - no aceptan nuevos pedidos públicos de retiro ni de delivery;
+  - conservan las operaciones internas y los pedidos de mesa, sujetos a sus reglas y geocercas.
+- **En `OFF` y `OBSERVE`, el vencimiento nunca bloquea.**
+- Nunca se modifican las coordenadas existentes ni se las considera confirmadas.
+
+**P2 — Cambios de ubicación [APROBADO con control acumulativo]**
+- Correcciones de **hasta 500 m** exentas del límite ordinario, siempre auditadas.
+- **3 cambios ordinarios en una ventana móvil de 30 días.**
+- **Alerta a SuperAdmin desde 2 km.**
+- Excepción autorizada por SuperAdmin.
+- Auditoría transaccional.
+- Protección contra desplazamientos acumulativos (§13).
+- **Cobertura personalizada:** se conserva si sigue siendo válida; si no, se exige corregirla o restablecerla. Nunca se
+  restablece, traslada ni elimina en silencio. Nunca queda guardado un estado inconsistente, y la ubicación y la
+  cobertura se resuelven de forma atómica.
+
+**P3 — Activación gradual [APROBADO con modificaciones]**
+- Tres modos: `OFF`, `OBSERVE` y `ENFORCE`. Production recibe la implementación en `OFF`.
+- **`ENFORCE` exige:**
+  - Paola Vinal y Mody con su ubicación confirmada;
+  - **≥ 7 días efectivos** de `OBSERVE`;
+  - análisis de los motivos de rechazo y revisión específica de los posibles rechazos injustificados;
+  - ninguna incidencia relevante sin resolver;
+  - **autorización manual y expresa del operador.**
+- **El 5 % no es un umbral:** sólo un indicador informativo, junto con las cantidades absolutas y los motivos.
+- Nunca hay activación automática por plazo o por métrica.
+- Se puede volver de inmediato a `OBSERVE`.
+- **GPS:** se mantiene el límite de 200 m, sin excepciones automáticas para computadoras de escritorio.
+- Las métricas cubren los **intentos** además de los pedidos creados (§16).
+- **En `OBSERVE`,** un problema exclusivamente del GPS nunca impide un pedido válido según las reglas históricas.
+
+**P4 — Localidades [APROBADO]**
+- Lista estática de localidades argentinas basada en datos abiertos oficiales, con la fuente, la licencia, el tamaño, la
+  atribución, la versión y la actualización documentadas (§12).
+- La búsqueda es parcial, admite tildes y mayúsculas indistintamente, desambigua nombres similares y muestra la
+  provincia.
+- Cada localidad tiene una coordenada de referencia, que **sólo sirve para explorar**.
+- No hay una API externa por cada búsqueda.
+- Se mantienen el mapa y el GPS.
+- No se implementa la búsqueda avanzada de T7-F8.
+
+### Aclaración del operador sobre Production [APROBADO, registro definitivo]
+
+- **Paola Vinal y Mody son los únicos negocios reales.** Los otros 11 registrados son de demostración.
+- **Agregados históricos:** 13 negocios (13 aprobados, 12 activos). De los activos, 1 tiene la ubicación confirmada, 8
+  tienen coordenadas válidas sin confirmar y 3 no tienen coordenadas.
+  - **No** representan clientes comerciales afectados.
+  - No se asume cuál de los dos reales tiene la ubicación confirmada.
+- **Negocios de demostración:**
+  - no se eliminan, desactivan ni modifican;
+  - no reciben excepciones permanentes;
+  - no hay un sistema de demostraciones en esta etapa.
+- No se consulta la base de Production.
+
+**Decisiones pendientes:** ninguna indispensable. Todas las precisiones se resolvieron técnicamente (§22).
+
+## 1. Análisis del estado actual del código (baseline `4361ac67`)
+
+### Base geográfica certificada en F18-A
+
+- **`src/lib/geo.ts`:**
+  - `pointInPolygon` (`:48`): ray-casting en el plano lat/lng, con borde semiabierto determinista fijado por pruebas;
+  - `haversineDistanceMeters` (`:65`): esfera de 6 371 000 m, implementación única;
+  - `isFiniteCoordinate` (`:21`);
+  - `validarPoligono` (`:153`): 3 vértices como mínimo y un máximo configurable; tolera duplicados consecutivos y el
+    cierre repetido; rechaza polígonos degenerados (menos de 1 m²) y autointersecciones; usa una proyección local
+    equirectangular.
+- **`src/lib/delivery-coverage.ts` `resolveDeliveryQuote`:** autoridad única de delivery para pedidos, la cotización
+  pública y el descubrimiento.
+- **`src/lib/delivery-config-validation.ts`:** validación antes de escribir, con 50 zonas y 100 vértices como máximo y
+  sin límites de distancia para las zonas de delivery.
+- **`src/lib/mesa-geofence.ts`:** 200 m de radio y 150 m de precisión, con `enforce` como constante. Plantilla de
+  evaluación: entrada no confiable, la precisión nunca se suma y el log se sanitiza.
+- **`src/lib/client-geolocation.ts` `getFreshClientLocation`:** `enableHighAccuracy`, `maximumAge: 0`, 12 s de espera;
+  nunca persiste.
 
 ### Ubicación del negocio
 
-- `Negocio.lat`, `Negocio.lng` (`Float?`) y `ubicacionCalibradaEn` (`DateTime?`, «confirmada» si no es nula).
-- La **única** vía de escritura es `PATCH /api/negocio/config` con `calibrarUbicacion: true` (`route.ts:359–405`):
-  - valida el rango;
-  - lee el valor previo y actualiza en dos sentencias separadas, **sin transacción**;
-  - registra una auditoría *best-effort* `negocio.ubicacion_calibrada|recalibrada` sin coordenadas;
-  - **no** tiene límites, alertas ni distancia de cambio.
-- Sólo la sesión del dueño escribe (`user.type === "negocio"`); los empleados tienen otra sesión.
-- La interfaz es `config-tab.tsx:263` con `location-picker-inline.tsx`, que usa GPS o el mapa. La ubicación es
-  **declarada**, no verificada.
-- `GET /api/negocios/[slug]` ya expone `lat`/`lng` del negocio (`:499`) y un booleano `mesaGeofenceReady`. Nunca expone
-  la fecha de calibración.
+- `lat`/`lng` y `ubicacionCalibradaEn` (confirmada si no es nula).
+- El único escritor es `PATCH /api/negocio/config` con `calibrarUbicacion: true` (`route.ts:359–405`):
+  - **no** es transaccional: lee y actualiza en dos sentencias;
+  - la auditoría es *best-effort* y no registra coordenadas;
+  - no tiene límites.
+- Sólo la sesión del dueño escribe (`user.type === "negocio"`).
+- `GET /api/negocios/[slug]` ya expone `lat`/`lng` (`:499`).
+- `Negocio` tiene `createdAt` pero **no** una fecha de aprobación.
 
-### Configuración de plataforma y modos
+### Configuración y modos
 
-- `ConfigPlataforma` es una fila única con clave `platform` (`schema.prisma:2828`). Contiene `tarifaServicio`,
-  `promocionadosActivos` y `stockReservaModo` (`ON|DRAINING|OFF`).
-- **Patrón reutilizable:** `cambiarModoReservaStock` (`src/lib/stock-lifecycle.ts:1030`):
-  - transiciones permitidas;
-  - un `from` esperado;
+- `ConfigPlataforma` es una fila única con clave `platform`.
+- **Patrón reutilizable:** `cambiarModoReservaStock` (`stock-lifecycle.ts:1030`):
+  - transiciones permitidas y un `from` esperado;
   - CAS con `updateMany(... updatedAt)`;
-  - auditoría transaccional con motivo y `operationRef`;
-  - se invoca por script (`scripts/stock-reservation-mode.ts`).
-- `superadmin/config/route.ts` edita `promocionadosActivos` y la tarifa con auditoría (`platform-settings.ts`).
+  - auditoría transaccional con motivo.
+- `SELECT … FOR UPDATE` en SQL crudo ya se usa en servicios transaccionales (por ejemplo,
+  `caja-devoluciones-service.ts:293`).
 
 ### Auditoría y avisos
 
-- `AuditLog` es polimórfico, con índices `(userId, fecha)`, `(recurso, recursoId)` y `(accion)`.
-- `auditLog()` es *best-effort*; `auditLogWithClient(tx, …)` es transaccional.
-- `notifySuperadmins(tx, …)` (`src/lib/superadmin-notifications.ts:48`) envía avisos a todos los SuperAdmin activos.
-- `Notificacion` tiene `tipo` libre, por ejemplo `account_update`.
+- `auditLog()` es *best-effort* y `auditLogWithClient(tx, …)` es transaccional.
+- `notifySuperadmins(tx, …)` y `Notificacion` con push.
 
-### Descubrimiento del cliente (sin filtro geográfico hoy)
+### Descubrimiento
 
-- `GET /api/negocios` (`route.ts`, 108 líneas):
-  - trae **todos** los aprobados no suspendidos, sin paginación;
-  - filtra por deuda y ordena en memoria.
-- `negocios/promocionados`, `cliente/promociones` (con `take: 100`) y `cliente/favoritos`.
-- `negocios/[slug]` es el acceso directo (QR o enlace).
-- **Patrón de privacidad y lotes ya certificado (T20-DK2):**
-  - `POST /api/negocios/delivery-precios` recibe hasta 50 ids y lat/lng en el cuerpo;
-  - `fetchDeliveryPreciosBatched` divide en lotes y falla abierto;
-  - `useSoloDeliveryCoverage` filtra en el cliente según el estado que evalúa el servidor.
-- **Hallazgo de diseño importante:** el inicio usa **una sola** ubicación, `useCartStore.deliveryAddress` (persistida en
-  `deligo-cart-v2`). Sirve a la vez como «zona que miro» y como «dirección de entrega». Hoy no existe una ubicación de
-  exploración separada. Separarla es imprescindible para cumplir A5/A10.
+- `GET /api/negocios` trae todos los aprobados, sin geografía ni paginación.
+- **Patrón de privacidad y lotes T20-DK2:** `POST /api/negocios/delivery-precios` (coordenadas en el cuerpo, 50 ids
+  como máximo) con `fetchDeliveryPreciosBatched`.
+- El prefijo `/api/negocios` ya es público en el proxy.
+- **El inicio usa una sola ubicación** (`useCartStore.deliveryAddress`) como zona explorada y como destino. Hay que
+  separarlas.
 
-### Autoridad de pedidos
+### Pedidos
 
-- `POST /api/pedidos` es la única ruta que crea pedidos de retiro y domicilio. El único llamador web es
-  `cart-panel.tsx:432`.
-- Los otros creadores de pedidos son Mozo (`operativo/mozo/panel/[slug]/pedidos`, sólo mesa) y `mesa-occupancy.ts`.
-- Caja y Terminal usan ventas, no pedidos. Por eso la compuerta en esta ruta, **sólo para `retiro` y `domicilio`**,
-  deja intactas todas las operaciones internas.
-- Orden actual de las validaciones:
-  1. idempotencia: cabecera y bloqueo por `(negocioId, key)` (`:1296`);
-  2. límites `orderAccount`, `orderIp` y `orderBusiness`, que se consumen en cada intento (`:1335`);
-  3. geocerca de mesa, antes de escribir (`:1447`);
-  4. compuertas `ofreceRetiro` (`:1540`) y `ofreceDelivery` + `resolveDeliveryQuote` (`:1551–1587`);
-  5. transacción con *replay* idempotente (`:1740`);
-  6. tarifa de servicio leída dentro de la transacción (`:1874`).
-- La huella de idempotencia (`:1595`) incluye método, dirección, coordenadas de destino e ítems.
+- `POST /api/pedidos` es el único creador de pedidos de retiro y domicilio; Mozo y la ocupación de mesa sólo crean
+  pedidos de mesa, y Caja y Terminal usan ventas.
+- Orden de validación:
+  1. idempotencia: bloqueo `(negocioId, key)` y búsqueda previa (`:1296–1316`);
+  2. límites `orderAccount`/`orderIp`/`orderBusiness`, consumidos en cada intento (`:1335`);
+  3. geocerca de mesa (`:1447`);
+  4. `ofreceRetiro` (`:1540`);
+  5. `ofreceDelivery` + `resolveDeliveryQuote` (`:1551–1587`);
+  6. transacción con *replay* idempotente y comprobación de huella (`:1740`).
 
-### Editor geográfico
+### Editor
 
-- `delivery-zones-section.tsx` (814 líneas) contiene un `ZoneMapDialog` interno con Leaflet:
-  - agrega vértices con clic;
-  - tiene las acciones «Cerrar zona» y «Limpiar» (borra la zona entera);
-  - **no** permite arrastrar ni eliminar un vértice.
-- Existen además `LocationMapPicker` y `LocationPickerInline` (marcador y GPS).
-- `address-map-picker.tsx` y `location-map-picker.tsx` usan *reverse geocoding* de Nominatim desde el navegador.
-- **No existe búsqueda de localidades por nombre.**
+- `delivery-zones-section.tsx` con un `ZoneMapDialog` interno de Leaflet que sólo agrega vértices o limpia la zona.
+- `LocationMapPicker` y `LocationPickerInline`.
+- Nominatim sólo para geocodificación inversa desde el navegador.
+- No existe búsqueda de localidades.
 
-## 2. Arquitectura propuesta
-
-Un solo módulo de **autoridad pura**, sin base de datos ni fetch, se usa desde cuatro superficies:
+## 2. Arquitectura
 
 ```
-geo.ts (primitivas)  ──►  cobertura-comercial.ts (autoridad pura)
+geo.ts (primitivas)  ──►  cobertura-comercial.ts (autoridad y política puras: sin BD, sin fetch)
                                  │
-     ┌───────────────┬───────────┼────────────────┬──────────────────────┐
-     ▼               ▼           ▼                ▼                      ▼
-POST /api/pedidos  POST /api/negocios/  GET/PUT /api/negocio/  PATCH /api/negocio/config  SuperAdmin
-(compuerta)        cobertura (exploración) cobertura (dueño)    (ubicación: D8 + D13)      (parámetros y modo)
+     ┌──────────────────┬────────┼─────────────────┬────────────────────────┐
+     ▼                  ▼        ▼                 ▼                        ▼
+POST /api/pedidos  POST /api/negocios/  GET/PUT /api/negocio/  PATCH /api/negocio/config   SuperAdmin
+(compuerta)        cobertura (lotes)    cobertura (dueño)      (calibración D8 + D13)      (modo, parámetros, excepción, resumen)
 ```
 
-- **`geo.ts`** gana sólo primitivas sin política:
-  - `generarPoligonoCircular(centro, radioM, n)`: punto de destino geodésico, vértices inscriptos y redondeados a 6
-    decimales;
-  - `distanciaAlBordeMetros(punto, poligono)`: con la misma proyección local que `validarPoligono`;
-  - `distanciaMaximaAVertice(centro, poligono)`.
-- **`cobertura-comercial.ts`** es la autoridad única de la política:
-  - `resolverCobertura(negocio, parametros)` devuelve `{ tipo: "automatica" | "personalizada", poligono }` o
-    `{ tipo: "sin_configurar" }`;
-  - `evaluarPunto(cobertura, punto)` devuelve `dentro | fuera | sin_configurar`, para la exploración (sin precisión);
-  - `evaluarUbicacionActual(cobertura, ubicacion, parametros)` devuelve `dentro | fuera | imprecisa | invalida |
-    ausente | sin_configurar` más la distancia al borde y la precisión redondeadas, para pedidos;
-  - `autorizarPedido({ negocio, metodo, ubicacionActual, destino, quote, parametros, ahora })` aplica las reglas de §7 y
-    devuelve `{ permitido, codigo, estados, aplicaCompuerta }`, sin efectos;
-  - `estadoAdaptacion(negocio, parametros, ahora)` devuelve `{ enPlazo, vence }`;
-  - `validarCoberturaPersonalizada(poligono, centro, parametros)`, para D2 y D13.
-- **Modo de plataforma `OFF | OBSERVE | ENFORCE`** (D9) en `ConfigPlataforma`. Se lee **en cada request** (sin caché):
-  apagar el bloqueo tiene efecto inmediato y no requiere despliegue.
-- **Tres conceptos separados en código, nombres y almacenamiento** (A10). Ningún tipo ni campo se comparte entre ellos:
+**`geo.ts` agrega primitivas sin política:**
+- `generarPoligonoCircular(centro, radioM, n)`;
+- `distanciaAlBordeMetros(punto, poligono)`, con la misma proyección local que `validarPoligono`;
+- `distanciaMaximaAVertice(centro, poligono)`.
 
-| Concepto | Nombre en código | Dónde vive | Autoriza |
-|---|---|---|---|
-| Ubicación de exploración | `ubicacionExploracion` | localStorage `deligo-exploracion-v1`; viaja redondeada a 3 decimales en el cuerpo de `POST /api/negocios/cobertura` | **nunca** |
-| Ubicación actual del dispositivo | `ubicacionActual {lat,lng,accuracy}` | lectura nueva al confirmar; sólo en el cuerpo de `POST /api/pedidos`; **nunca se guarda** | sí, con la compuerta |
-| Dirección de entrega | `deliveryAddress` (existente) | carrito; se guarda en el pedido como hoy | sólo el destino |
+**`cobertura-comercial.ts` es la autoridad única:**
+- `resolverCobertura(negocio, parametros)` y `evaluarPunto(cobertura, punto)` para la exploración;
+- `evaluarLecturaGps(lectura, parametros)` (§7);
+- `autorizarPedido(...)` (§9 bis): decisión pura;
+- `estadoAdaptacion(...)` (§15);
+- `validarCoberturaPersonalizada(...)` (§8);
+- `clasificarCambioUbicacion(...)` (§13);
+- las constantes **[POLÍTICA]** de D8, P1 y GPS.
+
+**Modo:** `ConfigPlataforma.coberturaModo` (`OFF | OBSERVE | ENFORCE`) se lee **en cada request**, sin caché.
 
 ## 3. Autoridades y responsabilidades
 
-Hay siete autoridades. Ninguna sustituye a otra.
-
-| # | Autoridad | Responsabilidad | Implementación |
+| # | Autoridad | Responsabilidad | Nunca |
 |---|---|---|---|
-| 1 | Ubicación de exploración | filtrar y etiquetar el descubrimiento | `evaluarPunto`; la elige el cliente (GPS, mapa o localidad) |
-| 2 | Ubicación actual del dispositivo | autorizar retiro y delivery | `evaluarUbicacionActual` en la compuerta del servidor |
-| 3 | Dirección de entrega | dónde se entrega y cuánto cuesta | `resolveDeliveryQuote` (sin cambios de regla) más la cobertura en los casos sin zonas |
-| 4 | Ubicación confirmada del negocio | centro de la cobertura automática y referencia de D13 | `lat`/`lng` + `ubicacionCalibradaEn`; único escritor: calibración |
-| 5 | Cobertura comercial | dónde puede estar el cliente para pedir | `resolverCobertura` (automática implícita o personalizada) |
-| 6 | Zonas de delivery | adónde se entrega con precio | las existentes, **sin** límites de 10/20 km |
-| 7 | Geocerca de mesa | pedidos de mesa | `mesa-geofence.ts` sin cambios |
+| 1 | Ubicación de exploración (`ubicacionExploracion`, en el dispositivo) | filtrar y etiquetar el descubrimiento | autoriza pedidos ni cambia direcciones |
+| 2 | Lectura GPS al confirmar (`ubicacionActual`) | autorizar retiro y delivery en el servidor | se guarda ni se registra en claro |
+| 3 | Dirección de entrega (`deliveryAddress`) | destino y precio (`resolveDeliveryQuote`) | cambia la exploración sin una acción explícita |
+| 4 | Ubicación confirmada del negocio | centro de la cobertura automática, referencia de D13 y de D8 | se confirma sola |
+| 5 | Cobertura comercial | desde dónde se puede pedir | limita zonas de delivery ni geocercas de mesa |
+| 6 | Zonas de delivery | adónde se entrega y precio | reciben límites de 10/20 km o cambian su convención de borde |
+| 7 | Geocerca de mesa | pedidos de mesa | se ve afectada por la cobertura |
 
-**El GPS es una señal declarada por el dispositivo, no una prueba física.** La compuerta frena el error honesto y
-encarece el abuso remoto, pero no hace imposible la manipulación. Los textos para el operador y los usuarios no deben
-presentarla como infalible.
+**El GPS del navegador es manipulable** (emuladores, extensiones, GPS simulado) y no prueba la presencia física. La
+compuerta frena el error honesto y encarece el abuso remoto, sin controles antifraude desproporcionados.
 
-## 4. Modelo de datos
-
-Sólo se agrega lo que no se puede calcular de forma confiable.
+## 4. Modelo de datos definitivo
 
 ```prisma
 model Negocio {
-  // ... existente
-  coberturaPoligono      String?    // JSON [{lat,lng}...] (mismo formato que una zona); null = cobertura automática (D12)
-  coberturaActualizadaEn DateTime?  // versión para CAS del editor; null mientras sea automática y nunca editada
+  // ... existente (lat, lng, ubicacionCalibradaEn sin cambios)
+  coberturaPoligono      String?    // JSON [{lat,lng}...] normalizado a 6 decimales; null = automática (D12)
+  coberturaActualizadaEn DateTime?  // token de versión del editor (CAS) y de la calibración que la revalida
+  cambiosUbicacion       CambioUbicacionNegocio[]
 }
 
 model ConfigPlataforma {
   // ... existente
-  coberturaModo                 String    @default("OFF")  // OFF | OBSERVE | ENFORCE (CHECK)
-  coberturaRadioInicialMetros   Int       @default(10000)  // D2 [APROBADO]
-  coberturaDistanciaMaxMetros   Int       @default(20000)  // D2 [APROBADO]
-  coberturaVerticesIniciales    Int       @default(32)     // D12 [APROBADO]
-  coberturaPrecisionMaxMetros   Int       @default(200)    // D4 [APROBADO]
-  coberturaAdaptacionInicio     DateTime?                  // D5 — se fija al iniciar el plazo [PENDIENTE P1]
-  coberturaAdaptacionDias       Int?                       // D5 [PENDIENTE P1]; ENFORCE exige que no sea nulo
-  ubicacionCambioLibreMetros    Int       @default(500)    // D8 [PENDIENTE P2] — valores iniciales propuestos
-  ubicacionCambiosMax           Int       @default(3)      // D8 [PENDIENTE P2]
-  ubicacionCambiosVentanaDias   Int       @default(30)     // D8 [PENDIENTE P2]
-  ubicacionAlertaMetros         Int       @default(2000)   // D8 [PENDIENTE P2]
+  coberturaModo               String    @default("OFF")  // OFF | OBSERVE | ENFORCE (CHECK)
+  coberturaRadioInicialMetros Int       @default(10000)  // D2 [APROBADO]  (CHECK 1000..20000)
+  coberturaDistanciaMaxMetros Int       @default(20000)  // D2 [APROBADO]  (CHECK 1000..50000, ≥ radio)
+  coberturaVerticesIniciales  Int       @default(32)     // D12 [APROBADO] (CHECK 8..100)
+  coberturaPrecisionMaxMetros Int       @default(200)    // D4 [APROBADO]  (CHECK 10..2000)
+  coberturaAdaptacionInicio   DateTime?                  // P1: se fija UNA vez en la primera activación de OBSERVE; nunca se reinicia
 }
 
-model CambioUbicacionNegocio {      // D8: registro estructurado y contable (append-only)
-  id               String   @id @default(cuid())
-  negocioId        String
-  fecha            DateTime @default(now())
-  tipo             String   // "calibracion_inicial" | "correccion" | "cambio" | "excepcion_superadmin" (CHECK)
-  distanciaMetros  Int?     // redondeada; null en la calibración inicial y en la excepción
-  contabiliza      Boolean  // true sólo en "cambio"
-  coberturaAccion  String?  // "conservada" | "restablecida" | null
-  superAdminId     String?  // sólo en "excepcion_superadmin"
-  motivo           String?  // sólo en "excepcion_superadmin"
-  negocio          Negocio  @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+model CambioUbicacionNegocio {      // D8/P2 — registro estructurado append-only, escrito en la misma transacción
+  id              String   @id @default(cuid())
+  negocioId       String
+  fecha           DateTime @default(now())
+  tipo            String   // calibracion_inicial | correccion | cambio | excepcion_superadmin (CHECK)
+  distanciaMetros Int?     // paso desde la ubicación anterior, redondeado al metro; null en inicial/excepción
+  coberturaAccion String?  // conservada | restablecida | personalizada_nueva | null (CHECK)
+  alerta          Boolean  @default(false)  // se envió una alerta a SuperAdmin con este registro
+  superAdminId    String?  // sólo excepcion_superadmin
+  motivo          String?  // sólo excepcion_superadmin (10..500 caracteres)
+  negocio         Negocio  @relation(fields: [negocioId], references: [id], onDelete: Cascade)
   @@index([negocioId, fecha])
   @@map("cambios_ubicacion_negocio")
 }
 
-model Pedido {
-  // ... existente
-  coberturaEstado String?  // resultado de la evaluación (p. ej. "dentro", "fuera", "imprecisa", "ausente",
-                           // "sin_configurar", "en_plazo"); null = modo OFF o pedido de mesa. Nunca coordenadas.
+model EvaluacionCobertura {         // P3 — métrica de INTENTOS (no sólo de pedidos); sin datos personales
+  id                   String   @id @default(cuid())
+  fecha                DateTime @default(now())
+  negocioId            String
+  modo                 String   // OBSERVE | ENFORCE (en OFF no se registra)
+  metodo               String   // retiro | domicilio
+  resultado            String   // permitido | habria_rechazado | rechazado | replay
+  motivo               String   // código estable (§7, §9 bis), p. ej. ok, gps_denegado, gps_impreciso, cliente_fuera, destino_fuera_cobertura, destino_fuera_zona, negocio_sin_adaptar, en_plazo
+  lectura              String   // valida | denegado | timeout | no_disponible | no_soportado | invalida | imprecisa | vencida | ausente
+  precisionMetros      Int?     // redondeada a 10 m; null si no hubo lectura válida
+  distanciaBordeMetros Int?     // sin dirección, redondeada a 50 m, sólo si está fuera
+  negocioConfigurado   Boolean
+  pedidoId             String?  // pedido creado por este intento (o devuelto en el replay)
+  grupoIntento         String?  // sha256(negocioId + idempotencyKey) truncado a 16 hex: agrupa reintentos del mismo checkout
+  pedido               Pedido?  @relation(fields: [pedidoId], references: [id], onDelete: SetNull)
+  @@index([fecha])
+  @@index([negocioId, fecha])
+  @@map("evaluaciones_cobertura")
 }
 ```
 
+**Constantes [POLÍTICA] en `cobertura-comercial.ts`** (valores aprobados; no se configuran por negocio ni desde el
+cliente):
+
+| Constante | Valor | Origen |
+|---|---|---|
+| `ADAPTACION_DIAS` | 14 | P1 |
+| `CORRECCION_MAX_METROS` | 500 (por paso y en total en la ventana) | P2 |
+| `CAMBIOS_MAX` | 3 | P2 |
+| `VENTANA_DIAS` | 30 | P2 |
+| `ALERTA_METROS` | 2000 (por paso y en total en la ventana) | P2 |
+| `GPS_ANTIGUEDAD_MAX_MS` | 120 000 | §7 |
+| `BORDE_TOLERANCIA_METROS` | 1 | §8 |
+| `RETENCION_EVALUACIONES_DIAS` | 180 | §16 |
+
 **Por qué cada estructura:**
-- **`coberturaPoligono` nulo = automática [APROBADO D12].** No se escriben filas para los negocios existentes. La
-  cobertura sigue sola a una recalibración y a un cambio de los parámetros.
-- **`coberturaActualizadaEn`** evita que dos pestañas del dueño se pisen (CAS) y versiona la revalidación dentro de la
-  transacción del pedido.
-- **Parámetros tipados con CHECK** en lugar de JSON: misma disciplina que `stockReservaModo`; la base rechaza valores
-  absurdos.
-- **`CambioUbicacionNegocio`** existe porque `auditLog()` es *best-effort* y no sirve como contador de un límite; esta
-  tabla se escribe **en la misma transacción** que la calibración. `AuditLog` sigue registrando el evento como hoy.
-  - Sólo guarda la **distancia redondeada**, nunca las coordenadas anterior y nueva: un negocio puede funcionar en un
-    domicilio particular.
-- **`Pedido.coberturaEstado`** es la métrica durable de `OBSERVE` («¿cuántos pedidos reales se habrían bloqueado?»). Se
-  agrega por SQL, sin datos personales y sin depender de la retención de logs de Railway.
+- **Automática implícita:** `coberturaPoligono` nulo, sin escribir filas (D12).
+- **`coberturaActualizadaEn`:** evita que se pisen dos sesiones del dueño.
+- **Parámetros de cobertura en `ConfigPlataforma`:** D2 los aprobó como configuración de plataforma.
+- **D8, P1 y GPS como constantes [POLÍTICA]:** una regla de seguridad no debe poder relajarse con un clic. Se cambian
+  por decisión y publicación.
+- **`CambioUbicacionNegocio`:** la auditoría actual es *best-effort* y no sirve como contador. Guarda la distancia del
+  paso, **nunca las coordenadas** anterior y nueva, porque el negocio puede funcionar en un domicilio.
+- **`EvaluacionCobertura`:** mide intentos y motivos, incluidos los que no crean pedido. Reemplaza la columna
+  `Pedido.coberturaEstado` de la versión inicial (se descarta por redundante).
+- **Sin índice geográfico** con el volumen actual (§18).
+- **Sin fecha de aprobación nueva:** el plazo de los negocios nuevos usa `createdAt` (§15).
 
-**Sin índice geográfico nuevo.** Con el volumen actual, el prefiltro por distancia en memoria alcanza (§18). El
-`@@index([lat])` del diseño anterior se descarta hasta que T7-F8 agregue paginación.
+## 5. Migración propuesta
 
-## 5. Migraciones necesarias
+Una sola migración aditiva: `2026121?????_t7_f18_bcd_cobertura_comercial` (número 74; la fecha se fija al implementar).
 
-Una sola migración aditiva: `2026121?????_t7_f18_bcd_cobertura_comercial` (la fecha se fija al implementar).
-
-- `ALTER TABLE negocios ADD COLUMN "coberturaPoligono" TEXT NULL, ADD COLUMN "coberturaActualizadaEn" TIMESTAMP(3)
-  NULL`.
-- `ALTER TABLE config_plataforma ADD COLUMN …` para las columnas de §4, con `DEFAULT` y `CHECK`:
-  - `coberturaModo IN ('OFF','OBSERVE','ENFORCE')`;
-  - `coberturaRadioInicialMetros BETWEEN 1000 AND coberturaDistanciaMaxMetros`;
-  - `coberturaDistanciaMaxMetros BETWEEN 1000 AND 50000`;
-  - `coberturaVerticesIniciales BETWEEN 8 AND 100`;
-  - `coberturaPrecisionMaxMetros BETWEEN 10 AND 2000`;
-  - `coberturaAdaptacionDias IS NULL OR BETWEEN 1 AND 365`;
-  - umbrales de D8 positivos.
-- `CREATE TABLE cambios_ubicacion_negocio`, con FK en cascada, índice y CHECK de `tipo`.
-- `ALTER TABLE pedidos ADD COLUMN "coberturaEstado" TEXT NULL`, con CHECK de la lista cerrada o NULL.
-- **Sin backfill ni reescritura de filas.** En PostgreSQL, las columnas nulas o con default constante son cambios de
-  metadatos. La migración número 74 no toca datos históricos.
-- **Ensayo previo:**
+- **`negocios`:** `ADD COLUMN "coberturaPoligono" TEXT NULL`, `"coberturaActualizadaEn" TIMESTAMP(3) NULL`.
+- **`config_plataforma`:** `ADD COLUMN` con defaults constantes y los CHECK de §4.
+  - `coberturaModo` tiene `DEFAULT 'OFF'` y `CHECK IN ('OFF','OBSERVE','ENFORCE')`.
+- **`CREATE TABLE cambios_ubicacion_negocio`:** FK en cascada a `negocios`, índice `(negocioId, fecha)` y CHECK de
+  `tipo` y `coberturaAccion`.
+- **`CREATE TABLE evaluaciones_cobertura`:** FK `SET NULL` a `pedidos`, índices y CHECK de las listas cerradas.
+- **Sin `UPDATE`, `DELETE` ni backfill.** Agregar columnas nulas o con default constante en PostgreSQL sólo cambia
+  metadatos. La fila `platform` existente toma los defaults, `OFF` incluido. Ningún dato histórico cambia y ninguna
+  coordenada se marca como confirmada.
+- **Compatibilidad hacia atrás:** el código de `4361ac67` ignora las columnas y tablas nuevas, así que un rollback de
+  Railway al despliegue anterior funciona sin tocar la base.
+- **Recuperación:** `OFF` es el estado seguro.
+  - Si la migración fallara a mitad de camino, Prisma la marca como fallida y el despliegue no arranca: se restaura el
+    respaldo.
+  - No se escribe una migración destructiva de vuelta.
+- **Orden obligatorio** (no se ejecuta en esta etapa):
   1. respaldo de TESTING;
-  2. restauración en un clúster aislado y efímero (patrón ya usado);
-  3. `migrate deploy`;
-  4. verificador de solo lectura: columnas, defaults, CHECK y ninguna fila alterada.
-- **Riesgo alto** según la tabla de `DEVELOPMENT_WORKFLOW.md`. Antes de cada base persistente se hace un respaldo:
-  TESTING antes del despliegue y Production antes de la publicación. Después se corre un verificador.
-- **Rollback:** la migración es compatible hacia atrás, porque el código anterior ignora las columnas nuevas. Un rollback
-  de Railway al despliegue anterior funciona sin tocar la base. `coberturaModo = OFF` deja el comportamiento igual al
-  actual aunque el código nuevo esté desplegado.
+  2. ensayo en un clúster PostgreSQL aislado y efímero restaurado desde ese respaldo (patrón ya usado);
+  3. verificador de solo lectura: columnas, defaults, CHECK, conteo de filas antes y después y modo `OFF`;
+  4. despliegue en TESTING;
+  5. al publicar: respaldo de Production, migración en el despliegue y el mismo verificador.
+- **Prueba de contrato del SQL en el CI:** sólo `ADD COLUMN` y `CREATE TABLE/INDEX`, sin `UPDATE`, `DELETE`, `DROP` ni
+  `ALTER … TYPE`.
 
 ## 6. Compatibilidad con datos existentes
 
-**Situación real de Production [aclaración del operador, 2026-12-03]:**
-- Hay 13 negocios registrados: 13 aprobados y 12 activos. Sólo uno activo tiene la ubicación confirmada; 8 tienen
-  coordenadas válidas sin confirmar y 3 no tienen coordenadas.
-- **Sólo dos son reales: Paola Vinal y Mody.** Los otros 11 son de demostración comercial.
-- No se asume cuál de los dos reales tiene la ubicación confirmada.
-- Fuente: los agregados ya obtenidos; **no se vuelve a consultar Production**.
+- **Con `OFF`:** el comportamiento es idéntico a `4361ac67` para clientes, pedidos, mesa, Caja, Terminal, Mozo y Salón.
+  El dueño puede confirmar su ubicación y preparar la cobertura (P3) sin efecto comercial.
+- **Negocios confirmados:** cobertura automática implícita de 10 km.
+- **Negocios sin confirmar o sin coordenadas:** quedan `sin_configurar`.
+  - Nunca se infiere una cobertura de coordenadas sin confirmar ni de las zonas de delivery.
+  - Se tratan según P1 (§15).
+- **Delivery:** `resolveDeliveryQuote` no cambia reglas, precios, prioridad de zonas superpuestas, zonas históricas en
+  borrador ni la convención de borde semiabierto.
+- **Negocios de demostración:** el mismo mecanismo, sin excepciones. Si se quiere conservar su utilidad comercial
+  después del plazo, se confirma su ubicación por el flujo normal del dueño. Es una acción del operador; el sistema no
+  la hace solo.
 
-Con `coberturaModo = OFF` (valor por defecto al publicar):
-- cero cambios para clientes, negocios, pedidos, mesa, Caja, Terminal, Mozo y Salón;
-- el dueño ya puede confirmar la ubicación y ver o editar su cobertura (preparación previa sin efecto comercial).
+## 7. Autoridad GPS (lectura al confirmar) [DISEÑO]
 
-**Negocios con ubicación confirmada:** reciben la cobertura automática implícita de 10 km sin escritura.
+### Cliente (`cart-panel.tsx`)
 
-**Negocios sin confirmar o sin coordenadas** quedan `sin_configurar`:
-- nunca se infiere una cobertura de coordenadas sin confirmar ni de las zonas de delivery;
-- su tratamiento depende del modo y del plazo de adaptación (§15).
+- **Cuándo se lee:** sólo si `GET /api/negocios/[slug]` informó `cobertura.requiereUbicacionParaPedir` (modo distinto
+  de `OFF`) y el método es retiro o domicilio.
+- **Cómo:** con `getFreshClientLocation()` **al presionar Confirmar**, con `enableHighAccuracy: true`,
+  `maximumAge: 0` (nunca una lectura en caché) y **12 s** de espera. Es la misma utilidad que usa la mesa.
+- **Qué envía:**
+  - con lectura: `ubicacionActual: { lat, lng, accuracy, capturadaEn: position.timestamp, enviadaEn: Date.now() }`;
+  - si falla: `ubicacionActualError: "denegado" | "timeout" | "no_disponible" | "no_soportado"`.
+- **El cliente siempre envía el intento,** aun si el GPS falló, así el servidor decide y registra (P3, métricas de
+  intentos). En `OBSERVE` el pedido sigue su curso normal.
 
-**Delivery:**
-- el significado de las configuraciones de delivery **no cambia**;
-- `resolveDeliveryQuote` conserva reglas, precios, la prioridad de zonas superpuestas y las zonas históricas «en
-  borrador» (zonas guardadas con menos de 3 vértices que siguen contando como zonas);
-- la cobertura sólo **agrega** condiciones en `OBSERVE` (registro) y `ENFORCE` (bloqueo).
+### Servidor (`evaluarLecturaGps`, autoridad definitiva; nunca confía en validaciones del frontend)
 
-**Negocios de demostración:**
-- no se crean excepciones ni un sistema de demos, y no se modifican automáticamente;
-- su utilidad comercial depende de que alguien confirme su ubicación con el flujo normal del dueño antes de que venza el
-  plazo (§15);
-- si no se confirma, quedan como cualquier negocio sin adaptar.
+| Condición (en orden) | `lectura` |
+|---|---|
+| no llegó `ubicacionActual` y sí llegó `ubicacionActualError` válido | `denegado` / `timeout` / `no_disponible` / `no_soportado` |
+| no llegó ninguno de los dos, o el error no es un valor conocido | `ausente` |
+| `lat`/`lng` no numéricos, no finitos, fuera de rango o exactamente (0,0) | `invalida` |
+| `accuracy` ausente, no numérica, no finita o `≤ 0` | `invalida` |
+| `capturadaEn` o `enviadaEn` ausentes o no numéricos | `invalida` |
+| `enviadaEn − capturadaEn < 0` o `> 120 000 ms` | `vencida` (lectura vieja o marcas de tiempo inconsistentes) |
+| `accuracy > coberturaPrecisionMaxMetros` (200) | `imprecisa` (200 exactos se acepta) |
+| todo lo anterior correcto | `valida` → se evalúa el punto (§8) |
 
-## 7. Reglas de validación
+- **Antigüedad máxima: 120 s,** medida como `enviadaEn − capturadaEn`. Las dos marcas salen del **mismo reloj del
+  dispositivo**, así que la comprobación no depende de que el reloj del dispositivo coincida con el del servidor.
+  - Es una comprobación de coherencia contra lecturas viejas o en caché, **no** una medida antifraude: un cliente
+    manipulado puede falsificar ambas marcas.
+- **Precisión:** nunca amplía la cobertura; decide el punto informado [APROBADO D4].
+- **Por modo:**
+  - **`ENFORCE`:** cualquier `lectura` distinta de `valida` → 403 con un código específico (§11) y el carrito intacto.
+  - **`OBSERVE`:** nunca bloquea; se registra `habria_rechazado` con el motivo, y las validaciones históricas siguen
+    exactamente iguales.
+  - **`OFF`:** se ignoran `ubicacionActual` y `ubicacionActualError` si llegaran, sin evaluarlos ni registrarlos.
 
-### Cobertura personalizada (al guardar, en el servidor)
+## 8. Geometría comercial [DISEÑO]
 
-Se reutiliza `validarPoligono(puntos, { maxVertices: 100 })` y se agregan dos condiciones:
-1. **D2 [APROBADO]:** todos los vértices a `≤ coberturaDistanciaMaxMetros` (20 km) del negocio, medidos con haversine.
-   - Comprobar los vértices **alcanza y es exacto**: la distancia al centro es convexa y todo polígono está contenido en
-     la envolvente convexa de sus vértices, así que el punto cubierto más lejano siempre es un vértice.
-2. **D13 [APROBADO]:** la ubicación confirmada del negocio está **dentro** (`pointInPolygon`) **y no sobre el borde**
-   (`distanciaAlBordeMetros > 0`).
-   - Esto elimina la ambigüedad del borde semiabierto. Exigir un margen mayor queda descartado: no fue pedido.
-- Sin ubicación confirmada no se puede personalizar (`COBERTURA_SIN_UBICACION`).
-- Motivos de error estables, uno por caso, para la interfaz: `vertices_insuficientes | demasiados_vertices |
-  coordenada_invalida | degenerado | autointersectado | vertice_fuera_de_limite (con índice) | negocio_fuera`.
-- Los polígonos de delivery **no** reciben los límites de 10/20 km [APROBADO].
+- **Convención de borde de la cobertura comercial: «el límite está incluido» (polígono cerrado).**
+  - Un punto está dentro si `pointInPolygon` lo da dentro **o** si `distanciaAlBordeMetros(punto) ≤ 1 m`. Eso incluye
+    un punto sobre un lado o sobre un vértice.
+  - Es comprensible para el cliente («si estás justo en el límite, podés pedir»).
+  - Es determinista e independiente de la orientación de los lados: elimina la asimetría del borde semiabierto.
+  - La tolerancia de 1 m es despreciable frente a la precisión de cualquier GPS.
+- **Zonas de delivery:** conservan **sin cambios** la convención histórica semiabierta certificada en F18-A, porque
+  usan otra función de la autoridad de delivery. No reciben límites de 10/20 km.
+- **Precisión numérica:**
+  - el servidor normaliza a **6 decimales** (≈ 0,11 m) todo polígono que guarda, tanto el personalizado como el
+    automático generado, **antes** de validarlo, y guarda exactamente lo validado;
+  - la ubicación del negocio y la lectura GPS se evalúan con la precisión recibida (`Float`/double);
+  - la proyección local equirectangular (la de `validarPoligono`) tiene un error despreciable a escala de 20 km;
+  - el antimeridiano no aplica a Argentina.
+- **Cobertura automática [APROBADO D2/D12]:** `generarPoligonoCircular(centro, 10 000, 32)`:
+  - los vértices están sobre el círculo geodésico (fórmula del punto de destino), en orden y con el polígono inscripto;
+  - nunca supera el radio y la pérdida máxima hacia adentro es de 48 m;
+  - **las pruebas fijan las propiedades** para centros en todo el rango de Argentina (de −21,8° a −55,1° de latitud y
+    de −73,6° a −53,6° de longitud): 32 vértices, `validarPoligono` correcto, todos los vértices a ≤ 10 km + 1 m del
+    centro (≤ 20 km) y el centro dentro con margen.
+- **Cobertura personalizada:** anillo abierto (se tolera y descarta el vértice de cierre repetido), entre 3 y 100
+  vértices, en sentido horario o antihorario, polígono simple sin autointersecciones ni contactos, área ≥ 1 m², sin
+  huecos y un único polígono. Valida con `validarPoligono` más:
+  - **20 km [APROBADO D2]:** cada vértice a `≤ coberturaDistanciaMaxMetros` de la ubicación confirmada (haversine,
+    inclusivo).
+    - Basta con comprobar los vértices: la distancia es convexa y el punto cubierto más lejano siempre es un vértice.
+  - **D13 [APROBADO]:** el negocio está **en el interior estricto**: `pointInPolygon` verdadero **y**
+    `distanciaAlBordeMetros ≥ 1 m`.
+    - Es más exigente que la regla del cliente a propósito: el local nunca queda en el límite ambiguo.
+- **Motivos estables:** `vertices_insuficientes | demasiados_vertices | coordenada_invalida | degenerado |
+  autointersectado | vertice_fuera_de_limite(indice, distanciaMetros) | negocio_fuera | sin_ubicacion_confirmada`.
 
-### Cobertura automática [APROBADO D2/D12]
+## 9. Reglas por método [APROBADO D6]
 
-- `generarPoligonoCircular(centro, radioInicial, vertices)`: 32 vértices sobre el círculo geodésico de 10 km, polígono
-  inscripto (nunca excede el radio) y redondeado a 6 decimales.
-- La pérdida máxima hacia adentro es de 48 m (§5 del diseño consolidado).
-- El negocio queda dentro por construcción.
-
-### Ubicación actual para pedir [APROBADO D4]
-
-| Entrada | Estado | En ENFORCE |
+| Método | Lectura GPS (§7) + punto (§8) | Destino |
 |---|---|---|
-| no llegó `ubicacionActual` (permiso denegado, timeout, sin soporte) | `ausente` | 403 `COBERTURA_UBICACION_REQUERIDA` |
-| lat/lng/accuracy no numéricos, fuera de rango o `accuracy ≤ 0` | `invalida` | 403 `COBERTURA_UBICACION_INVALIDA` |
-| `accuracy > coberturaPrecisionMaxMetros` (200 m) | `imprecisa` | 403 `COBERTURA_PRECISION_INSUFICIENTE` |
-| punto dentro del polígono | `dentro` | permitido |
-| punto fuera | `fuera` (+ `cercaDelBorde` si `distanciaAlBorde ≤ accuracy`, sólo para el mensaje) | 403 `COBERTURA_FUERA` |
-
-- **Decide el punto informado y la precisión nunca amplía la cobertura** [APROBADO D4].
-- `cercaDelBorde` sólo cambia el texto («estás en el límite; reintentá con mejor señal»). Nunca autoriza.
-
-### Reglas por método [APROBADO D6]
-
-| Método | Ubicación actual | Destino |
-|---|---|---|
-| Retiro (`ofreceRetiro`) | dentro de la cobertura | — |
-| Delivery simple, o experto sin zonas activas | dentro de la cobertura | dentro de la **cobertura** + reglas existentes |
-| Delivery con zonas activas | dentro de la cobertura | dentro de una **zona válida** (regla y prioridad actuales); la zona puede exceder la cobertura |
+| Retiro (`ofreceRetiro`) | `valida` y dentro de la cobertura | — |
+| Delivery simple, o experto sin zonas activas | `valida` y dentro de la cobertura | dentro de la **cobertura** (§8, borde incluido) + reglas existentes |
+| Delivery con zonas activas | `valida` y dentro de la cobertura | dentro de una **zona válida**, con la regla, la prioridad y el borde históricos de `resolveDeliveryQuote` |
 | Mesa | sin cambios (geocerca) | — |
 
-- **Una sola definición de «zonas activas», sin duplicar reglas [DISEÑO]:** `resolveDeliveryQuote` agrega al resultado
-  interno un discriminador `origen: "simple" | "zona" | "predeterminado_sin_zonas"`.
-- La compuerta usa `origen === "zona"` como el caso de zonas activas. Así, «experto sin zonas activas» incluye:
-  - `zonaDeliveryActiva = false`;
-  - modo distinto de experto;
-  - experto activo sin zonas guardadas.
-- No hay una segunda lógica que pueda divergir.
-- La cotización pública **no** expone `origen`: la ruta conserva la lista blanca de campos certificada en F18-A.
-- Una cotización previa **nunca** autoriza: el servidor recalcula quote y cobertura al crear el pedido.
+- **«Zonas activas»** se determina con un discriminador interno que agrega `resolveDeliveryQuote`:
+  `origen: "simple" | "zona" | "predeterminado_sin_zonas"`. Activas ⇔ `origen === "zona"`.
+  - No hay una segunda regla que pueda divergir.
+  - La cotización pública no expone `origen`: se mantiene la lista blanca de F18-A.
+- **Una cotización previa del carrito nunca autoriza:** el servidor recalcula la cotización y la cobertura al crear el
+  pedido.
 
-## 8. Endpoints
+## 9 bis. Decisión de autorización (`autorizarPedido`, función pura)
 
-| Endpoint | Acceso | Cambio |
+Entradas:
+- modo y parámetros;
+- el negocio: ubicación confirmada, cobertura, `createdAt`, `ofreceRetiro`/`ofreceDelivery`;
+- `coberturaAdaptacionInicio` y el momento actual;
+- el método, la evaluación de la lectura (§7) y el destino;
+- el `quote` con su `origen`.
+
+Salida: `{ aplica, permitido, resultado, motivo, lectura, … }`.
+
+1. Si el modo es `OFF` o el método es `mesa`: `aplica = false` y rige el comportamiento histórico.
+2. **Negocio sin ubicación confirmada:**
+   - con `adaptación` en plazo, o sin plazo iniciado → `permitido`, motivo `en_plazo`;
+   - vencido → motivo `negocio_sin_adaptar`: **rechazado sólo en `ENFORCE`**; en `OBSERVE`, `habria_rechazado`.
+3. **Negocio configurado:**
+   - la lectura no es `valida` → motivo `gps_<lectura>`;
+   - el punto está fuera → motivo `cliente_fuera` (+ `cerca_del_borde` informativo si `distancia ≤ accuracy`);
+   - con delivery sin zonas activas y el destino fuera de la cobertura → `destino_fuera_cobertura`;
+   - con delivery con zonas y el destino fuera de toda zona → `destino_fuera_zona`. Esta regla es histórica y ya se
+     aplica en todos los modos con el mensaje actual;
+   - si no hay ningún motivo → `ok`.
+4. **Resultado:**
+   - en `ENFORCE`, todo motivo distinto de `ok` y `en_plazo` → `rechazado` (403);
+   - en `OBSERVE` → `habria_rechazado` (el pedido continúa);
+   - si no → `permitido`.
+
+## 10. Endpoints
+
+| Endpoint | Acceso | Contrato |
 |---|---|---|
-| `POST /api/pedidos` | público (sesión de cliente como hoy) | acepta `ubicacionActual?` y aplica la compuerta (§13 bis); `ubicacionActual` **no** entra en la huella de idempotencia |
-| `POST /api/negocios/cobertura` **nuevo** | público (prefijo `/api/negocios` ya público; **sin cambios en el proxy**) | cuerpo `{ lat, lng, negocioIds ≤ 50 }` (exploración, 3 decimales) → `{ [id]: "dentro" \| "fuera" \| "sin_configurar" }` + `modo`; `Cache-Control: private, no-store`; no registra coordenadas; mismo patrón de lotes que `delivery-precios` |
-| `GET /api/negocios/[slug]` | público | agrega `cobertura: { configurada: boolean, requiereUbicacionParaPedir: boolean }`; nunca expone el polígono, la fecha ni el plazo |
-| `GET /api/negocio/cobertura` **nuevo** | sólo el dueño (`/api/negocio` protegido) | estado completo para el editor: ubicación confirmada, tipo, polígono efectivo, parámetros, modo, plazo y cambios usados |
-| `PUT /api/negocio/cobertura` **nuevo** | sólo el dueño | `{ accion: "personalizar", poligono, version }` o `{ accion: "restablecer", version }`; validación §7; CAS con `coberturaActualizadaEn`; auditoría transaccional `negocio.cobertura_personalizada\|restablecida` sin coordenadas |
-| `PATCH /api/negocio/config` (`calibrarUbicacion`) | sólo el dueño | pasa a ser transaccional; clasifica corrección o cambio y aplica D8 y D13 (§13); responde `409 COBERTURA_INVALIDA_CON_NUEVA_UBICACION` si la cobertura personalizada deja de ser válida, salvo que llegue `coberturaAccion: "restablecer"` |
-| `GET/PATCH /api/superadmin/config` | SuperAdmin | parámetros de cobertura y D8 con auditoría; cambio de modo con `from` esperado, motivo y CAS (patrón de `cambiarModoReservaStock`) |
-| `POST /api/superadmin/negocios/[id]/ubicacion-excepcion` **nuevo** | SuperAdmin | concede un cambio adicional con motivo (fila `excepcion_superadmin` + auditoría) |
-
-## 9. Permisos
-
-- **Escriben la cobertura y la ubicación del negocio:** sólo la sesión del dueño (`user.type === "negocio"`), como la
-  calibración actual.
-  - Empleados, Caja, Terminal, Mozo y Salón **no** tienen acceso: sus sesiones son de otro tipo y `/api/negocio` las
-    rechaza.
-- **SuperAdmin:** parámetros, modo y excepciones de D8. **No** edita polígonos de un negocio.
-  - Sin autorización adicional no se agrega una edición de terceros.
-- **Público:**
-  - la evaluación de exploración sólo devuelve estados, nunca polígonos;
-  - el acceso por slug sigue abierto aunque se rechace el permiso de ubicación (A8).
-- **La compuerta sólo afecta `retiro` y `domicilio` en `POST /api/pedidos`.**
-  - Las operaciones internas (Caja, Terminal, dueño, empleados, Mozo, Salón) no pasan por ella; el contrato estático lo
-    fija.
-  - La geocerca de mesa y el seguimiento de repartidores no se tocan.
-
-## 10. Interfaz del dueño
-
-Se ubica en Configuración, dentro de la tarjeta de ubicación existente de `config-tab.tsx`. No hay pantalla nueva.
-
-1. **«Ubicación del local»** (existente) con mensajes nuevos:
-   - estado «Confirmada el …» o «Sin confirmar»;
-   - en `OBSERVE`/`ENFORCE`, el aviso de adaptación con la fecha límite;
-   - al recalibrar, explicación de corrección menor contra cambio, cuántos cambios quedan en la ventana y el
-     restablecimiento explícito si la cobertura personalizada deja de ser válida.
-2. **«Cobertura comercial»** (sección nueva, debajo):
-   - Texto fijo que la diferencia de las zonas: «Desde dónde pueden pedirte. Las zonas de delivery definen adónde
-     entregás y cuánto cobrás.»
-   - Mapa con el negocio, el polígono efectivo (automático en un color, personalizado en otro) y el círculo del límite
-     de 20 km como referencia visual.
-   - Acciones:
-     - «Personalizar» (parte del polígono automático);
-     - **arrastrar vértice**, **eliminar vértice**, agregar vértice con clic;
-     - «Restablecer cobertura automática»;
-     - «Guardar».
-   - Errores en línea según el motivo del servidor, por ejemplo «El vértice 7 queda a 23 km: el máximo es 20 km» o «Tu
-     local quedaría fuera de la cobertura».
-3. **Editor compartido [APROBADO D11, reutilización A2]:**
-   - se extrae el lienzo de `ZoneMapDialog` a `src/components/maps/polygon-map-editor.tsx`, con modo de varias zonas y
-     modo de una sola zona sin precio;
-   - arrastrar y eliminar vértices se implementan **una vez** y sirven también a las zonas de delivery, sin cambiar su
-     semántica ni su guardado.
-4. **Aviso de adaptación en el panel:** banner calculado del estado, sin tabla (§15).
+| `POST /api/pedidos` | público, con sesión de cliente como hoy | acepta `ubicacionActual?` y `ubicacionActualError?`; compuerta §9 bis; **ninguno de los dos entra en la huella de idempotencia**; los códigos de rechazo están en §11 |
+| `POST /api/negocios/cobertura` (nuevo) | público (el prefijo ya es público; **sin cambios en el proxy**) | cuerpo `{ lat, lng, negocioIds (1..50) }` de exploración, redondeado por el cliente a 3 decimales → `{ modo, estados: { [id]: "dentro" \| "fuera" \| "sin_configurar" \| "sin_adaptar" } }`; `Cache-Control: private, no-store`; no registra coordenadas; nunca devuelve polígonos |
+| `GET /api/negocios/[slug]` | público | agrega `cobertura: { requiereUbicacionParaPedir, configurada }`; no expone el polígono, el plazo ni fechas |
+| `GET /api/negocio/cobertura` (nuevo) | dueño | ubicación confirmada, tipo, polígono efectivo, parámetros, modo, plazo propio, cambios usados, corrección acumulada y versión |
+| `PUT /api/negocio/cobertura` (nuevo) | dueño | `{ accion: "personalizar", poligono, version }` o `{ accion: "restablecer", version }`; validación §8; transacción con `FOR UPDATE` y comprobación de `version` (409 si cambió); auditoría transaccional sin coordenadas |
+| `PATCH /api/negocio/config` (`calibrarUbicacion`) | dueño | transaccional (§13); acepta `version` y `cobertura?: { accion: "conservar" \| "restablecer" \| "personalizar", poligono? }` para resolver atómicamente la cobertura asociada |
+| `GET/PATCH /api/superadmin/config` | SuperAdmin | parámetros de cobertura con auditoría; cambio de modo `{ from, to, motivo }` con transiciones permitidas, CAS y auditoría transaccional; fija `coberturaAdaptacionInicio` en la primera activación de `OBSERVE` |
+| `POST /api/superadmin/negocios/[id]/ubicacion-excepcion` (nuevo) | SuperAdmin | concede una excepción de D8 (§13) |
+| `GET /api/superadmin/cobertura/resumen` (nuevo) | SuperAdmin | **sólo agregados** de `EvaluacionCobertura` por modo, motivo, lectura, resultado y negocio en una ventana (por defecto 7 días), más los días efectivos en `OBSERVE` calculados de la auditoría de modos; sin datos personales |
 
 ## 11. Interfaz del cliente
 
 **Inicio:**
 - selector «Explorando en: *etiqueta*», separado de «Entregar en», que vive en el carrito;
-- con `OFF`, el selector no se muestra (ningún cambio visible).
+- en `OFF` no se muestra.
 
-**Tarjetas y página del negocio:**
-- **Fuera de tu zona:** «Este negocio no toma pedidos en la zona que estás explorando».
-- **Acceso directo por slug desde fuera:** se ve el catálogo y aparece el aviso; el botón de pedir se mantiene y la
-  compuerta decide al confirmar.
-- **Favoritos fuera de cobertura [APROBADO D7]:** siempre visibles, con la etiqueta «Fuera de tu zona», sin eliminar ni
-  ocultar nada.
+**Descubrimiento por modo:**
+- **`OBSERVE`:** los negocios fuera de la zona explorada se etiquetan «Fuera de tu zona» y van al final, sin ocultarse.
+- **`ENFORCE`:** se ocultan del listado general, de las promociones y de los promocionados:
+  - los negocios configurados fuera de la zona;
+  - los negocios sin adaptar con el plazo vencido (P1).
 
-**Mensajes al confirmar (ENFORCE), sin cerrar el carrito ni perder los ítems:**
+**Favoritos [APROBADO D7] y acceso directo por slug:**
+- siempre visibles y con el catálogo accesible;
+- aviso «Fuera de tu zona» o «Este negocio no está tomando pedidos online por el momento» (sin adaptar, plazo vencido,
+  `ENFORCE`).
+
+**Mensajes de rechazo (`ENFORCE`):** el carrito se conserva y la tabla incluye el botón «Reintentar».
 
 | Código | Mensaje |
 |---|---|
-| `ausente` | «Para pedir necesitamos tu ubicación actual. Activá la ubicación del dispositivo y permití el acceso para DeliGO», con pasos para Android, iOS y escritorio |
-| `imprecisa` | «Tu ubicación no es lo bastante precisa (±X m). Activá la ubicación precisa o probá cerca de una ventana o al aire libre» |
-| `fuera` | «Este negocio no toma pedidos desde tu ubicación actual» (+ «si estás en el límite, reintentá») |
-| destino fuera (simple) | «La dirección de entrega está fuera de la cobertura del negocio» |
-| destino fuera de zona | mensaje actual |
-| negocio sin adaptar vencido | «Este negocio no está tomando pedidos online por el momento» |
+| `COBERTURA_GPS_DENEGADO` | «Para pedir necesitamos tu ubicación actual. Permití el acceso a la ubicación para DeliGO», con pasos para Android, iOS y escritorio |
+| `COBERTURA_GPS_NO_DISPONIBLE` / `_TIMEOUT` / `_NO_SOPORTADO` | «No pudimos obtener tu ubicación. Activá la ubicación del dispositivo y reintentá» |
+| `COBERTURA_GPS_IMPRECISO` | «Tu ubicación no es lo bastante precisa (±X m; máximo 200 m). Activá la ubicación precisa o reintentá cerca de una ventana o al aire libre» |
+| `COBERTURA_GPS_INVALIDO` / `_VENCIDO` | «La lectura de ubicación no es válida. Reintentá» |
+| `COBERTURA_CLIENTE_FUERA` | «Este negocio no toma pedidos desde tu ubicación actual» (+ «si estás en el límite, reintentá con mejor señal») |
+| `COBERTURA_DESTINO_FUERA` | «La dirección de entrega está fuera de la cobertura del negocio» |
+| destino fuera de zona | mensaje histórico sin cambios |
+| `COBERTURA_NEGOCIO_SIN_ADAPTAR` | «Este negocio no está tomando pedidos online por el momento» |
 
-**Se conservan las correcciones de F18-A:** nunca «Gratis» sin una cotización válida y los estados Calculando, A
-confirmar y No disponible.
+**Conservado de F18-A:** nunca «Gratis» sin una cotización válida y los estados Calculando, A confirmar y No
+disponible.
 
-## 12. Exploración por localidades [APROBADO D10]
+## 12. Exploración por localidades (P4) [APROBADO]
 
-- **Tres orígenes:**
-  - **GPS:** una lectura puntual; si el permiso ya está concedido, también al abrir (A6, sólo orientativo);
-  - **mapa:** se reutiliza `LocationMapPicker`;
-  - **búsqueda por nombre de localidad.**
-- **Almacenamiento:** store nuevo `deligo-exploracion-v1` con `{ lat, lng, etiqueta, origen }`, sólo en el dispositivo.
-  - Si no hay exploración pero existe `deliveryAddress`, se propone como valor inicial con la etiqueta «Tu dirección
-    guardada». Es una elección explícita del cliente y sigue sin autorizar nada.
-- **Fuente de localidades [PENDIENTE P4]:**
-  - **Recomendada:** una lista estática empaquetada de localidades de Argentina (nombre, provincia y centroide),
-    obtenida de datos abiertos oficiales (Georef / BAHRA-INDEC).
-    - Se carga sólo al abrir el buscador y la búsqueda es local (normaliza tildes).
-    - No envía a terceros lo que el cliente escribe y no agrega dependencias en tiempo de ejecución.
-    - **A verificar al implementar:** licencia y atribución, y el tamaño final (estimado en cientos de KB sin comprimir).
-  - **Alternativas descartadas o menos convenientes:**
-    - Nominatim (búsqueda directa): su política de uso no admite autocompletado y envía lo escrito a un tercero;
-    - API de Georef en tiempo real: dependencia externa en cada búsqueda.
-- **Acceso directo por slug:** siempre accesible, también sin ubicación (A8).
-- **Sin rediseño de búsqueda:** el texto, el rubro y el orden de `GET /api/negocios` no cambian (T7-F8 queda aparte).
+**Separación (§5.5 del pedido):**
+- elegir una localidad, un punto del mapa o el GPS de exploración **nunca** modifica `deliveryAddress` ni las
+  direcciones guardadas;
+- cambiar la dirección de entrega **nunca** cambia la exploración. Sólo existe la acción explícita «Explorar alrededor
+  de mi dirección de entrega».
 
-## 13. Auditoría y límites de ubicación (D8)
+**Almacenamiento:** store `deligo-exploracion-v1` con `{ lat, lng, etiqueta, origen: "gps" | "mapa" | "localidad" }`,
+sólo en el dispositivo.
 
-### Clasificación en la calibración
+### Fuente
 
-- Es una **corrección** si la distancia a la ubicación anterior es `≤ ubicacionCambioLibreMetros` y es un **cambio** si
-  es mayor.
-- La primera calibración es `calibracion_inicial` y no cuenta.
+- **Recurso:** `localidades` del **Servicio Georef** de Argentina (gobierno nacional, datos.gob.ar).
+  - Desde agosto de 2025 Georef toma las localidades directamente del IGN; antes las tomaba de BAHRA.
+  - Las fuentes oficiales declaradas son INDEC, IGN y BAHRA.
+- **Licencia:** Creative Commons Atribución 4.0 Internacional (CC BY 4.0).
+  - La atribución exigida es citar «Servicio Georef – argentina.gob.ar/georef» o enlazar al sitio oficial.
+  - En la interfaz del buscador se mostrará «Fuente: Servicio Georef – argentina.gob.ar/georef».
+- **Versión observada** (sólo encabezados HTTP, sin descarga, 2026-12-03):
 
-### Flujo transaccional
+| Archivo | Tamaño | Last-Modified |
+|---|---|---|
+| `https://apis.datos.gob.ar/georef/api/v2.0/localidades.csv` | 687 110 bytes | 2026-04-09 |
+| `localidades.json` | 1 448 637 bytes | 2026-04-09 |
 
-`PATCH calibrarUbicacion` se ejecuta en una sola transacción:
-1. leer el negocio y la versión;
-2. clasificar;
-3. si es un **cambio**, contar las filas `contabiliza` de la ventana y restar las excepciones vigentes; si alcanza el
-   máximo → `429 UBICACION_LIMITE_CAMBIOS`, con el mensaje «Comunicate con soporte»;
-4. si la cobertura es personalizada, revalidar D2 y D13 contra el nuevo centro:
-   - si sigue siendo válida → se **conserva** sin moverla y se avisa;
-   - si no → `409 COBERTURA_INVALIDA_CON_NUEVA_UBICACION`, salvo que el dueño haya elegido explícitamente
-     `coberturaAccion: "restablecer"`;
-5. actualizar con CAS;
-6. insertar en `CambioUbicacionNegocio`;
-7. `auditLogWithClient` (sin coordenadas; distancia redondeada);
-8. si `distancia ≥ ubicacionAlertaMetros` o se usó el último cambio permitido → `notifySuperadmins`.
+  - Alternativa: `localidades-censales.csv` (576 860 bytes, INDEC). Se elige al implementar tras comparar las dos
+    coberturas; por defecto, `localidades` por ser la más actual.
 
-### Regla de diseño ante el cambio de ubicación [DISEÑO, confirmable en P2]
+### Tamaño y rendimiento
 
-- Nunca se traslada, elimina ni restablece en silencio una cobertura personalizada: o sigue siendo válida y se conserva,
-  o el dueño elige restablecerla.
-- La cobertura **automática** sigue al nuevo centro por definición (D12).
+- El archivo derivado se reduce a `{ nombre, departamento, provincia, lat, lon }` y se publica como
+  `public/data/localidades-ar.json` junto con un `localidades-ar.meta.json` con la fuente, la URL, la fecha de la
+  versión, la cantidad de registros, el SHA-256 y la licencia.
+- El tamaño reducido se mide al incorporarlo; el objetivo es menos de 300 KB sin comprimir.
+- **Se carga sólo al abrir el buscador** (fetch estático cacheable): no entra en el bundle inicial ni consume
+  servidor.
 
-### Autoridad de SuperAdmin
+### Búsqueda (`src/lib/localidades-busqueda.ts`, pura y local)
 
-- Recibe la alerta y revisa.
-- Puede conceder una excepción (un cambio adicional, con motivo).
-- Ante un abuso usa la suspensión existente.
-- No hay bloqueo automático por alerta.
+- **Normalización:** NFD sin diacríticos, minúsculas y espacios colapsados.
+- **Coincidencia parcial** por inicio de palabra y por subcadena.
+- **Orden:** coincidencia exacta, luego prefijo, luego subcadena; dentro de cada grupo, alfabético por nombre y
+  provincia.
+- Hasta 20 resultados.
+- **Cada resultado muestra «Localidad, Departamento, Provincia»** para distinguir nombres repetidos.
+- La coordenada de referencia sólo centra la exploración: **no es una ubicación verificada ni una dirección**.
+- No hay ranking avanzado, sinónimos ni corrección ortográfica (eso es T7-F8).
 
-## 14. Activación gradual (D9)
+### Actualización
 
-| Modo | Exploración y descubrimiento | Pedidos de retiro y delivery | Pedidos de mesa e internos |
-|---|---|---|---|
-| `OFF` (al publicar) | igual que hoy; sin selector | igual que hoy; no se pide GPS | sin cambios |
-| `OBSERVE` | selector visible; los negocios fuera de la zona explorada se **etiquetan** y van al final, **sin ocultarse** | se pide la ubicación actual al confirmar; **nunca bloquea**; se registra `coberturaEstado` y el log sanitizado | sin cambios |
-| `ENFORCE` | los negocios configurados fuera de la zona explorada se **ocultan** del listado, promociones y promocionados; favoritos y acceso directo con aviso | compuerta activa (§7); negocios sin adaptar según el plazo (§15) | sin cambios |
+- `scripts/localidades/actualizar-localidades.ts` reduce un CSV oficial descargado y regenera ambos archivos y la
+  metadata. Lo ejecuta una persona, en una revisión anual o cuando el operador lo pida, y se revisa como un cambio
+  normal.
+- **La descarga inicial del archivo** (`localidades.csv`, ≈ 687 KB, desde apis.datos.gob.ar) **se pedirá
+  explícitamente al operador** en la implementación.
 
-- Los cambios de modo los hace el SuperAdmin:
-  - con el patrón de modo de stock: `from` esperado, transiciones permitidas, motivo y CAS;
-  - con auditoría transaccional `cobertura.modo_cambiado`;
-  - con efecto en el request siguiente, sin despliegue.
-- Transiciones permitidas: `OFF ↔ OBSERVE`, `OBSERVE ↔ ENFORCE` y `ENFORCE → OFF` (emergencia).
-- `OBSERVE → ENFORCE` exige que `coberturaAdaptacionInicio` y `coberturaAdaptacionDias` estén definidos.
-- Al pasar a `OBSERVE` por primera vez se fija `coberturaAdaptacionInicio`, si P1 lo aprueba así, y se notifica a los
-  dueños sin ubicación confirmada.
-- Las condiciones objetivas para cada transición están en §22 (P3).
+## 13. Cambios de ubicación y desplazamientos acumulativos (P2) [APROBADO + DISEÑO]
 
-## 15. Estrategia de adaptación (dos negocios reales)
+### Medidas
 
-- **Plazo de cada negocio:** `vence = max(coberturaAdaptacionInicio, fecha de aprobación del negocio) +
-  coberturaAdaptacionDias`.
-  - Se calcula, sin columnas por negocio, y cubre también a los negocios nuevos.
-  - La fecha de aprobación: si no existe un campo explícito, se usa `createdAt` (se verifica al implementar).
+- **Paso:** `d = haversine(ubicación confirmada vigente, nueva)`, redondeado al metro.
+- **Recorrido acumulado en la ventana:** `R = Σ distanciaMetros` de los registros `correccion` y `cambio` con
+  `fecha > ahora − 30 días`.
+- **Desplazamiento neto:** la distancia en línea recta entre la ubicación de inicio de la ventana y la actual.
+  - **Se usa el recorrido acumulado,** que es siempre `≥` al desplazamiento neto por la desigualdad triangular.
+  - Toda regla aplicada sobre `R` es al menos tan estricta como sobre el neto, y **no exige guardar ninguna coordenada
+    histórica** del negocio.
+  - Su único costo es que un ida y vuelta también suma, lo cual es raro y como mucho consume un cambio ordinario.
+- **Punto de referencia:** la ubicación confirmada vigente para cada paso. Para la ventana, el conjunto de pasos
+  registrados en ella (no hay un «ancla» con coordenadas).
+- **Ventana:** móvil de 30 días, la misma de los cambios ordinarios.
+
+### Clasificación de una recalibración
+
+1. **Sin ubicación confirmada previa** → `calibracion_inicial`: no cuenta y no registra distancia.
+2. `d ≤ 500` **y** `Σ correcciones en la ventana + d ≤ 500` → `correccion`: exenta del límite y auditada.
+3. En otro caso → `cambio`: consume un cambio ordinario.
+   - **Momento en que las correcciones consumen un cambio:** cuando el total de correcciones de la ventana superaría
+     500 m, ese paso, aunque mida 500 m o menos, se clasifica como `cambio`.
+4. **Límite:** si es un `cambio` y `cambios en la ventana ≥ 3 + excepciones vigentes` → `429 UBICACION_LIMITE_CAMBIOS`
+   («Comunicate con soporte»), sin escribir nada.
+
+### Alertas a SuperAdmin
+
+Se envía una alerta (`notifySuperadmins` dentro de la transacción y `alerta = true` en el registro) cuando:
+- el paso cumple `d ≥ 2000`; o
+- **el recorrido acumulado cruza 2000 m:** `R_antes < 2000 ≤ R_antes + d` (una sola vez por cruce); o
+- se usó el último cambio ordinario permitido.
+
+La alerta no bloquea.
+
+### Ejemplo del operador: diez pasos de 400 m en la misma dirección
+
+| Paso | Clasificación |
+|---|---|
+| 1 | `correccion` (total de correcciones 400) |
+| 2 | `cambio` 1 (400 + 400 > 500) |
+| 3 | `cambio` 2 |
+| 4 | `cambio` 3 → alerta por último cambio |
+| 5 | `cambio` (cruza 2000 m) |
+| 5 en adelante | **429** hasta que salgan registros de la ventana o haya una excepción |
+
+- **Desplazamiento máximo posible en 30 días sin intervención de SuperAdmin:** 500 m de correcciones más 3 cambios.
+- Todo paso de 2 km o más alerta, y todo recorrido de 2 km o más alerta: **ninguna secuencia de pasos chicos elude los
+  límites ni las alertas.**
+
+### Concurrencia
+
+La calibración ocurre en una transacción:
+1. `SELECT … FROM negocios WHERE id = $1 FOR UPDATE` (patrón existente), que serializa las calibraciones y las
+   ediciones de cobertura del mismo negocio;
+2. comprobación de `version` (el `coberturaActualizadaEn` y el `ubicacionCalibradaEn` que vio la interfaz; si
+   cambiaron → `409 CONFIGURACION_DESACTUALIZADA`);
+3. conteo de la ventana, clasificación y límite;
+4. validación de la cobertura (abajo);
+5. `UPDATE` de `negocios`;
+6. `INSERT` en `cambios_ubicacion_negocio`;
+7. `auditLogWithClient`;
+8. alertas.
+
+Todo o nada: dos solicitudes simultáneas nunca superan el límite porque el bloqueo de fila las ordena.
+
+### Cobertura asociada, resuelta de forma atómica
+
+- **Automática:** sigue al nuevo centro por definición (D12) y se registra `coberturaAccion: null`.
+- **Personalizada y todavía válida** contra el nuevo centro (20 km por vértice y local en el interior estricto) →
+  `conservar` por defecto, sin moverla, y se registra `conservada`.
+- **Personalizada que deja de ser válida** → **`409 COBERTURA_INVALIDA_CON_NUEVA_UBICACION`** con el motivo, salvo que
+  la misma solicitud traiga:
+  - `cobertura.accion = "restablecer"`: vuelve a la automática; o
+  - `cobertura.accion = "personalizar"` con un polígono nuevo que valide contra el nuevo centro.
+
+  En los dos casos la ubicación y la cobertura se guardan en la **misma transacción**. Nunca queda la ubicación nueva
+  con una cobertura inválida, y nunca se restablece, traslada ni elimina el polígono en silencio.
+
+### Excepción de SuperAdmin
+
+- Requiere sesión de SuperAdmin activo, un negocio existente y un motivo de 10 a 500 caracteres.
+- Inserta un registro `excepcion_superadmin`, que **suma un cambio ordinario** mientras siga dentro de la ventana, con
+  auditoría transaccional y aviso al dueño.
+- **Nunca** omite D2 ni D13 ni las alertas, y nunca edita la ubicación ni el polígono del negocio.
+- Ante un abuso se usa la suspensión existente.
+
+### Auditoría
+
+- Todas las calibraciones, las correcciones incluidas, quedan en `cambios_ubicacion_negocio` y en `AuditLog`
+  (`negocio.ubicacion_calibrada|corregida|cambiada`), con la distancia redondeada y sin coordenadas.
+
+## 14. Concurrencia e idempotencia [DISEÑO]
+
+### Pedido
+
+1. **Búsqueda previa idempotente** (existente):
+   - si ya existe un pedido para `(negocioId, key)`, **se omite la evaluación de cobertura previa**;
+   - la transacción aplica la comprobación histórica de huella, cliente y negocio y devuelve ese pedido.
+   - **Un reintento legítimo nunca se bloquea** porque haya cambiado la ubicación, no haya GPS, haya cambiado la
+     cobertura o haya cambiado el modo.
+   - Se registra `resultado: replay` (en `OBSERVE`/`ENFORCE`).
+2. **Evaluación previa** (si no existe ese pedido): rechaza temprano en `ENFORCE`, antes de tocar stock, reservas o
+   bloqueos de stock.
+3. **Dentro de la transacción, en la rama de creación** (siempre, aun si la búsqueda previa había encontrado un pedido
+   que ya no está):
+   - si el modo vigente no es `OFF`, se releen el modo, los parámetros, el negocio (ubicación, cobertura, versión,
+     `ofrece*`, configuración de delivery) y la cotización con `resolveDeliveryQuote`, y se vuelve a ejecutar
+     `autorizarPedido`.
+   - **La decisión de la transacción es la que cuenta:**
+     - si ahora rechaza (`ENFORCE`) → se aborta la transacción y responde 403 con el código, sin pedido, reservas,
+       movimientos ni consumo de la clave;
+     - si la cotización recalculada difiere de la previa en disponibilidad o precio → se aborta con
+       `409 CONFIGURACION_NEGOCIO_CAMBIO` («revisá tu pedido»), para que la decisión comercial y el importe cobrado
+       sean coherentes.
+   - **Un pedido nuevo nunca se crea sin pasar por las validaciones vigentes.**
+4. **Linealización** (READ COMMITTED, como el resto de la ruta): el pedido queda ordenado antes de cualquier cambio de
+   ubicación, cobertura o modo que se confirme después de su lectura transaccional. No se bloquea la fila del negocio
+   en los pedidos, para no serializar los pedidos concurrentes de un mismo negocio.
+5. **Confirmaciones simultáneas:**
+   - con la misma clave: se mantienen el bloqueo existente `order-idempotency:negocioId:key` y el único
+     `(negocioId, idempotencyKey)`;
+   - con claves distintas: pedidos distintos, cada uno evaluado por separado, como hoy.
+
+### Configuración
+
+- **Dueño desde dos sesiones:** `FOR UPDATE` + `version` → 409 a la segunda; la interfaz recarga.
+- **Modo:** el SuperAdmin envía el `from` esperado y se aplica CAS sobre `updatedAt` (patrón del modo de stock). Dos
+  administradores simultáneos → 409 al segundo.
+- **Huella:** `ubicacionActual` y `ubicacionActualError` **no** forman parte de la huella de idempotencia. La huella
+  conserva la vinculación con el cliente, el negocio y el contenido (dirección de entrega, coordenadas del destino e
+  ítems), sin cambios.
+- **La cotización previa del carrito nunca es autorización.**
+
+## 15. Adaptación (P1) [APROBADO]
+
+- **Inicio global:** `coberturaAdaptacionInicio` se fija dentro de la misma transacción del primer cambio de modo a
+  `OBSERVE`, si todavía es nulo. **Nunca** se reinicia ni se borra al alternar entre modos (prueba obligatoria).
+- **Vencimiento de cada negocio:** `vence = max(coberturaAdaptacionInicio, negocio.createdAt) + 14 días`.
+  - No existe una fecha de aprobación; `createdAt` da a los negocios nuevos su propio plazo.
+  - Un negocio registrado mucho antes y aprobado más tarde ya queda cubierto por el inicio global.
 - **Avisos:**
-  1. banner permanente en el panel del dueño mientras no esté confirmado y el modo no sea `OFF`;
-  2. una notificación (`Notificacion` + push existente) al iniciar el plazo;
-  3. **coordinación directa del operador con Paola Vinal y Mody.** Al ser sólo dos negocios reales, no hace falta un
-     sistema de recordatorios automáticos ni un cron.
-- **Dentro del plazo (ENFORCE):** el negocio sin adaptar opera como hoy, sin compuerta (`coberturaEstado = "en_plazo"`).
-- **Vencido sin adaptar [PENDIENTE P1, recomendación]:**
-  - visible por enlace directo y favoritos, con el catálogo visible;
-  - oculto del listado general;
-  - sin pedidos públicos de retiro y delivery;
-  - **mesa intacta**;
-  - se rehabilita solo al confirmar la ubicación;
-  - nunca se suspende, oculta del panel ni elimina.
-- **Negocios de demostración:** mismo mecanismo, sin excepciones. Para conservar su utilidad, el operador puede confirmar
-  su ubicación por el flujo normal antes del vencimiento. Esa decisión es del operador; el sistema no lo hace solo.
+  - banner permanente en el panel del dueño mientras no esté confirmado y el modo no sea `OFF`, con la fecha de
+    vencimiento;
+  - una `Notificacion` + push al iniciar el plazo para los negocios aprobados sin confirmar;
+  - coordinación directa del operador con Paola Vinal y Mody;
+  - sin cron de recordatorios.
+- **Comportamiento:** el de §0 P1. En plazo, la operativa pública histórica. Vencido y en `ENFORCE`, sin listado
+  general, con enlace directo y favoritos con aviso, sin pedidos públicos de retiro y delivery, con operaciones
+  internas y mesa intactas. En `OFF`/`OBSERVE`, sin bloqueo. Se rehabilita en cuanto confirma la ubicación.
 
 ## 16. Observabilidad y privacidad
 
-**Log sanitizado `[Cobertura] order_check`:**
-- negocio con id corto, método, modo y `estadoUbicacion`, `estadoDestino`, `codigo`, `bloqueado`;
-- distancia al borde redondeada a 50 m y precisión redondeada a 10 m.
-- **Nunca** contiene coordenadas del cliente ni del negocio, dirección, IP, cookie ni sesión.
+### Métricas de intentos y de pedidos (`EvaluacionCobertura`, sólo en `OBSERVE`/`ENFORCE`)
 
-**Otros registros:**
-- la exploración no se registra (tampoco la de errores con coordenadas);
-- la auditoría del dueño y de SuperAdmin no contiene coordenadas;
-- **métrica durable:** `Pedido.coberturaEstado`, agregado con un script de solo lectura (sólo conteos por estado, modo y
-  negocio, sin datos personales);
-- los rechazos de `ENFORCE` sólo quedan en logs: no crean filas.
+Se registra un intento por cada confirmación de retiro o delivery que llega al servidor:
+- `permitido` y `habria_rechazado` con `pedidoId` cuando se creó el pedido;
+- `rechazado` sin pedido;
+- `replay`.
 
-**Diagnóstico:** el código de rechazo es estable (cliente ↔ log ↔ certificación). La `ubicacionActual` nunca se guarda.
+Motivos medidos:
 
-## 17. Riesgos
-
-| Riesgo | Mitigación por diseño (sin ampliar el alcance) |
+| Motivo | Código |
 |---|---|
-| GPS falsificable (emuladores, extensiones) | aceptado y documentado; la compuerta encarece el abuso pero no lo impide; los límites de pedidos existentes se siguen consumiendo en cada intento |
-| **Escritorio y notebooks con precisión baja** (ubicación por IP o Wi-Fi, a menudo > 200 m) → rechazos `imprecisa` honestos | se mide en `OBSERVE` (tasa de `imprecisa`) antes de `ENFORCE`; mensaje con pasos; el umbral es un parámetro (D4 aprobado; un ajuste requiere nueva decisión) |
-| permiso denegado de forma persistente o iOS pidiendo permiso en cada sesión | instrucciones por plataforma; la exploración y el catálogo siguen funcionando |
-| cambio concurrente de ubicación o cobertura mientras hay un carrito abierto | la autorización se evalúa con la configuración vigente al crear el pedido: evaluación temprana + reevaluación dentro de la transacción; la cotización no autoriza |
-| replay idempotente rechazado por una lectura distinta | si ya existe un pedido para la clave, no se reevalúa la cobertura; `ubicacionActual` fuera de la huella |
-| regresión de delivery | discriminador `origen` en lugar de una segunda regla; pruebas de equivalencia; la cotización pública sin cambios de campos |
-| negocios de demostración invisibles tras el plazo | aviso al operador en el plan de activación; confirmación por el flujo normal |
-| dueño que se excluye o configura una cobertura absurda | D13 + 20 km + validación de geometría en el servidor |
-| abuso de cambios de ubicación | D8: contador transaccional, alerta y excepción de SuperAdmin |
-| tamaño del dataset de localidades | carga diferida; se mide al implementar (P4) |
+| lectura válida | `ok` |
+| precisión insuficiente | `gps_imprecisa` |
+| permiso denegado | `gps_denegado` |
+| ubicación no disponible | `gps_no_disponible` |
+| tiempo agotado | `gps_timeout` |
+| navegador sin soporte | `gps_no_soportado` |
+| lectura inválida | `gps_invalida` |
+| lectura vencida | `gps_vencida` |
+| cliente fuera de cobertura | `cliente_fuera` |
+| destino fuera de cobertura | `destino_fuera_cobertura` |
+| destino fuera de zonas | `destino_fuera_zona` |
+| negocio sin ubicación confirmada | `en_plazo` / `negocio_sin_adaptar` |
+
+- **Intentos y pedidos efectivos se distinguen** porque `pedidoId` es nulo o no lo es.
+- **Abandonos:**
+  - `grupoIntento` permite estimar los checkouts que terminaron sin pedido después de un rechazo; es sólo una
+    estimación;
+  - **no se pueden medir de forma confiable** los abandonos previos al envío: cerrar la app ante el pedido de permiso o
+    perder la conexión durante la lectura;
+  - no se agregan *beacons* de navegación.
+- **Escritura *best-effort*** fuera de la transacción del pedido: una falla de la métrica nunca impide ni revierte un
+  pedido (P3). El log `[Cobertura]` queda como respaldo.
+
+### Logs sanitizados (`[Cobertura] order_check`)
+
+- id corto del negocio, método, modo, lectura, motivo, resultado, precisión redondeada a 10 m y distancia al borde
+  redondeada a 50 m;
+- **nunca** coordenadas del cliente ni del negocio, dirección, IP, cookie, sesión ni clave de idempotencia;
+- la exploración no se registra.
+
+### Qué se conserva, cuánto tiempo y quién accede
+
+| Dato | Contenido | Retención | Acceso |
+|---|---|---|---|
+| Lectura GPS del cliente | **no se guarda**: sólo existe durante el request | 0 | nadie |
+| `EvaluacionCobertura` | estados y códigos, precisión y distancia redondeadas, negocio y pedido; sin cliente, IP ni coordenadas | **180 días** (purga acotada: con probabilidad 1/200, una inserción borra hasta 1000 filas vencidas; sin cron nuevo) | SuperAdmin, sólo agregados (`/api/superadmin/cobertura/resumen`) y el script de solo lectura del operador |
+| `CambioUbicacionNegocio` + `AuditLog` | tipo, distancia del paso, acción sobre la cobertura, alerta y excepción (SuperAdmin y motivo) | sin vencimiento (auditoría del negocio, sin datos personales del cliente) | SuperAdmin; el dueño ve sus contadores |
+| Logs `[Cobertura]` | como arriba | retención del plan de Railway | operador |
+| Ubicación de exploración | sólo en el dispositivo | hasta que el cliente la cambie | nadie en el servidor |
+
+- **Separación:** la auditoría de ubicación del negocio va por `CambioUbicacionNegocio`/`AuditLog`; las lecturas del
+  cliente nunca pasan por la auditoría.
+- Las notificaciones (al dueño y a SuperAdmin) nunca contienen coordenadas.
+- Las respuestas públicas sólo devuelven estados.
+
+## 17. Riesgos pendientes
+
+| Riesgo | Mitigación |
+|---|---|
+| GPS del navegador manipulable | aceptado y documentado; los límites de pedidos existentes se siguen consumiendo en cada intento; sin antifraude desproporcionado |
+| precisión baja en escritorio y notebooks (ubicación por IP o Wi-Fi) → `gps_imprecisa` en `ENFORCE` | **sin excepción automática** (P3); se mide en `OBSERVE` por motivo; mensaje con pasos; cualquier cambio requiere una nueva decisión |
+| iOS o permisos denegados de forma persistente | instrucciones por plataforma; el catálogo y la exploración siguen funcionando |
+| reloj del dispositivo incorrecto | la antigüedad se mide con dos marcas del mismo reloj (§7) |
+| carrera entre la configuración y el pedido | reevaluación en la transacción + 409 coherente (§14) |
+| replay bloqueado | se omite la compuerta cuando el pedido ya existe; la creación siempre se evalúa (§14) |
+| regresión de delivery | discriminador `origen`; pruebas de equivalencia; la cotización pública sin cambios de campos |
+| negocios de demostración invisibles tras el plazo en `ENFORCE` | decisión del operador de confirmar su ubicación por el flujo normal antes de activar |
+| métricas *best-effort* con pérdidas raras | log de respaldo; las decisiones no dependen de la métrica |
+| tamaño del dataset de localidades | carga diferida; medición al incorporarlo |
+| pocos pedidos en `OBSERVE` (dos negocios reales) | se evalúan cantidades absolutas y motivos, no porcentajes (P3) |
 | límites de pedidos en memoria (se reinician en cada despliegue) | preexistente; no se agrava |
 
 ## 18. Rendimiento
 
-- **Inicio y listado:** `GET /api/negocios` no cambia. La evaluación va por `POST /api/negocios/cobertura` en lotes de
-  50 (helper de lotes generalizado desde `delivery-precios-batch.ts`):
-  - una consulta por lote (`select id, lat, lng, ubicacionCalibradaEn, coberturaPoligono`) más una lectura de
-    `ConfigPlataforma`;
-  - prefiltro O(1) por haversine al centro (si la distancia es mayor que `coberturaDistanciaMaxMetros`, queda fuera sin
-    polígono), y punto en polígono sólo para los cercanos;
-  - cobertura automática: 32 vértices con trigonometría por negocio, con caché en memoria por `(lat, lng, radio, n)` del
-    proceso.
-- **Sin N+1:** los favoritos y los promocionados reutilizan el mismo lote.
-- **Pedido:**
-  - una lectura de `ConfigPlataforma` antes de la transacción (o en la misma consulta de la tarifa);
-  - una relectura pequeña del negocio dentro de la transacción;
-  - cálculo puro de microsegundos.
-- **Dueño:** validación O(n²) con n ≤ 100, despreciable.
-- **Railway:** sin servicios nuevos, sin dependencias nuevas de servidor y sin PostGIS. El dataset de localidades es un
-  archivo estático.
-- **Escala futura:** con miles de negocios, filtrado en el servidor con paginación (T7-F8) e índice en `lat`, sobre la
-  misma autoridad.
+- **`GET /api/negocios` no cambia.** `POST /api/negocios/cobertura` trabaja en lotes de 50 (helper de lotes
+  generalizado desde `delivery-precios-batch.ts`):
+  - una consulta por lote más una lectura de `ConfigPlataforma`;
+  - prefiltro por haversine al centro (si supera `coberturaDistanciaMaxMetros`, queda fuera sin calcular el polígono);
+  - caché en memoria del polígono automático por `(lat, lng, radio, n)`.
+- **Sin N+1:** los favoritos y los promocionados reutilizan los lotes.
+- **Pedido** (sólo con modo distinto de `OFF`):
+  - una lectura de la configuración antes de la transacción y otra dentro;
+  - una relectura pequeña del negocio;
+  - cálculo puro;
+  - una inserción *best-effort* de la métrica.
+  - En `OFF`, una sola lectura de la configuración.
+- **Dueño:** validación O(n²) con n ≤ 100; la calibración agrega un conteo indexado `(negocioId, fecha)`.
+- **Railway:** sin servicios, dependencias de servidor ni crons nuevos. El dataset es estático y se carga bajo demanda.
+- **Escala futura:** filtrado en el servidor con paginación (T7-F8) e índice en `lat`, sobre la misma autoridad.
 
 ## 19. Pruebas automatizadas y CI
 
-Todas son pruebas nuevas, entran al CI obligatorio y se agregan al contrato estático.
+Todas son nuevas, entran al workflow obligatorio y al contrato estático. Ninguna prueba existente se debilita.
 
-- **`src/lib/geo.test.ts` (ampliado):**
-  - generación circular (cantidad, inscripción, pérdida máxima y redondeo);
-  - distancia al borde (dentro, fuera, sobre un vértice, hemisferio sur);
+- **`geo.test.ts` (ampliado):**
+  - generación circular en todo el rango de Argentina (32 vértices, validez, radio, centro dentro);
+  - pérdida máxima;
+  - redondeo;
+  - distancia al borde (dentro, fuera, sobre un lado, sobre un vértice);
   - distancia máxima a un vértice.
-- **`src/lib/cobertura-comercial.test.ts`:**
-  - automática contra personalizada, y sin configurar;
-  - cada estado de la ubicación actual, incluida la precisión justo en el umbral (200 contra 200,1);
-  - matriz de §7 por método y origen de la cotización;
-  - plazo de adaptación (dentro, vencido, negocio nuevo);
-  - modos;
-  - nunca autorizar por la precisión.
-- **`src/lib/cobertura-config-validation.test.ts`:** cada motivo de §7 (vértice a 20 km ± 1 m, negocio sobre el borde,
-  autointersección).
-- **`src/app/api/negocio/cobertura/route.test.ts`:** permisos (sin sesión, empleado, dueño), CAS 409 y auditoría sin
-  coordenadas.
-- **`src/app/api/negocio/config/route.ubicacion-limites.test.ts`:**
-  - corrección contra cambio;
-  - límite 429 y excepción;
-  - cobertura conservada o 409 o restablecida;
-  - transaccionalidad (sin fila sin auditoría);
-  - alerta a SuperAdmin.
-- **`src/app/api/negocios/cobertura/route.test.ts`:** validación de entrada (400), máximo de ids, `no-store`, sólo
-  estados y sin registro de coordenadas.
-- **`src/app/api/pedidos/route.cobertura.test.ts`:**
-  - retiro y delivery dentro, fuera, ausente, imprecisa e inválida en los tres modos;
-  - **ningún pedido, reserva, movimiento ni consumo de la clave al rechazar**;
-  - replay idempotente;
+- **`cobertura-comercial.test.ts`:**
+  - convención de borde cerrado con tolerancia de 1 m (sobre el lado y sobre el vértice = dentro; 1,5 m fuera =
+    fuera);
+  - D13 en el interior estricto;
+  - `evaluarLecturaGps`: cada fila de §7, precisión de 200 m frente a 200,1 m, antigüedad de 120 000 ms frente a
+    120 001 ms, marca negativa, (0,0), valores no numéricos;
+  - `autorizarPedido`: matriz completa de modo × método × lectura × punto × destino × origen × plazo;
+  - en `OBSERVE` nunca hay rechazo;
+  - en `OFF` no aplica.
+- **`cobertura-ubicacion-cambios.test.ts`:**
+  - clasificación §13: inicial, corrección, total de correcciones de 500 m, ejemplo de 10 × 400 m, cruce de 2 km,
+    límite, excepción vigente y vencida.
+- **`cobertura-config-validation.test.ts`:** cada motivo de §8; vértice a 20 000 m frente a 20 001 m; normalización a 6
+  decimales.
+- **Rutas:**
+  - `negocio/cobertura`: permisos (sin sesión, empleado, dueño), versión 409, auditoría sin coordenadas;
+  - `negocio/config` (calibración):
+    - transacción;
+    - **concurrencia:** dos calibraciones simultáneas y el límite no se supera;
+    - 409 y 429;
+    - restablecer o personalizar de forma atómica;
+    - alerta;
+  - `negocios/cobertura`: 400, máximo de ids, `no-store`, sólo estados, sin coordenadas en el log;
+  - `superadmin/config`: transiciones, `from` obsoleto, CAS, auditoría;
+    - **`coberturaAdaptacionInicio` se fija una vez y no se reinicia** con `OBSERVE → OFF → OBSERVE`;
+  - `superadmin/.../ubicacion-excepcion`;
+  - `superadmin/cobertura/resumen`: sólo agregados.
+- **`pedidos/route.cobertura.test.ts`:**
+  - retiro y delivery en los tres modos con cada motivo;
+  - **un rechazo no deja pedido, reservas, movimientos ni clave consumida**;
+  - **replay con otra ubicación, sin GPS, con la cobertura cambiada y con el modo cambiado → devuelve el pedido
+    original**;
+  - huella sin la lectura GPS;
+  - reevaluación en la transacción (configuración cambiada entre la evaluación previa y la transacción → 403 o 409);
+  - en `OBSERVE`, falla de GPS → pedido creado y métrica `habria_rechazado`;
+  - falla de la métrica → pedido creado;
   - mesa sin cambios;
-  - zonas superpuestas y zonas históricas en borrador sin cambios;
-  - `coberturaEstado` correcto;
-  - plazo vencido.
-- **`src/app/api/superadmin/config/route.cobertura.test.ts`:** transiciones permitidas y prohibidas, `from` obsoleto,
-  concurrencia y auditoría.
-- **`src/lib/t7-f18-bcd-static-contract.test.ts`:**
-  - inventario de los creadores de pedidos (la compuerta sólo en `POST /api/pedidos`, para retiro y domicilio);
+  - zonas superpuestas y en borrador sin cambios;
+  - plazo vencido sólo bloquea en `ENFORCE`.
+- **Migración:** contrato del SQL (sólo aditivo).
+- **`t7-f18-bcd-static-contract.test.ts`:**
+  - la compuerta sólo está en `POST /api/pedidos` para retiro y domicilio;
   - la exploración nunca se envía como `ubicacionActual`;
-  - sin coordenadas en los logs de cobertura;
+  - el selector de localidad no escribe `deliveryAddress`;
+  - sin coordenadas en los logs ni en `EvaluacionCobertura`;
   - el proxy sin cambios;
-  - `resolveDeliveryQuote` sigue siendo la única autoridad de delivery;
-  - `geo.ts` sigue siendo la única geometría;
-  - pruebas en el workflow.
-- **Regresión de F18-A:** se conservan todas las pruebas existentes (135 pasos del CI); ninguna se debilita.
-- **Migración:** prueba de contrato del SQL (columnas, CHECK, sin `UPDATE` ni `DELETE`).
-- **En local** sólo se corren las pruebas nuevas y las afectadas, `bunx tsc` y `bunx eslint` de lo tocado. La suite
-  completa y el build corren en el CI de GitHub.
+  - `resolveDeliveryQuote` y `geo.ts` siguen siendo autoridades únicas;
+  - las constantes de política existen una sola vez;
+  - las pruebas están en el workflow.
+- **`localidades-busqueda.test.ts`:** tildes, mayúsculas, parcial, nombres repetidos con provincia distinta, límite de
+  resultados.
+- **En local** sólo se corren las pruebas nuevas y las afectadas, `bunx tsc` y `bunx eslint`. La suite completa y el
+  build corren en el CI.
 
-## 20. Certificación funcional manual consolidada (una sola, en TESTING)
+## 20. Matriz consolidada de certificación (TESTING, una sola certificación)
 
-Se hace con datos ficticios y un negocio de prueba propio. Los pedidos de evidencia se agrupan: un retiro y un delivery
-permitidos, más pedidos de `OBSERVE` reutilizados. **No se repiten las 31 pruebas de F18-A**, salvo los puntos de
-regresión que este cambio toca.
+**Preparación:**
+- datos ficticios y un negocio de prueba;
+- ubicación del dispositivo simulada con la herramienta de sensores del navegador (lo hace el operador; Claude revisa
+  la evidencia);
+- **tres pedidos reales en total:** M1 retiro permitido, M2 delivery por zonas permitido y M3 pedido en `OBSERVE` con
+  `habria_rechazado`;
+- los demás casos son rechazos, que no crean pedidos, o pruebas de interfaz.
+- **No se repiten las 31 pruebas de F18-A;** sólo la regresión focalizada R1–R5.
 
-- **Bloque A, dueño (8):**
-  1. confirmar la ubicación;
-  2. ver la cobertura automática de 10 km;
-  3. personalizar (arrastrar, eliminar y agregar vértices) y guardar;
-  4. rechazos: autointersección, vértice a más de 20 km, local excluido;
-  5. restablecer la automática;
-  6. recalibrar: corrección menor, cambio con la personalizada válida (se conserva) y cambio con la personalizada
-     inválida (409 → restablecimiento explícito);
-  7. límite de cambios y alerta a SuperAdmin;
-  8. un empleado no tiene acceso.
-- **Bloque B, SuperAdmin (4):** parámetros; `OFF → OBSERVE → ENFORCE`; apagado rápido `ENFORCE → OBSERVE`; excepción de
-  ubicación.
-- **Bloque C, exploración (6):**
-  1. selector por GPS, por mapa y por localidad;
-  2. `OBSERVE`: etiqueta sin ocultar;
-  3. `ENFORCE`: ocultación;
-  4. favorito fuera de cobertura con aviso;
-  5. acceso directo por slug desde fuera;
-  6. promociones.
-- **Bloque D, pedidos en `ENFORCE` (8):**
-  1. retiro dentro → 201;
-  2. retiro fuera → 403 sin pedido;
-  3. delivery simple con el destino fuera de la cobertura → 403;
-  4. delivery por zonas con el destino en una zona que excede la cobertura → 201;
-  5. ubicación actual fuera → 403;
-  6. permiso denegado → 403 con instrucciones;
-  7. precisión baja → 403, si el navegador permite simularla; si no, cubierto por el CI;
-  8. negocio sin adaptar en plazo → permitido; con el plazo vencido (fecha pasada en TESTING) → 403.
-  - **En `OBSERVE`,** dos de estos intentos se crean con `coberturaEstado` registrado.
-- **Bloque E, regresión (5):** pedido de mesa con geocerca; venta de Caja y Terminal; pedido de Mozo; seguimiento del
-  repartidor; cotización pública con las etiquetas «Gratis», «Calculando…» y «No disponible».
-- **Evidencia:**
-  - HTTP y logs sanitizados;
-  - un script de solo lectura que verifica que los rechazos no crearon pedidos, reservas, movimientos ni claves;
-  - los valores de `coberturaEstado`, las filas de `CambioUbicacionNegocio` y la auditoría;
-  - la integridad de los importes de los pedidos de evidencia.
-- **Ubicación simulada:** la «ubicación actual» se simula con la herramienta de sensores del navegador (lat/lng
-  configurables). Lo hace el operador; Claude revisa la evidencia.
+| ID | Área | Modo | Caso | Resultado esperado / evidencia |
+|---|---|---|---|---|
+| A1 | Confirmación de ubicación | OFF | el dueño confirma la ubicación | `calibracion_inicial`, auditoría sin coordenadas |
+| A2 | Cobertura automática | OFF | ver el polígono de 10 km y el círculo de 20 km | 32 vértices; el local dentro |
+| A3 | Cobertura personalizada | OFF | arrastrar, eliminar y agregar vértices; guardar | 200; versión nueva; auditoría |
+| A4 | Validez geométrica y 20 km | OFF | autointersección; vértice a más de 20 km; local fuera; local sobre el borde | 400 con el motivo exacto; nada guardado |
+| A5 | Restablecer | OFF | volver a la automática | `coberturaPoligono` nulo |
+| A6 | Cambio con la personalizada | OFF | cambio con la personalizada válida → conservada; inválida → 409 → restablecer en la misma solicitud | atómico; registro `coberturaAccion` |
+| A7 | Cambios acumulativos | OFF | corrección de 300 m; otra de 300 m (consume un cambio); cambio de 2,5 km (alerta); alcanzar el límite → 429; excepción de SuperAdmin → permitido | `cambios_ubicacion_negocio`, alertas y auditoría |
+| A8 | Permisos | OFF | un empleado intenta acceder a cobertura y calibración | 401/403 |
+| B1 | Modos | — | `OFF → OBSERVE` (fija el inicio del plazo); `OBSERVE → ENFORCE`; `ENFORCE → OBSERVE` inmediato; `OBSERVE → OFF → OBSERVE` (el inicio **no** cambia) | auditoría de modos; inicio sin cambios |
+| C1 | Localidades | OBSERVE | buscar «cordoba», «Córdoba», «san martin» (varias provincias) | coincidencias parciales, provincia visible, atribución a Georef |
+| C2 | Separación de ubicaciones | OBSERVE | elegir una localidad → la dirección de entrega no cambia; cambiar la dirección → la exploración no cambia; acción explícita «Explorar alrededor de mi dirección» | stores independientes |
+| C3 | Descubrimiento en OBSERVE | OBSERVE | negocio fuera de la zona explorada | etiquetado, no oculto |
+| C4 | Descubrimiento en ENFORCE | ENFORCE | negocio fuera de la zona explorada | oculto del listado, promociones y promocionados |
+| C5 | Favoritos fuera de cobertura | ENFORCE | favorito fuera de la zona | visible con aviso |
+| C6 | Acceso directo por slug | ENFORCE | abrir el slug desde fuera de la zona | catálogo con aviso; al confirmar decide el servidor |
+| D1 | GPS: permiso | ENFORCE | permiso denegado | 403 `COBERTURA_GPS_DENEGADO`, carrito intacto, intento `rechazado` |
+| D2 | GPS: precisión | ENFORCE | precisión > 200 m (si el navegador permite simularla; si no, cubierto por el CI) | 403 `COBERTURA_GPS_IMPRECISO` |
+| D3 | Retiro | ENFORCE | dentro → **M1** 201; fuera → 403 sin pedido | intento `permitido` con pedido / `rechazado` |
+| D4 | Delivery simple | ENFORCE | cliente dentro y destino fuera de la cobertura | 403 `COBERTURA_DESTINO_FUERA` |
+| D5 | Delivery con zonas | ENFORCE | destino en una zona que excede la cobertura → **M2** 201; cliente fuera → 403 | zona y cobertura independientes |
+| D6 | Borde | ENFORCE | punto sobre el límite de la cobertura (si la simulación lo permite) | permitido (borde incluido); si no, cubierto por el CI |
+| E1 | OBSERVE | OBSERVE | GPS denegado o cliente fuera → **M3** creado | `habria_rechazado` con motivo; validaciones históricas intactas |
+| E2 | Adaptación | OBSERVE → ENFORCE | negocio sin confirmar: en plazo → pedidos normales; plazo vencido (inicio con fecha pasada **sólo en TESTING**) en `OBSERVE` → sin bloqueo; en `ENFORCE` → sin listado, slug con aviso y retiro/delivery 403 | motivos `en_plazo` / `negocio_sin_adaptar` |
+| E3 | Idempotencia | ENFORCE | reintentar M1 con la misma clave sin GPS o con otra ubicación | devuelve M1; ningún pedido nuevo; intento `replay` |
+| E4 | Concurrencia | ENFORCE | cambiar la cobertura entre la apertura del carrito y la confirmación | se evalúa con la configuración vigente (403/409 coherente); la cotización previa no autoriza |
+| E5 | Privacidad | — | revisar logs, `evaluaciones_cobertura` y la auditoría | sin coordenadas del cliente ni del negocio |
+| R1 | Regresión: mesa | ENFORCE | pedido por mesa con geocerca | sin cambios |
+| R2 | Regresión: internos | ENFORCE | venta de Caja y Terminal; pedido de Mozo | sin cambios ni pedido de GPS |
+| R3 | Regresión: seguimiento | — | seguimiento del repartidor de M2 | sin cambios |
+| R4 | Regresión: cotización pública | ENFORCE | «Gratis», «Calculando…», «No disponible» | igual que F18-A |
+| R5 | Regresión: OFF | OFF | retiro y delivery sin pedido de GPS | comportamiento histórico (sin crear pedidos adicionales: se reutiliza el flujo hasta la confirmación o un pedido de evidencia existente) |
+
+**Evidencia:**
+- HTTP y logs `[Cobertura]` sanitizados;
+- un **script de solo lectura** que comprueba:
+  - que los rechazos no crearon pedidos, reservas ni movimientos y no consumieron claves;
+  - los intentos por motivo;
+  - las filas de `cambios_ubicacion_negocio`;
+  - la auditoría de modos y el inicio del plazo;
+  - la integridad de importes de M1–M3.
 
 ## 21. Criterios de aceptación
 
-1. Con `OFF`, el comportamiento es idéntico a `4361ac67` para clientes, pedidos e internos (pruebas de equivalencia +
-   bloque E).
-2. La autorización geográfica vive sólo en el servidor y una cotización previa nunca autoriza.
-3. Los rechazos no crean pedido, reserva, movimiento ni cargo, y no consumen la clave de idempotencia.
-4. La exploración nunca autoriza un pedido (contrato estático + bloque C/D).
-5. Las reglas de §7 se cumplen exactamente, con `resolveDeliveryQuote` sin cambios de precio ni de zonas.
-6. D2 (10/20 km), D4 (200 m, decide el punto), D12 (automática implícita de 32 vértices) y D13 (local dentro) están
-   validados en el servidor.
-7. Mesa, Caja, Terminal, Mozo, Salón y seguimiento quedan sin cambios.
-8. El paso de `ENFORCE` a `OBSERVE` u `OFF` tiene efecto inmediato, sin despliegue y con auditoría.
-9. No hay coordenadas del cliente en logs, base ni auditoría; la ubicación del negocio sólo aparece como distancia
-   redondeada.
-10. Una única migración aditiva, ensayada, con respaldo y verificador; el rollback de código es posible.
-11. CI completo en verde, con las pruebas nuevas en el workflow obligatorio, y certificación consolidada aprobada.
+1. Con `OFF`, el comportamiento es idéntico a `4361ac67` (pruebas de equivalencia + R5).
+2. La autorización vive sólo en el servidor y se decide dentro de la transacción; la cotización previa nunca autoriza.
+3. Un rechazo no crea pedido, reserva, movimiento ni cargo, y no consume la clave.
+4. Un replay legítimo siempre devuelve su pedido; la creación siempre se evalúa.
+5. La exploración nunca autoriza ni modifica direcciones, y la dirección de entrega nunca modifica la exploración.
+6. Se cumplen exactamente las reglas de §7, §8, §9 y §9 bis; `resolveDeliveryQuote` sin cambios de regla, precio ni
+   convención.
+7. D2, D4, D12 y D13 y P1–P4 tal como fueron aprobadas.
+8. §13: ninguna secuencia de correcciones elude los límites o las alertas; dos calibraciones concurrentes no superan el
+   límite.
+9. El paso a `OBSERVE`/`OFF` tiene efecto inmediato y auditado; el inicio del plazo nunca se reinicia.
+10. No hay coordenadas personales en la base, los logs, las notificaciones ni las respuestas públicas.
+11. Una migración aditiva, ensayada, con respaldo y verificador; el rollback de código es posible.
+12. CI completo en verde con las pruebas nuevas y certificación consolidada aprobada.
 
-## 22. Decisiones pendientes que necesitan autorización del operador
+## 22. Decisiones pendientes
 
-Sólo se plantea lo que sigue abierto. Las recomendaciones son proporcionales a la existencia de **dos negocios reales**.
+**Ninguna indispensable.** Las precisiones del operador se resolvieron técnicamente:
 
-**P1 — Adaptación (D5)**
-
-| Punto | Alternativas | Recomendación |
-|---|---|---|
-| Duración | 7 / 14 / 30 días | **14 días** (suficiente para coordinar directamente con dos negocios; los nuevos tienen su propio plazo) |
-| Inicio | al publicar · al pasar a `OBSERVE` · fecha manual | **al pasar a `OBSERVE` por primera vez** (lo fija el SuperAdmin, auditado); para los negocios nuevos, desde su aprobación |
-| Avisos | banner · notificación · recordatorios automáticos | **banner permanente + una notificación al iniciar + coordinación directa del operador**; sin cron de recordatorios |
-| Tratamiento al vencer | seguir operando · sólo enlace directo sin pedidos públicos · ocultar | **sólo enlace directo y favoritos, sin pedidos públicos de retiro y delivery; mesa intacta; se rehabilita al confirmar** |
-
-**P2 — Cambios de ubicación (D8)**
-
-| Punto | Recomendación |
+| Precisión | Resolución |
 |---|---|
-| Corrección libre (no cuenta) | ≤ **500 m** |
-| Cambios permitidos | **3 por cada 30 días** (ventana móvil) |
-| Alerta a SuperAdmin | cambio ≥ **2 km**, o al usar el último cambio permitido |
-| Revisión | la alerta no bloquea; el SuperAdmin revisa y decide |
-| Autoridad de SuperAdmin | conceder un cambio adicional con motivo (auditado); suspensión existente ante abuso; **no** edita polígonos de terceros |
-| Cobertura personalizada al cambiar la ubicación | se conserva si sigue siendo válida (D2/D13); si no, el dueño elige restablecerla (nunca en silencio) — confirmar |
+| GPS | §7 |
+| Geometría | §8 |
+| Acumulativos | §13 |
+| Concurrencia e idempotencia | §14 |
+| Privacidad | §16 |
+| Migración | §5 |
+| Localidades | §12 |
 
-**P3 — Activación gradual (D9)**
+**Confirmaciones operativas previstas en la implementación** (no son decisiones nuevas):
+- autorizar la descarga del archivo oficial de localidades (≈ 687 KB);
+- en la activación, la decisión de confirmar o no la ubicación de los negocios de demostración.
 
-| Transición | Condiciones objetivas recomendadas |
-|---|---|
-| `OFF → OBSERVE` | publicación verificada en Production (CI, despliegue, migración, smokes) + operador informado a Paola Vinal y Mody |
-| `OBSERVE → ENFORCE` | (1) los dos negocios reales con la ubicación confirmada y la cobertura revisada; (2) **≥ 7 días** en `OBSERVE`; (3) revisión de todos los `coberturaEstado` de los pedidos de los negocios reales en la ventana; (4) tasa de «se habría bloqueado» **≤ 5 %**, con cada caso explicado (permiso, precisión o realmente fuera); (5) plazo de adaptación definido; (6) autorización expresa del operador |
-| Métricas | conteos por estado, modo y negocio de `Pedido.coberturaEstado` (script de solo lectura) + logs `[Cobertura]` |
-| Incidencias | cualquier bloqueo de un cliente legítimo confirmado → `ENFORCE → OBSERVE` inmediato por el SuperAdmin, sin despliegue; análisis y nueva decisión |
-| Desactivación rápida | sí: un cambio de modo auditado, con efecto en el request siguiente; `OFF` como emergencia |
-| Descubrimiento | `OBSERVE` etiqueta sin ocultar y `ENFORCE` oculta (§14) — confirmar |
-
-**P4 — Fuente de la búsqueda de localidades (D10, fuente «a definir en su etapa»)**
-- **Recomendación:** una lista estática empaquetada desde datos abiertos oficiales, con la licencia y la atribución
-  verificadas al implementar.
-- **Alternativas:** Nominatim (política y privacidad) o la API de Georef en tiempo real (dependencia externa).
-
-## 23. Archivos y componentes que previsiblemente cambian
+## 23. Archivos y componentes
 
 **Reutilizados sin cambios:**
-- `pointInPolygon`, `haversineDistanceMeters` y `validarPoligono` (`geo.ts`);
-- `getFreshClientLocation`, `LocationMapPicker`, `notifySuperadmins` y `auditLogWithClient`;
-- el patrón de modo de `stock-lifecycle.ts` y el patrón de lotes de T20-DK2;
+- `pointInPolygon`, `haversineDistanceMeters`, `validarPoligono`, `isFiniteCoordinate`;
+- `getFreshClientLocation`, `LocationMapPicker`, `notifySuperadmins`, `auditLogWithClient`;
+- el patrón del modo de stock, el patrón de lotes T20-DK2 y el patrón `FOR UPDATE`;
 - `mesa-geofence.ts` y el seguimiento de repartidores.
 
 **Modificados:**
 - `prisma/schema.prisma`;
-- `src/lib/geo.ts`: primitivas nuevas;
-- `src/lib/delivery-coverage.ts`: discriminador `origen`, sin cambio de regla;
-- `src/lib/platform-settings.ts`: lectura de parámetros y cambio de modo con CAS;
-- `src/lib/delivery-precios-batch.ts`: helper de lotes generalizado;
-- `src/app/api/pedidos/route.ts`: compuerta, reevaluación en la transacción y `coberturaEstado`;
-- `src/app/api/negocio/config/route.ts`: calibración transaccional con D8 y D13;
-- `src/app/api/negocios/[slug]/route.ts`: estado público de cobertura;
+- `src/lib/geo.ts`;
+- `src/lib/delivery-coverage.ts`: `origen`;
+- `src/lib/platform-settings.ts`;
+- `src/lib/delivery-precios-batch.ts`: lotes genéricos;
+- `src/app/api/pedidos/route.ts`;
+- `src/app/api/negocio/config/route.ts`;
+- `src/app/api/negocios/[slug]/route.ts`;
 - `src/app/api/superadmin/config/route.ts`;
-- `src/components/business/delivery-zones-section.tsx`: usa el editor extraído;
-- `src/components/business/config-tab.tsx`;
-- panel del dueño: banner;
+- `src/components/business/delivery-zones-section.tsx`, `src/components/business/config-tab.tsx` y el banner del panel
+  del dueño;
 - `src/components/superadmin/configuracion-tab.tsx`;
-- `src/app/cliente/page.tsx`, `src/components/home/promoted-businesses-section.tsx` y
-  `src/components/client/client-favorites-panel.tsx`;
-- `src/app/n/[slug]/page.tsx`;
-- `src/components/cart/cart-panel.tsx`: `ubicacionActual` y mensajes;
+- `src/app/cliente/page.tsx`, `src/components/home/promoted-businesses-section.tsx`,
+  `src/components/client/client-favorites-panel.tsx`, `src/app/n/[slug]/page.tsx` y
+  `src/components/cart/cart-panel.tsx`;
 - `.github/workflows/f10-b2-2-e-testing.yml`.
 
 **Nuevos e imprescindibles:**
-- `prisma/migrations/…_t7_f18_bcd_cobertura_comercial/`;
-- `src/lib/cobertura-comercial.ts` y `src/lib/cobertura-config-validation.ts`;
+- la migración;
+- `src/lib/cobertura-comercial.ts`, `src/lib/cobertura-config-validation.ts` y `src/lib/localidades-busqueda.ts`;
 - `src/app/api/negocio/cobertura/route.ts` y `src/app/api/negocios/cobertura/route.ts`;
-- `src/app/api/superadmin/negocios/[id]/ubicacion-excepcion/route.ts`;
-- `src/components/maps/polygon-map-editor.tsx` (extraído) y `src/components/business/cobertura-comercial-section.tsx`;
+- `src/app/api/superadmin/negocios/[id]/ubicacion-excepcion/route.ts` y `src/app/api/superadmin/cobertura/resumen/route.ts`;
+- `src/components/maps/polygon-map-editor.tsx` (extraído; arrastrar y eliminar vértices) y
+  `src/components/business/cobertura-comercial-section.tsx`;
 - `src/store/exploracion-store.ts`, `src/components/location/exploration-location-selector.tsx` y
   `src/hooks/use-cobertura-exploracion.ts`;
-- `src/lib/localidades-busqueda.ts` + el dataset estático (según P4);
-- las pruebas de §19 y un script de solo lectura para la evidencia y las métricas (`scripts/qa/…`, fuera del CI).
+- `public/data/localidades-ar.json` + `localidades-ar.meta.json` y `scripts/localidades/actualizar-localidades.ts`;
+- las pruebas de §19 y los scripts de solo lectura de evidencia y métricas (fuera del CI).
 
 **Alternativas descartadas:**
 
 | Alternativa | Motivo |
 |---|---|
-| PostGIS, turf u otro motor | A1; innecesario a esta escala |
-| Persistir el polígono automático (backfill) | D12 aprobado: implícito, sin escribir filas ni respaldar datos |
-| Filtrar el descubrimiento en el servidor con paginación ahora | `GET /api/negocios` no pagina y T7-F8 rediseña la búsqueda; el patrón de lotes certificado alcanza para el volumen actual |
-| Contar los cambios de ubicación desde `AuditLog` | *best-effort*: no sirve como límite |
-| Guardar las coordenadas anteriores y nuevas del negocio | innecesario y posiblemente personal (domicilio); basta la distancia |
-| Una segunda regla para «zonas activas» | duplicaría `resolveDeliveryQuote`; se usa el discriminador |
-| Un límite propio de rechazos por cobertura | los límites existentes ya se consumen en cada intento; se reconsiderará con los datos de `OBSERVE` |
-| Recordatorios automáticos (cron) | desproporcionado con dos negocios reales |
-| Editor de cobertura separado | A2/D11: reutilizar el lienzo existente |
+| PostGIS o turf | A1; innecesario |
+| Persistir la cobertura automática | D12 |
+| Filtrar en el servidor con paginación ahora | corresponde a T7-F8; el patrón de lotes alcanza |
+| Contar los cambios desde `AuditLog` | *best-effort* |
+| Guardar las coordenadas históricas del negocio o un «ancla» para el neto | innecesario: el recorrido acumulado acota al neto sin guardar coordenadas |
+| `Pedido.coberturaEstado` | redundante con `EvaluacionCobertura` y sin medir intentos |
+| Edad del GPS contra el reloj del servidor | frágil ante el desfase del reloj del dispositivo |
+| Borde semiabierto en la cobertura comercial | ambiguo para el cliente; se mantiene sólo en las zonas de delivery, que no se tocan |
+| Límite propio de rechazos por cobertura | los límites existentes ya se consumen en cada intento |
+| Cron de recordatorios o de purga | desproporcionado; se usa purga acotada al insertar |
+| Nominatim o Georef en tiempo real para localidades | P4 |
+| Editor separado | A2/D11 |
+| Excepción de GPS para escritorio | P3 |
 
-## 24. Orden de implementación interna recomendado
+## 24. Orden de implementación interna
 
-Es un solo ciclo, con commits por subetapa y una única certificación y publicación.
+Es un solo ciclo, con commits por subetapa.
 
-1. **Primitivas y autoridad puras:** `geo.ts`, `cobertura-comercial.ts`, `cobertura-config-validation.ts`, discriminador
+1. Primitivas y autoridad puras (`geo.ts`, `cobertura-comercial.ts`, validación y clasificación de cambios),
    `origen` + pruebas.
-2. **Esquema:** migración, lectura de parámetros y modo en `platform-settings.ts` + pruebas de contrato.
-3. **Backend del dueño:** `negocio/cobertura`, calibración transaccional con D8/D13, excepción de SuperAdmin, alertas +
-   pruebas de rutas.
-4. **Compuerta de pedidos:** `ubicacionActual`, evaluación temprana, reevaluación en la transacción, `coberturaEstado`,
-   replay + pruebas.
-5. **Superficies públicas:** `negocios/cobertura` (lotes), `negocios/[slug]` + pruebas.
-6. **Editor compartido:** extracción + arrastrar y eliminar vértices (zonas de delivery sin cambio de semántica) +
-   sección de cobertura del dueño + banner.
-7. **SuperAdmin:** parámetros, modo y excepciones en `configuracion-tab`.
-8. **Cliente:** store y selector de exploración (GPS, mapa y localidades), listado, promociones, favoritos, página del
-   negocio y carrito.
-9. **Contrato estático y workflow;** documentación.
-10. **Validación y puesta en TESTING:**
+2. Migración, `platform-settings` (modo, parámetros e inicio del plazo) + contrato del SQL.
+3. Backend del dueño: `negocio/cobertura` y calibración transaccional con D8/P2/D13 y cobertura atómica; excepción de
+   SuperAdmin + pruebas.
+4. Compuerta de pedidos: lectura GPS, evaluación previa, reevaluación en la transacción, replay y métrica
+   *best-effort* + pruebas.
+5. Superficies públicas (`negocios/cobertura`, `[slug]`) y resumen de SuperAdmin + pruebas.
+6. Editor compartido + sección de cobertura del dueño + banner de adaptación.
+7. SuperAdmin: modo, parámetros, excepciones y resumen.
+8. Cliente:
+   1. dataset de localidades (con la descarga autorizada);
+   2. store y selector de exploración;
+   3. listado, promociones y favoritos;
+   4. página del negocio;
+   5. carrito.
+9. Contrato estático, workflow y documentación.
+10. Validación y activación:
     1. revisión independiente;
     2. CI;
-    3. respaldo de TESTING;
-    4. ensayo de la migración;
-    5. despliegue en TESTING;
-    6. certificación consolidada (§20) con TESTING en los tres modos;
-    7. publicación en Production **en `OFF`**;
-    8. activación por configuración según P3.
+    3. respaldo de TESTING y ensayo de la migración;
+    4. TESTING;
+    5. certificación §20;
+    6. Production en `OFF` (respaldo, migración y verificador);
+    7. activación por modos según P3, con autorización expresa para `ENFORCE`.
 
 ## Hallazgos y observaciones que siguen registrados (sin ampliar el alcance)
 
@@ -821,8 +1050,11 @@ Es un solo ciclo, con commits por subetapa y una única certificación y publica
 - Riesgo menor del timeout local del contrato estático.
 - Comportamiento histórico de las zonas en borrador.
 - **Observación de burger-tigre:** su ubicación guardada aparentemente no está cubierta por sus zonas de delivery. Es un
-  dato del negocio; no es una regresión confirmada ni una regla de cobertura comercial.
+  dato del negocio; no es una regresión ni una regla de cobertura.
 - **Dependencias con F18-B/C/D: ninguna imprescindible.**
-  - La compuerta no usa la IP: no depende de F-T7-22.
-  - La cotización no autoriza: no depende de la vigencia de las cotizaciones.
-  - F-T7-26 y F-T7-27 no intervienen.
+  - La compuerta no usa la IP.
+  - La cotización no autoriza.
+  - F-T7-23/26/27 no intervienen.
+
+Fuentes de §12, consultadas el 2026-12-03: argentina.gob.ar/georef (descarga de la base completa y condiciones de uso)
+y datos.gob.ar (dataset «Servicio de normalización de direcciones y unidades territoriales de Argentina»).

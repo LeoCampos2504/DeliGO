@@ -1,4 +1,21 @@
-## LATEST UPDATE — T7-F18-B/C/D DISEÑO TÉCNICO PREPARADO, SIN IMPLEMENTAR (2026-12-03)
+## LATEST UPDATE — T7-F18-B/C/D DISEÑO CONSOLIDADO Y PUBLICADO · P1–P4 APROBADAS · LISTO PARA REVISIÓN INDEPENDIENTE (2026-12-03)
+
+Production = `main` = `testing-codex` = `4361ac67` (sin cambios). La rama `codex/t7-f18-bcd-cobertura-comercial` se
+publicó en origin por fast-forward con commits sólo documentales. El diseño consolidado está en
+`codex-reports/T7_F18_BCD_DISENO_TECNICO.md`:
+- P1–P4 aprobadas con las modificaciones del operador;
+- regla de desplazamientos acumulativos por recorrido en una ventana de 30 días;
+- GPS con antigüedad ≤ 120 s y precisión ≤ 200 m;
+- borde incluido en la cobertura comercial (las zonas de delivery no cambian);
+- reevaluación dentro de la transacción y replay sin compuerta;
+- métricas de intentos sin datos personales;
+- migración aditiva en `OFF`;
+- localidades de Georef (CC BY 4.0).
+
+Sólo Paola Vinal y Mody son negocios reales. Sin código ni migraciones. Estado:
+`DESIGN_PUBLISHED — READY_FOR_INDEPENDENT_REVIEW`. Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-B/C/D DISEÑO TÉCNICO PREPARADO, SIN IMPLEMENTAR (2026-12-03)
 
 Production = `main` = `testing-codex` = `4361ac67` (T7-F18-A cerrada). Rama local nueva
 `codex/t7-f18-bcd-cobertura-comercial` (desde `7e6a4bf7`, conserva los documentales). Diseño integrado B/C/D en
