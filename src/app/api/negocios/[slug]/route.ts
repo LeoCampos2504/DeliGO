@@ -345,6 +345,7 @@ export async function GET(
         ubicacionCalibradaEn: true,
         // T7-F18-B/C/D: server-only — sólo para el estado público de cobertura.
         createdAt: true,
+        coberturaAltaEnEnforce: true,
         mostrarVentas: true,
         aceptaTransferencia: true,
         aliasBancario: true,

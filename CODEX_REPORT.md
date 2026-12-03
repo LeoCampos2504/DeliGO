@@ -6,7 +6,13 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F18-B/C/D CORRECCIONES DE REVISIÓN ANTES DE TESTING (2026-12-03)
+=== LATEST HANDOFF — T7-F18-P5 · COHORTE SIN PLAZO PARA ALTAS EN ENFORCE (2026-12-03)
+
+BASE_CERTIFICADA=f3b8b5f04b026fd39cd3316641630e5c491b6daa en TESTING, CI 47177624309 / job 144507723819 (138/138), 39 casos cubiertos y SQL PASS_EN_ALCANCE. Ver COMPLETED_TASKS y diseño §26.
+CAMBIO=P5 aprobada con pausa OFF/OBSERVE. La migración 75 fija una cohorte inmutable por negocio. Alta y aceptación legal comparten la transacción que lee el modo bajo FOR SHARE. El negocio marcado sin confirmar queda sin plazo y su catálogo sigue accesible; ENFORCE suspende los pedidos públicos y el descubrimiento. OBSERVE sólo registra y OFF conserva la operación histórica.
+ALCANCE=rama codex/t7-f18-bcd-cobertura-comercial y CI. Sin integración en testing-codex, despliegue ni migración sobre Railway. Próximo gate: revisión independiente, autorización de integración y certificación complementaria §26.4.
+
+=== PRECEDING HANDOFF — T7-F18-B/C/D CORRECCIONES DE REVISIÓN ANTES DE TESTING (2026-12-03)
 
 CONTINUIDAD=Codex reemplaza a Claude como agente técnico ejecutor. El operador conserva la autoridad comercial, la certificación manual y las autorizaciones operativas. ChatGPT mantiene la revisión independiente. Sigue vigente DEVELOPMENT_WORKFLOW.md.
 PUNTO_DE_PARTIDA=269dd257f9b1d2970505eeaed94ccccf31fe8efd (CI 47074664311 / job 144142657407, 137/137); baseline certificado 4361ac679181a5c74cb3af46067a23bdc67f8f64 en main/testing-codex. Rama exclusiva codex/t7-f18-bcd-cobertura-comercial. SHA final exacto y CI en el informe de cierre al operador.

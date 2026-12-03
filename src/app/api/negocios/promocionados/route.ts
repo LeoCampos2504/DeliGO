@@ -73,6 +73,7 @@ export async function GET() {
         lng: true,
         ubicacionCalibradaEn: true,
         createdAt: true,
+        coberturaAltaEnEnforce: true,
         productos: {
           where: { stock: true },
           select: {
@@ -98,8 +99,7 @@ export async function GET() {
     })
 
     // T7-F18-B/C/D (P1): mismo criterio que el listado general — en ENFORCE no
-    // se promocionan negocios ocultos por adaptación vencida. Sin
-    // configuración legible, no se altera la lista.
+    // se promocionan negocios con pedidos online suspendidos por cobertura.
     let configCobertura: ConfigCobertura | null = null
     try {
       configCobertura = await leerConfigCobertura(db)
@@ -107,10 +107,9 @@ export async function GET() {
       console.error("[Cobertura] Promocionados sin configuración de cobertura:", safeErrorForLog(error))
     }
     const negociosVisibles = negociosPromocionados.filter((n) => {
-      if (configCobertura?.modo !== "ENFORCE") return true
       return !estadoPublicoCobertura({
-        modo: configCobertura.modo,
-        adaptacionInicio: configCobertura.adaptacionInicio,
+        modo: configCobertura?.modo ?? null,
+        adaptacionInicio: configCobertura?.adaptacionInicio ?? null,
         negocio: n,
         ahora,
       }).pedidosOnlineSuspendidos

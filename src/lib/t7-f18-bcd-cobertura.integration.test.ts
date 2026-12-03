@@ -95,7 +95,8 @@ async function pedir(
   negocioId: string,
   productoId: string,
   opciones: {
-    metodo?: "retiro" | "domicilio"
+    metodo?: "retiro" | "domicilio" | "mesa"
+    mesaNumero?: number
     gps?: ReturnType<typeof lectura> | null
     gpsError?: string
     destino?: GeoPoint
@@ -122,7 +123,7 @@ async function pedir(
     lat: metodo === "domicilio" ? destino.lat : null,
     lng: metodo === "domicilio" ? destino.lng : null,
     mesaId: null,
-    mesaNumero: null,
+    mesaNumero: opciones.mesaNumero ?? null,
     empleadoCodigo: null,
     fingerprint: null,
     mesaGeolocation: null,
@@ -166,6 +167,7 @@ async function cleanup() {
   const clientes = await db.cliente.findMany({ where: { email: { startsWith: prefix } }, select: { id: true } })
   const clienteIds = clientes.map((c) => c.id)
   if (ids.length) {
+    await db.legalAcceptance.deleteMany({ where: { userType: "negocio", userId: { in: ids } } })
     await db.evaluacionCobertura.deleteMany({ where: { negocioId: { in: ids } } })
     await db.notificacion.deleteMany({ where: { negocioId: { in: ids } } })
     await db.auditLog.deleteMany({ where: { recursoId: { in: ids } } })
@@ -205,6 +207,253 @@ afterAll(async () => {
 const dentro = puntoDestino(CENTRO, 3000, 40)
 const fuera = puntoDestino(CENTRO, 12000, 40)
 const poligonoAlrededor = (centro: GeoPoint) => [45, 135, 225, 315].map((rumbo) => puntoDestino(centro, 1500, rumbo))
+
+function altaP5(nombre: string, marcaEnBody = false) {
+  const email = `${prefix}p5-${nombre}@example.test`
+  return {
+    email,
+    registrar: async () => {
+      const { POST } = await import("@/app/api/auth/register/route")
+      return POST(new NextRequest("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": randomUUID() },
+        body: JSON.stringify({
+          tipo: "negocio", termsAccepted: "true", nombre_local: `${prefix}p5-${nombre}`,
+          usuario: `p5_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
+          email, password: "AltaQa!2026", rubro: "negocio", coberturaAltaEnEnforce: marcaEnBody,
+        }),
+      }))
+    },
+  }
+}
+
+describe("P5 — alta transaccional y autoridad del modo", () => {
+  test.each([["OFF", false], ["OBSERVE", false], ["ENFORCE", true]] as const)(
+    "cohorte del registro en %s: %s",
+    async (modo, marcada) => {
+      await setModo(modo)
+      const alta = altaP5(modo.toLowerCase(), !marcada)
+      expect((await alta.registrar()).status).toBe(200)
+      const n = await db.negocio.findUniqueOrThrow({ where: { email: alta.email } })
+      expect(n.coberturaAltaEnEnforce).toBe(marcada)
+      expect(n.ubicacionCalibradaEn).toBeNull()
+      expect(await db.legalAcceptance.count({ where: { userId: n.id, userType: "negocio", source: "register" } })).toBe(1)
+      await expect(Promise.resolve(db.negocio.update({
+        where: { id: n.id }, data: { coberturaAltaEnEnforce: !marcada },
+      }))).rejects.toThrow()
+      expect((await db.negocio.findUniqueOrThrow({ where: { id: n.id } })).coberturaAltaEnEnforce).toBe(marcada)
+    }
+  )
+
+  test.each([[true], [false]])("la cohorte respeta el orden de bloqueo, alta primero=%s", async (altaPrimero) => {
+    await setModo("ENFORCE")
+    const alta = altaP5(altaPrimero ? "alta-primero" : "transicion-primero")
+    const lista = deferred()
+    const liberar = deferred()
+    let primerTrabajo: Promise<unknown> | undefined
+    let registro: Promise<Response> | undefined
+    let transicion: ReturnType<typeof cambiarModoCobertura> | undefined
+    const pasarAObserve = () => cambiarModoCobertura(db, {
+      superAdminId: ADMIN, desde: "ENFORCE", hasta: "OBSERVE", motivo: "Orden de bloqueos en alta P5",
+    })
+    try {
+      primerTrabajo = otroCliente.$transaction(async (tx) => {
+        if (altaPrimero) await tx.$executeRaw`LOCK TABLE "legal_acceptances" IN ACCESS EXCLUSIVE MODE`
+        else await tx.$executeRaw`LOCK TABLE "audit_logs" IN ACCESS EXCLUSIVE MODE`
+        lista.resolve()
+        await liberar.promise
+      }, { timeout: 20_000 })
+      await Promise.race([lista.promise, primerTrabajo])
+      if (altaPrimero) {
+        registro = alta.registrar()
+        expect(await esperarLockEnConsulta('INSERT INTO "public"."legal_acceptances"', 5000)).toBe(true)
+        transicion = pasarAObserve()
+        expect(await esperarLockEnConsulta("FOR UPDATE", 5000)).toBe(true)
+      } else {
+        transicion = pasarAObserve()
+        expect(await esperarLockEnConsulta('INSERT INTO "public"."audit_logs"', 5000)).toBe(true)
+        registro = alta.registrar()
+        expect(await esperarLockEnConsulta("FOR SHARE", 5000)).toBe(true)
+      }
+    } finally {
+      liberar.resolve()
+      await Promise.allSettled([primerTrabajo, registro, transicion])
+    }
+    expect((await registro)?.status).toBe(200)
+    expect((await transicion)?.modo).toBe("OBSERVE")
+    const n = await db.negocio.findUniqueOrThrow({ where: { email: alta.email } })
+    expect(n.coberturaAltaEnEnforce).toBe(altaPrimero)
+    expect(await db.legalAcceptance.count({ where: { userId: n.id, userType: "negocio" } })).toBe(1)
+  })
+
+  test("si falla la aceptación legal revierte el alta", async () => {
+    await setModo("ENFORCE")
+    const alta = altaP5("legal-rollback")
+    const antes = await db.legalAcceptance.count()
+    await db.$executeRaw`ALTER TABLE "legal_acceptances" ADD CONSTRAINT qa_p5_bloquear_aceptacion CHECK (source <> 'register') NOT VALID`
+    try {
+      expect((await alta.registrar()).status).toBe(500)
+      expect(await db.negocio.count({ where: { email: alta.email } })).toBe(0)
+      expect(await db.legalAcceptance.count()).toBe(antes)
+    } finally {
+      await db.$executeRaw`ALTER TABLE "legal_acceptances" DROP CONSTRAINT qa_p5_bloquear_aceptacion`
+    }
+  })
+
+  test("el alta falla cerrada si falta la configuración o el modo es inválido", async () => {
+    await setModo("OFF", null)
+    const antes = await db.legalAcceptance.count()
+    await db.configPlataforma.update({ where: { clave: PLATFORM_CONFIG_KEY }, data: { clave: "qa-p5-platform-oculta" } })
+    try {
+      const alta = altaP5("modo-ausente")
+      expect((await alta.registrar()).status).toBe(503)
+      expect(await db.negocio.count({ where: { email: alta.email } })).toBe(0)
+    } finally {
+      await db.configPlataforma.update({ where: { clave: "qa-p5-platform-oculta" }, data: { clave: PLATFORM_CONFIG_KEY } })
+    }
+    // El CHECK de producción impide este estado. Sólo se simula en la base efímera.
+    await db.$executeRaw`ALTER TABLE "config_plataforma" DROP CONSTRAINT "config_plataforma_coberturaModo_check"`
+    try {
+      await db.configPlataforma.update({
+        where: { clave: PLATFORM_CONFIG_KEY },
+        data: { coberturaModo: "INVALIDO", coberturaAdaptacionInicio: new Date() },
+      })
+      const alta = altaP5("modo-invalido")
+      expect((await alta.registrar()).status).toBe(503)
+      expect(await db.negocio.count({ where: { email: alta.email } })).toBe(0)
+      expect(await db.legalAcceptance.count()).toBe(antes)
+    } finally {
+      await setModo("OFF", null)
+      await db.$executeRaw`ALTER TABLE "config_plataforma" ADD CONSTRAINT "config_plataforma_coberturaModo_check" CHECK ("coberturaModo" IN ('OFF', 'OBSERVE', 'ENFORCE'))`
+    }
+  })
+})
+
+describe("P5 — operación comercial de un alta pendiente de confirmar", () => {
+  test("descubrimiento, lote, ficha, favoritos, destacados y promociones comparten la decisión", async () => {
+    const { GET: listado } = await import("@/app/api/negocios/route")
+    const { GET: ficha } = await import("@/app/api/negocios/[slug]/route")
+    const { POST: lote } = await import("@/app/api/negocios/cobertura/route")
+    const { GET: favoritos } = await import("@/app/api/cliente/favoritos/route")
+    const { GET: promociones } = await import("@/app/api/cliente/promociones/route")
+    const { GET: destacados } = await import("@/app/api/negocios/promocionados/route")
+    const n = await negocio("p5-publico", { ubicacionCalibradaEn: null, coberturaAltaEnEnforce: true, promocionado: true })
+    const anterior = await negocio("p5-publico-p1", { ubicacionCalibradaEn: null })
+    expect(anterior.coberturaAltaEnEnforce).toBe(false)
+    const p = await producto(n.id)
+    await db.producto.update({ where: { id: p }, data: { descuentoActivo: true, valorDescuento: 10, stock: true } })
+    const cliente = await db.cliente.create({ data: { nombre: "QA", email: `${prefix}p5-favorito@example.test`, telefono: "" } })
+    await db.favorito.create({ data: { clienteId: cliente.id, negocioId: n.id } })
+    const token = await createSession(cliente.id, "cliente")
+    const plataforma = await db.configPlataforma.findUniqueOrThrow({ where: { clave: PLATFORM_CONFIG_KEY } })
+    await db.configPlataforma.update({ where: { clave: PLATFORM_CONFIG_KEY }, data: { promocionadosActivos: true } })
+    const ahora = new Date()
+    try {
+      for (const modo of ["ENFORCE", "OBSERVE", "OFF", "ENFORCE"] as const) {
+        await setModo(modo, ahora)
+        const suspendida = modo === "ENFORCE"
+        const rLista = await listado(new NextRequest(`http://localhost/api/negocios?search=${prefix}p5-publico`))
+        expect(rLista.status).toBe(200)
+        const lista = (await rLista.json()) as Array<{ id: string }>
+        expect(lista.map((v) => v.id)).toContain(anterior.id)
+        expect(lista.some((v) => v.id === n.id)).toBe(!suspendida)
+
+        const rFicha = await ficha(new NextRequest(`http://localhost/api/negocios/${n.slug}`), { params: Promise.resolve({ slug: n.slug }) })
+        expect(rFicha.status).toBe(200)
+        const directa = await rFicha.json()
+        expect(directa.cobertura).toEqual({
+          requiereUbicacionParaPedir: modo !== "OFF", configurada: false, pedidosOnlineSuspendidos: suspendida,
+        })
+
+        const rFavoritos = await favoritos(new NextRequest("http://localhost/api/cliente/favoritos", {
+          headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+        }))
+        expect(rFavoritos.status).toBe(200)
+        const fav = await rFavoritos.json()
+        expect(fav.favoritos).toContainEqual(expect.objectContaining({ id: n.id, pedidosOnlineSuspendidos: suspendida }))
+
+        const rLote = await lote(new NextRequest("http://localhost/api/negocios/cobertura", {
+          method: "POST", body: JSON.stringify({ ...CENTRO, negocioIds: [n.id, anterior.id] }),
+        }))
+        expect(rLote.status).toBe(200)
+        const coberturaLote = await rLote.json()
+        expect(coberturaLote).toEqual({ modo, estados: { [n.id]: "sin_adaptar", [anterior.id]: "sin_configurar" } })
+        const rPromos = await promociones(new NextRequest("http://localhost/api/cliente/promociones"))
+        const rDestacados = await destacados()
+        expect(rPromos.status).toBe(200)
+        expect(rDestacados.status).toBe(200)
+        const promos = await rPromos.json()
+        const destacadosBody = await rDestacados.json()
+        expect(JSON.stringify(promos).includes(p)).toBe(!suspendida)
+        expect(destacadosBody.negocios.some((v: { id: string }) => v.id === n.id)).toBe(!suspendida)
+        expect(JSON.stringify([lista, directa, fav, coberturaLote, promos, destacadosBody])).not.toContain("coberturaAltaEnEnforce")
+      }
+    } finally {
+      await db.configPlataforma.update({
+        where: { clave: PLATFORM_CONFIG_KEY }, data: { promocionadosActivos: plataforma.promocionadosActivos },
+      })
+    }
+  })
+
+  test("rechaza retiro y delivery sin efectos; las pausas conservan cohorte, replay, P1 y cobertura automática", async () => {
+    const n = await negocio("p5-orden", { coberturaAltaEnEnforce: true, ubicacionCalibradaEn: null })
+    const p = await producto(n.id)
+    const key = randomUUID()
+    const comun = { gps: lectura(CENTRO), key, cliente: "p5-orden" }
+    const inicio = new Date(Date.now() - DIA)
+    await setModo("ENFORCE", inicio)
+    for (const metodo of ["retiro", "domicilio"] as const) {
+      const r = await pedir(n.id, p, { ...comun, metodo })
+      expect(r.status).toBe(403)
+      expect(r.body.code).toBe("COBERTURA_NEGOCIO_SIN_ADAPTAR")
+    }
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(0)
+    expect(await db.reservaStock.count({ where: { negocioId: n.id } })).toBe(0)
+    expect(await db.movimientoInventario.count({ where: { negocioId: n.id } })).toBe(0)
+    expect(await db.movimientoFinanciero.count({ where: { negocioId: n.id } })).toBe(0)
+
+    await setModo("OBSERVE", inicio)
+    const creado = await pedir(n.id, p, { ...comun, gps: null })
+    expect(creado.status).toBe(201)
+    expect(await db.evaluacionCobertura.findFirst({ where: { pedidoId: String(creado.body.id) } })).toMatchObject({
+      modo: "OBSERVE", motivo: "negocio_sin_adaptar", resultado: "habria_rechazado",
+    })
+    await setModo("OFF", inicio)
+    expect((await pedir(n.id, p, { metodo: "domicilio" })).status).toBe(201)
+    const coberturaOff = await estadoCoberturaDueno(db, n.id)
+    expect(coberturaOff.adaptacion).toMatchObject({ sinPlazo: true, vence: null })
+
+    const durantePausa = await negocio("p5-pausa-p1", { ubicacionCalibradaEn: null })
+    expect((await estadoCoberturaDueno(db, durantePausa.id)).adaptacion.vence)
+      .toBe(new Date(durantePausa.createdAt.getTime() + 14 * DIA).toISOString())
+    await setModo("ENFORCE", inicio)
+    expect((await pedir(n.id, p, { ...comun, gps: null })).body.id).toBe(creado.body.id)
+    const nuevo = await pedir(n.id, p, { gps: lectura(CENTRO) })
+    expect(nuevo.body.code).toBe("COBERTURA_NEGOCIO_SIN_ADAPTAR")
+    expect(await db.pedido.count({ where: { negocioId: n.id } })).toBe(2)
+    expect((await estadoCoberturaDueno(db, durantePausa.id)).adaptacion.vence)
+      .toBe(new Date(durantePausa.createdAt.getTime() + 14 * DIA).toISOString())
+
+    await db.negocio.update({ where: { id: n.id }, data: { abiertoManual: false } })
+    await calibrarUbicacionNegocio(db, { negocioId: n.id, ...CENTRO })
+    const confirmado = await db.negocio.findUniqueOrThrow({ where: { id: n.id } })
+    expect(confirmado).toMatchObject({ coberturaAltaEnEnforce: true, aprobado: true, abiertoManual: false, coberturaPoligono: null })
+    const cobertura = await estadoCoberturaDueno(db, n.id)
+    expect(cobertura).toMatchObject({ confirmada: true, tipo: "automatica", parametros: { radioMetros: 10000 } })
+    expect(cobertura.poligono).toHaveLength(32)
+    await db.negocio.update({ where: { id: n.id }, data: { abiertoManual: true } })
+    expect((await pedir(n.id, p, { gps: lectura(CENTRO) })).status).toBe(201)
+  })
+
+  test("un negocio P5 sin confirmar conserva pedidos por mesa en ENFORCE", async () => {
+    await setModo("ENFORCE")
+    const n = await negocio("p5-mesa", { coberturaAltaEnEnforce: true, ubicacionCalibradaEn: null, rubro: "restaurante", salonActivo: true })
+    const p = await producto(n.id)
+    const mesa = await db.mesa.create({ data: { negocioId: n.id, numero: 9 } })
+    expect(await pedir(n.id, p, { metodo: "mesa", mesaNumero: mesa.numero })).toMatchObject({ status: 201 })
+    expect(await db.evaluacionCobertura.count({ where: { negocioId: n.id } })).toBe(0)
+  })
+})
 
 describe("Compuerta de pedidos por modo", () => {
   test("OFF: retiro sin GPS → 201 histórico, sin evaluación registrada", async () => {

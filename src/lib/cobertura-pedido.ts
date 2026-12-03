@@ -93,7 +93,12 @@ export async function evaluarCoberturaEnTransaccion(
     modo: config.modo,
     metodo: entrada.metodo,
     cobertura: resolverCobertura(negocio),
-    adaptacion: estadoAdaptacion({ inicio: config.adaptacionInicio, negocioCreadoEn: negocio.createdAt, ahora }),
+    adaptacion: estadoAdaptacion({
+      inicio: config.adaptacionInicio,
+      negocioCreadoEn: negocio.createdAt,
+      altaEnEnforce: negocio.coberturaAltaEnEnforce,
+      ahora,
+    }),
     lectura: entrada.lectura,
     destino: entrada.destino,
     origenDelivery,

@@ -43,6 +43,7 @@ export async function GET(req: NextRequest) {
             lng: true,
             ubicacionCalibradaEn: true,
             createdAt: true,
+            coberturaAltaEnEnforce: true,
           },
         },
         // P2-T56-R3A-I4: server-only, para la disponibilidad pública.
@@ -61,8 +62,8 @@ export async function GET(req: NextRequest) {
       ...new Set(productos.filter((p) => isGenericBusinessStockScope(p.negocio.rubro)).map((p) => p.negocioId)),
     ]
     const reservedByKey = await leerReservasActivasPorClave(db, genericNegocioIds)
-    // T7-F18-B/C/D (P1): en ENFORCE no se promocionan productos de negocios
-    // ocultos por adaptación vencida. Sin configuración legible: sin cambios.
+    // En ENFORCE no se promocionan productos de negocios
+    // con pedidos online suspendidos por cobertura comercial.
     let configCobertura: ConfigCobertura | null = null
     try {
       configCobertura = await leerConfigCobertura(db)
@@ -73,15 +74,12 @@ export async function GET(req: NextRequest) {
     const visibles = productos.filter(
       (p) =>
         (!isGenericBusinessStockScope(p.negocio.rubro) || resolvePublicProductAvailability(p, reservedByKey).visible) &&
-        !(
-          configCobertura?.modo === "ENFORCE" &&
-          estadoPublicoCobertura({
-            modo: configCobertura.modo,
-            adaptacionInicio: configCobertura.adaptacionInicio,
-            negocio: p.negocio,
-            ahora,
-          }).pedidosOnlineSuspendidos
-        )
+        !estadoPublicoCobertura({
+          modo: configCobertura?.modo ?? null,
+          adaptacionInicio: configCobertura?.adaptacionInicio ?? null,
+          negocio: p.negocio,
+          ahora,
+        }).pedidosOnlineSuspendidos
     )
 
     const promociones = visibles.map((p) => {

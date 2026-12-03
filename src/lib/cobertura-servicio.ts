@@ -130,6 +130,7 @@ export interface NegocioCoberturaPedido {
   ubicacionCalibradaEn: Date | null
   coberturaPoligono: string | null
   createdAt: Date
+  coberturaAltaEnEnforce: boolean
   ofreceRetiro: boolean
   ofreceDelivery: boolean
   deliveryMode: string
@@ -139,29 +140,30 @@ export interface NegocioCoberturaPedido {
   zonasDelivery: string
 }
 
-/**
- * Dentro de la transacción de creación del pedido: SIEMPRE lee el modo con
- * `FOR SHARE` (también si el modo es OFF), así una transición OFF → OBSERVE /
- * ENFORCE concurrente espera a que este pedido termine y ningún pedido creado
- * después de la transición pudo haber leído OFF. Fuera de OFF, relee además la
- * fila del negocio con `FOR SHARE` (ubicación, cobertura y delivery): ningún
- * escritor puede cambiarla hasta el commit. Pedidos concurrentes del mismo
- * negocio comparten el bloqueo y no se serializan entre sí.
- */
-export async function leerCoberturaParaPedido(
-  tx: Tx,
-  negocioId: string
-): Promise<{ config: ConfigCobertura; negocio: NegocioCoberturaPedido | null }> {
+// Alta y pedido comparten el bloqueo que se coordina con el FOR UPDATE del modo.
+// El alta requiere una fila real para decidir la cohorte.
+export async function leerConfigCoberturaConBloqueo(tx: Tx, { requerida = false } = {}): Promise<ConfigCobertura> {
   const filas = await tx.$queryRaw<Array<{ coberturaModo: string; coberturaAdaptacionInicio: Date | null }>>`
     SELECT "coberturaModo", "coberturaAdaptacionInicio"
     FROM "config_plataforma"
     WHERE "clave" = ${PLATFORM_CONFIG_KEY}
     FOR SHARE
   `
-  const config = aConfig(filas[0])
+  if (requerida && !filas[0]) throw new CoberturaConfigInvalidaError()
+  return aConfig(filas[0])
+}
+
+// Orden de bloqueo del pedido: plataforma en todos los modos, negocio sólo
+// fuera de OFF. Los pedidos concurrentes comparten el bloqueo.
+export async function leerCoberturaParaPedido(
+  tx: Tx,
+  negocioId: string
+): Promise<{ config: ConfigCobertura; negocio: NegocioCoberturaPedido | null }> {
+  const config = await leerConfigCoberturaConBloqueo(tx)
   if (config.modo === "OFF") return { config, negocio: null }
   const negocios = await tx.$queryRaw<NegocioCoberturaPedido[]>`
-    SELECT "lat", "lng", "ubicacionCalibradaEn", "coberturaPoligono", "createdAt", "ofreceRetiro", "ofreceDelivery", "deliveryMode",
+    SELECT "lat", "lng", "ubicacionCalibradaEn", "coberturaPoligono", "createdAt", "coberturaAltaEnEnforce",
+           "ofreceRetiro", "ofreceDelivery", "deliveryMode",
            "precioDelivery", "precioDeliveryDefault", "zonaDeliveryActiva", "zonasDelivery"
     FROM "negocios"
     WHERE "id" = ${negocioId}
@@ -671,7 +673,7 @@ export async function estadoCoberturaDueno(db: Db, negocioId: string, ahora: Dat
     leerConfigCobertura(db),
     db.negocio.findUnique({
       where: { id: negocioId },
-      select: { lat: true, lng: true, ubicacionCalibradaEn: true, coberturaPoligono: true, coberturaActualizadaEn: true, createdAt: true },
+      select: { lat: true, lng: true, ubicacionCalibradaEn: true, coberturaPoligono: true, coberturaActualizadaEn: true, createdAt: true, coberturaAltaEnEnforce: true },
     }),
     db.cambioUbicacionNegocio.findMany({
       where: { negocioId, fecha: { gt: inicioVentanaCambios(ahora) } },
@@ -680,7 +682,12 @@ export async function estadoCoberturaDueno(db: Db, negocioId: string, ahora: Dat
   ])
   if (!negocio) throw new CoberturaServicioError(404, "NEGOCIO_NO_ENCONTRADO", "Negocio no encontrado")
   const cobertura = resolverCobertura(negocio)
-  const adaptacion = estadoAdaptacion({ inicio: config.adaptacionInicio, negocioCreadoEn: negocio.createdAt, ahora })
+  const adaptacion = estadoAdaptacion({
+    inicio: config.adaptacionInicio,
+    negocioCreadoEn: negocio.createdAt,
+    altaEnEnforce: negocio.coberturaAltaEnEnforce,
+    ahora,
+  })
   const excepciones = ventana.filter((r) => r.tipo === "excepcion_superadmin").length
   return {
     modo: config.modo,
@@ -696,7 +703,7 @@ export async function estadoCoberturaDueno(db: Db, negocioId: string, ahora: Dat
       vertices: COBERTURA_VERTICES_AUTOMATICOS,
       precisionMaxMetros: COBERTURA_PRECISION_MAX_METROS,
     },
-    adaptacion: { iniciada: adaptacion.iniciada, vence: adaptacion.vence?.toISOString() ?? null, vencida: adaptacion.vencida },
+    adaptacion: { ...adaptacion, vence: adaptacion.vence?.toISOString() ?? null },
     cambios: {
       usados: ventana.filter((r) => r.tipo === "cambio").length,
       permitidos: CAMBIOS_UBICACION_MAX + excepciones,

@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
     const config = await leerConfigCobertura(db)
     const negocios = await db.negocio.findMany({
       where: { id: { in: [...new Set(negocioIds)] }, aprobado: true, suspendido: false },
-      select: { id: true, lat: true, lng: true, ubicacionCalibradaEn: true, coberturaPoligono: true, createdAt: true },
+      select: { id: true, lat: true, lng: true, ubicacionCalibradaEn: true, coberturaPoligono: true, createdAt: true, coberturaAltaEnEnforce: true },
     })
 
     const ahora = new Date()
@@ -73,7 +73,12 @@ export async function POST(req: NextRequest) {
     for (const negocio of negocios) {
       estados[negocio.id] = evaluarExploracion({
         cobertura: resolverCobertura(negocio),
-        adaptacion: estadoAdaptacion({ inicio: config.adaptacionInicio, negocioCreadoEn: negocio.createdAt, ahora }),
+        adaptacion: estadoAdaptacion({
+          inicio: config.adaptacionInicio,
+          negocioCreadoEn: negocio.createdAt,
+          altaEnEnforce: negocio.coberturaAltaEnEnforce,
+          ahora,
+        }),
         punto,
       })
     }

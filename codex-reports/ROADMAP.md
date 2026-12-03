@@ -14,6 +14,11 @@
 
 ### T7 — FUNCIONALIDADES (operador, 2026-11-30)
 
+- **Prioridad aprobada (2026-12-03).** Cerrar F18 con P5 → certificación focalizada de P5 → publicación autorizada
+  de F18 inicialmente en OFF → diseño, implementación y certificación de F19 (pedidos sin registro obligatorio) →
+  hallazgos UI-01–UI-05 → F8 y roadmap establecido. GPS-01 sigue pendiente de comprobación física antes de ENFORCE.
+  La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
+
 - **Continuidad T7-F18-B/C/D (2026-12-03).** La candidata corregida incorpora los cuatro hallazgos de revisión
   de `269dd257` y el script QA de fechas. Sigue la revisión independiente antes de autorizar respaldo, ensayo e
   integración en TESTING. Un único ciclo integrado. Ver diseño técnico §20 y §25.

@@ -8,6 +8,7 @@ import { getOrCreateDeviceIdentity, setDeviceCookie } from "@/lib/device-identit
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { validatePassword } from "@/lib/password-policy"
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from "@/lib/legal-versions"
+import { CoberturaConfigInvalidaError, leerConfigCoberturaConBloqueo } from "@/lib/cobertura-servicio"
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,6 +43,9 @@ export async function POST(req: NextRequest) {
         )
     }
   } catch (error) {
+    if (error instanceof CoberturaConfigInvalidaError) {
+      return NextResponse.json({ error: "No se pudo registrar el negocio en este momento. Intentá de nuevo." }, { status: 503 })
+    }
     console.error("Register error:", safeErrorForLog(error))
     return NextResponse.json(
       { error: "Error interno del servidor" },
@@ -213,6 +217,9 @@ async function registerNegocio(data: {
   // Account creation and its legal-acceptance evidence are atomic: if the
   // acceptance record fails to write, the account must not exist either.
   const negocio = await db.$transaction(async (tx) => {
+    // La transición de modo toma FOR UPDATE sobre la misma fila. La cohorte
+    // se decide una sola vez y queda fijada junto con la aceptación legal.
+    const { modo } = await leerConfigCoberturaConBloqueo(tx, { requerida: true })
     const created = await tx.negocio.create({
       data: {
         slug,
@@ -222,6 +229,7 @@ async function registerNegocio(data: {
         password: hashedPassword,
         rubro,
         aprobado: false,
+        coberturaAltaEnEnforce: modo === "ENFORCE",
         categorias: JSON.stringify(["Destacados"]),
         verificationToken: hashVerificationToken(verificationToken),
         verificationTokenExpiresAt,

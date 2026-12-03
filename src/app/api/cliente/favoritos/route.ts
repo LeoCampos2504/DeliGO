@@ -46,6 +46,7 @@ export async function GET(req: NextRequest) {
             lng: true,
             ubicacionCalibradaEn: true,
             createdAt: true,
+            coberturaAltaEnEnforce: true,
             _count: {
               select: {
                 pedidos: {
@@ -60,8 +61,8 @@ export async function GET(req: NextRequest) {
     })
 
     // T7-F18-B/C/D: los favoritos nunca desaparecen por cobertura; en ENFORCE
-    // un negocio con adaptación vencida se muestra con los pedidos online
-    // suspendidos (booleano sanitizado). Sin configuración legible: OFF.
+    // La ficha de favoritos conserva el negocio y muestra el estado comercial
+    // sanitizado.
     let configCobertura: ConfigCobertura | null = null
     try {
       configCobertura = await leerConfigCobertura(db)
@@ -73,11 +74,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       favoritos: favoritos.map((f) => {
-        const { lat, lng, ubicacionCalibradaEn, createdAt, ...negocio } = f.negocio
+        const { lat, lng, ubicacionCalibradaEn, createdAt, coberturaAltaEnEnforce, ...negocio } = f.negocio
         const cobertura = estadoPublicoCobertura({
-          modo: configCobertura?.modo ?? "OFF",
+          modo: configCobertura?.modo ?? null,
           adaptacionInicio: configCobertura?.adaptacionInicio ?? null,
-          negocio: { lat, lng, ubicacionCalibradaEn, createdAt },
+          negocio: { lat, lng, ubicacionCalibradaEn, createdAt, coberturaAltaEnEnforce },
           ahora,
         })
         return {

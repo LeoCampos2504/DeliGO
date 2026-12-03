@@ -36,13 +36,15 @@ interface EstadoCoberturaDueno {
   poligono: PuntoMapa[] | null
   version: string
   parametros: { radioMetros: number; distanciaMaxMetros: number; vertices: number; precisionMaxMetros: number }
-  adaptacion: { iniciada: boolean; vence: string | null; vencida: boolean }
+  adaptacion: { iniciada: boolean; vence: string | null; vencida: boolean; sinPlazo?: true }
   cambios: { usados: number; permitidos: number; correccionesMetros: number; correccionMaxMetros: number; ventanaDias: number }
 }
 
 function formatearFecha(iso: string): string {
   return new Date(iso).toLocaleDateString("es-AR", { dateStyle: "medium" })
 }
+
+const avisoSinPlazo = "Podés preparar tu comercio y cargar productos. Confirmá la ubicación del local para habilitar pedidos online cuando tu negocio esté listo."
 
 export function useEstadoCoberturaDueno(negocioId: string, retry?: false) {
   return useQuery<EstadoCoberturaDueno>({
@@ -132,6 +134,7 @@ export function CoberturaComercialSection({ negocioId, colorPrincipal }: { negoc
           <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="text-xs text-amber-800 dark:text-amber-300 space-y-0.5">
             <p className="font-semibold">Confirmá la ubicación del local para activar tu cobertura.</p>
+            {data.modo === "ENFORCE" && data.adaptacion.sinPlazo && <p>{avisoSinPlazo}</p>}
             {data.adaptacion.iniciada && data.adaptacion.vence && (
               <p>
                 {data.adaptacion.vencida
@@ -214,18 +217,20 @@ export function CoberturaComercialSection({ negocioId, colorPrincipal }: { negoc
   )
 }
 
-// Aviso compacto del panel del dueño (P1): sólo fuera de OFF y mientras la
+// Aviso compacto del panel del dueño: sólo fuera de OFF y mientras la
 // ubicación no esté confirmada. Comparte la consulta con la sección.
 export function CoberturaAdaptacionBanner({ negocioId, onIrAConfiguracion }: { negocioId: string; onIrAConfiguracion: () => void }) {
   const { data } = useEstadoCoberturaDueno(negocioId, false)
-  if (!data || data.modo === "OFF" || data.confirmada || !data.adaptacion.iniciada) return null
+  if (!data || data.modo === "OFF" || data.confirmada) return null
+  const altaSinPlazo = data.modo === "ENFORCE" && data.adaptacion.sinPlazo === true
+  if (!altaSinPlazo && !data.adaptacion.iniciada) return null
   return (
     <div className="mx-4 mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 flex items-start gap-2">
       <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
       <div className="flex-1 min-w-0 text-xs text-amber-800 dark:text-amber-300">
         <p className="font-semibold">Confirmá la ubicación de tu local</p>
         <p>
-          {data.adaptacion.vencida || !data.adaptacion.vence
+          {altaSinPlazo ? avisoSinPlazo : data.adaptacion.vencida || !data.adaptacion.vence
             ? "El plazo venció: tus pedidos online de retiro y delivery pueden quedar suspendidos hasta que la confirmes."
             : `Tenés tiempo hasta el ${formatearFecha(data.adaptacion.vence)} para seguir recibiendo pedidos online sin interrupciones.`}
         </p>

@@ -7,12 +7,12 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8")
 const MIG = "20261201120000_t7_f4_stock_inicial"
 
 describe("T7-F4 — migración del stock inicial", () => {
-  test("es la 73.ª (después sólo viene la de T7-F18-B/C/D), sólo agrega una columna con DEFAULT false y dos tablas nuevas", () => {
+  test("es la 73.ª y sólo agrega una columna con DEFAULT false y dos tablas nuevas", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
-    // T7-F18-B/C/D (2026-12-03) agrega exactamente una migración aditiva posterior (la 74.ª).
-    expect(dirs).toHaveLength(74)
+    // Las migraciones posteriores son las aditivas de T7-F18-B/C/D y P5.
+    expect(dirs).toHaveLength(75)
     expect(dirs[72]).toBe(MIG)
-    expect(dirs.slice(73)).toEqual(["20261203120000_t7_f18_bcd_cobertura_comercial"])
+    expect(dirs.slice(73)).toEqual(["20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce"])
     const sql = read(`prisma/migrations/${MIG}/migration.sql`).replace(/--.*$/gm, "")
     // Sin DROP, sin escribir datos y sin restricciones NOT VALID.
     expect(sql).not.toMatch(/\bDROP\b|^\s*UPDATE\b|^\s*DELETE\b|\bINSERT\b|NOT VALID/im)

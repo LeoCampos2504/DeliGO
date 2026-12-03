@@ -39,10 +39,8 @@ export async function GET(request: NextRequest) {
       },
     })
 
-    // T7-F18-B/C/D (P1): en ENFORCE se ocultan del listado general los
-    // negocios sin ubicación confirmada con el plazo de adaptación vencido.
-    // Si la configuración no se puede leer, el listado no se altera (la
-    // compuerta de pedidos sigue siendo la autoridad y falla cerrada).
+    // La autoridad de cobertura filtra las altas sin confirmar que ya no
+    // pueden recibir pedidos online.
     let configCobertura: ConfigCobertura | null = null
     try {
       configCobertura = await leerConfigCobertura(db)
@@ -55,16 +53,12 @@ export async function GET(request: NextRequest) {
     const filtered = allNegocios.filter((n) => {
       const limite = n.limiteDeuda ?? 10000
       if (n.deudaTarifa >= limite) return false
-      if (configCobertura?.modo === "ENFORCE") {
-        const estado = estadoPublicoCobertura({
-          modo: configCobertura.modo,
-          adaptacionInicio: configCobertura.adaptacionInicio,
-          negocio: n,
-          ahora,
-        })
-        if (estado.pedidosOnlineSuspendidos) return false
-      }
-      return true
+      return !estadoPublicoCobertura({
+        modo: configCobertura?.modo ?? null,
+        adaptacionInicio: configCobertura?.adaptacionInicio ?? null,
+        negocio: n,
+        ahora,
+      }).pedidosOnlineSuspendidos
     })
 
     // Sort

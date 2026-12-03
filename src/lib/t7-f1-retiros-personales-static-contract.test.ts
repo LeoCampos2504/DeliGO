@@ -127,7 +127,7 @@ describe("T7-F1 — migración aditiva", () => {
     expect(dirs[70]).toBe("20261127200000_t7_retiros_personales")
     expect(dirs[69]).toBe("20261127120000_f10_d1_conciliacion_recupero_egresos")
     // T7-F2 (2026-11-30), T7-F4 (2026-12-01) y T7-F18-B/C/D (2026-12-03) agregan cada una exactamente una migración aditiva posterior.
-    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial", "20261203120000_t7_f18_bcd_cobertura_comercial"])
+    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial", "20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce"])
   })
 })
 

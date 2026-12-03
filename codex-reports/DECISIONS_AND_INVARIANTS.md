@@ -2,6 +2,13 @@
 
 ## T7-F18-B/C/D — commercial coverage context (operator, 2026-12-03)
 
+- **P5 aprobada por el operador (2026-12-03).** La cohorte se decide al registrar el negocio bajo el modo vigente.
+  Las altas en ENFORCE carecen de plazo. Mientras ENFORCE esté activo, quedan fuera del descubrimiento y de nuevos
+  pedidos públicos de retiro y delivery hasta confirmar ubicación. Conservan catálogo por enlace y favoritos con
+  aviso, configuración, catálogo editable, mesa y operaciones internas. Confirmar habilita la cobertura automática
+  de 10 km según las reglas vigentes de aprobación, horario y disponibilidad. OBSERVE evalúa sin bloquear y OFF
+  suspende la restricción. Al volver a ENFORCE reaplica a las altas marcadas sin confirmar. Las altas durante
+  las pausas y los negocios previos conservan P1 y sus fechas. Ver diseño §26.
 - B, C and D are ONE integrated cycle (design, implementation, review, CI, TESTING, one consolidated certification,
   one Production publication); internal commits/sub-stages allowed. Approved D2, D4–D13 are not re-asked.
 - Production: 13 negocios registrados (13 aprobados, 12 activos; 1 activo con ubicación confirmada, 8 con coordenadas válidas sin confirmar, 3 sin coordenadas) pero sólo DOS son negocios reales — Paola Vinal y Mody —; los otros 11 son de demostración comercial (presentar DeliGO a potenciales clientes) · el riesgo comercial de la adaptación se evalúa sobre 2 negocios reales, coordinables directamente · no se asume cuál de los dos tiene la ubicación confirmada · se mantiene el mecanismo general de adaptación para negocios actuales y futuros · sin excepciones permanentes de seguridad o cobertura para las demostraciones, sin eliminarlas, desactivarlas, reclasificarlas ni modificarlas automáticamente y sin un sistema especial de demos sin autorización adicional · fuente: sólo los agregados ya obtenidos (cobertura-agregados-t7-f18-20261203T014535Z.json); no se vuelve a consultar Production en esta etapa

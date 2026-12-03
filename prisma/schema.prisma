@@ -147,6 +147,8 @@ model Negocio {
   coberturaPoligono      String?
   // Versión del editor de cobertura (comprobación de concurrencia del dueño).
   coberturaActualizadaEn DateTime?
+  // P5: cohorte fijada en el alta bajo bloqueo del modo de plataforma.
+  coberturaAltaEnEnforce Boolean @default(false)
 
   // Configuración visual/panel
   mostrarVentas             Boolean   @default(false)

@@ -1296,6 +1296,63 @@ Si hay diferencias respecto del respaldo, ambas escrituras abortan. Restaurar ve
 sólo las dos filas de QA. Las transiciones certificadas por el operador se conservan en la auditoría real. Guardar
 el JSON y su bitácora `.log` fuera de Git y confirmar que las dos operaciones quedaron verificadas.
 
+## 26. P5 — altas sin plazo de adaptación
+
+### 26.1 Base certificada en TESTING
+
+`f3b8b5f04b026fd39cd3316641630e5c491b6daa`, CI 138/138, `PASS_EN_ALCANCE` y 39/39 casos cubiertos.
+La evidencia de cierre y sus límites se registran en `COMPLETED_TASKS.md`. En TESTING se restauraron las fechas
+de QA y se volvió a OFF. Esta certificación corresponde a B/C/D antes de P5.
+
+### 26.2 Decisión comercial definitiva
+
+El operador aprobó P5 y el comportamiento durante pausas. Una alta registrada en ENFORCE carece de plazo.
+Mientras esté en ENFORCE y sin ubicación confirmada, queda fuera del descubrimiento y de nuevos pedidos online
+de retiro y delivery. El catálogo sigue disponible por enlace directo y favoritos con aviso. Puede preparar
+productos, precios, stock y métodos de entrega, y usar Caja, Terminal, Mozo y mesa según sus reglas.
+Confirmar habilita la cobertura automática de 10 km conforme a las reglas existentes. La aprobación, los horarios,
+los métodos y las demás condiciones comerciales conservan su autoridad.
+
+| Modo | Alta nueva | Cohorte marcada que sigue sin confirmar |
+|---|---|---|
+| OFF | P1 | Sin bloqueo por P5 |
+| OBSERVE | P1 | Evaluación con `habria_rechazado`, sin bloqueo |
+| ENFORCE | P5, sin plazo | Sin descubrimiento ni pedidos online nuevos de retiro y delivery |
+
+Alternar el modo conserva la cohorte de cada negocio y el inicio original de P1. P1 se mantiene para las altas de
+las pausas y los negocios anteriores a P5.
+
+### 26.3 Persistencia y concurrencia
+
+La migración 75 `20261203130000_t7_f18_p5_alta_en_enforce` agrega `negocios.coberturaAltaEnEnforce` como
+`BOOLEAN NOT NULL DEFAULT false` y un trigger que impide cambiar la marca en un UPDATE. El esquema es aditivo.
+Las filas anteriores retienen P1 y la migración 74 queda intacta. No se recalculan cohortes desde la auditoría
+ni se reescriben ubicaciones, fechas o confirmaciones.
+
+El alta lee la fila de plataforma con `FOR SHARE` en la misma transacción que el negocio y su aceptación legal.
+La transición toma `FOR UPDATE`. La operación que adquiere primero el bloqueo define el orden y el modo que observa
+el alta. Si la fila o el modo faltan o son inválidos, el alta se revierte. La compuerta de pedidos conserva sus
+bloqueos, el replay anterior a la decisión y la validación antes de stock y reservas.
+
+`estadoAdaptacion` distingue la cohorte sin fecha de vencimiento. Exploración, visibilidad y creación reutilizan
+esa decisión. Ficha y favoritos exponen los booleanos existentes y el aviso de suspensión. El listado, las
+promociones y los destacados aplican la misma suspensión. Si falla la lectura pública del modo, mantienen el
+fallback histórico de P1 y conservan suspendido el negocio marcado y sin confirmar hasta conocer el modo.
+El panel del dueño reutiliza el aviso de configuración y omite una fecha de gracia para esta cohorte.
+
+### 26.4 Certificación complementaria
+
+| Caso | Comprobación | Evidencia |
+|---|---|---|
+| P5-01 | Alta en ENFORCE sin confirmar. Ver catálogo y favoritos con aviso. Verificar ausencia del descubrimiento y rechazos de retiro y delivery. | Manual y CI. Los rechazos se prueban sin pedidos ni efectos persistidos. |
+| P5-02 | Preparar productos, stock y métodos antes de confirmar. Confirmar y comprobar la cobertura automática y la disponibilidad según las reglas vigentes. | Manual y CI. Confirmar no abre el negocio ni cambia otras configuraciones. |
+| P5-03 | Conservar Caja, Terminal, Mozo y mesa en negocio marcado sin confirmar. | Regresión manual focalizada y CI. Mesa usa su geocerca. |
+| P5-04 | Pausar en OBSERVE/OFF y reactivar ENFORCE. Registrar durante la pausa y verificar P1. | Manual y CI. Sin reinicio de plazos ni pérdida de la marca. |
+| P5-05 | Orden de los bloqueos, fallo de configuración, rollback legal, marca inmutable y replay bajo reactivación. | PostgreSQL efímero y contratos del CI obligatorio. |
+
+Los hallazgos visuales UI-01–UI-05 siguen diferidos hasta después de F19. GPS-01 requiere comprobación física antes
+de activar ENFORCE en Production. Se mantiene la restricción intencional de edición de dirección en el carrito.
+
 ## Hallazgos y observaciones que siguen registrados (sin ampliar el alcance)
 
 - F-T7-22 (IP), F-T7-23 (deuda de pruebas), F-T7-26 (mesas-public, diseño de BUG-003) y F-T7-27 (rechazos del proveedor

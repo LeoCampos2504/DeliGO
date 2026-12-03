@@ -1,5 +1,18 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F18-B/C/D — certificación de la base de P5 en TESTING (operador, 2026-12-03)
+
+- SHA `f3b8b5f04b026fd39cd3316641630e5c491b6daa`, DeliGO Copy `ad112ae7`, migración 74 aplicada, CI 47177624309 /
+  job 144507723819 (138/138). Cierre de la base en TESTING, con Production y publicación de F18 pendientes.
+- Resultado `PASS_EN_ALCANCE`, 39/39 cubiertos por evidencia manual, CI o SQL. M1 `m7w5aj` $1.100, M2
+  `ih4ovm` $1.400, M3 `hamjxn` $1.100. SQL confirmó 14 intentos, tres pedidos nuevos y 11 rechazos comerciales,
+  sin efectos persistidos atribuibles dentro de la ventana y los negocios QA. Fechas originales exactas, dos
+  filas de simulación retiradas y modo final OFF.
+- Evidencia local `evidencia-certificacion-t7-f18-bcd-20261203T225551Z.json`. Replays, concurrencia, rechazo
+  histórico y carrito abierto en OFF se acreditan por CI. SQL permite correlación parcial de rechazos y revisión
+  estructural de privacidad. Quedaron fuera la inspección de logs y del texto libre, y la atribución causal de
+  operaciones sin vínculo. La reconfirmación sin escritura no tiene una fila propia. Ver diseño §26.1.
+
 ## T7-F18-A — shared geographic base, single delivery quote, zone validation, public quote (+ F-T7-19/20/21/24/25) — CLOSED_PRODUCTION (operator, 2026-12-03)
 
 ```text

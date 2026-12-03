@@ -103,9 +103,42 @@ describe("privacidad de respuestas públicas", () => {
 
   test("favoritos y promociones quitan los campos server-only antes de responder", () => {
     const fav = leer("src", "app", "api", "cliente", "favoritos", "route.ts")
-    expect(fav).toContain("const { lat, lng, ubicacionCalibradaEn, createdAt, ...negocio } = f.negocio")
+    expect(fav).toContain("const { lat, lng, ubicacionCalibradaEn, createdAt, coberturaAltaEnEnforce, ...negocio } = f.negocio")
     const promos = plano(leer("src", "app", "api", "cliente", "promociones", "route.ts"))
     expect(promos).toContain("negocio: { id: p.negocio.id, nombre: p.negocio.nombre, slug: p.negocio.slug,")
+  })
+})
+
+describe("P5 — contratos de alta y canales internos", () => {
+  test("migración 75 aditiva e inmutable, sin reconstruir cohortes", () => {
+    const sql = leer("prisma", "migrations", "20261203130000_t7_f18_p5_alta_en_enforce", "migration.sql")
+    expect(sql.trim().startsWith("BEGIN;")).toBe(true)
+    expect(sql.trim().endsWith("COMMIT;")).toBe(true)
+    expect(sql).toContain('ADD COLUMN "coberturaAltaEnEnforce" BOOLEAN NOT NULL DEFAULT false;')
+    expect(sql).toContain('AFTER UPDATE ON "negocios"')
+    expect(sql).toContain('WHEN (OLD."coberturaAltaEnEnforce" IS DISTINCT FROM NEW."coberturaAltaEnEnforce")')
+    expect(sql).not.toMatch(/^\s*(UPDATE|DELETE|DROP|INSERT|TRUNCATE)\b/im)
+  })
+
+  test("el alta toma la autoridad bajo bloqueo dentro de la transacción legal", () => {
+    const registro = leer("src", "app", "api", "auth", "register", "route.ts")
+    const alta = registro.slice(registro.indexOf("const negocio = await db.$transaction"), registro.indexOf("// Send verification email (non-blocking)", registro.indexOf("const negocio = await db.$transaction")))
+    expect(alta.indexOf("leerConfigCoberturaConBloqueo(tx, { requerida: true })")).toBeGreaterThan(0)
+    expect(alta.indexOf("leerConfigCoberturaConBloqueo")).toBeLessThan(alta.indexOf("tx.negocio.create"))
+    expect(alta.indexOf("tx.negocio.create")).toBeLessThan(alta.indexOf("tx.legalAcceptance.create"))
+    expect(alta).toContain('coberturaAltaEnEnforce: modo === "ENFORCE"')
+    expect(SERVICIO).toMatch(/FROM "config_plataforma"\s+WHERE "clave" = .*\s+FOR SHARE/)
+  })
+
+  test("Caja, Terminal y Mozo conservan las autoridades operativas separadas", () => {
+    for (const ruta of [
+      ["operativo", "caja", "[slug]", "ventas", "route.ts"],
+      ["operativo", "mozo", "panel", "[slug]", "pedidos", "route.ts"],
+    ]) {
+      const rutaInterna = leer("src", "app", "api", ...ruta)
+      expect(rutaInterna).not.toMatch(/coberturaAltaEnEnforce|evaluarCoberturaEnTransaccion|autorizarPedido\(/)
+    }
+    expect(leer("src", "app", "api", "operativo", "caja", "[slug]", "ventas", "route.ts")).toContain("conContextoCaja")
   })
 })
 

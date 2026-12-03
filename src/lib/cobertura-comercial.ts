@@ -315,15 +315,26 @@ export interface EstadoAdaptacion {
   iniciada: boolean
   vence: Date | null
   vencida: boolean
+  sinPlazo?: true
 }
 
 // Plazo de cada negocio: max(inicio global, alta del negocio) + 14 días. El
 // inicio global se fija una sola vez, en la primera activación de OBSERVE.
-export function estadoAdaptacion(params: { inicio: Date | null; negocioCreadoEn: Date; ahora: Date }): EstadoAdaptacion {
+export function estadoAdaptacion(params: {
+  inicio: Date | null
+  negocioCreadoEn: Date
+  altaEnEnforce?: boolean
+  ahora: Date
+}): EstadoAdaptacion {
+  if (params.altaEnEnforce) return { iniciada: false, vence: null, vencida: false, sinPlazo: true }
   if (!params.inicio) return { iniciada: false, vence: null, vencida: false }
   const base = Math.max(params.inicio.getTime(), params.negocioCreadoEn.getTime())
   const vence = new Date(base + ADAPTACION_DIAS * DIA_MS)
   return { iniciada: true, vence, vencida: params.ahora.getTime() >= vence.getTime() }
+}
+
+function requiereConfirmacionSinAdaptacion(adaptacion: EstadoAdaptacion): boolean {
+  return adaptacion.sinPlazo === true || adaptacion.vencida
 }
 
 // --- Exploración (descubrimiento) -------------------------------------------
@@ -334,14 +345,13 @@ export function evaluarExploracion(params: {
   adaptacion: EstadoAdaptacion
   punto: GeoPoint
 }): EstadoExploracion {
-  if (!params.cobertura.configurada) return params.adaptacion.vencida ? "sin_adaptar" : "sin_configurar"
+  if (!params.cobertura.configurada) return requiereConfirmacionSinAdaptacion(params.adaptacion) ? "sin_adaptar" : "sin_configurar"
   return evaluarPunto(params.cobertura, params.punto).estado === "dentro" ? "dentro" : "fuera"
 }
 
-// Negocio oculto del listado comercial general (P1): sólo ENFORCE, sin
-// ubicación confirmada y con el plazo vencido. Nunca en OFF/OBSERVE.
+// En ENFORCE una ubicación sin confirmar necesita un plazo vigente.
 export function ocultoPorAdaptacion(params: { modo: ModoCobertura; confirmada: boolean; adaptacion: EstadoAdaptacion }): boolean {
-  return params.modo === "ENFORCE" && !params.confirmada && params.adaptacion.vencida
+  return params.modo === "ENFORCE" && !params.confirmada && requiereConfirmacionSinAdaptacion(params.adaptacion)
 }
 
 // Estado público mínimo de un negocio (ficha, listado, favoritos): sólo
@@ -353,17 +363,29 @@ export interface EstadoPublicoCobertura {
 }
 
 export function estadoPublicoCobertura(params: {
-  modo: ModoCobertura
+  modo: ModoCobertura | null
   adaptacionInicio: Date | null
-  negocio: Pick<NegocioCoberturaInput, "lat" | "lng" | "ubicacionCalibradaEn"> & { createdAt: Date }
+  negocio: Pick<NegocioCoberturaInput, "lat" | "lng" | "ubicacionCalibradaEn"> & {
+    createdAt: Date
+    coberturaAltaEnEnforce: boolean
+  }
   ahora: Date
 }): EstadoPublicoCobertura {
   const confirmada = tieneUbicacionConfirmada(params.negocio)
-  const adaptacion = estadoAdaptacion({ inicio: params.adaptacionInicio, negocioCreadoEn: params.negocio.createdAt, ahora: params.ahora })
+  const adaptacion = estadoAdaptacion({
+    inicio: params.adaptacionInicio,
+    negocioCreadoEn: params.negocio.createdAt,
+    altaEnEnforce: params.negocio.coberturaAltaEnEnforce,
+    ahora: params.ahora,
+  })
+  // Si falla la lectura pública del modo, conservamos el fallback histórico
+  // de P1. Un alta sin plazo pendiente de confirmar requiere un modo conocido
+  // para mostrarla como disponible.
+  const modo = params.modo ?? (adaptacion.sinPlazo && !confirmada ? "ENFORCE" : "OFF")
   return {
-    requiereUbicacionParaPedir: params.modo !== "OFF",
+    requiereUbicacionParaPedir: modo !== "OFF",
     configurada: confirmada,
-    pedidosOnlineSuspendidos: ocultoPorAdaptacion({ modo: params.modo, confirmada, adaptacion }),
+    pedidosOnlineSuspendidos: ocultoPorAdaptacion({ modo, confirmada, adaptacion }),
   }
 }
 
@@ -422,7 +444,7 @@ export function autorizarPedido(input: {
   }
 
   if (!input.cobertura.configurada) {
-    return decidir(input.adaptacion.vencida ? "negocio_sin_adaptar" : "en_plazo")
+    return decidir(requiereConfirmacionSinAdaptacion(input.adaptacion) ? "negocio_sin_adaptar" : "en_plazo")
   }
   if (input.cobertura.invalida) return decidir("cobertura_invalida")
   if (input.lectura.lectura !== "valida") return decidir(`gps_${input.lectura.lectura}`)
