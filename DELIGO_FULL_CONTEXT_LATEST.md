@@ -1,4 +1,20 @@
-## LATEST UPDATE — T7-F18 DISEÑO CONSOLIDADO · PENDIENTES D2, D4–D13 · SIN IMPLEMENTACIÓN (2026-12-02)
+## LATEST UPDATE — T7-F18-A BASE GEOGRÁFICA IMPLEMENTADA LOCALMENTE · SIN PUSH · PENDIENTE REVISIÓN (2026-12-02)
+
+Production = `main` = `testing-codex` = `51a14e80` (ls-remote). Rama del ciclo `codex/t7-f18-a-base-geografica` (sólo
+local, desde `15d8497d`, con los 6 documentales pendientes + implementación `567fca71` + este registro). Decisiones del
+operador D2–D13 aprobadas (cobertura 10/20 km y 32 vértices configurables; GPS 200 m; adaptación con aviso; reglas de
+delivery; favoritos con advertencia; auditoría/alertas/límites de ubicación; OFF/registro/bloqueo; mapa, GPS y búsqueda
+por localidad; editor con arrastrar/borrar/restablecer; cobertura implícita; negocio dentro de su cobertura). **No
+definidos**: plazo de adaptación, umbrales de alertas y límites de cambios de ubicación. Production (consulta agregada
+del operador): 13 negocios, 12 activos, sólo 1 con ubicación confirmada → transición gradual, sin bloqueos prematuros.
+Implementado localmente: `src/lib/geo.ts` como única geometría; `resolveDeliveryQuote` como única autoridad de delivery
+(pedidos, vista previa y home; precio cobrado sin cambios); validación de zonas/modo/precios antes de escribir en
+`/api/negocio/config` con compatibilidad para lo ya guardado; pruebas geográficas en el CI obligatorio (F-T7-19/20/21
+resueltos localmente, pendientes de CI/TESTING). F-T7-22 NO verificado (sonda en TESTING bloqueada por el clasificador
+de permisos; `getClientIp` sin cambios). Próximo: revisión de ChatGPT y autorización separada para publicar la
+candidata en CI. Detalle: `CODEX_REPORT.md` y `codex-reports/T7_F18_DISENO_COBERTURA.md` §0.
+
+## PRECEDING UPDATE — T7-F18 DISEÑO CONSOLIDADO · PENDIENTES D2, D4–D13 · SIN IMPLEMENTACIÓN (2026-12-02)
 
 Production = `main` = `testing-codex` = `51a14e80`. T7-F18 consolidado tras la revisión del operador y ChatGPT
 (`codex-reports/T7_F18_DISENO_COBERTURA.md`, versión única): aprobados polígonos con el editor de zonas, dueño

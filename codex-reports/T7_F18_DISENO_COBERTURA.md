@@ -4,6 +4,8 @@ Autorizaciones del operador:
 1. «T7-F18 — Inspección técnica y diseño de cobertura geográfica» → versión inicial de este informe.
 2. «T7-F18 — Consolidación del diseño y decisiones comerciales» (revisión del operador y ChatGPT) → esta versión
    consolidada, que **reemplaza** a la anterior (la anterior queda en el historial de Git, commit `f1ed842a`).
+3. «T7-F18-A — Autorización de implementación de la base geográfica» → aprobación de D2–D13 (§11), evidencia agregada
+   de Production (§9) e implementación local del ciclo 1 (§0, «Estado de la implementación»).
 
 En ambas: sólo inspección de código, diseño y un mecanismo de consulta agregada de solo lectura para que lo ejecute el
 operador. **No se modificó código de la aplicación, esquema, datos, infraestructura ni configuraciones; no hubo
@@ -44,7 +46,23 @@ un radio de 10 km; máximo de 20 km desde el negocio a cualquier vértice; error
 borde; reglas de delivery simple y por zonas; resolución focalizada de F-T7-19/20/21 en la base geográfica; integración
 de los bloqueos por IP y dispositivo.
 
-**Pendientes del operador**: §11 (D2, D4–D13).
+**Aprobadas por el operador en la tercera ronda (2026-12-02)**: D2 y D4–D13 según la recomendación de §11, con una
+modificación: **D10 incluye la búsqueda por nombre de localidad** además de mapa y GPS. **Sin definir (no inventar
+valores)**: el plazo exacto de adaptación (D5), los umbrales de las alertas y los límites de cambios de ubicación (D8).
+Los 10 km / 20 km / 32 vértices / 200 m se implementarán como configuración de plataforma, no como constantes.
+
+**Evidencia de Production (consulta agregada ejecutada por el operador, `cobertura-agregados-t7-f18-20261203T014535Z.json`)**:
+13 negocios (13 aprobados, 12 activos); confirmada válida 1/1/1; válida sin confirmar 8/8/8; sin coordenadas 4/4/3;
+inválida o inconsistente 0/0/0. **Once de los doce activos no tienen ubicación confirmada**: la transición gradual
+(D5, D9) es indispensable y no se activan bloqueos geográficos en Production de forma prematura.
+
+**Estado de la implementación** — ciclo 1 **T7-F18-A** implementado localmente en `codex/t7-f18-a-base-geografica`
+(commit `567fca71`, sin push; pendiente revisión de ChatGPT, CI, TESTING y certificación): `src/lib/geo.ts` única
+geometría (punto en polígono con borde semiabierto fijado por prueba, haversine, validación de polígonos);
+`resolveDeliveryQuote` única autoridad de delivery para pedidos, vista previa y home sin cambiar el precio cobrado
+(F-T7-19); validación de zonas/modo/precios antes de escribir con compatibilidad para lo ya guardado y sin límites de
+distancia en zonas de delivery (F-T7-20); pruebas geográficas en el CI obligatorio (F-T7-21). F-T7-22 sigue sin
+verificar. Sin esquema, sin migraciones y sin bloqueo comercial. T7-F18-B/C/D: no implementados.
 
 ## 1. Resumen del sistema geográfico existente
 
@@ -258,7 +276,8 @@ distancias/precisión redondeadas e id corto del negocio. **Registrados e invita
 
 ## 9. Negocios existentes y nuevos
 
-- **Cuántos hay de cada tipo**: no se consultó Production. Se entrega al operador un mecanismo de solo lectura (abajo).
+- **Cuántos hay de cada tipo**: Claude no consultó Production; el operador ejecutó el mecanismo de solo lectura (abajo)
+  — resultado en §0 (13 negocios; sólo 1 activo con ubicación confirmada).
 - **Cobertura inicial automática [A4]**: todo negocio con ubicación confirmada obtiene el polígono inicial implícito
   (§5) sin intervención. No se infiere cobertura de coordenadas sin confirmar ni de las zonas de delivery.
 - **Sin confirmar o sin coordenadas**: siguen igual en `OFF`/`OBSERVE`; aviso al dueño «Confirmá la ubicación del
@@ -326,7 +345,11 @@ distancias/precisión redondeadas e id corto del negocio. **Registrados e invita
    registrado, **fricción adicional** (p. ej. verificación de contacto) en lugar de bloqueo duro — decisión de T7-F19.
    Si se usa más de una réplica, los límites en memoria deben pasar a un almacenamiento compartido (decisión aparte).
 
-## 11. Decisiones pendientes del operador — alternativas y recomendaciones [PENDIENTE]
+## 11. Decisiones del operador — alternativas y recomendaciones [APROBADO 2026-12-02, salvo parámetros sin definir]
+
+**Aprobadas (tercera ronda)**: D2 y D4–D13 tal como la columna «Recomendación», excepto **D10**, que incluye además la
+**búsqueda por nombre de localidad** (la fuente de localidades se definirá en su etapa). **Sin definir**: plazo de
+adaptación (D5), umbrales de alerta y límites de recalibración (D8).
 
 Resueltas en la segunda ronda: **D1** (forma) → polígonos con el editor existente [A2]; **D3** (quién personaliza) →
 el dueño [A3].
@@ -420,4 +443,6 @@ dispositivo sin cuenta; reemplazo del límite por cuenta.
 - **F-T7-20** — zonas/modo/precios de delivery sin validación de servidor. Propuesto: ciclo 1.
 - **F-T7-21** — pruebas de delivery/descubrimiento/geocerca fuera del CI obligatorio. Propuesto: ciclo 1.
 - **F-T7-22** — `getClientIp` toma el primer valor de `X-Forwarded-For`; posible evasión de `orderIp` si el proxy
-  conserva la cabecera del cliente. No verificado. Propuesto: verificación en el ciclo 1.
+  conserva la cabecera del cliente. No verificado. Propuesto: verificación en el ciclo 1. En T7-F18-A la sonda
+  controlada en TESTING quedó bloqueada por el clasificador de permisos de la sesión: sigue NO verificado.
+- Estado de F-T7-19/20/21: resueltos localmente en T7-F18-A (`567fca71`), pendientes de CI y TESTING.
