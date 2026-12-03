@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F18-A CERTIFICADA EN TESTING (31686b6e) · CORRECCIÓN VISUAL 5b0df6a7 PENDIENTE CI Y TESTING (2026-12-03)
+## LATEST UPDATE — T7-F18-A CORRECCIÓN VISUAL EN TESTING (4361ac67) · PENDIENTE CERTIFICACIÓN COMPLEMENTARIA (2026-12-03)
+
+`testing-codex` = `4361ac67` (ff; CI de rama y de testing-codex SUCCESS), Railway TESTING DeliGO Copy d6164fed SUCCESS,
+73 migraciones sin pendientes, 0 5xx, smokes correctos. Production intacta (`main` = `51a14e80`). Evidencia de base de la
+certificación de 31686b6e: PASS (3 pedidos coherentes; #6hgfgh de origen no confirmado). F-T7-26 evaluado: diseño de
+BUG-003, no bloqueante. Pendiente: certificación complementaria V1–V6. Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A CERTIFICADA EN TESTING (31686b6e) · CORRECCIÓN VISUAL 5b0df6a7 PENDIENTE CI Y TESTING (2026-12-03)
 
 Certificación manual consolidada de `31686b6e`: 25 obligatorias aprobadas, 0 fallidas, A3 opcional omitida (CI). Pedidos
 #3c81gy (paola-vinal, $100) y #mstus7 (burgerking, $200). Observación visual: el selector mostraba «Gratis» sin cotización

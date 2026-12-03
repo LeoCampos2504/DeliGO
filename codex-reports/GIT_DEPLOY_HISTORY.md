@@ -13,6 +13,21 @@ LIMITS=no orders, occupancies, accounts or movements created in Production; no n
 TAG=prod-2026-12-02-51a14e80 (annotated) → 51a14e8029ccc82d8c20f800703f78c15ee61262 (tag push only; no branch moved, no deploy) · note: the a3000e92 publication has no prod-* tag
 ```
 
+## T7-F18-A corrección visual «Gratis» (5b0df6a7) — TESTING deploy (2026-12-03, Claude Code)
+
+```text
+AUTHORIZATION=operator «T7-F18-A — Evidencia confirmada e integración controlada en TESTING» (4361ac67 only, ff, no force, no merge commit; conditional on F-T7-26 not blocking → evaluated non-blocking) after ChatGPT independent review
+CANDIDATE=4361ac679181a5c74cb3af46067a23bdc67f8f64 (visual fix 5b0df6a7) · CI codex/t7-f18-a-base-geografica 47039631652 / job 144024399126 SUCCESS 135/135 · 3 commits over 31686b6e, 0 divergent, 11 files, no prisma/ changes
+PUSH=31686b6e..4361ac67 testing-codex (05:18:06 UTC, ff verified, no force) · main unchanged 51a14e80 (Production)
+CI_TESTING_CODEX=47041576621 / job 144030954003 validate SUCCESS 135/135 (05:18:14–05:23:06 UTC) · runs for the SHA: exactly 2 (branch + testing-codex)
+RAILWAY_TESTING=DeliGO Copy d6164fed SUCCESS (Compiled 18.4s; Ready 79 ms 05:19:33Z) · Review Moderation Expiry 2dbb91b3 SUCCESS · chat en vivo cb5e625c SUCCESS · Mesa Occupancy Cron 7c0291ff SKIPPED (watch patterns: no changed file matches) — all on commit 4361ac67
+MIGRATIONS=«73 migrations found in prisma/migrations» · «No pending migrations to apply.» · no backup (no schema/data change) · no runtime errors after boot
+SMOKE=quote without session: paola-vinal at the business 200 $100 «Zona 1», ~100 km 200 outside_zones · burgerking 200 $200 · quote-only keys + Cache-Control private, no-store · invalid coordinates/slug 400 · unknown business 404 · /api/negocio/config, POST/HEAD on the exempted route and /delivery-zonas/extra 401 · GET / 307 · /api/negocios 200 · /n/burgerking 200 · mesa-geofence paola-vinal mesaNumero 1 without location 200 missing
+HTTP=DeliGO Copy last hour: 0 5xx
+PRODUCTION=untouched: main 51a14e80, DeliGO fb49f457 still latest
+LIMITS=no orders, configurations or sessions created; complementary manual certification V1–V6 pending (not executed)
+```
+
 ## T7-F18-A + corrección F-T7-25 — TESTING deploy (2026-12-03, Claude Code)
 
 ```text
