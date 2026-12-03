@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F18-A BASE GEOGRÁFICA IMPLEMENTADA LOCALMENTE · SIN PUSH · PENDIENTE REVISIÓN (2026-12-02)
+## LATEST UPDATE — T7-F18-A CANDIDATA CORREGIDA (F-T7-24) EN codex/t7-f18-a-base-geografica · PENDIENTE CI Y TESTING (2026-12-03)
+
+Production = `main` = `testing-codex` = `51a14e80`. Candidata anterior `1d1845b7` publicada en
+`origin/codex/t7-f18-a-base-geografica`: CI run 47025273791, job `validate` 143976504223 SUCCESS 133/133. En la revisión
+se confirmó F-T7-24 (la compatibilidad histórica del validador de zonas permitía repetir zonas guardadas sin límite y
+superar el máximo de 50); corregido en `5c18bc52` contando ocurrencias, con pruebas de regresión. Nueva candidata = punta
+de la rama tras el commit documental de este registro, publicada con push normal; pendiente su CI, la revisión de
+ChatGPT y la autorización para TESTING. F-T7-22 abierto sin verificar; F-T7-23 deuda preexistente. Detalle:
+`CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A BASE GEOGRÁFICA IMPLEMENTADA LOCALMENTE · SIN PUSH · PENDIENTE REVISIÓN (2026-12-02)
 
 Production = `main` = `testing-codex` = `51a14e80` (ls-remote). Rama del ciclo `codex/t7-f18-a-base-geografica` (sólo
 local, desde `15d8497d`, con los 6 documentales pendientes + implementación `567fca71` + este registro). Decisiones del

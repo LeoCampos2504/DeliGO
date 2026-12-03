@@ -446,3 +446,5 @@ dispositivo sin cuenta; reemplazo del límite por cuenta.
   conserva la cabecera del cliente. No verificado. Propuesto: verificación en el ciclo 1. En T7-F18-A la sonda
   controlada en TESTING quedó bloqueada por el clasificador de permisos de la sesión: sigue NO verificado.
 - Estado de F-T7-19/20/21: resueltos localmente en T7-F18-A (`567fca71`), pendientes de CI y TESTING.
+- **F-T7-24** — la compatibilidad histórica del validador de zonas contaba existencia y no ocurrencias (zonas guardadas
+  repetibles sin límite, máximo de 50 eludible). Corregido en `5c18bc52` contando ocurrencias.
