@@ -1,5 +1,16 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F18-A — shared geographic base, single delivery quote, zone validation, public quote (+ F-T7-19/20/21/24/25) — CLOSED_PRODUCTION (operator, 2026-12-03)
+
+```text
+STATUS=CLOSED_PRODUCTION · SHA 4361ac679181a5c74cb3af46067a23bdc67f8f64 (main = testing-codex) · tag prod-2026-12-03-4361ac67
+SCOPE=single geometry in src/lib/geo.ts (pointInPolygon/haversine; mesa-geofence and tracking delegate) · resolveDeliveryQuote as the single commercial delivery authority for POST /api/pedidos, the checkout preview and discovery (F-T7-19) · delivery configuration validated before any write in PUT/PATCH /api/negocio/config (F-T7-20, F-T7-24) · geographic tests in the mandatory CI (F-T7-21) · public quote via an exact GET-only proxy exception and safe consumers with explicit states (F-T7-25) · cart label never shows «Gratis» without a valid quote (5b0df6a7) · no schema/migration changes
+CI=branch 47039631652 + testing-codex 47041576621 SUCCESS 135/135 · main 47044698924 / job 144041463007 SUCCESS (135/135)
+TESTING=31/31 mandatory manual tests (25 on 31686b6e + V1–V6 on 4361ac67), A3 optional skipped (CI) · read-only evidence PASS (verificacion-t7-f18-a-evidencia-20261203T051150Z.json, verificacion-t7-f18-a-complementaria-20261203T054157Z.json)
+PRODUCTION=DeliGO d7d78bfc (73 migrations, none pending) · chat fc3ce2e6 · Review 05b5680a · Cron 9b5a26cc SKIPPED (watch patterns) · public quote 401 → 200 · smokes OK · 0 HTTP 5xx
+OPEN_DEBTS=F-T7-22 (verify before relying on IP for guest orders) · F-T7-23 (pre-existing test debt) · F-T7-26 (BUG-003 design; optional cleanup) · F-T7-27 (web push provider rejections; before T7-F6) · quotes without time validity · informational header price without address · static-contract local timeout (minor) · historical behaviour of draft-only zones · T7-F18-B/C/D NOT STARTED
+```
+
 ## T7-F5 — table links and QR in the Salon Terminal and personal Salon account (+ F-T7-12/15/16/17) — CLOSED_PRODUCTION (operator, 2026-12-02)
 
 ```text

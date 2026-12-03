@@ -13,6 +13,22 @@ LIMITS=no orders, occupancies, accounts or movements created in Production; no n
 TAG=prod-2026-12-02-51a14e80 (annotated) → 51a14e8029ccc82d8c20f800703f78c15ee61262 (tag push only; no branch moved, no deploy) · note: the a3000e92 publication has no prod-* tag
 ```
 
+## T7-F18-A — PRODUCTION publication 4361ac67 · tag prod-2026-12-03-4361ac67 (2026-12-03, Claude Code)
+
+```text
+AUTHORIZATION=operator «AUTORIZACIÓN DE PRODUCTION — T7-F18-A»: fast-forward of main 51a14e8029ccc82d8c20f800703f78c15ee61262 → 4361ac679181a5c74cb3af46067a23bdc67f8f64 exactly, without the later local doc commits (700b8fa3, 8d430dfb); no force; extraordinary backup waived (no schema/migration/dependency changes; routine backups kept); plan P0–P9
+EVIDENCE=verificacion-t7-f18-a-complementaria-20261203T054157Z.json PASS (script de SOLO LECTURA ejecutado por el operador; segunda ejecución — la primera resultó FAIL exclusivamente por configuraciones temporales de V4/V6 todavía sin restaurar; tras restaurarlas, PASS): único pedido de la ventana #rt842d · paola-vinal · domicilio · productos $2000 · delivery $100 · servicio $100 · total $2200 · 0 duplicados · 0 inconsistencias financieras · 0 pedidos adicionales · 0 inconsistencias de negocio, ítems, dirección o coordenadas · paola-vinal experto, 2 zonas activas, primera zona $100, retiro habilitado · burgerking simple $200, retiro habilitado
+CERTIFICATION=31686b6e 25/25 + 4361ac67 V1–V6 6/6 = 31/31 mandatory, A3 optional skipped (CI) · CI 47039631652 + 47041576621 SUCCESS 135/135
+PRECHECKS=origin/main 51a14e80 · origin/testing-codex = origin/codex/t7-f18-a-base-geografica = 4361ac67 · ancestry OK (16 ahead, 0 behind) · no prisma/ or package changes · no tag prod-2026-12-03* · Production DeliGO fb49f457 SUCCESS on 51a14e80
+PUSH=51a14e80..4361ac67 main (05:43:44 UTC, ff, no force) · main = testing-codex = 4361ac67 · local docs 700b8fa3, 8d430dfb and this closeout NOT pushed
+CI_MAIN=47044698924 / job 144041463007 validate SUCCESS — 135/135 (05:43:53–05:49:04Z)
+RAILWAY_PRODUCTION=DeliGO d7d78bfc-e643-4b10-aa9a-170c4a1ff92d SUCCESS (05:45:49Z; «73 migrations found in prisma/migrations» · «No pending migrations to apply.»; Ready in 111 ms) · chat en vivo fc3ce2e6 SUCCESS · Review Moderation Expiry 05b5680a SUCCESS · DeliGO Mesa Occupancy Cron 9b5a26cc SKIPPED (watch patterns; same as TESTING) — all on commit 4361ac67, branch main · previous DeliGO fb49f457 kept as rollback target (not needed)
+SMOKE=deligo.ar sin sesión, sin pedidos ni cambios: cotización pública GET /api/negocio/delivery-zonas burger-tigre ANTES de publicar 401 (F-T7-25) → DESPUÉS 200 con sólo delivery/mode/reason y Cache-Control private, no-store (en el local y a ~100 km: outside_zones en modo experto — mismo algoritmo y mismas reglas que el servidor en 51a14e80, refleja las zonas guardadas del negocio; no es regresión; sin consulta a datos de Production) · lat abc / lat 95 / lng Infinity / slug con espacio / slug ../config → 400 · negocio inexistente 404 · /api/negocio/config, POST y HEAD a la ruta exceptuada y /delivery-zonas/extra → 401 · / 307 · /api/negocios 200 · /n/burger-tigre 200 · POST /api/public/mesa-geofence burger-tigre mesa 1 sin ubicación 200 missing, occupancyReady false
+HTTP=DeliGO Production last hour: 39 requests, 0 5xx (4xx = the smokes and the pre-publication baseline) · no error/exception lines after boot (npm/Prisma update notices on stderr are pre-existing)
+LIMITS=no orders, configurations, sessions or Production DB queries; manual certification not repeated in Production
+TAG=prod-2026-12-03-4361ac67 (annotated) → 4361ac679181a5c74cb3af46067a23bdc67f8f64 (tag push only; no branch moved, no deploy)
+```
+
 ## T7-F18-A corrección visual «Gratis» (5b0df6a7) — TESTING deploy (2026-12-03, Claude Code)
 
 ```text

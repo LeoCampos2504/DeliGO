@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F18-A CERTIFICADA EN TESTING 31/31 · CANDIDATA 4361ac67 LISTA PARA AUTORIZACIÓN DE PRODUCTION (2026-12-03)
+## LATEST UPDATE — T7-F18-A PUBLICADA EN PRODUCTION (4361ac67) · CERRADA (2026-12-03)
+
+`main` = `testing-codex` = `4361ac67` = Production (DeliGO d7d78bfc SUCCESS, 73 migraciones sin pendientes), tag
+`prod-2026-12-03-4361ac67`. CI de main 47044698924 SUCCESS. Cotización pública sin sesión 401 → 200; validaciones 400/404, rutas protegidas 401,
+geocerca sin regresión, 0 5xx. Certificación 31/31 en TESTING; evidencia de solo lectura PASS. Documentales locales
+700b8fa3, 8d430dfb y el cierre sin push. Pendientes: F-T7-22, F-T7-23, F-T7-26, F-T7-27 (push, antes de T7-F6).
+T7-F18-B/C/D y T7-F19 no iniciadas. Detalle: `CODEX_REPORT.md`.
+
+## PRECEDING UPDATE — T7-F18-A CERTIFICADA EN TESTING 31/31 · CANDIDATA 4361ac67 LISTA PARA AUTORIZACIÓN DE PRODUCTION (2026-12-03)
 
 Certificación completa: 25 obligatorias sobre `31686b6e` + 6 complementarias (V1–V6) sobre `4361ac67`, 0 fallidas, A3
 opcional omitida. Pedido real #rt842d (paola-vinal, $100): logs con una sola creación 201, cotización pública 200, 0 5xx;
