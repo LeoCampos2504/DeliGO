@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto"
-import type { Prisma } from "@prisma/client"
+import type { Prisma, PrismaClient } from "@prisma/client"
 import type { NextRequest, NextResponse } from "next/server"
 import { hashSessionToken } from "@/lib/auth"
 import { TERMINAL_ESTADOS } from "@/lib/order-transitions"
@@ -8,10 +8,17 @@ export const INVITADO_COOKIE = "__Host-deligo_invitado"
 const TOKEN_VALIDO = /^[A-Za-z0-9_-]{43}$/
 const DIA_SEGUNDOS = 86_400
 const VENTANA_ACCESO_MS = 30 * DIA_SEGUNDOS * 1000
+const ROTAR_DESPUES_MS = 180 * DIA_SEGUNDOS * 1000
+const REINTENTO_RENOVACION_MS = 60_000
 const COOKIE = { httpOnly: true, secure: true, sameSite: "lax", path: "/" } as const
 
 type LectorSesion = Pick<Prisma.TransactionClient, "sesionInvitado">
 type LectorAcceso = Pick<Prisma.TransactionClient, "accesoPedidoInvitado">
+type Transacciones = Pick<PrismaClient, "$transaction">
+
+function credencial(hash: string): Prisma.SesionInvitadoWhereInput {
+  return { revocadaEn: null, OR: [{ tokenHash: hash }, { tokenPendienteHash: hash }] }
+}
 
 function hashCookie(req: NextRequest): string | null {
   const token = req.cookies.get(INVITADO_COOKIE)?.value
@@ -34,13 +41,32 @@ function pedidoVigente(ahora: Date): Prisma.PedidoInvitadoWhereInput {
   }
 }
 
-export async function emitirSesionInvitado(db: LectorSesion, response: NextResponse, ahora = new Date()): Promise<void> {
+function sesionVigente(hash: string, ahora: Date): Prisma.SesionInvitadoWhereInput {
+  return {
+    AND: [
+      credencial(hash),
+      {
+        OR: [
+          { expiraSinPedidosEn: { gt: ahora } },
+          { accesos: { some: { revocadoEn: null, invitado: pedidoVigente(ahora) } } },
+        ],
+      },
+    ],
+  }
+}
+
+// La emisión pública exige flag y presupuesto. La futura recuperación sólo podrá llamar
+// a este helper dentro de la transacción que valida y consume la clave privada del pedido.
+export async function crearSesionInvitado(db: LectorSesion, ahora: Date) {
   const token = randomBytes(32).toString("base64url")
-  await db.sesionInvitado.create({
+  const { id } = await db.sesionInvitado.create({
     data: { tokenHash: hashSessionToken(token), creadaEn: ahora, expiraSinPedidosEn: new Date(ahora.getTime() + VENTANA_ACCESO_MS) },
     select: { id: true },
   })
-  // El servidor decide qué pedidos siguen accesibles, aunque la cookie siga en el navegador.
+  return { id, token }
+}
+
+export function setSesionInvitadoCookie(response: NextResponse, token: string): void {
   response.cookies.set(INVITADO_COOKIE, token, { ...COOKIE, maxAge: 365 * DIA_SEGUNDOS })
 }
 
@@ -48,14 +74,23 @@ export async function resolverSesionInvitado(db: LectorSesion, req: NextRequest,
   const tokenHash = hashCookie(req)
   if (!tokenHash) return null
   return db.sesionInvitado.findFirst({
-    where: {
-      tokenHash,
-      revocadaEn: null,
-      OR: [
-        { expiraSinPedidosEn: { gt: ahora } },
-        { accesos: { some: { revocadoEn: null, invitado: pedidoVigente(ahora) } } },
-      ],
-    },
+    where: sesionVigente(tokenHash, ahora),
+    select: { id: true },
+  })
+}
+
+// F19-B deberá llamar a esta guarda dentro de la transacción, antes de efectos o replays.
+export async function bloquearSesionInvitadoParaCompra(
+  tx: Prisma.TransactionClient, req: NextRequest, sesionEsperadaId: string,
+) {
+  const hash = hashCookie(req)
+  if (!hash) return null
+  const where = { id: sesionEsperadaId, tokenHash: hash, ...sesionVigente(hash, new Date()) }
+  const sesion = await tx.sesionInvitado.findFirst({ where, select: { id: true } })
+  if (!sesion) return null
+  await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR UPDATE`
+  return tx.sesionInvitado.findFirst({
+    where: { ...where, ...sesionVigente(hash, new Date()) },
     select: { id: true },
   })
 }
@@ -65,15 +100,76 @@ export async function resolverAccesoPedidoInvitado(db: LectorAcceso, req: NextRe
   if (!tokenHash) return null
   // Se comprueban en una consulta el vínculo explícito, el permiso, la sesión y la ventana del pedido.
   return db.accesoPedidoInvitado.findFirst({
-    where: { pedidoId, revocadoEn: null, sesion: { tokenHash, revocadaEn: null }, invitado: pedidoVigente(ahora) },
+    where: { pedidoId, revocadoEn: null, sesion: credencial(tokenHash), invitado: pedidoVigente(ahora) },
     select: { pedidoId: true, sesionId: true },
   })
+}
+
+export async function renovarSesionInvitado(db: LectorSesion, req: NextRequest, ahora = new Date()) {
+  const hash = hashCookie(req)
+  if (!hash) return { kind: "invalida" } as const
+  const sesion = await db.sesionInvitado.findFirst({
+    where: sesionVigente(hash, ahora),
+    select: { id: true, tokenHash: true, creadaEn: true, tokenRenovadoEn: true, tokenPendienteHash: true, tokenPendienteEn: true },
+  })
+  if (!sesion) return { kind: "invalida" } as const
+  const vigente = { id: sesion.id, revocadaEn: null, ...sesionVigente(hash, ahora) }
+
+  // La credencial anterior sigue vigente hasta que el navegador confirma la recepción.
+  if (sesion.tokenPendienteHash === hash) {
+    const resultado = await db.sesionInvitado.updateMany({
+      where: { ...vigente, tokenPendienteHash: hash },
+      data: { tokenHash: hash, tokenRenovadoEn: sesion.tokenPendienteEn, tokenPendienteHash: null, tokenPendienteEn: null },
+    })
+    return { kind: resultado.count ? "vigente" : "conflicto" } as const
+  }
+
+  const ultimaEmision = sesion.tokenRenovadoEn ?? sesion.creadaEn
+  if (ahora.getTime() - ultimaEmision.getTime() < ROTAR_DESPUES_MS) return { kind: "vigente" } as const
+
+  const token = randomBytes(32).toString("base64url")
+  const reintentarAntesDe = new Date(ahora.getTime() - REINTENTO_RENOVACION_MS)
+  const resultado = await db.sesionInvitado.updateMany({
+    where: {
+      ...vigente,
+      tokenHash: hash,
+      OR: [{ tokenPendienteEn: null }, { tokenPendienteEn: { lte: reintentarAntesDe } }],
+    },
+    data: { tokenPendienteHash: hashSessionToken(token), tokenPendienteEn: ahora },
+  })
+  return resultado.count ? { kind: "emitida", token } as const : { kind: "conflicto" } as const
 }
 
 export async function revocarSesionInvitado(db: LectorSesion, req: NextRequest, response: NextResponse, ahora = new Date()) {
   const tokenHash = hashCookie(req)
   if (tokenHash) {
-    await db.sesionInvitado.updateMany({ where: { tokenHash, revocadaEn: null }, data: { revocadaEn: ahora } })
+    const sesion = await db.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
+    if (sesion) {
+      await db.sesionInvitado.updateMany({
+        where: { id: sesion.id, revocadaEn: null },
+        data: { revocadaEn: ahora, tokenPendienteHash: null, tokenPendienteEn: null },
+      })
+    }
   }
   response.cookies.set(INVITADO_COOKIE, "", { ...COOKIE, maxAge: 0 })
+}
+
+export async function purgarSesionesInvitadoVacias(db: Transacciones, ahora = new Date()): Promise<number> {
+  return db.$transaction(async (tx) => {
+    const sesiones = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT sesion.id
+      FROM "sesiones_invitado" sesion
+      WHERE sesion."expiraSinPedidosEn" <= (${ahora}::timestamptz AT TIME ZONE 'UTC')
+        AND NOT EXISTS (SELECT 1 FROM "accesos_pedido_invitado" acceso WHERE acceso."sesionId" = sesion.id)
+      ORDER BY sesion."expiraSinPedidosEn", sesion.id
+      LIMIT 256
+      FOR UPDATE OF sesion SKIP LOCKED
+    `
+    if (sesiones.length === 0) return 0
+    // Nueva lectura con los locks tomados. Una concesión concurrente gana o ve la sesión purgada.
+    const { count } = await tx.sesionInvitado.deleteMany({
+      where: { id: { in: sesiones.map(({ id }) => id) }, expiraSinPedidosEn: { lte: ahora }, accesos: { none: {} } },
+    })
+    return count
+  }, { isolationLevel: "ReadCommitted" })
 }

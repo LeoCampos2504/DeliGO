@@ -126,7 +126,7 @@ describe("T7-F1 — migración aditiva", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
     expect(dirs[70]).toBe("20261127200000_t7_retiros_personales")
     expect(dirs[69]).toBe("20261127120000_f10_d1_conciliacion_recupero_egresos")
-    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial", "20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado"])
+    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial", "20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado", "20261205000000_t7_f19_a_limite_y_renovacion"])
   })
 })
 

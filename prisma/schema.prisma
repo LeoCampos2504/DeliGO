@@ -2108,9 +2108,23 @@ model SesionInvitado {
   creadaEn           DateTime @default(now())
   expiraSinPedidosEn DateTime
   revocadaEn         DateTime?
+  tokenRenovadoEn    DateTime?
+  tokenPendienteHash String?  @unique
+  tokenPendienteEn   DateTime?
   accesos            AccesoPedidoInvitado[]
 
+  @@index([expiraSinPedidosEn, id])
   @@map("sesiones_invitado")
+}
+
+model PresupuestoSesionInvitado {
+  id              Int      @id
+  minuto          DateTime
+  emitidasMinuto  Int
+  dia             DateTime
+  emitidasDia     Int
+
+  @@map("presupuesto_sesiones_invitado")
 }
 
 model PedidoInvitado {

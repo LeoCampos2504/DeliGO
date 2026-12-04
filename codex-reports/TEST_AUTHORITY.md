@@ -2,9 +2,9 @@
 
 ## T7-F19-A — evidencia local (2026-12-04)
 
-- 7/7 casos de [integración F19-A](../src/lib/t7-f19-a-invitado.integration.test.ts) en PostgreSQL 18 efímero. Cubren habilitación inicial, cookie separada de la de dispositivo, fijación, manipulación, CSRF, aislamiento de cuentas, mesa y pedidos históricos, expiración, revocación, unicidad del permiso activo, preservación del pedido al eliminar la sesión y administración auditada con concurrencia.
-- Migraciones 76 aplicadas, 0 fallidas en la base sintética. Instancia detenida y puerto cerrado. Los tres contratos focalizados de historial, el typecheck completo y ESLint de los archivos cambiados pasaron.
-- Suite incorporada al [workflow obligatorio](../.github/workflows/f10-b2-2-e-testing.yml) con PostgreSQL 16. CI remoto pendiente. F-T7-22 queda abierto, sujeto a autorización específica para la comprobación autenticada del ingreso de TESTING.
+- 13/13 casos de [integración F19-A](../src/lib/t7-f19-a-invitado.integration.test.ts) en PostgreSQL 18 efímero. Correcciones verificadas con presupuesto durable y concurrente, purga bajo bloqueos, inicialización sin cookie desde dos solicitudes, guarda transaccional de sujeto, renovación con OFF, respuesta perdida y origen tras proxy simulado. También se verificaron los controles de sesión, permiso y administración de la candidata original.
+- Migraciones 77 aplicadas, 0 fallidas en la base sintética. La 76 conserva su SQL original. Instancia detenida y puerto cerrado. Pasaron los tres contratos de historial, typecheck completo y ESLint focalizado.
+- Suite en el [workflow obligatorio](../.github/workflows/f10-b2-2-e-testing.yml) con PostgreSQL 16. F-T7-22 y el comportamiento de Origin bajo el ingreso real se comprobarán después del despliegue autorizado en TESTING. La coordinación entre pestañas en navegador y el canje de clave privada con compras OFF se certificarán en F19-B y F19-C, respectivamente.
 
 ## T7-F18 — certificación vigente (2026-12-04)
 

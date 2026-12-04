@@ -7,9 +7,13 @@ import { db } from "@/lib/db"
 import { createSession, hashSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth"
 import { DEVICE_COOKIE_NAME } from "@/lib/device-identity"
 import { PLATFORM_CONFIG_KEY } from "@/lib/platform-settings"
-import { INVITADO_COOKIE, resolverAccesoPedidoInvitado, resolverSesionInvitado } from "@/lib/sesion-invitado"
+import {
+  bloquearSesionInvitadoParaCompra, INVITADO_COOKIE, purgarSesionesInvitadoVacias, renovarSesionInvitado,
+  resolverAccesoPedidoInvitado, resolverSesionInvitado,
+} from "@/lib/sesion-invitado"
+import { LIMITE_SESIONES_DIA, LIMITE_SESIONES_MINUTO, reservarEmisionInvitado } from "@/lib/sesion-invitado-presupuesto"
 import { createSuperadminSession, SUPERADMIN_SESSION_COOKIE_NAME } from "@/lib/superadmin-auth"
-import { DELETE as cerrarSesion, POST as iniciarSesion } from "@/app/api/invitado/sesion/route"
+import { DELETE as cerrarSesion, GET as verSesion, PATCH as renovar, POST as iniciarSesion } from "@/app/api/invitado/sesion/route"
 import { GET as verConfig, PATCH as cambiarConfig } from "@/app/api/superadmin/pedidos-invitados/route"
 
 const connection = process.env.DELIGO_TEST_DATABASE_URL
@@ -49,14 +53,24 @@ async function flag(habilitados: boolean) {
   await db.configPlataforma.update({ where: { clave: PLATFORM_CONFIG_KEY }, data: { pedidosInvitadosHabilitados: habilitados } })
 }
 
-async function emitir(options: Parameters<typeof request>[2] = {}) {
-  const response = await iniciarSesion(request("/api/invitado/sesion", "POST", options))
-  expect(response.status).toBe(204)
+const presupuestoVacio = { minuto: new Date(0), emitidasMinuto: 0, dia: new Date(0), emitidasDia: 0 }
+
+function reiniciarPresupuesto() {
+  return db.presupuestoSesionInvitado.update({ where: { id: 1 }, data: presupuestoVacio })
+}
+
+async function leerEmision(response: Awaited<ReturnType<typeof iniciarSesion>>) {
   const issued = response.cookies.get(INVITADO_COOKIE)!
   const cookie = `${issued.name}=${issued.value}`
   const stored = await db.sesionInvitado.findUniqueOrThrow({ where: { tokenHash: hashSessionToken(issued.value) } })
   sesionesInvitado.push(stored.id)
   return { response, issued, cookie, id: stored.id }
+}
+
+async function emitir(options: Parameters<typeof request>[2] = {}) {
+  const response = await iniciarSesion(request("/api/invitado/sesion", "POST", options))
+  expect(response.status).toBe(204)
+  return leerEmision(response)
 }
 
 async function crearPedido(suffix: string, extra: { metodoEntrega?: string; clienteId?: string; estado?: string; entregadoFecha?: Date } = {}) {
@@ -97,10 +111,14 @@ afterAll(async () => {
   await db.negocio.deleteMany({ where: { id: negocioId } })
   if (flagOriginal === null) await db.configPlataforma.deleteMany({ where: { clave: PLATFORM_CONFIG_KEY } })
   else await flag(flagOriginal)
+  await reiniciarPresupuesto()
   await db.$disconnect()
 })
 
-beforeEach(() => flag(true))
+beforeEach(async () => {
+  await flag(true)
+  await reiniciarPresupuesto()
+})
 
 test("el esquema deja OFF las compras de invitado y el arranque deshabilitado no crea sesión", async () => {
   await flag(false)
@@ -116,7 +134,10 @@ test("el esquema deja OFF las compras de invitado y el arranque deshabilitado no
 test("emite credenciales independientes, ignora tokens de fijación y conserva la cookie de dispositivo separada", async () => {
   const propuesta = "a".repeat(43)
   const device = "b".repeat(43)
-  const a = await emitir({ cookie: `${INVITADO_COOKIE}=${propuesta}; ${DEVICE_COOKIE_NAME}=${device}`, body: { token: propuesta } })
+  const fijacion = await iniciarSesion(reqSesion("POST", `${INVITADO_COOKIE}=${propuesta}`))
+  expect(fijacion.status).toBe(409)
+  expect(fijacion.headers.get("Set-Cookie")).toBeNull()
+  const a = await emitir({ cookie: `${DEVICE_COOKIE_NAME}=${device}`, body: { token: propuesta } })
   const b = await emitir()
   expect(a.issued.value).not.toBe(propuesta)
   expect(b.issued.value).not.toBe(a.issued.value)
@@ -218,4 +239,128 @@ test("el cierre de compras es exclusivo de SuperAdmin, auditable y preserva perm
   expect((await iniciarSesion(reqSesion("POST"))).status).toBe(403)
   expect((await iniciarSesion(reqSesion("POST", a.cookie))).status).toBe(204)
   expect(await acceso(a.cookie, activo.id)).toEqual({ pedidoId: activo.id, sesionId: a.id })
+})
+
+test("sin cookie dos emisiones concurrentes son independientes y la guarda de compra rechaza el sujeto sobrescrito", async () => {
+  expect((await verSesion(reqSesion("GET"))).status).toBe(401)
+  const [resA, resB] = await Promise.all([iniciarSesion(reqSesion("POST")), iniciarSesion(reqSesion("POST"))])
+  expect([resA.status, resB.status]).toEqual([204, 204])
+  const [a, b] = await Promise.all([leerEmision(resA), leerEmision(resB)])
+  expect(a.id).not.toBe(b.id)
+  expect(await (await verSesion(reqSesion("GET", b.cookie))).json()).toEqual({ sesionId: b.id })
+  const guarda = (cookie: string, id: string) => db.$transaction(tx => bloquearSesionInvitadoParaCompra(tx, reqSesion("POST", cookie), id))
+  expect(await guarda(b.cookie, a.id)).toBeNull()
+  expect(await guarda(a.cookie, a.id)).toEqual({ id: a.id })
+  expect(await guarda("", a.id)).toBeNull()
+})
+
+test("el presupuesto PostgreSQL limita concurrentemente, no cobra validaciones ni reservas revertidas, y agota el límite diario", async () => {
+  const ahora = Date.now()
+  const minuto = new Date((Math.floor(ahora / 60_000) + 1) * 60_000)
+  const dia = new Date((Math.floor(ahora / 86_400_000) + 1) * 86_400_000)
+  await db.presupuestoSesionInvitado.update({
+    where: { id: 1 }, data: { minuto, dia, emitidasMinuto: LIMITE_SESIONES_MINUTO - 1, emitidasDia: 0 },
+  })
+  await expect(db.$transaction(async tx => {
+    expect((await reservarEmisionInvitado(tx)).ok).toBe(true)
+    throw new Error("abortada")
+  })).rejects.toThrow("abortada")
+  const totalAntes = await db.sesionInvitado.count()
+  const responses = await Promise.all(Array.from({ length: 4 }, () => iniciarSesion(reqSesion("POST"))))
+  expect(responses.map(r => r.status).sort()).toEqual([204, 429, 429, 429])
+  const a = await leerEmision(responses.find(r => r.status === 204)!)
+  for (const r of responses.filter(r => r.status === 429)) {
+    expect(r.headers.get("Set-Cookie")).toBeNull()
+    expect(Number(r.headers.get("Retry-After"))).toBeGreaterThan(0)
+  }
+  expect(await db.sesionInvitado.count()).toBe(totalAntes + 1)
+  expect((await iniciarSesion(reqSesion("POST", a.cookie))).status).toBe(204)
+  const presupuesto = await db.presupuestoSesionInvitado.update({
+    where: { id: 1 }, data: { emitidasDia: LIMITE_SESIONES_DIA, emitidasMinuto: 0 },
+  })
+  expect(presupuesto.emitidasDia).toBe(LIMITE_SESIONES_DIA)
+  expect((await iniciarSesion(reqSesion("POST"))).status).toBe(429)
+  expect((await db.presupuestoSesionInvitado.findUniqueOrThrow({ where: { id: 1 } })).emitidasMinuto).toBe(0)
+})
+
+test("purga sólo sesiones vacías vencidas y respeta bloqueos concurrentes", async () => {
+  const [vacia, conPedido, fresca, retenida] = await Promise.all([emitir(), emitir(), emitir(), emitir()])
+  const pedido = await crearPedido("purga")
+  await conceder(pedido.id, conPedido.id)
+  const ahora = new Date()
+  await db.sesionInvitado.updateMany({
+    where: { id: { in: [vacia.id, conPedido.id, retenida.id] } }, data: { expiraSinPedidosEn: ahora },
+  })
+  await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${retenida.id} FOR UPDATE`
+    expect(await purgarSesionesInvitadoVacias(db, ahora)).toBe(1)
+  })
+  expect(await purgarSesionesInvitadoVacias(db, ahora)).toBe(1)
+  expect(await purgarSesionesInvitadoVacias(db, ahora)).toBe(0)
+  expect(await resolverSesionInvitado(db, reqSesion("GET", fresca.cookie))).toEqual({ id: fresca.id })
+  expect(await acceso(conPedido.cookie, pedido.id)).toEqual({ pedidoId: pedido.id, sesionId: conPedido.id })
+})
+
+test("renueva con compras OFF y confirma el mismo sujeto, tolera respuesta perdida y bloquea tokens obsoletos", async () => {
+  const a = await emitir()
+  const pedido = await crearPedido("renueva")
+  await conceder(pedido.id, a.id)
+  const ahora = new Date()
+  const antigua = new Date(ahora.getTime() - 360 * 86_400_000)
+  await db.sesionInvitado.update({ where: { id: a.id }, data: { creadaEn: antigua, expiraSinPedidosEn: antigua } })
+  await flag(false)
+
+  const perdida = await renovarSesionInvitado(db, reqSesion("PATCH", a.cookie), new Date(ahora.getTime() - 61_000))
+  expect(perdida.kind).toBe("emitida")
+  expect(await acceso(a.cookie, pedido.id)).not.toBeNull()
+  const responses = await Promise.all([renovar(reqSesion("PATCH", a.cookie)), renovar(reqSesion("PATCH", a.cookie))])
+  expect(responses.map(r => r.status).sort()).toEqual([204, 409])
+  const emitida = responses.find(r => r.status === 204)!.cookies.get(INVITADO_COOKIE)!
+  const nueva = `${emitida.name}=${emitida.value}`
+  expect(nueva).not.toBe(a.cookie)
+  expect(await acceso(a.cookie, pedido.id)).not.toBeNull()
+  expect(await acceso(nueva, pedido.id)).toEqual({ pedidoId: pedido.id, sesionId: a.id })
+  if (perdida.kind === "emitida") expect(await acceso(`${INVITADO_COOKIE}=${perdida.token}`, pedido.id)).toBeNull()
+  const guarda = () => db.$transaction(tx => bloquearSesionInvitadoParaCompra(tx, reqSesion("POST", nueva), a.id))
+  expect(await guarda()).toBeNull()
+  const confirmada = await renovar(reqSesion("PATCH", nueva))
+  expect(confirmada.status).toBe(204)
+  expect(confirmada.headers.get("Set-Cookie")).toBeNull()
+  expect(await guarda()).toEqual({ id: a.id })
+  expect(await acceso(a.cookie, pedido.id)).toBeNull()
+  expect((await iniciarSesion(reqSesion("POST", a.cookie))).status).toBe(409)
+  expect((await iniciarSesion(reqSesion("POST"))).status).toBe(403)
+  expect((await cerrarSesion(reqSesion("DELETE", nueva))).status).toBe(204)
+  expect((await renovar(reqSesion("PATCH", nueva))).status).toBe(401)
+})
+
+test("una sesión vacía vencida no se renueva ni puede reabrirse con su cookie", async () => {
+  const a = await emitir()
+  const fecha = new Date(Date.now() - 365 * 86_400_000)
+  await db.sesionInvitado.update({ where: { id: a.id }, data: { creadaEn: fecha, expiraSinPedidosEn: fecha } })
+  expect((await renovar(reqSesion("PATCH", a.cookie))).status).toBe(401)
+  const stale = await iniciarSesion(reqSesion("POST", a.cookie))
+  expect(stale.status).toBe(409)
+  expect(stale.headers.get("Set-Cookie")).toBeNull()
+})
+
+test("tras el proxy el Origin configurado requiere Fetch Metadata de mismo origen", async () => {
+  const original = process.env.ALLOWED_ORIGINS
+  process.env.ALLOWED_ORIGINS = origen
+  const interna = "http://servicio-interno.test/api/invitado/sesion"
+  const viaProxy = (origin: string, site?: string) => {
+    const headers = new Headers({ Origin: origin, "X-Forwarded-Host": "deligo.test", "X-Forwarded-Proto": "https" })
+    if (site) headers.set("Sec-Fetch-Site", site)
+    return iniciarSesion(new NextRequest(interna, { method: "POST", headers }))
+  }
+  try {
+    for (const site of [undefined, "same-site", "cross-site"]) expect((await viaProxy(origen, site)).status).toBe(403)
+    expect((await viaProxy("https://ajeno.test", "same-origin")).status).toBe(403)
+    const apta = await viaProxy(origen, "same-origin")
+    expect(apta.status).toBe(204)
+    await leerEmision(apta)
+  } finally {
+    if (original === undefined) delete process.env.ALLOWED_ORIGINS
+    else process.env.ALLOWED_ORIGINS = original
+  }
 })

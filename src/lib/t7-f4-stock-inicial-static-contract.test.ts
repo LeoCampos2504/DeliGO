@@ -9,9 +9,9 @@ const MIG = "20261201120000_t7_f4_stock_inicial"
 describe("T7-F4 — migración del stock inicial", () => {
   test("es la 73.ª y sólo agrega una columna con DEFAULT false y dos tablas nuevas", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
-    expect(dirs).toHaveLength(76)
+    expect(dirs).toHaveLength(77)
     expect(dirs[72]).toBe(MIG)
-    expect(dirs.slice(73)).toEqual(["20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado"])
+    expect(dirs.slice(73)).toEqual(["20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado", "20261205000000_t7_f19_a_limite_y_renovacion"])
     const sql = read(`prisma/migrations/${MIG}/migration.sql`).replace(/--.*$/gm, "")
     // Sin DROP, sin escribir datos y sin restricciones NOT VALID.
     expect(sql).not.toMatch(/\bDROP\b|^\s*UPDATE\b|^\s*DELETE\b|\bINSERT\b|NOT VALID/im)

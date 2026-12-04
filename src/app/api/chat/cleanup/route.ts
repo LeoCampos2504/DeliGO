@@ -8,6 +8,7 @@ import {
 } from "@/lib/chat-attachment-deletion"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { purgarEvaluacionesVencidas } from "@/lib/cobertura-servicio"
+import { purgarSesionesInvitadoVacias } from "@/lib/sesion-invitado"
 
 // ============================================
 // GET/POST /api/chat/cleanup
@@ -214,6 +215,12 @@ async function runCleanup(req: NextRequest) {
       coberturaEvaluacionesPurgadas = await purgarEvaluacionesVencidas(db)
     } catch (error) {
       console.error("[Cobertura] Purga de evaluaciones falló:", safeErrorForLog(error))
+    }
+
+    try {
+      await purgarSesionesInvitadoVacias(db)
+    } catch (error) {
+      console.error("[Invitado] Purga de sesiones vacías falló:", safeErrorForLog(error))
     }
 
     return NextResponse.json({

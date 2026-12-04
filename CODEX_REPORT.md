@@ -10,10 +10,10 @@ WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root 
 
 AUTORIDAD=operador aprobó D1–D8 y autorizó sólo F19-A · diseño en codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md
 BASE=35c3b2d86c09dc4df75d131691b33f8f255b2d82 / prod-2026-12-04-35c3b2d8 · rama local codex/t7-f19-a-fundamentos-invitado desde d6166b0d714d3c3958b71a908d8ff0552711fdaa
-ALCANCE=migración 76 aditiva · flag desactivado por defecto · sesión invitada y permiso explícito por pedido · validación de origen, expiración, revocación y administración auditada · cambios locales
-VALIDACIÓN=7/7 casos de integración F19-A en PostgreSQL efímero · 3/3 regresiones focalizadas · typecheck y lint PASS · CI obligatorio preparado y pendiente sobre el SHA local
-F_T7_22=pendiente de autorización específica para diagnóstico autenticado del ingreso Railway TESTING · IP fuera de la identidad y de la autorización de pedidos
-PRÓXIMO=revisión independiente de F19-A · checkout, recuperación, burbuja, chat y abuso activo en etapas posteriores · ThumbmarkJS sólo observación en F19-D
+ALCANCE=migración 76 intacta y 77 aditiva · flag desactivado por defecto · sesión invitada y permiso explícito por pedido · emisión acotada, purga, renovación, validación de origen y administración auditada
+VALIDACIÓN=13/13 casos de integración F19-A en PostgreSQL efímero · 3/3 regresiones focalizadas · typecheck y lint PASS · CI obligatorio sobre la candidata
+F_T7_22=pendiente de comprobación posterior al despliegue autorizado de F19-A en TESTING · IP fuera de identidad, autorización y admisión de sesiones
+PRÓXIMO=revisión de correcciones F19-A · F19-B debe coordinar pestañas y usar la guarda transaccional · recuperación con OFF en F19-C · ThumbmarkJS sólo observación en F19-D
 
 === PRECEDING HANDOFF — T7-F18 CERRADA EN PRODUCTION EN OFF · F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN (2026-12-04)
 
