@@ -14,14 +14,10 @@
 
 ### T7 — FUNCIONALIDADES (operador, 2026-11-30)
 
-- **Prioridad aprobada (2026-12-03).** Cerrar F18 con P5 → certificación focalizada de P5 → publicación autorizada
-  de F18 inicialmente en OFF → diseño, implementación y certificación de F19 (pedidos sin registro obligatorio) →
-  hallazgos UI-01–UI-05 → F8 y roadmap establecido. GPS-01 sigue pendiente de comprobación física antes de ENFORCE.
-  La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
-
-- **Continuidad T7-F18-B/C/D (2026-12-03).** La candidata corregida incorpora los cuatro hallazgos de revisión
-  de `269dd257` y el script QA de fechas. Sigue la revisión independiente antes de autorizar respaldo, ensayo e
-  integración en TESTING. Un único ciclo integrado. Ver diseño técnico §20 y §25.
+- **Prioridad vigente (operador, 2026-12-04).** Diseño de T7-F19 / CLIENTE-1 (pedidos como invitado), seguido de
+  su implementación y certificación cuando se autoricen. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
+  establecido. GPS-01 requiere comprobación física antes de ENFORCE. La limpieza de negocios antiguos de TESTING
+  queda diferida. La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
 
 - **T7-F1 Retiros personales** — PUBLICADA EN PRODUCTION (`f0a04f9d`); verificador de base de Production DIFERIDO por
   decisión del operador.
@@ -89,14 +85,13 @@
   real, aviso al cliente), conservando el sistema de repartidores asociados; prioridad después de las funcionalidades
   comerciales principales y antes de T7-F6/T7-F7. **Propuestas pendientes de priorización:** T7-F14 venta por peso,
   T7-F15 tickets/comprobantes/impresión, T7-F16 alertas de reposición. Detalle: `T7_ROADMAP_CONSOLIDADO.md`.
-- **T7-F18 Cobertura geográfica y visibilidad de negocios (operador, 2026-12-02) — DISEÑO CONSOLIDADO (`T7_F18_DISENO_COBERTURA.md`, 2026-12-02); DECISIONES D2–D13 APROBADAS (parámetros de D5/D8 sin definir); CICLO 1 T7-F18-A DESPLEGADO EN TESTING (`5e70d6ac`, 2026-12-03); CORRECCIÓN F-T7-25 (`d8c0f085`) DESPLEGADA EN TESTING en `31686b6e`; CERTIFICACIÓN MANUAL CONSOLIDADA 25/25 (A3 opcional omitida, 2026-12-03); corrección visual `5b0df6a7` DESPLEGADA EN TESTING en `4361ac67`; CERTIFICACIÓN COMPLEMENTARIA V1–V6 6/6 (31/31 obligatorias); T7-F18-A PUBLICADA EN PRODUCTION Y CERRADA (`4361ac67`, tag `prod-2026-12-03-4361ac67`, 2026-12-03); B/C/D: UN SOLO CICLO INTEGRADO — DISEÑO TÉCNICO CONSOLIDADO Y PUBLICADO (`T7_F18_BCD_DISENO_TECNICO.md`, 2026-12-03), P1–P4 APROBADAS con modificaciones, diseño revisado (APPROVED_WITH_TECHNICAL_CORRECTIONS); IMPLEMENTACIÓN INTEGRADA COMPLETA en `codex/t7-f18-bcd-cobertura-comercial` (2026-12-03, §25), pendiente revisión independiente de la candidata; migración ensayada sólo en local; SIN TESTING NI PRODUCTION; PRIORIDAD ALTA
-  (antes de una campaña publicitaria nacional; después de T7-F5 y antes de T7-F8):** área de visibilidad comercial por
-  negocio con la misma geometría de polígonos que las zonas de delivery y el editor existente (aprobado), generada
-  automáticamente desde la ubicación confirmada (propuesta ≈ radio 10 km / máximo 20 km, NO definitivas) y personalizable por el
-  dueño; independiente de delivery, retiro, geocerca de mesa y enlaces directos; filtro en el servidor sobre todas las
-  superficies públicas de descubrimiento. NO implementar en esta etapa. Detalle y requisitos:
-  `T7_ROADMAP_CONSOLIDADO.md` §1 y §3. **Priorización vigente:** ~~T7-F5~~ (cerrada 2026-12-02) → T7-F18 (en curso: ciclo 1 T7-F18-A implementado localmente) → T7-F8 → T7-F9 → roadmap comercial
-  (T7-F17 antes de T7-F6 y T7-F7).
+- **T7-F18 Cobertura geográfica y visibilidad de negocios — CERRADA Y CERTIFICADA EN PRODUCTION EN OFF**
+  (2026-12-04, prod-2026-12-04-35c3b2d8). Cierre B/C/D + P5 con 46/46 casos en TESTING, CI main 138/138
+  y SQL posdespliegue PASS con 75 migraciones aplicadas. T7-F18-A conserva su cierre previo en 4361ac67
+  y su certificación 31/31. Ver [registro de cierre](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md).
+- **T7-F19 Pedidos como invitado (CLIENTE-1) — PRÓXIMA PRIORIDAD, DISEÑO PENDIENTE.** Alcance y dependencias
+  en [roadmap consolidado](T7_ROADMAP_CONSOLIDADO.md).
+
 - **ORDEN PROVISIONAL (operador, 2026-12-02), sujeto a la revisión de los hallazgos:** Nunito → T7-F5 → T7-F9 →
   T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
 

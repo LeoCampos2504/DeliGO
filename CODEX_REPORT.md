@@ -6,7 +6,20 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F18-P5 · COHORTE SIN PLAZO PARA ALTAS EN ENFORCE (2026-12-03)
+=== LATEST HANDOFF — T7-F18 CERRADA EN PRODUCTION EN OFF · F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN (2026-12-04)
+
+AUTORIZACION=operador «T7-F18 — Cierre definitivo de Production» · cierre documental local y publicación del tag sobre el SHA funcional
+ESTADO_GIT=origin/main = origin/testing-codex = 35c3b2d86c09dc4df75d131691b33f8f255b2d82 · tag prod-2026-12-04-35c3b2d8 sobre el SHA funcional · documentación de cierre en un commit local separado
+CERTIFICACION=46/46 en TESTING (39 originales + 7 P5) · CI 138/138 en testing-codex y main · conciliación histórica resuelta: SQL verificó una ausencia y una suspensión auditada; la eliminación directa del negocio ficticio consta por declaración del operador
+CI_MAIN=run 47382283221 / job 145213297686 validate SUCCESS 138/138 (17:00:41–17:05:42Z) sobre 35c3b2d8
+RAILWAY_PRODUCTION=DeliGO f918a582 SUCCESS · chat en vivo 1b8ddddc SUCCESS · DeliGO Mesa Occupancy Cron 57049946 SUCCESS · Review Moderation Expiry cce1aa65 SUCCESS — todos commit 35c3b2d8, rama main · Postgres cba61805 online
+POSTDEPLOY_SQL=PASS · verificacion-postdeploy-f18-production-20261204T172042Z.json · identidad 7647697794453377068|16384|railway, TLS y solo lectura · migraciones 74/75 exactas, 75 aplicadas, 0 fallidas, 0 pendientes, historial 73 intacto · OFF, inicio nulo, 0 transiciones, 0 evaluaciones · columna y trigger P5, 13/13 negocios históricos en false · huellas de las 11 tablas verificadas y ubicaciones históricas intactas
+RESPALDO_Y_ENSAYO=PASS · SHA-256 del respaldo 898a42f72bc731f96d458fcdb8e8a366d3de2a02ba0b97b362fdbdeaa9e37e2e · migraciones 74/75 ensayadas en la copia efímera · verificador 74: 9/9 en ensayo y 8 controles estructurales más sin backfill en el verificador final
+SMOKES_Y_LOGS=PASS · OFF público, listado y ficha operativos, protección de cobertura 401 sin sesión, localidades y geocerca verificadas · 82 solicitudes y 0 5xx en la ventana revisada, sin errores de arranque de la aplicación · detalle en codex-reports/GIT_DEPLOY_HISTORY.md
+PENDIENTES=GPS-01 requiere comprobación física antes de ENFORCE en Production · limpieza de negocios antiguos de TESTING diferida · UI-01–UI-05 diferidos
+PROXIMO=diseño de T7-F19 / CLIENTE-1 (pedidos como invitado), pendiente · roadmap en codex-reports/T7_ROADMAP_CONSOLIDADO.md
+
+=== PRECEDING HANDOFF — T7-F18-P5 · COHORTE SIN PLAZO PARA ALTAS EN ENFORCE (2026-12-03)
 
 BASE_CERTIFICADA=f3b8b5f04b026fd39cd3316641630e5c491b6daa en TESTING, CI 47177624309 / job 144507723819 (138/138), 39 casos cubiertos y SQL PASS_EN_ALCANCE. Ver COMPLETED_TASKS y diseño §26.
 CAMBIO=P5 aprobada con pausa OFF/OBSERVE. La migración 75 fija una cohorte inmutable por negocio. Alta y aceptación legal comparten la transacción que lee el modo bajo FOR SHARE. El negocio marcado sin confirmar queda sin plazo y su catálogo sigue accesible; ENFORCE suspende los pedidos públicos y el descubrimiento. OBSERVE sólo registra y OFF conserva la operación histórica.

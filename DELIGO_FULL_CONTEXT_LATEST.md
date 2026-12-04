@@ -1,4 +1,10 @@
-## LATEST UPDATE — T7-F18-B/C/D CORRECCIONES DE REVISIÓN ANTES DE TESTING (2026-12-03)
+## LATEST UPDATE — T7-F18 CERRADA EN PRODUCTION EN OFF · F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN (2026-12-04)
+
+Production, main y testing-codex en el SHA funcional 35c3b2d86c09dc4df75d131691b33f8f255b2d82, tag prod-2026-12-04-35c3b2d8. Certificación TESTING 46/46 y CI de main 138/138 (run 47382283221, job 145213297686). DeliGO, chat y ambos cron en SUCCESS; PostgreSQL en línea. Verificación SQL posdespliegue PASS, con 75 migraciones aplicadas, cero fallidas o pendientes, OFF con fecha de adaptación nula y datos históricos preservados. Evidencia y alcance en [CODEX_REPORT.md](CODEX_REPORT.md) y [COMPLETED_TASKS.md](codex-reports/COMPLETED_TASKS.md).
+
+Próxima prioridad: diseño de T7-F19 (pedidos como invitado). GPS-01 requiere comprobación física antes de activar ENFORCE en Production. La limpieza de negocios antiguos de TESTING queda diferida.
+
+## PRECEDING UPDATE — T7-F18-B/C/D CORRECCIONES DE REVISIÓN ANTES DE TESTING (2026-12-03)
 
 Codex continúa como agente técnico ejecutor de DeliGO. El operador conserva las decisiones y autorizaciones y
 ChatGPT revisa independientemente. Rama `codex/t7-f18-bcd-cobertura-comercial` sobre `269dd257`, con el baseline

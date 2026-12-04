@@ -1,5 +1,20 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F18 (B/C/D + P5) — PRODUCTION publication and verification in OFF (2026-12-04)
+
+```text
+CONTEXT=Codex published main by fast-forward 4361ac67 → 35c3b2d86c09dc4df75d131691b33f8f255b2d82 and was interrupted during postdeploy verification; operator «T7-F18 — Recuperación de ejecución interrumpida y cierre de Production» (read-only recovery; no republish/redeploy/SQL writes/orders/mode changes)
+PRECHECKS_BY_OPERATOR=46/46 TESTING cases · testing-codex CI 138/138 · historical reconciliation resolved · Production backup sha256 898a42f72bc731f96d458fcdb8e8a366d3de2a02ba0b97b362fdbdeaa9e37e2e (identity 7647697794453377068|16384|railway) + rehearsal of migrations 74/75 PASS
+REFS=origin/main = origin/testing-codex = 35c3b2d86c09dc4df75d131691b33f8f255b2d82 · tag prod-2026-12-04-35c3b2d8 sobre el SHA funcional
+CI_MAIN=47382283221 / job 145213297686 validate SUCCESS 138/138 (17:00:41–17:05:42Z)
+RAILWAY_PRODUCTION=DeliGO f918a582-ad7c-41b4-9e69-c2a1ced08ec8 SUCCESS 17:03:07Z · chat en vivo 1b8ddddc SUCCESS · Mesa Occupancy Cron 57049946 SUCCESS (deployed, not skipped) · Review Moderation Expiry cce1aa65 SUCCESS — all commit 35c3b2d8 branch main · Postgres cba61805 online (unchanged) · previous DeliGO d7d78bfc (4361ac67) REMOVED, rollback-capable
+MIGRATIONS=«75 migrations found» · applied 20261203120000_t7_f18_bcd_cobertura_comercial + 20261203130000_t7_f18_p5_alta_en_enforce · «All migrations have been successfully applied.» · Ready in 71 ms
+LOGS_HTTP=no application errors after boot · 4 Postgres «SSL error: unexpected eof» at 17:03:10Z coincident with retirement of the prior deployment · 6 h: 82 requests, 0 5xx · crons errors 0
+SMOKE=public mode GET /api/negocios/cobertura {"modo":"OFF"} no-store · batch validation 400 · owner/SuperAdmin coverage routes without session 401 · profile exposes only coverage booleans · listing without polygons · localities dataset sha256 identical to repo · / 307 · /n/burger-tigre 200 · mesa-geofence 200 missing
+DB_VERIFICATION=PASS · verificacion-postdeploy-f18-production-20261204T172042Z.json · PostgreSQL 7647697794453377068|16384|railway, TLS, read-only · 75 applied, 0 failed, 0 pending · exact 74/75 checksums, historical 73 intact · OFF with null adaptation start, 0 mode transitions and evaluations · 13 historical businesses with P5 false · historical locations and fingerprints of 11 checked tables intact; no activity to reconcile
+CLOSEOUT=F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN · GPS-01 before ENFORCE · deferred TESTING business cleanup · next: T7-F19 design
+```
+
 ## T7-F18-B/C/D — correcciones pre-TESTING sobre 269dd257 (2026-12-03, Codex)
 
 - Publicación autorizada únicamente por fast-forward en `codex/t7-f18-bcd-cobertura-comercial`. El SHA exacto y el

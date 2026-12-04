@@ -1,5 +1,18 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F18-B/C/D/P5 — cierre de Production en OFF (2026-12-04)
+
+- F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN. SHA publicado 35c3b2d86c09dc4df75d131691b33f8f255b2d82, tag prod-2026-12-04-35c3b2d8, CI de main run 47382283221 / job 145213297686 SUCCESS 138/138.
+- 46/46 en TESTING (39 originales y 7 P5). SQL de Production PASS, con 75 migraciones aplicadas, 0 fallidas y 0 pendientes. Las migraciones 74 y 75 coinciden con la candidata. Modo OFF, inicio de adaptación nulo, 13 negocios históricos con P5 false y huellas de las 11 tablas verificadas intactas. Evidencia local verificacion-postdeploy-f18-production-20261204T172042Z.json.
+- GPS-01 requiere comprobación física antes de ENFORCE. La limpieza de negocios antiguos de TESTING queda diferida. Próxima prioridad: diseño de T7-F19 / CLIENTE-1.
+
+## T7-F18-B/C/D/P5 — certificación final en TESTING (operador, 2026-12-03 ART)
+
+- `F18_FULLY_CERTIFIED_IN_TESTING — READY_FOR_PRODUCTION_PREFLIGHT`. Candidata desplegada `35c3b2d86c09dc4df75d131691b33f8f255b2d82`. 39/39 casos originales, 7/7 complementarios P5 y 46/46 en total, según evidencia manual, SQL y CI. CI 138/138, `testing-codex` run `47230408045` / job `144695666928`.
+- Verificación final de PostgreSQL con 75 migraciones, 0 fallidas y 0 pendientes. Modo OFF, inicio de adaptación original intacto, simulaciones restauradas y filas temporales retiradas. M1–M3 preservados. P5-07 `l60b02`, delivery de $1.300 con evaluación `permitido` en ENFORCE. Favoritos por CI, Caja por contratos y CI, y Terminal, Mozo y mesa por certificación manual.
+- El SQL de conciliación encontró 116 de 117 negocios históricos, una suspensión vinculada a la auditoría de SuperAdmin, cero cambios adicionales inexplicados en los negocios presentes y cero fechas de alta alteradas. El operador confirmó que eliminó directamente el negocio ficticio ausente en PostgreSQL TESTING para reutilizar su correo. La eliminación carece de auditoría de aplicación y su atribución proviene de la declaración del operador.
+- Evidencia local `evidencia-certificacion-t7-f18-bcd-20261203T225551Z.json`, `evidencia-certificacion-final-t7-f18-20261204T011317Z.json` y `conciliacion-negocios-historicos-f18-20261204T012001Z.json`. Limpieza de negocios antiguos de TESTING diferida. GPS-01 pendiente antes de activar ENFORCE en Production. [Plan de preflight, respaldo y ensayo de Production](T7_F18_PRODUCTION_PREFLIGHT_PLAN.md).
+
 ## T7-F18-B/C/D — certificación de la base de P5 en TESTING (operador, 2026-12-03)
 
 - SHA `f3b8b5f04b026fd39cd3316641630e5c491b6daa`, DeliGO Copy `ad112ae7`, migración 74 aplicada, CI 47177624309 /

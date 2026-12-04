@@ -10,7 +10,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 
 ## 1. Etapas de T7
 
-| Etapa | Estado (2026-12-02) |
+| Etapa | Estado (F18/F19 actualizados el 2026-12-04) |
 |---|---|
 | T7-F1 Retiros personales | Publicada (`f0a04f9d`); verificador de Production diferido por el operador |
 | T7-F2 Terminal de Caja | Cerrada y publicada (`ac39101f`); físico diferido: lector USB sin concretar venta (M5) |
@@ -30,8 +30,8 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | **T7-F15 Tickets, comprobantes e impresión** | **PROPUESTA — pendiente de priorización** (= C2/C3; gana valor con T7-F11) |
 | **T7-F16 Alertas de reposición** | **PROPUESTA — pendiente de priorización** (= C4) |
 | **T7-F17 Delivery propio simplificado desde el negocio** | **NUEVA — pendiente de diseño**; prioridad: después de las principales funcionalidades comerciales y ANTES de T7-F6 y T7-F7 |
-| **T7-F18 Cobertura geográfica y visibilidad de negocios** | **EN CURSO — ciclo 1 T7-F18-A (base geográfica compartida, F-T7-19/20/21) DESPLEGADO EN TESTING (`5e70d6ac`, 2026-12-03; incluye F-T7-24); corrección F-T7-25 (`d8c0f085`) desplegada en TESTING en `31686b6e`; certificación manual consolidada 25/25 (A3 opcional omitida, 2026-12-03); corrección visual `5b0df6a7` desplegada en TESTING en `4361ac67`; certificación complementaria V1–V6 6/6 (31/31 obligatorias); T7-F18-A publicada en Production y cerrada (`4361ac67`, tag `prod-2026-12-03-4361ac67`, 2026-12-03); decisiones D2–D13 APROBADAS el 2026-12-02 (sin definir: plazo de adaptación, umbrales de alertas y límites de cambios de ubicación); Production: 13 negocios, 12 activos, 1 con ubicación confirmada → transición gradual; T7-F18-B/C/D: un solo ciclo integrado, diseño técnico consolidado y publicado (`T7_F18_BCD_DISENO_TECNICO.md`, 2026-12-03), P1–P4 aprobadas con modificaciones, diseño revisado con correcciones §2.1–§2.9; implementación integrada completa en `codex/t7-f18-bcd-cobertura-comercial` (2026-12-03, §25), pendiente revisión independiente de la candidata; sin TESTING ni Production** (diseño `T7_F18_DISENO_COBERTURA.md`, consolidado 2026-12-02: polígonos con el editor existente, dueño configura, cobertura inicial automática para negocios con ubicación confirmada, lectura al ingresar con permiso y lectura nueva al confirmar, invitados con el mismo tratamiento; propuestas no definitivas: polígono inicial ≈ radio 10 km, máximo 20 km a cualquier vértice, GPS ≤ 200 m; plan propuesto en 2 ciclos de publicación — A, luego B+C+D — con activación OFF → OBSERVE → ENFORCE por configuración; consulta agregada de Production preparada para el operador, no ejecutada); prioridad ALTA: necesaria antes de una campaña publicitaria nacional en redes sociales; inmediatamente después de T7-F5 y antes de T7-F8. Decisiones nuevas del operador (2026-12-02): explorar cualquier localidad; la ubicación de exploración nunca autoriza pedidos; ubicación ACTUAL del dispositivo exigida y validada en el servidor para retiro y delivery, sin excepciones; zonas de delivery y geocerca de mesa independientes; entregas propuestas A (base geográfica compartida) → B (esquema + autoridad en OBSERVE) → C (descubrimiento) → D (ENFORCE) |
-| **T7-F19 Pedidos como invitado (= CLIENTE-1)** | **PROPUESTA — después de T7-F18** (operador, 2026-12-02): formaliza CLIENTE-1 (PLANNED_NOT_STARTED, sin implementación parcial) con los requisitos nuevos — iniciar sesión o continuar como invitado, ubicación actual explicada y no movible a mano, misma compuerta de cobertura de T7-F18, restaurantes y comercios, misma autoridad de pedidos, seguimiento/chat/preparación/entrega actuales, bloqueos por IP y dispositivo. Depende de T7-F18-B; necesita seguimiento/chat para pedidos sin cuenta y extender el bloqueo por dispositivo (hoy sólo cuentas). Detalle: `T7_F18_DISENO_COBERTURA.md` §14 |
+| **T7-F18 Cobertura geográfica y visibilidad de negocios** | **CERRADA Y CERTIFICADA EN PRODUCTION EN OFF** (2026-12-04, SHA 35c3b2d8, tag prod-2026-12-04-35c3b2d8). B/C/D + P5: TESTING 46/46, CI main 138/138, SQL posdespliegue PASS, 75 migraciones. T7-F18-A cerró previamente en 4361ac67 con 31/31. GPS-01 pendiente antes de ENFORCE. Limpieza de TESTING diferida. Detalle en [COMPLETED_TASKS.md](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md). |
+| **T7-F19 Pedidos como invitado (= CLIENTE-1)** | **PRÓXIMA PRIORIDAD — DISEÑO PENDIENTE** (operador, 2026-12-04): formaliza CLIENTE-1 (PLANNED_NOT_STARTED, sin implementación parcial) con los requisitos nuevos — iniciar sesión o continuar como invitado, ubicación actual explicada y no movible a mano, misma compuerta de cobertura de T7-F18, restaurantes y comercios, misma autoridad de pedidos, seguimiento/chat/preparación/entrega actuales, bloqueos por IP y dispositivo. Depende de T7-F18-B; necesita seguimiento/chat para pedidos sin cuenta y extender el bloqueo por dispositivo (hoy sólo cuentas). Detalle: `T7_F18_DISENO_COBERTURA.md` §14 |
 
 ### Alcance registrado de las etapas nuevas (requisitos del operador, sin diseño todavía)
 
@@ -82,8 +82,7 @@ pedido, costos de envío, medios de pago y auditoría; sin repartidores ficticio
 una entrega propia. **Pendiente de diseño:** configuración de reparto propio, asociado o ambos; elección de modalidad por
 pedido; transiciones, permisos y posibles implicaciones financieras.
 
-**T7-F18 — Cobertura geográfica y visibilidad de negocios (operador, 2026-12-02) — PENDIENTE DE DISEÑO, NO IMPLEMENTAR
-TODAVÍA.** Contexto: expansión de DeliGO a distintas ciudades y provincias de Argentina; un cliente en Jujuy no debe ver
+**T7-F18 — Planteo inicial de cobertura geográfica y visibilidad (2026-12-02, referencia histórica).** El alcance certificado figura en la tabla de etapas y en el diseño técnico. Contexto: expansión de DeliGO a distintas ciudades y provincias de Argentina; un cliente en Jujuy no debe ver
 por defecto negocios de San Luis, Buenos Aires u otras localidades distantes. Cada negocio tendrá un **área de visibilidad
 comercial** configurable. *Requisitos del operador:* centro = ubicación del local; radio predeterminado razonable para una
 ciudad promedio asignado automáticamente; el dueño puede personalizarlo después. *Propuesta a evaluar (NO definitiva):*
@@ -142,7 +141,7 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 | C20 | DF-1 «complemento de egreso» informativo | **5** | ROADMAP «FUTURO (DF-1)» |
 | C21 | Mercado Pago (cobros online / split) | **5** | Diseño `PAYMENTS_MERCADOPAGO_DESIGN.md` (carpeta canónica `deligo-main-limpio/codex-reports`); sin integración en el código |
 | C22 | COMERCIAL-1 (modelo DeliGO Negocios) | **5** | PLANNED_NOT_STARTED; se conservan sus decisiones (ROADMAP «COMERCIAL-1», «Decisiones pendientes») |
-| C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | PLANNED_NOT_STARTED; decisiones conservadas; propuesto como **T7-F19** después de T7-F18 (2026-12-02) |
+| C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | Próxima prioridad, diseño pendiente como **T7-F19** (2026-12-04) |
 | C24 | CLIENTE-2 Puntos · CLIENTE-3 Sorteos · DeliGO Proveedores · DeliGO Inteligencia | **5** | ROADMAP (FUTURE BACKLOG / IDEA_FUTURE); no autorizados |
 | C25 | Variantes con imagen propia | **5** | Idea futura registrada en T7-F4 |
 | C26 | Paridad de enlaces/QR de mesa | **resuelto** (publicado en Production con T7-F5, `51a14e80`, 2026-12-02) — antes 3 | = T7-F5 |
@@ -217,11 +216,10 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 
 ## 4. Orden propuesto por el operador (provisional) y recomendación
 
-**Priorización vigente (operador, 2026-12-02 — reemplaza en sus primeros puestos al orden provisional y a la
-recomendación de abajo):** 1. ~~finalizar **T7-F5**~~ (cerrada en Production `51a14e80`, 2026-12-02) · 2. **T7-F18** cobertura geográfica (siguiente; pendiente de diseño) · 3. **T7-F8** normalización de
-buscadores · 4. **T7-F9** empleados multifunción · 5. continuar el roadmap comercial existente. Se conservan todas las
-demás etapas, incluida **T7-F17** antes de **T7-F6** (notificaciones push) y **T7-F7** (GPS). T7-F18 y T7-F8 pueden
-diseñarse coordinadamente sin ser obligatoriamente una sola implementación.
+**Priorización vigente (operador, 2026-12-04):** F5 y F18 completadas en Production. Sigue el diseño de **T7-F19**,
+luego la implementación y certificación según autorización, los hallazgos UI-01–UI-05 y **T7-F8**. El roadmap continúa
+con T7-F9 y las demás etapas, incluido **T7-F17** antes de **T7-F6** y **T7-F7**. GPS-01 sigue pendiente antes de
+ENFORCE y la limpieza de negocios antiguos de TESTING queda diferida.
 
 Orden provisional del operador (anterior): Nunito → T7-F5 → T7-F9 → T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
 

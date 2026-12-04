@@ -1,5 +1,11 @@
 # CURRENT TEST AUTHORITY — POST-P2-T02-R6 (2026-09-13)
 
+## T7-F18 — certificación vigente (2026-12-04)
+
+- Candidata 35c3b2d86c09dc4df75d131691b33f8f255b2d82. TESTING 39/39 casos B/C/D y 7/7 P5, con cobertura manual, SQL y CI. Favoritos por CI. Caja por contratos y CI. Terminal, Mozo y mesa por validación manual. El registro de certificación y conciliación está en [COMPLETED_TASKS.md](COMPLETED_TASKS.md).
+- CI 138/138 en testing-codex (47230408045 / 144695666928) y main (47382283221 / 145213297686). Respaldo y ensayo de Production aprobados. La evidencia operativa de la publicación está en [GIT_DEPLOY_HISTORY.md](GIT_DEPLOY_HISTORY.md).
+- Production OFF. El operador ejecutó el SQL en solo lectura y obtuvo PASS en verificacion-postdeploy-f18-production-20261204T172042Z.json. Migraciones 74/75 exactas, historial 73 intacto, 75 aplicadas y 0 fallidas o pendientes. Fecha de adaptación nula, 13 negocios históricos con P5 false, ubicación histórica y huellas de las 11 tablas verificadas preservadas. La prueba funcional del trigger se hizo en la copia local. La comprobación física GPS-01 sigue pendiente antes de ENFORCE.
+
 ## T7-F2 review corrections (2026-11-30, branch codex/terminal-caja)
 
 ```text
