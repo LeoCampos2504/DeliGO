@@ -14,8 +14,7 @@
 
 ### T7 — FUNCIONALIDADES (operador, 2026-11-30)
 
-- **Prioridad vigente (operador, 2026-12-04).** Diseño de T7-F19 / CLIENTE-1 (pedidos como invitado), seguido de
-  su implementación y certificación cuando se autoricen. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
+- **Prioridad vigente (operador, 2026-12-04).** Revisión independiente de F19-A / CLIENTE-1 y etapas restantes de F19 según autorización. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
   establecido. GPS-01 requiere comprobación física antes de ENFORCE. La limpieza de negocios antiguos de TESTING
   queda diferida. La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
 
@@ -89,8 +88,8 @@
   (2026-12-04, prod-2026-12-04-35c3b2d8). Cierre B/C/D + P5 con 46/46 casos en TESTING, CI main 138/138
   y SQL posdespliegue PASS con 75 migraciones aplicadas. T7-F18-A conserva su cierre previo en 4361ac67
   y su certificación 31/31. Ver [registro de cierre](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md).
-- **T7-F19 Pedidos como invitado (CLIENTE-1) — PRÓXIMA PRIORIDAD, DISEÑO PENDIENTE.** Alcance y dependencias
-  en [roadmap consolidado](T7_ROADMAP_CONSOLIDADO.md).
+- **T7-F19 Pedidos como invitado (CLIENTE-1) — D1–D8 APROBADAS, F19-A en revisión local.** Alcance en el
+  [diseño técnico](T7_F19_DISENO_PEDIDOS_INVITADO.md). F19-B/C/D pendientes.
 
 - **ORDEN PROVISIONAL (operador, 2026-12-02), sujeto a la revisión de los hallazgos:** Nunito → T7-F5 → T7-F9 →
   T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
@@ -708,7 +707,7 @@ transacción READ ONLY, ROLLBACK).
 ### COMERCIAL-1 y CLIENTE-1
 
 - **COMERCIAL-1** (ARS 10.000 mensuales con bonificación por pedidos online): PLANNED_NOT_STARTED, sin cambios.
-- **CLIENTE-1** (checkout sin cuenta obligatoria): PLANNED_NOT_STARTED, sin cambios.
+- **CLIENTE-1** (checkout sin cuenta obligatoria): T7-F19, diseño aprobado y fundamentos F19-A en revisión local. Checkout pendiente.
 
 ### Mejoras de UX y accesibilidad pendientes
 
@@ -957,13 +956,13 @@ explícita. Documento de diseño futuro: `codex-reports/DELIGO_PROVEEDORES_DISEN
 ## FUTURE BACKLOG — Plataforma de clientes (decisiones del operador, 2026-11-04)
 
 Funcionalidades de la plataforma para clientes finales, independientes de los módulos de negocios genéricos (F1–F11).
-Numeración provisional `CLIENTE-n`. **Ninguna está implementada ni autorizada para implementarse**; cada una necesita
-su propia auditoría, diseño y autorización.
+Las etapas requieren autorización propia. La etapa F19-A de CLIENTE-1 está autorizada y en revisión local.
 
-### CLIENTE-1 — Checkout sin cuenta obligatoria — PLANNED_NOT_STARTED
+### CLIENTE-1 — Checkout sin cuenta obligatoria — T7-F19
 
-Propuesto como **T7-F19 «Pedidos como invitado»** después de T7-F18 (operador, 2026-12-02; requisitos nuevos y dependencias en
-`T7_F18_DISENO_COBERTURA.md` §14 y `T7_ROADMAP_CONSOLIDADO.md` §1). Sigue sin implementar.
+El operador aprobó D1–D8 el 2026-12-04. La [autoridad de diseño](T7_F19_DISENO_PEDIDOS_INVITADO.md) registra
+las decisiones y fases. La implementación local de F19-A cubre la sesión y los permisos invitados y el interruptor
+inicialmente apagado. El checkout y la experiencia de pedidos quedan pendientes.
 
 Estado actual verificado (2026-11-04): los pedidos que no son de mesa exigen sesión de cliente
 (`src/app/api/pedidos/route.ts`: «Debés iniciar sesión para hacer un pedido»); los pedidos de mesa ya funcionan sin
@@ -978,10 +977,9 @@ Decisiones del operador:
   restricciones por IP o dispositivo **no** son protección suficiente por sí solas.
 - No depende del desarrollo de DeliGO Puntos.
 
-Preguntas abiertas (para la auditoría previa): mecanismo de seguimiento del invitado (enlace firmado de un solo pedido,
-código + teléfono, vencimiento y revocación); verificación de contacto (p. ej. teléfono) y cuándo exigirla; qué
-controles adicionales reemplazan el límite por cuenta; vinculación opcional de pedidos de invitado a una cuenta creada
-después; efecto en chat del pedido, notificaciones, reseñas y pagos (Mercado Pago); retención de datos del invitado.
+El acceso invitado usa sesión y una futura clave privada opcional por pedido, sin verificación de contacto.
+La vinculación posterior es voluntaria. La calibración de controles de abuso y las validaciones de checkout, chat y
+retención siguen el plan de fases aprobado.
 
 ### CLIENTE-2 — DeliGO Puntos (fidelización) — PLANNED_NOT_STARTED
 

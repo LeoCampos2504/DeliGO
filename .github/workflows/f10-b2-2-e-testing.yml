@@ -305,6 +305,8 @@ jobs:
       # La misma base efímera verifica P5 con el registro real y ambos órdenes de bloqueo.
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f18-bcd-cobertura.integration.test.ts
       - run: bun --no-env-file test src/components/location/exploration-location-selector.test.tsx
+      # T7-F19-A: sesión invitada, permiso por pedido y flag sobre el PostgreSQL efímero.
+      - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-a-invitado.integration.test.ts
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build

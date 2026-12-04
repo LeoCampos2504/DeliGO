@@ -1,5 +1,11 @@
 # CURRENT TEST AUTHORITY — POST-P2-T02-R6 (2026-09-13)
 
+## T7-F19-A — evidencia local (2026-12-04)
+
+- 7/7 casos de [integración F19-A](../src/lib/t7-f19-a-invitado.integration.test.ts) en PostgreSQL 18 efímero. Cubren habilitación inicial, cookie separada de la de dispositivo, fijación, manipulación, CSRF, aislamiento de cuentas, mesa y pedidos históricos, expiración, revocación, unicidad del permiso activo, preservación del pedido al eliminar la sesión y administración auditada con concurrencia.
+- Migraciones 76 aplicadas, 0 fallidas en la base sintética. Instancia detenida y puerto cerrado. Los tres contratos focalizados de historial, el typecheck completo y ESLint de los archivos cambiados pasaron.
+- Suite incorporada al [workflow obligatorio](../.github/workflows/f10-b2-2-e-testing.yml) con PostgreSQL 16. CI remoto pendiente. F-T7-22 queda abierto, sujeto a autorización específica para la comprobación autenticada del ingreso de TESTING.
+
 ## T7-F18 — certificación vigente (2026-12-04)
 
 - Candidata 35c3b2d86c09dc4df75d131691b33f8f255b2d82. TESTING 39/39 casos B/C/D y 7/7 P5, con cobertura manual, SQL y CI. Favoritos por CI. Caja por contratos y CI. Terminal, Mozo y mesa por validación manual. El registro de certificación y conciliación está en [COMPLETED_TASKS.md](COMPLETED_TASKS.md).

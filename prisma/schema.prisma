@@ -2087,6 +2087,7 @@ model Pedido {
   // Relations
   negocio       Negocio              @relation(fields: [negocioId], references: [id], onDelete: Cascade)
   cliente       Cliente?             @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  pedidoInvitado PedidoInvitado?
   items         PedidoItem[]
   mensajes      ChatMensaje[]
   resena        Resena?
@@ -2099,6 +2100,40 @@ model Pedido {
   @@unique([negocioId, idempotencyKey])
   @@index([ocupacionMesaId])
   @@map("pedidos")
+}
+
+model SesionInvitado {
+  id                 String   @id @default(cuid())
+  tokenHash          String   @unique
+  creadaEn           DateTime @default(now())
+  expiraSinPedidosEn DateTime
+  revocadaEn         DateTime?
+  accesos            AccesoPedidoInvitado[]
+
+  @@map("sesiones_invitado")
+}
+
+model PedidoInvitado {
+  pedidoId       String @id
+  // Sujeto original para idempotencia. La purga de la sesión no cambia este vínculo.
+  sesionOrigenId String
+  pedido         Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  accesos        AccesoPedidoInvitado[]
+
+  @@map("pedidos_invitado")
+}
+
+model AccesoPedidoInvitado {
+  pedidoId     String
+  sesionId     String
+  concedidoEn  DateTime @default(now())
+  revocadoEn   DateTime?
+  invitado     PedidoInvitado @relation(fields: [pedidoId], references: [pedidoId], onDelete: Cascade)
+  sesion       SesionInvitado @relation(fields: [sesionId], references: [id], onDelete: Cascade)
+
+  @@id([pedidoId, sesionId])
+  @@index([sesionId, revocadoEn])
+  @@map("accesos_pedido_invitado")
 }
 
 model PedidoItem {
@@ -2851,6 +2886,7 @@ model ConfigPlataforma {
   coberturaModo             String    @default("OFF")
   // P1: se fija UNA vez, en la primera activación de OBSERVE; nunca se reinicia.
   coberturaAdaptacionInicio DateTime?
+  pedidosInvitadosHabilitados Boolean @default(false)
   updatedAt            DateTime @updatedAt
 
   @@map("config_plataforma")
