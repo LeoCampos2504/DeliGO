@@ -59,6 +59,7 @@ import {
   unidadesAgregables,
 } from "@/lib/cart-stock-availability"
 import { CartPanel } from "@/components/cart/cart-panel"
+import { CatalogDeliveryPrice } from "@/components/shared/catalog-delivery-price"
 import { ProductImageGallery } from "@/components/client/product-image-gallery"
 import { HorariosPopover, getTodayHoursLabel } from "@/components/shared/horarios-popover"
 import { MesaClienteCuentaPanel } from "@/components/shared/mesa-cliente-cuenta-panel"
@@ -563,9 +564,8 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   const isOutsideDeliveryZone = cotizacionDelivery.estado === "fuera_de_zona"
   const deliveryNoDisponibleAhora = cotizacionDelivery.estado === "no_disponible"
 
-  // Precio informativo para el encabezado y el carrito inicial: el cotizado
-  // para la dirección vigente; sin dirección, el precio base del negocio (sin
-  // consulta). El carrito vuelve a cotizar y es el que confirma el precio.
+  // Precio de referencia del carrito. La etiqueta del encabezado conserva
+  // el estado de la cotización y el carrito valida el precio al confirmar.
   const effectiveDeliveryPrice =
     cotizacionDelivery.estado === "valida" ? cotizacionDelivery.precioDelivery : negocio?.precioDelivery ?? 0
 
@@ -1056,21 +1056,13 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
         {negocio.ofreceDelivery && !isOutsideDeliveryZone && !deliveryNoDisponibleAhora && (
           <span className={cn("flex items-center gap-1 text-xs", isRopa ? "text-muted-foreground" : "text-muted-foreground")}>
             <Bike className="h-3.5 w-3.5 text-primary" />
-            {cotizacionDelivery.estado === "consultando" ? (
-              <span className="font-semibold text-muted-foreground">Calculando…</span>
-            ) : cotizacionDelivery.estado === "error" ? (
-              <button
-                type="button"
-                onClick={reintentarCotizacionDelivery}
-                className="font-semibold text-muted-foreground underline-offset-2 hover:underline"
-              >
-                Costo a confirmar · Reintentar
-              </button>
-            ) : (
-              <span className={cn("font-semibold", isRopa ? "text-muted-foreground" : "text-foreground")}>
-                {effectiveDeliveryPrice > 0 ? formatPrice(effectiveDeliveryPrice) : "Gratis"}
-              </span>
-            )}
+            <CatalogDeliveryPrice
+              cotizacion={cotizacionDelivery}
+              deliveryMode={negocio.deliveryMode}
+              precioConfigurado={negocio.precioDelivery}
+              reintentar={reintentarCotizacionDelivery}
+              className={isRopa ? "text-muted-foreground" : "text-foreground"}
+            />
           </span>
         )}
         {deliveryNoDisponibleAhora && (
@@ -1338,6 +1330,7 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           open={puedeArmarCarritoInvitado}
           onOpenChange={setDireccionInvitadaOpen}
           colorPrincipal={negocio?.colorPrincipal}
+          direccionInvitada={direccionInvitada ?? undefined}
           onUseForOrder={direccion => {
             const carrito = useCartStore.getState()
             if (carrito.activeNegocioId) {

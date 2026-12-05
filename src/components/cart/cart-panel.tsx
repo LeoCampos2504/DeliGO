@@ -328,16 +328,16 @@ export function CartPanel({
     destinoDelivery,
     useCallback(
       (resultado: EstadoCotizacionDelivery) => {
-        // T20-DK1: solo cae a retiro si el negocio realmente lo ofrece — un
-        // negocio "solo delivery" nunca termina en metodoEntrega "retiro".
-        if (debeCambiarARetiro(resultado, metodoEntrega, negocio.retiroHabilitado)) {
+        // El invitado corrige el destino aquí mismo. El cliente registrado
+        // conserva el cambio automático a retiro cuando el negocio lo ofrece.
+        if (!ofreceInvitado && debeCambiarARetiro(resultado, metodoEntrega, negocio.retiroHabilitado)) {
           setMetodoEntregaManual("retiro")
         }
         if (resultado.estado === "valida") {
           setActiveNegocio(negocio.id, negocio.slug, negocio.nombre, resultado.precioDelivery)
         }
       },
-      [metodoEntrega, negocio.retiroHabilitado, negocio.id, negocio.slug, negocio.nombre, setActiveNegocio]
+      [ofreceInvitado, metodoEntrega, negocio.retiroHabilitado, negocio.id, negocio.slug, negocio.nombre, setActiveNegocio]
     )
   )
   const checkingZone = cotizacion.estado === "consultando"
@@ -350,8 +350,8 @@ export function CartPanel({
       : cotizacion.estado === "fuera_de_zona"
         ? { checked: true, delivery: false, precioDelivery: 0, zonaNombre: null, reason: "outside_zones", mode: "expert" }
         : null
-  // Delivery con dirección: se exige una cotización válida para esa dirección.
-  const requiereCotizacionDelivery = metodoEntrega === "domicilio" && destinoDelivery !== null
+  // El invitado también necesita cotizar cuando todavía está eligiendo el destino.
+  const requiereCotizacionDelivery = metodoEntrega === "domicilio" && (ofreceInvitado || destinoDelivery !== null)
   // Nunca se muestra como confirmado un precio que no salió de una cotización
   // válida de la dirección vigente (ni el plano ni uno anterior).
   const deliveryFee = metodoEntrega === "domicilio" && cotizacion.estado === "valida" ? cotizacion.precioDelivery : 0
@@ -913,6 +913,7 @@ export function CartPanel({
                         setNotas={value => { if (value !== notas) marcarEdicionInvitada(); setNotas(value) }}
                         etiquetaDelivery={etiquetaDelivery}
                         deliveryAddress={deliveryAddress}
+                        onPedirDireccionInvitada={compraComoInvitado ? onPedirDireccionInvitada : undefined}
                         isMesaOrder={isMesaOrder}
                         mesaNumero={mesaNumero}
                         deliveryZoneInfo={deliveryZoneInfo}
@@ -1030,7 +1031,7 @@ export function CartPanel({
                           <div className="flex justify-between font-extrabold text-base pt-1">
                             <span>Total</span>
                             <span style={{ color: negocio.colorPrincipal }}>
-                              {formatPrice(finalTotal)}
+                              {requiereCotizacionDelivery && !cotizacionDeliveryValida ? "A confirmar" : formatPrice(finalTotal)}
                             </span>
                           </div>
                         </div>
@@ -1069,9 +1070,13 @@ export function CartPanel({
                             Reintentar cálculo del delivery
                           </Button>
                         ) : requiereCotizacionDelivery && !cotizacionDeliveryValida ? (
-                          <div className="w-full h-13 py-3.5 rounded-2xl font-bold text-base text-center bg-muted text-muted-foreground flex items-center justify-center gap-2">
-                            <span className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                            Calculando costo de delivery…
+                          <div role="status" className="w-full h-13 py-3.5 rounded-2xl font-bold text-base text-center bg-muted text-muted-foreground flex items-center justify-center gap-2">
+                            {destinoDelivery ? (
+                              <>
+                                <span className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                                Calculando costo de delivery…
+                              </>
+                            ) : "Elegí una dirección para cotizar"}
                           </div>
                         ) : (
                           <Button
@@ -1434,6 +1439,7 @@ function CartCheckoutStep({
   setNotas,
   etiquetaDelivery,
   deliveryAddress,
+  onPedirDireccionInvitada,
   isMesaOrder,
   mesaNumero,
   deliveryZoneInfo,
@@ -1454,6 +1460,7 @@ function CartCheckoutStep({
   /** Texto del costo de delivery según la cotización vigente (etiquetaPrecioDelivery). */
   etiquetaDelivery: string
   deliveryAddress: DeliveryAddress | null
+  onPedirDireccionInvitada?: () => void
   isMesaOrder?: boolean
   mesaNumero?: number | null
   deliveryZoneInfo: {
@@ -1471,14 +1478,10 @@ function CartCheckoutStep({
   onReintentarCotizacion?: () => void
   disabled?: boolean
 }) {
-  // T20-DK1: qué botones de método puede ver el Cliente. Retiro solo existe
-  // si el negocio lo ofrece; Delivery se oculta cuando está fuera de zona
-  // ÚNICAMENTE si hay un canal alternativo (Retiro) al que el Cliente pueda
-  // cambiarse — un negocio "solo delivery" nunca se queda sin ningún botón
-  // visible, porque no tiene otro canal para ofrecer en su lugar (el bloqueo
-  // de envío fuera de zona ya lo maneja el footer, más abajo).
+  // El invitado conserva Delivery para poder corregir su dirección. Para el
+  // cliente registrado se mantiene el selector de métodos anterior.
   const showRetiroButton = negocio.retiroHabilitado !== false
-  const showDeliveryButton = negocio.ofreceDelivery && (showRetiroButton ? !deliveryUnavailable : true)
+  const showDeliveryButton = negocio.ofreceDelivery && (!!onPedirDireccionInvitada || !showRetiroButton || !deliveryUnavailable)
   const visibleMethodCount = (showRetiroButton ? 1 : 0) + (showDeliveryButton ? 1 : 0)
 
   return (
@@ -1650,7 +1653,7 @@ function CartCheckoutStep({
           </div>
         )}
 
-        {/* Delivery address display — READ ONLY, cannot change from cart */}
+        {/* Sólo el destino de un pedido invitado es editable desde el carrito. */}
         {metodoEntrega === "domicilio" && (
           <>
           <div
@@ -1690,10 +1693,15 @@ function CartCheckoutStep({
               ) : (
                 <>
                   <p className="text-sm font-semibold">Sin dirección de entrega</p>
-                  <p className="text-[10px] text-muted-foreground">
+                  {!onPedirDireccionInvitada && <p className="text-[10px] text-muted-foreground">
                     Volvé al inicio para setear tu ubicación
-                  </p>
+                  </p>}
                 </>
+              )}
+              {onPedirDireccionInvitada && (
+                <Button type="button" variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onPedirDireccionInvitada}>
+                  {deliveryAddress ? "Cambiar dirección" : "Elegir dirección"}
+                </Button>
               )}
             </div>
           </div>
@@ -1714,7 +1722,9 @@ function CartCheckoutStep({
                       Fuera de la zona de delivery
                     </p>
                     <p className="text-[11px] text-destructive/70 mt-0.5">
-                      {showRetiroButton
+                      {onPedirDireccionInvitada
+                        ? "Cambiá la dirección para cotizar otro destino."
+                        : showRetiroButton
                         ? "Tu ubicación no está dentro de las zonas de cobertura. Elegí retirar en local o cambiá tu dirección desde el inicio."
                         : "Tu ubicación no está dentro de las zonas de cobertura. Cambiá tu dirección desde el inicio para continuar."}
                     </p>

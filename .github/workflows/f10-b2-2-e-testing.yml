@@ -310,6 +310,7 @@ jobs:
       - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-b-compra.integration.test.ts
       - run: bun --no-env-file test src/lib/compra-invitado-cliente.test.ts
       - run: bun --no-env-file test src/components/location/address-form.test.tsx
+      - run: bun --no-env-file test src/components/cart/cart-delivery-checkout.test.tsx
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build

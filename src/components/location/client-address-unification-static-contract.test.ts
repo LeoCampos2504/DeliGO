@@ -26,7 +26,7 @@ describe("P2-T32 — A/B: Perfil y checkout comparten la MISMA autoridad de form
   })
 
   test("El modal de checkout (ClientAddressModal) importa y usa la MISMA AddressForm", () => {
-    expect(CLIENT_ADDRESS_MODAL).toContain('import { AddressForm, type DireccionRecord } from "./address-form"')
+    expect(CLIENT_ADDRESS_MODAL).toMatch(/import \{\s*AddressForm(?:,\s*type \w+)*\s*\} from "\.\/address-form"/)
     expect(CLIENT_ADDRESS_MODAL).toContain("<AddressForm")
   })
 
