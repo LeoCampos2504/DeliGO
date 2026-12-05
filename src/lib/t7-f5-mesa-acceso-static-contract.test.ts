@@ -42,10 +42,10 @@ describe("T7-F5 F-T7-16 — 12. pedido rechazado por credencial de ocupación in
     expect(rama).not.toContain("idempotencyKeyRef.current = null")
   })
 
-  test("idempotencia sin cambios: la key sólo se libera ante 409/400 o tras el éxito", () => {
+  test("409/400 libera la clave histórica, con el intento invitado fuera de esa rama", () => {
     const liberaciones = src.match(/idempotencyKeyRef\.current = null/g) ?? []
     expect(liberaciones.length).toBe(3) // reset por cambio de carrito, 409/400 y éxito (igual que antes)
-    expect(src).toMatch(/if \(res\.status === 409 \|\| res\.status === 400\) \{[\s\S]{0,300}idempotencyKeyRef\.current = null/)
+    expect(src).toMatch(/if \(!compraComoInvitado && \(res\.status === 409 \|\| res\.status === 400\)\) \{[\s\S]{0,300}idempotencyKeyRef\.current = null/)
   })
 })
 

@@ -1,17 +1,19 @@
 /// <reference types="bun-types" />
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { enviarCompraInvitada, hayIntentoInvitado, verificarReciboInvitado } from "./compra-invitado-cliente"
-import { SESION_INVITADO_HEADER } from "./compra-invitado-contrato"
+import { claveLocalCompraInvitada, comprobarNavegadorCompraInvitada, enviarCompraInvitada, estadoIntentoInvitado, verificarReciboInvitado } from "./compra-invitado-cliente"
+import { CART_STORAGE_NAME, RECHAZO_COMPRA_INVITADA_HEADER, SESION_INVITADO_HEADER } from "./compra-invitado-contrato"
 
-const carrito = { negocioId: "local-qa", carritoId: "aacc2659-d0e7-419a-af1d-0a16a4957481" }
+const carrito = { negocioId: "local-qa", carritoId: "aacc2659-d0e7-419a-af1d-0a16a4957481", revision: "revision-original" }
 const payload = { aliasInvitado: "Alias QA", direccion: "Calle de prueba", ubicacionActual: { lat: 1, lng: 1 } }
 const recibo = { codigo: "abc123", total: 1500, metodoEntrega: "domicilio" }
-const objetos = ["navigator", "window", "localStorage", "fetch"] as const
+const objetos = ["navigator", "window", "localStorage", "fetch", "isSecureContext", "crypto"] as const
 const originales = new Map(objetos.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
 const fetches: Array<{ url: string; method: string; key: string | null; sujeto: string | null }> = []
 let sesion: string | null
 let ordenes: Map<string, typeof recibo>
 let perderRespuesta: boolean
+let ocultarRecibo: boolean
+let rechazo: Response | null
 let pausarRenovacion: (() => Promise<void>) | null
 let storage: Storage
 
@@ -24,6 +26,8 @@ beforeEach(() => {
   ordenes = new Map()
   fetches.length = 0
   perderRespuesta = false
+  ocultarRecibo = false
+  rechazo = null
   pausarRenovacion = null
   const datos: Record<string, string> = {}
   storage = new Proxy({
@@ -33,9 +37,10 @@ beforeEach(() => {
   }, { ownKeys: () => Object.keys(datos), getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }) as unknown as Storage
   binding("localStorage", storage)
   binding("window", new EventTarget())
+  binding("isSecureContext", true)
   let cola: Promise<unknown> = Promise.resolve()
   binding("navigator", { locks: { request: (name: string, _options: unknown, callback: () => Promise<unknown>) => {
-    expect(name).toBe("deligo:sesion-invitada")
+    expect(["deligo:sesion-invitada", "deligo:sesion-invitada:prueba"]).toContain(name)
     const proximo = cola.then(callback)
     cola = proximo.catch(() => undefined)
     return proximo
@@ -55,7 +60,11 @@ beforeEach(() => {
     expect(sujeto).toBe(sesion)
     const scope = `${sujeto}:${key}`
     const anterior = ordenes.get(scope)
-    if (method === "GET") return anterior ? Response.json(anterior) : new Response(null, { status: 404 })
+    if (url === "/api/invitado/compra") {
+      expect(method).toBe("POST")
+      return anterior && !ocultarRecibo ? Response.json(anterior) : new Response(null, { status: 404 })
+    }
+    if (rechazo) return rechazo.clone()
     if (anterior) return Response.json(anterior)
     ordenes.set(scope, recibo)
     if (perderRespuesta) {
@@ -74,13 +83,16 @@ afterEach(() => {
 })
 
 test("dos pestañas sobre el mismo carrito emiten una sesión y usan la misma clave", async () => {
-  expect(hayIntentoInvitado(carrito)).toBe(false)
+  expect(estadoIntentoInvitado(carrito)).toBe(null)
   expect(fetches).toHaveLength(0)
   const results = await Promise.all([enviarCompraInvitada(carrito, payload), enviarCompraInvitada(carrito, payload)])
   expect(results.map(r => r.status)).toEqual([201, 200])
   expect(fetches.filter(f => f.url === "/api/invitado/sesion" && f.method === "POST")).toHaveLength(1)
   expect(fetches.filter(f => f.url === "/api/pedidos").map(f => [f.key, f.sujeto])).toEqual([
-    [carrito.carritoId, "sujeto-invitado"], [carrito.carritoId, "sujeto-invitado"],
+    [carrito.carritoId, "sujeto-invitado"],
+  ])
+  expect(fetches.filter(f => f.url === "/api/invitado/compra").map(f => [f.key, f.sujeto])).toEqual([
+    [carrito.carritoId, "sujeto-invitado"],
   ])
   expect(ordenes.size).toBe(1)
 })
@@ -99,7 +111,7 @@ test("una renovación tardía conserva el sujeto, el reintento y la consulta del
   const b = enviarCompraInvitada(carrito, payload)
   expect(fetches.filter(f => f.url === "/api/pedidos")).toHaveLength(1)
   liberar.resolve()
-  expect(await a).toEqual(recibo)
+  expect(await a).toEqual({ estado: "confirmado", recibo })
   expect((await b).status).toBe(200)
   expect(ordenes.size).toBe(1)
   sesion = "otra-sesion"
@@ -108,6 +120,83 @@ test("una renovación tardía conserva el sujeto, el reintento y la consulta del
 
 test("sin exclusión de navegador se detiene antes de emitir o comprar", async () => {
   binding("navigator", {})
-  await expect(enviarCompraInvitada(carrito, payload)).rejects.toThrow("no puede coordinar")
+  await expect(enviarCompraInvitada(carrito, payload)).rejects.toThrow("no admite compras")
   expect(fetches).toHaveLength(0)
+})
+
+test("preflight comprueba lock efectivo, contexto seguro, almacenamiento escribible y UUID antes de emitir", async () => {
+  expect(await comprobarNavegadorCompraInvitada()).toBe(true)
+  expect(Object.keys(storage)).toHaveLength(0)
+  binding("crypto", {})
+  expect(await comprobarNavegadorCompraInvitada()).toBe(false)
+  binding("crypto", originales.get("crypto")?.get?.() ?? originales.get("crypto")?.value)
+  binding("isSecureContext", false)
+  expect(await comprobarNavegadorCompraInvitada()).toBe(false)
+  binding("isSecureContext", true)
+  binding("localStorage", { setItem: () => { throw new Error("Almacenamiento bloqueado") } })
+  expect(await comprobarNavegadorCompraInvitada()).toBe(false)
+  binding("localStorage", storage)
+  binding("navigator", { locks: { request: () => Promise.reject(new Error("No disponible")) } })
+  expect(await comprobarNavegadorCompraInvitada()).toBe(false)
+  expect(fetches).toHaveLength(0)
+})
+
+test("404 y rechazos de un reintento conservan el intento ambiguo y la clave original", async () => {
+  perderRespuesta = true
+  await expect(enviarCompraInvitada(carrito, payload)).rejects.toThrow("después del commit")
+  ocultarRecibo = true
+  expect(await verificarReciboInvitado(carrito)).toEqual({ estado: "pendiente" })
+  const original = storage.getItem(claveLocalCompraInvitada(carrito))
+  rechazo = new Response(null, { status: 400, headers: { [RECHAZO_COMPRA_INVITADA_HEADER]: "1" } })
+  expect((await enviarCompraInvitada(carrito, payload)).status).toBe(400)
+  expect(storage.getItem(claveLocalCompraInvitada(carrito))).toBe(original)
+  expect(estadoIntentoInvitado(carrito)).toBe("pendiente")
+  expect((await enviarCompraInvitada({ ...carrito, revision: "posterior" }, payload)).status).toBe(400)
+  expect(JSON.parse(storage.getItem(claveLocalCompraInvitada(carrito))!)).toMatchObject({ estado: "pendiente", clave: carrito.carritoId, revision: null })
+  expect(fetches.filter(f => f.url === "/api/pedidos").map(f => f.key)).toEqual([carrito.carritoId, carrito.carritoId, carrito.carritoId])
+})
+
+test("sólo un primer rechazo acreditado libera el carrito para otra identidad", async () => {
+  rechazo = new Response(null, { status: 403, headers: { [RECHAZO_COMPRA_INVITADA_HEADER]: "1" } })
+  expect((await enviarCompraInvitada(carrito, payload)).status).toBe(403)
+  expect(estadoIntentoInvitado(carrito)).toBe("rechazado")
+  expect(await verificarReciboInvitado(carrito)).toEqual({ estado: "rechazado" })
+  rechazo = new Response(null, { status: 403 })
+  await enviarCompraInvitada(carrito, payload)
+  expect(estadoIntentoInvitado(carrito)).toBe("pendiente")
+})
+
+test("recuperar tras recarga sólo concilia la revisión confirmada y no sobrescribe otra pestaña", async () => {
+  const { useCartStore } = await import("@/store/cart-store")
+  const estadoGuardado = (compraCarritoId: string | null, compraCarritoRevision: string, cantidad: number) => JSON.stringify({
+    version: 0, state: { activeNegocioId: carrito.negocioId, compraCarritoId, compraCarritoRevision, items: [{ key: "producto", cantidad }] },
+  })
+  const original = estadoGuardado(carrito.carritoId, carrito.revision, 1)
+  storage.setItem(CART_STORAGE_NAME, original)
+  perderRespuesta = true
+  await expect(enviarCompraInvitada(carrito, payload)).rejects.toThrow("después del commit")
+  await useCartStore.persist.rehydrate()
+  expect(useCartStore.getState().items[0].cantidad).toBe(1)
+
+  const editado = estadoGuardado(carrito.carritoId, "revision-nueva", 2)
+  storage.setItem(CART_STORAGE_NAME, editado) // otra pestaña guardó su cambio antes de la respuesta
+  expect(await verificarReciboInvitado(carrito)).toEqual({ estado: "confirmado", recibo })
+  expect(useCartStore.getState().conciliarCompraInvitada(carrito)).toBe(true)
+  expect(useCartStore.getState().items).toHaveLength(0)
+  expect(storage.getItem(CART_STORAGE_NAME)).toBe(editado)
+  await useCartStore.persist.rehydrate()
+  expect(useCartStore.getState().items[0].cantidad).toBe(2)
+  expect(useCartStore.getState().conciliarCompraInvitada({ ...carrito, revision: "revision-nueva" })).toBe(false)
+
+  const otroCarrito = estadoGuardado(crypto.randomUUID(), "otra-revision", 3)
+  storage.setItem(CART_STORAGE_NAME, otroCarrito)
+  await useCartStore.persist.rehydrate()
+  expect(useCartStore.getState().conciliarCompraInvitada(carrito)).toBe(false)
+  expect(storage.getItem(CART_STORAGE_NAME)).toBe(otroCarrito)
+
+  storage.setItem(CART_STORAGE_NAME, original)
+  await useCartStore.persist.rehydrate()
+  expect(useCartStore.getState().items).toHaveLength(0)
+  expect(estadoIntentoInvitado(carrito)).toBe("confirmado")
+  expect(ordenes.size).toBe(1)
 })

@@ -4,9 +4,9 @@ import { randomUUID } from "node:crypto"
 import { PrismaClient, type Prisma } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { POST, POST_FOR_TESTS } from "@/app/api/pedidos/route"
-import { GET as consultarCompra } from "@/app/api/invitado/compra/route"
+import { GET as consultarCompra, POST as consultarRecibo } from "@/app/api/invitado/compra/route"
 import { createSession, FAMILY_SESSION_COOKIE_NAMES, SESSION_COOKIE_NAME } from "@/lib/auth"
-import { NEGOCIO_INVITADO_HEADER, SESION_INVITADO_HEADER } from "@/lib/compra-invitado-contrato"
+import { NEGOCIO_INVITADO_HEADER, RECHAZO_COMPRA_INVITADA_HEADER, SESION_INVITADO_HEADER } from "@/lib/compra-invitado-contrato"
 import { db } from "@/lib/db"
 import { PLATFORM_CONFIG_KEY } from "@/lib/platform-settings"
 import { crearSesionInvitado, INVITADO_COOKIE } from "@/lib/sesion-invitado"
@@ -116,6 +116,13 @@ function verRecibo(negocioId: string, sesion: Awaited<ReturnType<typeof invitado
   } }))
 }
 
+function verReciboConOrigin(negocioId: string, sujeto: string, key: string, cookies: string, origin: string | null = origen) {
+  const headers = new Headers({ Cookie: cookies, "Idempotency-Key": key,
+    [SESION_INVITADO_HEADER]: sujeto, [NEGOCIO_INVITADO_HEADER]: negocioId })
+  if (origin) headers.set("Origin", origin)
+  return consultarRecibo(new NextRequest(`${origen}/api/invitado/compra`, { method: "POST", headers }))
+}
+
 async function efectos(negocioId: string) {
   return Promise.all([
     db.pedido.count({ where: { negocioId } }),
@@ -208,6 +215,41 @@ test("recibo y replay sobreviven a respuesta perdida, OFF, negocio suspendido y 
   expect(await efectos(data.negocioId)).toEqual(antes)
 })
 
+test("Safari sin Fetch Metadata y cambio de cuenta conservan sólo el acceso invitado autorizado", async () => {
+  const data = await negocio()
+  const sesion = await invitado()
+  const ajeno = await invitado()
+  const key = randomUUID()
+  const compra = await POST(req(data, { sesion, key }))
+  expect(compra.status).toBe(201)
+  const recibo = await compra.json()
+  const antes = await efectos(data.negocioId)
+
+  const cuenta = await cliente()
+  const cookieCuenta = `${SESSION_COOKIE_NAME}=${cuenta.token}`
+  const cookies = `${sesion.cookie}; ${cookieCuenta}`
+  expect(await (await verReciboConOrigin(data.negocioId, sesion.id, key, cookies)).json()).toEqual(recibo)
+  expect(await (await verReciboConOrigin(data.negocioId, sesion.id, key, `${sesion.cookie}; ${SESSION_COOKIE_NAME}=vencida`)).json()).toEqual(recibo)
+  expect((await verReciboConOrigin(data.negocioId, sesion.id, key, cookies, "https://otro.test")).status).toBe(403)
+  expect((await verReciboConOrigin(data.negocioId, sesion.id, key, cookies, null)).status).toBe(403)
+
+  const ausente = await verReciboConOrigin(data.negocioId, sesion.id, randomUUID(), cookies)
+  const sinInvitado = await verReciboConOrigin(data.negocioId, sesion.id, key, cookieCuenta)
+  const otraSesion = await verReciboConOrigin(data.negocioId, ajeno.id, key, `${ajeno.cookie}; ${cookieCuenta}`)
+  expect([ausente.status, sinInvitado.status, otraSesion.status]).toEqual([404, 404, 404])
+  const cuerpoAusente = await ausente.json()
+  expect(cuerpoAusente).toEqual({ code: "RECIBO_INVITADO_NO_DISPONIBLE" })
+  expect(await sinInvitado.json()).toEqual(cuerpoAusente)
+  expect(await otraSesion.json()).toEqual(cuerpoAusente)
+
+  const conCuenta = await POST(req(data, { sesion, key, cookie: cookieCuenta }))
+  expect(conCuenta.status).toBe(409)
+  expect(conCuenta.headers.get(RECHAZO_COMPRA_INVITADA_HEADER)).toBe("1")
+  expect(await efectos(data.negocioId)).toEqual(antes)
+  expect(await db.pedido.findFirstOrThrow({ where: { negocioId: data.negocioId, idempotencyKey: key }, select: { clienteId: true } })).toEqual({ clienteId: null })
+  expect((await POST(req(data, { cookie: cookieCuenta, key: randomUUID() }))).status).toBe(201)
+})
+
 test("OFF y guardas de sesión, Origin, cuenta y modo mesa fallan sin efectos", async () => {
   const data = await negocio({ salonActivo: true, ubicacionCalibradaEn: null })
   await db.mesa.create({ data: { numero: 1, negocioId: data.negocioId } })
@@ -227,6 +269,7 @@ test("OFF y guardas de sesión, Origin, cuenta y modo mesa fallan sin efectos", 
   await config({ pedidosInvitadosHabilitados: false })
   const off = await POST(req(data, { sesion, key }))
   expect(off.status).toBe(403)
+  expect(off.headers.get(RECHAZO_COMPRA_INVITADA_HEADER)).toBe("1")
   expect(await off.json()).toMatchObject({ code: "COMPRAS_INVITADO_DESHABILITADAS" })
   expect(await efectos(data.negocioId)).toEqual([0, 0, 0, 0, 0, 0, 0])
   const mesa = await POST(req(data, { cookie: sesion.cookie, key, body: { metodoEntrega: "mesa", mesaNumero: 1 } }))

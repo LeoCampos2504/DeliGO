@@ -76,6 +76,7 @@ import { getCatalogoPathActual } from "@/lib/cliente-catalog-navigation"
 import { groupByNormalizedCategory } from "@/lib/category-normalization"
 import dynamic from "next/dynamic"
 import { toast } from "sonner"
+import { comprobarNavegadorCompraInvitada, estadoIntentoInvitado, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE } from "@/lib/compra-invitado-cliente"
 
 const ClientAddressModal = dynamic(
   () => import("@/components/location/client-address-modal").then((mod) => mod.ClientAddressModal),
@@ -524,17 +525,21 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
     queryKey: ["compras-invitadas"],
     queryFn: async () => {
       const res = await fetch("/api/invitado/compra", { cache: "no-store" })
-      return res.ok && (await res.json()).habilitados === true
+      const habilitados = res.ok && (await res.json()).habilitados === true
+      return { habilitados, navegadorCompatible: habilitados && await comprobarNavegadorCompraInvitada() }
     },
     enabled: !isPreview && !isEffectiveMesaOrder && !isAuthenticated(),
     staleTime: 0,
   })
-  const puedeArmarCarritoInvitado = !isEffectiveMesaOrder && !isAuthenticated() && comprasInvitadas === true
+  const puedeArmarCarritoInvitado = !isPreview && !isEffectiveMesaOrder && !isAuthenticated() && comprasInvitadas?.navegadorCompatible === true
   const destinoParaCotizar = puedeArmarCarritoInvitado ? direccionInvitada : deliveryAddress
 
   const requireAuth = (): boolean => {
     if (isEffectiveMesaOrder) return true // mesa orders don't need auth
     if (!isAuthenticated() || userType() !== "cliente") {
+      if (!isAuthenticated() && comprasInvitadas?.habilitados && !comprasInvitadas.navegadorCompatible) {
+        toast.info(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
+      }
       setAuthModalOpen(true)
       return false
     }
@@ -673,7 +678,7 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   // Handle add to cart (with auth + location gate). Devuelve si se agregó,
   // para que quien llama sólo confirme (toast / cerrar detalle) en éxito.
   const handleAddToCart = (item: CartItem): boolean => {
-    if (!negocio) return false
+    if (!negocio || isPreview) return false
     if (!puedeArmarCarritoInvitado && !requireAuth()) return false
     if (!puedeArmarCarritoInvitado && !requireLocation()) return false
     // P2-T56-R3A-I4: negocio genérico — nunca superar el disponible publicado,
@@ -1333,7 +1338,15 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           open={puedeArmarCarritoInvitado}
           onOpenChange={setDireccionInvitadaOpen}
           colorPrincipal={negocio?.colorPrincipal}
-          onUseForOrder={direccion => setDireccionInvitada({ ...direccion, alias: "" })}
+          onUseForOrder={direccion => {
+            const carrito = useCartStore.getState()
+            if (carrito.activeNegocioId) {
+              const identidad = { negocioId: carrito.activeNegocioId, carritoId: carrito.compraCarritoId, revision: carrito.compraCarritoRevision }
+              const intento = estadoIntentoInvitado(identidad)
+              if (intento === "pendiente" || intento === "confirmado") carrito.marcarEdicionInvitada(identidad)
+            }
+            setDireccionInvitada({ ...direccion, alias: "" })
+          }}
         />
       )}
 

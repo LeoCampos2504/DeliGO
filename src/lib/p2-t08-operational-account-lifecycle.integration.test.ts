@@ -26,6 +26,7 @@ let negocioAjenoId: string
 let cuentaOperativaId: string
 let empleadoId: string
 let operationalToken: string
+let siguienteNumeroMesa = 7000
 
 function requestWithOperationalCookie(url = "http://localhost/api/operaciones/test") {
   return new NextRequest(url, {
@@ -34,7 +35,7 @@ function requestWithOperationalCookie(url = "http://localhost/api/operaciones/te
 }
 
 async function crearPedidoMesaConOcupacion(): Promise<{ pedidoId: string; ocupacionId: string; mesaId: string }> {
-  const mesa = await db.mesa.create({ data: { negocioId, numero: 7000 + Math.floor(Math.random() * 500) } })
+  const mesa = await db.mesa.create({ data: { negocioId, numero: siguienteNumeroMesa++ } })
   const ocupacion = await db.sesionOcupacionMesa.create({
     data: { negocioId, mesaId: mesa.id, estado: "activa" },
   })

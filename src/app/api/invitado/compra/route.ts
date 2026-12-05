@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server"
-import { buscarCompraInvitada, hayCookieDeCuenta, reciboCompraInvitada, SUJETO_INVITADO_PATRON } from "@/lib/compra-invitado"
+import { buscarCompraInvitada, reciboCompraInvitada, SUJETO_INVITADO_PATRON } from "@/lib/compra-invitado"
 import { CLAVE_PEDIDO_PATRON, NEGOCIO_INVITADO_HEADER, SESION_INVITADO_HEADER } from "@/lib/compra-invitado-contrato"
 import { db } from "@/lib/db"
 import { invitadoJson, rechazarMutacionInvitadoDeOtroOrigen } from "@/lib/invitado-http"
@@ -8,17 +8,29 @@ import { pedidosInvitadosHabilitados } from "@/lib/pedidos-invitados-config"
 import { bloquearSesionInvitadoParaCompra } from "@/lib/sesion-invitado"
 
 export async function GET(req: NextRequest) {
-  const key = req.headers.get("Idempotency-Key")
+  if (req.headers.has("Idempotency-Key")) return consultarRecibo(req, true)
   try {
-    if (key === null) return invitadoJson({ habilitados: await pedidosInvitadosHabilitados(db) })
+    return invitadoJson({ habilitados: await pedidosInvitadosHabilitados(db) })
+  } catch (error) {
+    console.error("Error al consultar configuración de invitados:", safeErrorForLog(error))
+    return invitadoJson({ error: "No se pudo consultar la configuración." }, 503)
+  }
+}
 
-    // Sólo se permite leer un recibo con la cookie y el intento original.
-    const origen = rechazarMutacionInvitadoDeOtroOrigen(req, { lectura: true })
+// Los navegadores sin Fetch Metadata aún envían Origin en el POST del recibo.
+// Esta consulta no cambia la cuenta, el pedido, la sesión ni sus permisos.
+export async function POST(req: NextRequest) {
+  return consultarRecibo(req, false)
+}
+
+async function consultarRecibo(req: NextRequest, lectura: boolean) {
+  try {
+    const origen = rechazarMutacionInvitadoDeOtroOrigen(req, { lectura })
     if (origen) return origen
+    const key = req.headers.get("Idempotency-Key") ?? ""
     const sesionId = req.headers.get(SESION_INVITADO_HEADER) ?? ""
     const negocioId = req.headers.get(NEGOCIO_INVITADO_HEADER) ?? ""
-    if (!CLAVE_PEDIDO_PATRON.test(key) || !SUJETO_INVITADO_PATRON.test(sesionId) || !SUJETO_INVITADO_PATRON.test(negocioId) ||
-        hayCookieDeCuenta(req)) {
+    if (!CLAVE_PEDIDO_PATRON.test(key) || !SUJETO_INVITADO_PATRON.test(sesionId) || !SUJETO_INVITADO_PATRON.test(negocioId)) {
       return invitadoJson({ code: "RECIBO_INVITADO_NO_DISPONIBLE" }, 404)
     }
     const resultado = await db.$transaction(async tx => {

@@ -1,4 +1,4 @@
-import { CLAVE_PEDIDO_PATRON, NEGOCIO_INVITADO_HEADER, SESION_INVITADO_HEADER, type ReciboInvitado } from "./compra-invitado-contrato"
+import { CART_STORAGE_NAME, CLAVE_PEDIDO_PATRON, NEGOCIO_INVITADO_HEADER, RECHAZO_COMPRA_INVITADA_HEADER, SESION_INVITADO_HEADER, type ReciboInvitado } from "./compra-invitado-contrato"
 
 const LOCK = "deligo:sesion-invitada"
 const PREFIX = "deligo:compra-invitada:"
@@ -8,8 +8,12 @@ const HTTP = { credentials: "same-origin", cache: "no-store", redirect: "error" 
 const RETENCION_MS = 30 * 24 * 60 * 60 * 1_000
 const EVENTO_INTENTO = "deligo:compra-invitada"
 
-type Carrito = { negocioId: string; carritoId: string | null }
-type Intento = { clave: string; sesionId: string; creadoEn: number; confirmado: boolean }
+export type CarritoCompraInvitada = { negocioId: string; carritoId: string | null; revision: string | null }
+type EstadoIntento = "pendiente" | "confirmado" | "rechazado"
+type Intento = { clave: string; sesionId: string; creadoEn: number; estado: EstadoIntento; revision: string | null }
+type ConsultaRecibo = { estado: "confirmado"; recibo: ReciboInvitado } | { estado: "pendiente" | "rechazado" | "no-disponible" }
+
+export const NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE = "Este navegador no admite compras como invitado. Iniciá sesión o abrí DeliGO en un navegador compatible, fuera de esta aplicación."
 
 export class ControlSesionInvitadaError extends Error {
   constructor(message: string, public readonly permiteRestablecer = false) {
@@ -17,24 +21,58 @@ export class ControlSesionInvitadaError extends Error {
   }
 }
 
-export function claveLocalCompraInvitada({ negocioId, carritoId }: Carrito) {
+export function claveLocalCompraInvitada({ negocioId, carritoId }: CarritoCompraInvitada) {
   return `${PREFIX}${negocioId}:${carritoId ?? "carrito-previo"}`
 }
 
 // Sólo metadatos de reintento y coordinación. La credencial HttpOnly y los datos del pedido quedan fuera.
-function leerIntento(key: string): Intento | null {
-  const raw = localStorage.getItem(key)
+function leerIntento(key: string, raw = localStorage.getItem(key)): Intento | null {
   if (!raw) return null
-  const value = JSON.parse(raw) as Intento
+  const value = JSON.parse(raw) as Partial<Intento> & { confirmado?: boolean }
+  const estado = value.estado ?? (value.confirmado === true ? "confirmado" : "pendiente")
   if (typeof value.clave !== "string" || !CLAVE_PEDIDO_PATRON.test(value.clave) ||
       typeof value.sesionId !== "string" || typeof value.creadoEn !== "number" ||
-      typeof value.confirmado !== "boolean") throw new ControlSesionInvitadaError("No se pudo identificar el intento anterior.")
-  return value
+      !["pendiente", "confirmado", "rechazado"].includes(estado)) throw new ControlSesionInvitadaError("No se pudo identificar el intento anterior.")
+  return { clave: value.clave, sesionId: value.sesionId, creadoEn: value.creadoEn, estado,
+    revision: typeof value.revision === "string" ? value.revision : null }
 }
 
-export function hayIntentoInvitado(carrito: Carrito) {
-  try { return localStorage.getItem(claveLocalCompraInvitada(carrito)) !== null }
-  catch { return false }
+export function estadoIntentoInvitado(carrito: CarritoCompraInvitada): EstadoIntento | null {
+  const key = claveLocalCompraInvitada(carrito)
+  let raw
+  try { raw = localStorage.getItem(key) } catch { return null }
+  try { return leerIntento(key, raw)?.estado ?? null }
+  catch { return "pendiente" }
+}
+
+export function esCarritoInvitadoConfirmado(carrito: CarritoCompraInvitada) {
+  if (!carrito.revision) return false
+  try {
+    const intento = leerIntento(claveLocalCompraInvitada(carrito))
+    return intento?.estado === "confirmado" && intento.revision === carrito.revision
+  } catch { return false }
+}
+
+export function huboCambiosTrasCompraInvitada(carrito: CarritoCompraInvitada) {
+  const intento = leerIntento(claveLocalCompraInvitada(carrito))
+  return !!(carrito.revision && intento?.revision && intento.estado === "confirmado" && intento.revision !== carrito.revision)
+}
+
+export function navegadorAdmiteCompraInvitada() {
+  try {
+    if (!globalThis.isSecureContext || typeof navigator.locks?.request !== "function") return false
+    const clave = `${PREFIX}prueba:${crypto.randomUUID()}`
+    localStorage.setItem(clave, "1")
+    try { return localStorage.getItem(clave) === "1" }
+    finally { localStorage.removeItem(clave) }
+  } catch { return false }
+}
+
+export async function comprobarNavegadorCompraInvitada() {
+  if (!navegadorAdmiteCompraInvitada()) return false
+  try {
+    return await navigator.locks.request(`${LOCK}:prueba`, { ifAvailable: true }, () => true)
+  } catch { return false }
 }
 
 export function escucharIntentosInvitados(listener: () => void) {
@@ -47,7 +85,7 @@ export function escucharIntentosInvitados(listener: () => void) {
 }
 
 async function coordinar<T>(accion: () => Promise<T>): Promise<T> {
-  if (!navigator.locks?.request) throw new ControlSesionInvitadaError("Este navegador no puede coordinar una compra invitada. Podés iniciar sesión.")
+  if (typeof navigator.locks?.request !== "function") throw new ControlSesionInvitadaError(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
   return navigator.locks.request(LOCK, { mode: "exclusive" }, accion)
 }
 
@@ -90,54 +128,93 @@ function headersIntento(intento: Intento) {
 }
 
 function retirarIntentosAntiguos(actual: string) {
+  let carrito
+  try { carrito = JSON.parse(localStorage.getItem(CART_STORAGE_NAME) ?? "{}").state }
+  catch { return }
+  const guardado = carrito?.activeNegocioId && claveLocalCompraInvitada({
+    negocioId: carrito.activeNegocioId, carritoId: carrito.compraCarritoId, revision: null,
+  })
   for (const key of Object.keys(localStorage)) {
-    if (!key.startsWith(PREFIX) || key === actual) continue
-    const intento = leerIntento(key)
-    if (intento && Date.now() - intento.creadoEn >= RETENCION_MS) localStorage.removeItem(key)
+    if (!key.startsWith(PREFIX) || key === actual || key === guardado) continue
+    try {
+      const intento = leerIntento(key)
+      if (intento && Date.now() - intento.creadoEn >= RETENCION_MS) localStorage.removeItem(key)
+    } catch { /* Un registro inválido no debe bloquear otros carritos. */ }
   }
 }
 
-export async function enviarCompraInvitada(carrito: Carrito, body: object) {
+function guardarIntento(key: string, intento: Intento) {
+  localStorage.setItem(key, JSON.stringify(intento))
+  window.dispatchEvent(new Event(EVENTO_INTENTO))
+}
+
+async function validarRecibo(res: Response): Promise<ReciboInvitado> {
+  const recibo = await res.json() as ReciboInvitado | null
+  if (!recibo || typeof recibo.codigo !== "string" || recibo.codigo.length !== 6 ||
+      !["retiro", "domicilio"].includes(recibo.metodoEntrega) || !Number.isFinite(recibo.total)) {
+    throw new ControlSesionInvitadaError("No pudimos confirmar el recibo. Verificá el intento antes de volver a comprar.")
+  }
+  return recibo
+}
+
+function solicitarRecibo(carrito: CarritoCompraInvitada, intento: Intento) {
+  return fetch(COMPRA, { ...HTTP, method: "POST", headers: { ...headersIntento(intento), [NEGOCIO_INVITADO_HEADER]: carrito.negocioId } })
+}
+
+export async function enviarCompraInvitada(carrito: CarritoCompraInvitada, body: object) {
+  if (!navegadorAdmiteCompraInvitada()) throw new ControlSesionInvitadaError(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
   return coordinar(async () => {
     const key = claveLocalCompraInvitada(carrito)
     const anterior = leerIntento(key)
     retirarIntentosAntiguos(key)
     const sesionId = await prepararSesion(anterior?.sesionId)
-    const intento = anterior ?? { clave: carrito.carritoId ?? crypto.randomUUID(), sesionId, creadoEn: Date.now(), confirmado: false }
-    localStorage.setItem(key, JSON.stringify(intento))
-    window.dispatchEvent(new Event(EVENTO_INTENTO))
+    if (anterior?.estado === "confirmado") {
+      const res = await solicitarRecibo(carrito, anterior)
+      if (!res.ok) throw new ControlSesionInvitadaError("Este intento ya se confirmó. No pudimos abrir el recibo en este momento.")
+      await validarRecibo(res.clone())
+      return res
+    }
+    const clave = anterior?.clave ?? carrito.carritoId ?? crypto.randomUUID()
+    const intento: Intento = anterior?.estado === "pendiente"
+      // Una respuesta perdida tras reintentar otra revisión deja incierto cuál se compró.
+      ? { ...anterior, revision: anterior.revision === carrito.revision ? anterior.revision : null }
+      : { clave, sesionId, creadoEn: Date.now(), estado: "pendiente", revision: carrito.revision }
+    guardarIntento(key, intento)
     const res = await fetch("/api/pedidos", {
       ...HTTP, method: "POST", headers: { ...headersIntento(intento), "Content-Type": "application/json" },
       body: JSON.stringify(body),
     })
-    if (res.ok) localStorage.setItem(key, JSON.stringify({ ...intento, confirmado: true }))
-    else if (!anterior && [400, 401, 403, 422, 429].includes(res.status)) localStorage.removeItem(key)
-    window.dispatchEvent(new Event(EVENTO_INTENTO))
+    if (res.ok) {
+      await validarRecibo(res.clone())
+      // Sólo un 201 acredita que la revisión enviada ahora fue la que se compró.
+      guardarIntento(key, { ...intento, estado: "confirmado", revision: res.status === 201 ? carrito.revision : intento.revision })
+    } else if (anterior?.estado !== "pendiente" && res.headers.get(RECHAZO_COMPRA_INVITADA_HEADER) === "1") {
+      guardarIntento(key, { ...intento, estado: "rechazado" })
+    }
     return res
   })
 }
 
-export async function verificarReciboInvitado(carrito: Carrito): Promise<ReciboInvitado | null> {
+export async function verificarReciboInvitado(carrito: CarritoCompraInvitada): Promise<ConsultaRecibo> {
   return coordinar(async () => {
     const key = claveLocalCompraInvitada(carrito)
     const intento = leerIntento(key)
-    if (!intento) return null
+    if (!intento) return { estado: "no-disponible" }
+    if (intento.estado === "rechazado") return { estado: "rechazado" }
     await prepararSesion(intento.sesionId)
-    const res = await fetch(COMPRA, { ...HTTP, headers: { ...headersIntento(intento), [NEGOCIO_INVITADO_HEADER]: carrito.negocioId } })
-    if (res.status === 404) return null
+    const res = await solicitarRecibo(carrito, intento)
+    if (res.status === 404) return { estado: intento.estado === "pendiente" ? "pendiente" : "no-disponible" }
     if (!res.ok) throw new ControlSesionInvitadaError("No pudimos verificar el pedido. Reintentá.")
-    const recibo = await res.json() as ReciboInvitado
-    localStorage.setItem(key, JSON.stringify({ ...intento, confirmado: true }))
-    window.dispatchEvent(new Event(EVENTO_INTENTO))
-    return recibo
+    const recibo = await validarRecibo(res)
+    guardarIntento(key, { ...intento, estado: "confirmado" })
+    return { estado: "confirmado", recibo }
   })
 }
 
-export async function restablecerSesionInvitadaCaducada() {
+export async function restablecerSesionInvitadaCaducada(carrito: CarritoCompraInvitada) {
   await coordinar(async () => {
     if (await leerSesion()) return
-    retirarIntentosAntiguos("")
-    if (Object.keys(localStorage).some(key => key.startsWith(PREFIX) && leerIntento(key)?.confirmado === false)) {
+    if (estadoIntentoInvitado(carrito) === "pendiente") {
       throw new ControlSesionInvitadaError("Hay una compra pendiente de verificar en este navegador.")
     }
     const res = await fetch(SESION, { ...HTTP, method: "DELETE" })

@@ -1,7 +1,9 @@
 "use client"
 
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
+import { esCarritoInvitadoConfirmado, huboCambiosTrasCompraInvitada, type CarritoCompraInvitada } from "@/lib/compra-invitado-cliente"
+import { CART_STORAGE_NAME } from "@/lib/compra-invitado-contrato"
 
 // ============================================
 // Cart item types
@@ -104,6 +106,7 @@ interface CartState {
   // Cart items (per business)
   items: CartItem[]
   compraCarritoId: string | null
+  compraCarritoRevision: string | null
 
   // Delivery address
   deliveryAddress: DeliveryAddress | null
@@ -127,6 +130,9 @@ interface CartState {
   removeItem: (key: string) => void
   updateQuantity: (key: string, cantidad: number) => void
   clearCart: () => void
+  marcarEdicionInvitada: (carrito: CarritoCompraInvitada) => void
+  conciliarCompraInvitada: (carrito: CarritoCompraInvitada) => boolean
+  separarCarritoConfirmado: (carrito: CarritoCompraInvitada) => void
   setDeliveryAddress: (address: DeliveryAddress | null) => void
   addSavedAddress: (address: DeliveryAddress) => void
   removeSavedAddress: (index: number) => void
@@ -139,6 +145,19 @@ interface CartState {
   totalItems: () => number
 }
 
+const sinItems = { items: [], compraCarritoId: null, compraCarritoRevision: null }
+let soloMemoria = false
+
+function actualizarSinPersistir(actualizar: () => void) {
+  const anterior = soloMemoria
+  soloMemoria = true
+  try { actualizar() } finally { soloMemoria = anterior }
+}
+
+function revisionDelCarrito() {
+  return globalThis.crypto?.randomUUID?.() ?? null
+}
+
 export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
@@ -146,8 +165,7 @@ export const useCartStore = create<CartState>()(
       activeNegocioSlug: null,
       activeNegocioNombre: null,
       precioDelivery: 0,
-      items: [],
-      compraCarritoId: null,
+      ...sinItems,
       deliveryAddress: null,
       savedAddresses: [],
       tarifaServicio: 0,
@@ -167,16 +185,17 @@ export const useCartStore = create<CartState>()(
             activeNegocioSlug: slug,
             activeNegocioNombre: nombre,
             precioDelivery,
-            items: [],
-            compraCarritoId: null,
+            ...sinItems,
           })
         } else {
-          set({
+          const actualizar = () => set({
             activeNegocioId: negocioId,
             activeNegocioSlug: slug,
             activeNegocioNombre: nombre,
             precioDelivery,
           })
+          if (state.items.length) actualizar()
+          else actualizarSinPersistir(actualizar)
         }
       },
 
@@ -186,8 +205,7 @@ export const useCartStore = create<CartState>()(
           activeNegocioSlug: null,
           activeNegocioNombre: null,
           precioDelivery: 0,
-          items: [],
-          compraCarritoId: null,
+          ...sinItems,
         })
       },
 
@@ -203,18 +221,19 @@ export const useCartStore = create<CartState>()(
             ...updated[existingIndex],
             cantidad: updated[existingIndex].cantidad + item.cantidad,
           }
-          set({ items: updated })
+          set({ items: updated, compraCarritoRevision: revisionDelCarrito() })
         } else {
           set({
             items: [...state.items, { ...item, key }],
-            compraCarritoId: state.items.length ? state.compraCarritoId : globalThis.crypto?.randomUUID?.() ?? null,
+            compraCarritoId: state.items.length ? state.compraCarritoId : revisionDelCarrito(),
+            compraCarritoRevision: revisionDelCarrito(),
           })
         }
       },
 
       removeItem: (key: string) => {
         const items = get().items.filter((i) => i.key !== key)
-        set({ items, compraCarritoId: items.length ? get().compraCarritoId : null })
+        set(items.length ? { items, compraCarritoRevision: revisionDelCarrito() } : sinItems)
       },
 
       updateQuantity: (key: string, cantidad: number) => {
@@ -226,11 +245,38 @@ export const useCartStore = create<CartState>()(
           items: get().items.map((i) =>
             i.key === key ? { ...i, cantidad } : i
           ),
+          compraCarritoRevision: revisionDelCarrito(),
         })
       },
 
       clearCart: () => {
-        set({ items: [], compraCarritoId: null, activeNegocioId: null, activeNegocioSlug: null, activeNegocioNombre: null, precioDelivery: 0 })
+        set({ ...sinItems, activeNegocioId: null, activeNegocioSlug: null, activeNegocioNombre: null, precioDelivery: 0 })
+      },
+
+      marcarEdicionInvitada: (carrito) => {
+        const actual = get()
+        if (actual.activeNegocioId === carrito.negocioId && actual.compraCarritoId === carrito.carritoId &&
+            actual.compraCarritoRevision === carrito.revision) {
+          set({ compraCarritoRevision: revisionDelCarrito() })
+        }
+      },
+
+      conciliarCompraInvitada: (carrito) => {
+        const actual = get()
+        if (actual.activeNegocioId !== carrito.negocioId || actual.compraCarritoId !== carrito.carritoId ||
+            actual.compraCarritoRevision !== carrito.revision || !esCarritoInvitadoConfirmado(carrito)) return false
+        // El intento confirmado invalida sólo esa revisión. Una escritura del
+        // carrito vacío podría sobrescribir la edición guardada en otra pestaña.
+        actualizarSinPersistir(() => set(sinItems))
+        return true
+      },
+
+      separarCarritoConfirmado: (carrito) => {
+        const actual = get()
+        if (actual.activeNegocioId === carrito.negocioId && actual.compraCarritoId === carrito.carritoId &&
+            actual.compraCarritoRevision === carrito.revision && huboCambiosTrasCompraInvitada(carrito)) {
+          set({ compraCarritoId: crypto.randomUUID(), compraCarritoRevision: crypto.randomUUID() })
+        }
       },
 
       setDeliveryAddress: (address: DeliveryAddress | null) => {
@@ -254,11 +300,11 @@ export const useCartStore = create<CartState>()(
       },
 
       setTarifaServicio: (value: number) => {
-        set({ tarifaServicio: value })
+        actualizarSinPersistir(() => set({ tarifaServicio: value }))
       },
 
       setHasHydrated: (v: boolean) => {
-        set({ _hasHydrated: v })
+        actualizarSinPersistir(() => set({ _hasHydrated: v }))
       },
 
       // Computed getters
@@ -289,7 +335,15 @@ export const useCartStore = create<CartState>()(
       },
     }),
     {
-      name: "deligo-cart-v2",
+      name: CART_STORAGE_NAME,
+      storage: createJSONStorage(() => {
+        if (typeof localStorage === "undefined") throw new Error("Almacenamiento del carrito no disponible")
+        return {
+          getItem: key => localStorage.getItem(key),
+          setItem: (key, value) => { if (!soloMemoria) localStorage.setItem(key, value) },
+          removeItem: key => localStorage.removeItem(key),
+        }
+      }),
       partialize: (state) => ({
         activeNegocioId: state.activeNegocioId,
         activeNegocioSlug: state.activeNegocioSlug,
@@ -297,9 +351,17 @@ export const useCartStore = create<CartState>()(
         precioDelivery: state.precioDelivery,
         items: state.items,
         compraCarritoId: state.compraCarritoId,
+        compraCarritoRevision: state.compraCarritoRevision,
         deliveryAddress: state.deliveryAddress,
         savedAddresses: state.savedAddresses,
       }),
+      merge: (persistido, inicial) => {
+        const carrito = { ...inicial, ...(persistido as Partial<CartState> | undefined) }
+        if (carrito.activeNegocioId && esCarritoInvitadoConfirmado({
+          negocioId: carrito.activeNegocioId, carritoId: carrito.compraCarritoId, revision: carrito.compraCarritoRevision,
+        })) return { ...carrito, ...sinItems }
+        return carrito
+      },
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true)
       },

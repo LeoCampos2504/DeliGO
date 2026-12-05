@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client"
 import type { NextRequest } from "next/server"
 import { FAMILY_SESSION_COOKIE_NAMES, SESSION_COOKIE_NAME } from "@/lib/auth"
+import { RECHAZO_COMPRA_INVITADA_HEADER } from "@/lib/compra-invitado-contrato"
 import { INVITADO_NO_STORE, invitadoJson } from "@/lib/invitado-http"
 import { resolverAccesoPedidoInvitado } from "@/lib/sesion-invitado"
 
@@ -49,10 +50,17 @@ export class CompraInvitadaError extends Error {
 
 export function respuestaErrorCompraInvitada(reason: keyof typeof erroresCompraInvitada) {
   const { status, ...body } = erroresCompraInvitada[reason]
-  return invitadoJson(body, status)
+  const respuesta = invitadoJson(body, status)
+  respuesta.headers.set(RECHAZO_COMPRA_INVITADA_HEADER, "1")
+  return respuesta
 }
 
 export function protegerRespuestaCompraInvitada(response: Response) {
   response.headers.set("Cache-Control", INVITADO_NO_STORE["Cache-Control"])
+  // Estos estados salen antes de crear un pedido o después de un rollback.
+  // Un conflicto o un error de servidor puede ocultar un pedido ya existente.
+  if ([400, 401, 403, 422, 429].includes(response.status)) {
+    response.headers.set(RECHAZO_COMPRA_INVITADA_HEADER, "1")
+  }
   return response
 }

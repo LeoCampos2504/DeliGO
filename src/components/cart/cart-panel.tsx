@@ -25,13 +25,14 @@ import {
   ExternalLink,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { cn, formatPrice } from "@/lib/utils"
 import { formatOptionalPriceDelta } from "@/lib/product-own-sections"
 import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-store"
 import { toast } from "sonner"
-import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, hayIntentoInvitado, restablecerSesionInvitadaCaducada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
+import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, restablecerSesionInvitadaCaducada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
 import { leerAliasInvitado, MAX_ALIAS_INVITADO, type ReciboInvitado } from "@/lib/compra-invitado-contrato"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
 import { getFreshClientLocation, type ClientGeolocationResult } from "@/lib/client-geolocation"
@@ -231,6 +232,7 @@ export function CartPanel({
   const tarifaServicio = negocio.tarifaServicio
   const activeNegocioId = useCartStore((s) => s.activeNegocioId)
   const carritoId = useCartStore((s) => s.compraCarritoId)
+  const revisionCarrito = useCartStore((s) => s.compraCarritoRevision)
 
   const isMesaOrder = !!mesaNumero
   // T7-F18-B/C/D (P1): ENFORCE + adaptación vencida sin ubicación confirmada.
@@ -245,14 +247,18 @@ export function CartPanel({
   const [aliasInvitado, setAliasInvitado] = useState("")
   const [reciboInvitado, setReciboInvitado] = useState<ReciboInvitado | null>(null)
   const [puedeRestablecerInvitado, setPuedeRestablecerInvitado] = useState(false)
-  const carritoInvitado = { negocioId: negocio.id, carritoId }
-  const hayIntento = useSyncExternalStore(
+  const carritoInvitado = { negocioId: negocio.id, carritoId, revision: revisionCarrito }
+  const estadoInvitado = useSyncExternalStore(
     escucharIntentosInvitados,
-    () => hayIntentoInvitado(carritoInvitado),
-    () => false,
+    () => estadoIntentoInvitado(carritoInvitado),
+    () => null,
   )
+  const intentoPorResolver = estadoInvitado === "pendiente" || estadoInvitado === "confirmado"
   const ofreceInvitado = !isMesaOrder && !canOrder && comprasInvitadas
   const compraComoInvitado = ofreceInvitado && eligeInvitado
+  const marcarEdicionInvitada = () => {
+    if (compraComoInvitado && intentoPorResolver) useCartStore.getState().marcarEdicionInvitada(carritoInvitado)
+  }
 
   // TAREA-20-CORRECCIÓN-2: `mesaNumero` llega de forma asíncrona (depende de
   // `negocio.salonHabilitado`, resuelto recién cuando termina la query del
@@ -276,7 +282,10 @@ export function CartPanel({
     ofreceRetiro: negocio.retiroHabilitado,
   })
   const setMetodoEntrega = (v: "retiro" | "domicilio" | "mesa") => {
-    if (v !== "mesa") setMetodoEntregaManual(v)
+    if (v !== "mesa" && v !== metodoEntregaManual) {
+      marcarEdicionInvitada()
+      setMetodoEntregaManual(v)
+    }
   }
 
   const [metodoPago, setMetodoPago] = useState<"efectivo" | "transferencia">("efectivo")
@@ -404,16 +413,26 @@ export function CartPanel({
   const verificarIntentoInvitado = async () => {
     setIsSubmitting(true)
     try {
-      const recibo = await verificarReciboInvitado(carritoInvitado)
-      if (!recibo) {
-        toast.info("Todavía no hay un pedido confirmado para este intento. Si volvés a enviarlo, usaremos la misma clave.")
+      const resultado = await verificarReciboInvitado(carritoInvitado)
+      if (resultado.estado !== "confirmado") {
+        toast.info(resultado.estado === "rechazado"
+          ? "El servidor rechazó ese envío. Podés revisar el carrito y volver a intentar."
+          : "No pudimos comprobar qué pasó con ese intento. Conservamos su clave. Evitá volver a cargar el mismo pedido.")
         return
       }
-      setReciboInvitado(recibo)
+      mostrarReciboInvitado(resultado.recibo)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No pudimos verificar el pedido.")
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  const mostrarReciboInvitado = (recibo: ReciboInvitado) => {
+    setReciboInvitado(recibo)
+    if (useCartStore.getState().conciliarCompraInvitada(carritoInvitado)) {
+      setAliasInvitado("")
+      onCompraInvitadaConfirmada?.()
     }
   }
 
@@ -422,8 +441,13 @@ export function CartPanel({
       toast.error("Este negocio no está tomando pedidos online por el momento.")
       return
     }
-    if (!isMesaOrder && !compraComoInvitado && hayIntento) {
+    if (!isMesaOrder && (estadoInvitado === "confirmado" || (!compraComoInvitado && intentoPorResolver))) {
       toast.error("Verificá el último intento del carrito como invitado antes de cambiar de sesión.")
+      return
+    }
+    if (compraComoInvitado && !navegadorAdmiteCompraInvitada()) {
+      setEligeInvitado(false)
+      toast.info(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
       return
     }
     if (!compraComoInvitado && !canOrder && onRequireAuth) {
@@ -524,6 +548,12 @@ export function CartPanel({
       lecturaCobertura = await getFreshClientLocation()
     }
     try {
+      if (!isMesaOrder && !compraComoInvitado) {
+        const estadoActual = estadoIntentoInvitado(carritoInvitado)
+        if (estadoActual === "pendiente" || estadoActual === "confirmado") {
+          throw new ControlSesionInvitadaError("Hay un intento invitado para este carrito. Verificalo antes de enviar otro pedido.")
+        }
+      }
       const body = {
           negocioId: negocio.id,
           items: items.map((item) => ({
@@ -618,26 +648,19 @@ export function CartPanel({
       // 200 (replay idempotente) y 201 (pedido creado) son ambos éxito.
       idempotencyKeyRef.current = null // listo para el próximo pedido
       if (compraComoInvitado) {
-        setReciboInvitado(await res.json() as ReciboInvitado)
-        setAliasInvitado("")
+        mostrarReciboInvitado(await res.json() as ReciboInvitado)
+        return
       }
       setShowSuccess(true)
       const cerrarCompra = () => {
-        const actual = useCartStore.getState()
-        const esMismoCarrito = actual.activeNegocioId === negocio.id && actual.compraCarritoId === carritoId && actual.items === items
-        if (!compraComoInvitado || esMismoCarrito) clearCart()
-        if (compraComoInvitado) {
-          if (esMismoCarrito) onCompraInvitadaConfirmada?.()
-          return
-        }
+        clearCart()
         handleOpenChange(false)
         toast.success("¡Pedido realizado con éxito! 🎉", {
           description: `Tu pedido a ${negocio.nombre} fue recibido`,
           duration: 4000,
         })
       }
-      if (compraComoInvitado) cerrarCompra()
-      else setTimeout(cerrarCompra, 2200)
+      setTimeout(cerrarCompra, 2200)
     } catch (err: unknown) {
       if (err instanceof ControlSesionInvitadaError) {
         setPuedeRestablecerInvitado(err.permiteRestablecer)
@@ -851,10 +874,13 @@ export function CartPanel({
                         {ofreceInvitado && (
                           <div className="px-4 mb-4 space-y-3">
                             <div className="grid grid-cols-2 gap-2">
-                              <Button type="button" variant="outline" disabled={isSubmitting || hayIntento} onClick={() => onRequireAuth?.()}>
+                              <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => onRequireAuth?.()}>
                                 Iniciar sesión
                               </Button>
-                              <Button type="button" variant={eligeInvitado ? "default" : "outline"} disabled={isSubmitting} onClick={() => setEligeInvitado(true)}>
+                              <Button type="button" variant={eligeInvitado ? "default" : "outline"} disabled={isSubmitting} onClick={() => {
+                                if (navegadorAdmiteCompraInvitada()) setEligeInvitado(true)
+                                else toast.info(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
+                              }}>
                                 Como invitado
                               </Button>
                             </div>
@@ -863,13 +889,13 @@ export function CartPanel({
                                 Nombre o alias
                                 <input className="mt-1 w-full rounded-md border bg-background px-3 py-2" value={aliasInvitado}
                                   autoComplete="nickname" maxLength={MAX_ALIAS_INVITADO} disabled={isSubmitting}
-                                  onChange={e => setAliasInvitado(e.target.value)} />
+                                  onChange={e => { marcarEdicionInvitada(); setAliasInvitado(e.target.value) }} />
                               </label>
                             )}
                             {puedeRestablecerInvitado && (
                               <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => {
                                 setIsSubmitting(true)
-                                void restablecerSesionInvitadaCaducada()
+                                void restablecerSesionInvitadaCaducada(carritoInvitado)
                                   .then(() => setPuedeRestablecerInvitado(false))
                                   .catch(error => toast.error(error instanceof Error ? error.message : "No pudimos restablecer la sesión."))
                                   .finally(() => setIsSubmitting(false))
@@ -882,9 +908,9 @@ export function CartPanel({
                         metodoEntrega={metodoEntrega}
                         setMetodoEntrega={setMetodoEntrega}
                         metodoPago={metodoPago}
-                        setMetodoPago={setMetodoPago}
+                        setMetodoPago={value => { if (value !== metodoPago) marcarEdicionInvitada(); setMetodoPago(value) }}
                         notas={notas}
-                        setNotas={setNotas}
+                        setNotas={value => { if (value !== notas) marcarEdicionInvitada(); setNotas(value) }}
                         etiquetaDelivery={etiquetaDelivery}
                         deliveryAddress={deliveryAddress}
                         isMesaOrder={isMesaOrder}
@@ -903,11 +929,32 @@ export function CartPanel({
 
                   {/* ===== FOOTER (fixed at bottom) ===== */}
                   <div className="shrink-0 border-t border-border/50 bg-card/95 backdrop-blur-md">
-                    {!isMesaOrder && hayIntento && !canOrder && (
-                      <div className="px-4 pt-3">
+                    {!isMesaOrder && intentoPorResolver && (
+                      <div className="px-4 pt-3 space-y-2">
                         <Button type="button" variant="outline" className="w-full" disabled={isSubmitting} onClick={verificarIntentoInvitado}>
                           Verificar último pedido invitado
                         </Button>
+                        {estadoInvitado === "confirmado" && huboCambiosTrasCompraInvitada(carritoInvitado) ? (
+                          <Button type="button" variant="ghost" className="w-full" disabled={isSubmitting} onClick={() => {
+                            useCartStore.getState().separarCarritoConfirmado(carritoInvitado)
+                          }}>Usar los cambios en otro pedido</Button>
+                        ) : (
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button type="button" variant="ghost" className="w-full" disabled={isSubmitting}>Vaciar carrito para otro pedido</Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>¿Vaciar el carrito actual?</AlertDialogTitle>
+                                <AlertDialogDescription>Esto conserva el intento anterior y no cancela el pedido si se confirmó. Evitá volver a cargar el mismo pedido.</AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Volver</AlertDialogCancel>
+                                <AlertDialogAction onClick={clearCart}>Vaciar carrito</AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        )}
                       </div>
                     )}
                     {step === "items" ? (
@@ -1029,7 +1076,7 @@ export function CartPanel({
                         ) : (
                           <Button
                             onClick={handleCheckout}
-                            disabled={isSubmitting || (ofreceInvitado && (!eligeInvitado || !leerAliasInvitado(aliasInvitado)))}
+                            disabled={isSubmitting || (!isMesaOrder && (estadoInvitado === "confirmado" || (intentoPorResolver && !compraComoInvitado))) || (ofreceInvitado && (!eligeInvitado || !leerAliasInvitado(aliasInvitado)))}
                             className="w-full h-13 py-3.5 rounded-2xl font-bold text-white text-base shadow-lg transition-all hover:brightness-105 active:scale-[0.98]"
                             style={{
                               backgroundColor: negocio.colorPrincipal,
