@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { SESSION_COOKIE_NAME, findSesionByToken, getOperationalAccountFromRequest } from "@/lib/auth"
 import { buscarCompraInvitada, CompraInvitadaError, hayCookieDeCuenta, protegerRespuestaCompraInvitada, reciboCompraInvitada, respuestaErrorCompraInvitada, SUJETO_INVITADO_PATRON } from "@/lib/compra-invitado"
-import { CLAVE_PEDIDO_PATRON, leerAliasInvitado, SESION_INVITADO_HEADER } from "@/lib/compra-invitado-contrato"
+import { CLAVE_PEDIDO_PATRON, COMPROBANTE_INTENTO_INVITADO_HEADER, huellaEnvioInvitado, leerAliasInvitado, SESION_INVITADO_HEADER } from "@/lib/compra-invitado-contrato"
+import { bloquearClaveIntentoInvitado, intentoInvitadoPuedeCrear } from "@/lib/intento-compra-invitado"
 import { rechazarMutacionInvitadoDeOtroOrigen } from "@/lib/invitado-http"
 import { bloquearConfigComprasInvitado, pedidosInvitadosHabilitados } from "@/lib/pedidos-invitados-config"
 import { bloquearSesionInvitadoParaCompra } from "@/lib/sesion-invitado"
@@ -1901,9 +1902,13 @@ async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: strin
         // segundo pedido para la misma key.
         if (invitado) {
           await validarSesionCompraInvitada(tx, request, invitado)
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`deligo:compra-invitada:${negocioId}:${invitado.idempotencyKey}`}, 0))`
+          await bloquearClaveIntentoInvitado(tx, invitado)
           const existente = await resolverReplayInvitado(tx, request, invitado)
           if (existente) return { status: "idempotent" as const, pedido: existente }
+          if (!isPlainObject(rawPayload) || !(await intentoInvitadoPuedeCrear(tx, invitado,
+            request.headers.get(COMPROBANTE_INTENTO_INVITADO_HEADER), await huellaEnvioInvitado(rawPayload)))) {
+            throw new CompraInvitadaError("intento")
+          }
           if (!(await bloquearConfigComprasInvitado(tx))) throw new CompraInvitadaError("off")
           const { maxRequests, windowMs } = RATE_LIMITS.orderAccount
           const recientes = await tx.accesoPedidoInvitado.count({

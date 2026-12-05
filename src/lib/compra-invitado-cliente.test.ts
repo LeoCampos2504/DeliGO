@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { claveLocalCompraInvitada, comprobarNavegadorCompraInvitada, enviarCompraInvitada, estadoIntentoInvitado, verificarReciboInvitado } from "./compra-invitado-cliente"
-import { CART_STORAGE_NAME, RECHAZO_COMPRA_INVITADA_HEADER, SESION_INVITADO_HEADER } from "./compra-invitado-contrato"
+import { ACCION_INTENTO_INVITADO_HEADER, CART_STORAGE_NAME, RECHAZO_COMPRA_INVITADA_HEADER, SESION_INVITADO_HEADER } from "./compra-invitado-contrato"
 
 const carrito = { negocioId: "local-qa", carritoId: "aacc2659-d0e7-419a-af1d-0a16a4957481", revision: "revision-original" }
 const payload = { aliasInvitado: "Alias QA", direccion: "Calle de prueba", ubicacionActual: { lat: 1, lng: 1 } }
@@ -16,6 +16,12 @@ let ocultarRecibo: boolean
 let rechazo: Response | null
 let pausarRenovacion: (() => Promise<void>) | null
 let storage: Storage
+const claveEmitida = "602e6df6-9365-43a2-b074-fc828126545a"
+let preparaciones: Map<string, string>
+let perderPreparacion: boolean
+let perderCierre: boolean
+let cortadoAntesDeEnviar: boolean
+let cerrados: Set<string>
 
 function binding(key: typeof objetos[number], value: unknown) {
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
@@ -29,6 +35,11 @@ beforeEach(() => {
   ocultarRecibo = false
   rechazo = null
   pausarRenovacion = null
+  preparaciones = new Map()
+  perderPreparacion = false
+  perderCierre = false
+  cortadoAntesDeEnviar = false
+  cerrados = new Set()
   const datos: Record<string, string> = {}
   storage = new Proxy({
     getItem: (key: string) => datos[key] ?? null,
@@ -62,8 +73,22 @@ beforeEach(() => {
     const anterior = ordenes.get(scope)
     if (url === "/api/invitado/compra") {
       expect(method).toBe("POST")
+      const accion = headers.get(ACCION_INTENTO_INVITADO_HEADER)
+      if (accion === "preparar") {
+        const { preparacionId } = JSON.parse(String(options.body))
+        if (!preparaciones.has(preparacionId)) preparaciones.set(preparacionId, preparaciones.size === 0 ? claveEmitida : crypto.randomUUID())
+        if (perderPreparacion) { perderPreparacion = false; throw new Error("respuesta de preparación perdida") }
+        return Response.json({ estado: "preparado", clave: preparaciones.get(preparacionId), comprobante: "comprobante-de-prueba" })
+      }
+      if (accion === "resolver" && !anterior) {
+        cerrados.add(scope)
+        if (perderCierre) { perderCierre = false; throw new Error("respuesta de cierre perdida") }
+        return Response.json({ estado: "cerrado_sin_pedido" })
+      }
       return anterior && !ocultarRecibo ? Response.json(anterior) : new Response(null, { status: 404 })
     }
+    if (cortadoAntesDeEnviar) { cortadoAntesDeEnviar = false; throw new Error("corte antes del envío") }
+    if (cerrados.has(scope)) return new Response(null, { status: 409 })
     if (rechazo) return rechazo.clone()
     if (anterior) return Response.json(anterior)
     ordenes.set(scope, recibo)
@@ -89,10 +114,10 @@ test("dos pestañas sobre el mismo carrito emiten una sesión y usan la misma cl
   expect(results.map(r => r.status)).toEqual([201, 200])
   expect(fetches.filter(f => f.url === "/api/invitado/sesion" && f.method === "POST")).toHaveLength(1)
   expect(fetches.filter(f => f.url === "/api/pedidos").map(f => [f.key, f.sujeto])).toEqual([
-    [carrito.carritoId, "sujeto-invitado"],
+    [claveEmitida, "sujeto-invitado"],
   ])
-  expect(fetches.filter(f => f.url === "/api/invitado/compra").map(f => [f.key, f.sujeto])).toEqual([
-    [carrito.carritoId, "sujeto-invitado"],
+  expect(fetches.filter(f => f.url === "/api/invitado/compra" && f.key).map(f => [f.key, f.sujeto])).toEqual([
+    [claveEmitida, "sujeto-invitado"],
   ])
   expect(ordenes.size).toBe(1)
 })
@@ -156,18 +181,41 @@ test("404 y rechazos de un reintento conservan el intento ambiguo y la clave ori
   expect(storage.getItem(claveLocalCompraInvitada(carrito))).toBe(original)
   expect((await enviarCompraInvitada({ ...carrito, revision: "posterior" })).status).toBe(400)
   const pedidos = fetches.filter(f => f.url === "/api/pedidos")
-  expect(pedidos.map(f => f.key)).toEqual([carrito.carritoId, carrito.carritoId, carrito.carritoId])
+  expect(pedidos.map(f => f.key)).toEqual([claveEmitida, claveEmitida, claveEmitida])
   for (const envio of pedidos) expect(JSON.parse(envio.body!)).toMatchObject(payload)
 })
 
-test("sólo un primer rechazo acreditado libera el carrito para otra identidad", async () => {
+test("ni un primer rechazo de envío libera el carrito sin resolución autoritativa", async () => {
   rechazo = new Response(null, { status: 403, headers: { [RECHAZO_COMPRA_INVITADA_HEADER]: "1" } })
   expect((await enviarCompraInvitada(carrito, payload)).status).toBe(403)
-  expect(estadoIntentoInvitado(carrito)).toBe("rechazado")
-  expect(await verificarReciboInvitado(carrito)).toEqual({ estado: "rechazado" })
-  rechazo = new Response(null, { status: 403 })
-  await enviarCompraInvitada(carrito, payload)
   expect(estadoIntentoInvitado(carrito)).toBe("pendiente")
+  expect(await verificarReciboInvitado(carrito)).toEqual({ estado: "pendiente" })
+  expect(await verificarReciboInvitado(carrito, true)).toMatchObject({ estado: "cerrado_sin_pedido" })
+  expect(estadoIntentoInvitado(carrito)).toBe("cerrado")
+})
+
+test("B-04a pierde ambas respuestas, reusa la preparación y sólo compra de nuevo por confirmación explícita", async () => {
+  perderPreparacion = true
+  await expect(enviarCompraInvitada(carrito, payload)).rejects.toThrow("preparación perdida")
+  expect(estadoIntentoInvitado(carrito)).toBe("preparando")
+  expect(preparaciones.size).toBe(1)
+  expect(fetches.filter(f => f.url === "/api/pedidos")).toHaveLength(0)
+
+  cortadoAntesDeEnviar = true
+  await expect(enviarCompraInvitada(carrito, payload)).rejects.toThrow("corte antes")
+  expect(preparaciones.size).toBe(1)
+  expect(ordenes.size).toBe(0)
+  perderCierre = true
+  await expect(verificarReciboInvitado(carrito, true)).rejects.toThrow("cierre perdida")
+  expect(estadoIntentoInvitado(carrito)).toBe("pendiente")
+  expect(await verificarReciboInvitado(carrito, true)).toMatchObject({ estado: "cerrado_sin_pedido" })
+  expect(await verificarReciboInvitado(carrito, true)).toMatchObject({ estado: "cerrado_sin_pedido" })
+  await expect(enviarCompraInvitada(carrito, payload)).rejects.toThrow("otra pestaña")
+  expect(preparaciones.size).toBe(1)
+  expect(ordenes.size).toBe(0)
+  expect((await enviarCompraInvitada(carrito, payload, claveEmitida)).status).toBe(201)
+  expect(preparaciones.size).toBe(2)
+  expect(ordenes.size).toBe(1)
 })
 
 test("recuperar tras recarga sólo concilia la revisión confirmada y no sobrescribe otra pestaña", async () => {

@@ -19,6 +19,11 @@
 - 3/3 casos del coordinador de compra, 9/9 del formulario compartido y 15/15 regresiones estáticas focalizadas. Typecheck completo y ESLint de los archivos modificados. Las 77 migraciones existentes se provisionaron en la base sintética y el puerto se cerró. F19-B no incorpora una migración.
 - CI de F19-B y certificación en navegador real pendientes. Las pruebas del coordinador simulan el navegador y las respuestas tardías. F19-B permanece local.
 
+## T7-F19-B — resolución persistente B-04a
+
+- Migración aditiva 78. Las suites de PostgreSQL, coordinación del navegador y checkout del [CI obligatorio](../.github/workflows/f10-b2-2-e-testing.yml) cubren cierre frente a compra, envío tardío, respuesta perdida, recarga, aislamiento, compras OFF, saturación, purga y compatibilidad de recibos históricos.
+- Certificación manual en TESTING pendiente. Mantener la primera ventana QA separada. Antes de lanzar, verificar límites piloto, privacidad de Nominatim/OpenStreetMap y el estado de F-T7-22. El diseño y el preflight de configuración están en [F19 §4.2](T7_F19_DISENO_PEDIDOS_INVITADO.md#42-b-04a--cierre-definitivo-de-un-intento-invitado).
+
 ## T7-F18 — certificación vigente (2026-12-04)
 
 - Candidata 35c3b2d86c09dc4df75d131691b33f8f255b2d82. TESTING 39/39 casos B/C/D y 7/7 P5, con cobertura manual, SQL y CI. Favoritos por CI. Caja por contratos y CI. Terminal, Mozo y mesa por validación manual. El registro de certificación y conciliación está en [COMPLETED_TASKS.md](COMPLETED_TASKS.md).

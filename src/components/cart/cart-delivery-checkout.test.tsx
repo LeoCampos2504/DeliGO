@@ -44,6 +44,8 @@ let puntoGps: { lat: number; lng: number }
 let lecturasGps: number
 let errorGps: number | null
 let geocodificar: boolean
+let cortarPedido: boolean
+let pedidoProcesado: ReturnType<typeof Promise.withResolvers<void>>
 Object.defineProperty(navigator, "geolocation", {
   configurable: true,
   value: { getCurrentPosition: (ok: PositionCallback, fail: PositionErrorCallback, opciones: PositionOptions) => {
@@ -71,6 +73,8 @@ beforeEach(() => {
   lecturasGps = 0
   errorGps = null
   geocodificar = true
+  cortarPedido = false
+  pedidoProcesado = Promise.withResolvers<void>()
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "object" && "url" in input ? input.url : String(input), location.origin)
     if (url.pathname === "/api/negocio/delivery-zonas") {
@@ -86,7 +90,14 @@ beforeEach(() => {
       }
       return sesionActiva ? Response.json({ sesionId: "invitado-qa" }) : new Response(null, { status: 401 })
     }
+    if (url.pathname === "/api/invitado/compra") {
+      return new Headers(init?.headers).get("X-Deligo-Accion-Intento") === "resolver"
+        ? Response.json({ estado: "cerrado_sin_pedido" })
+        : Response.json({ estado: "preparado", clave: crypto.randomUUID(), comprobante: "comprobante-de-prueba" })
+    }
     if (url.pathname === "/api/pedidos") {
+      pedidoProcesado.resolve()
+      if (cortarPedido) { cortarPedido = false; throw new TypeError("corte QA previo al envío") }
       const pedido = JSON.parse(String(init?.body))
       pedidos.push(pedido)
       return Response.json({ codigo: "123abc", metodoEntrega: pedido.metodoEntrega, total: pedido.total }, { status: 201 })
@@ -144,7 +155,13 @@ function boton(texto: string | RegExp) {
 async function click(texto: string | RegExp) {
   const elemento = boton(texto)
   if (!elemento || elemento.disabled) throw new Error(`No se pudo presionar ${texto}`)
-  await act(async () => { elemento.click() })
+  await act(async () => {
+    elemento.click()
+    if (elemento.textContent?.startsWith("Confirmar pedido")) {
+      await pedidoProcesado.promise
+      pedidoProcesado = Promise.withResolvers<void>()
+    }
+  })
 }
 
 async function escribir(selector: string, valor: string) {
@@ -277,6 +294,33 @@ test("retiro invitado en OFF no envía con GPS denegado y no solicita domicilio"
   await click(/^Confirmar pedido/)
   expect(pedidos).toEqual([expect.objectContaining({ metodoEntrega: "retiro", direccion: null, lat: null, lng: null,
     ubicacionActual: expect.objectContaining({ lat: 10, lng: 20 }) })])
+})
+
+test("B-04a cierra intento perdido, conserva borrador y pide otra captura y confirmación", async () => {
+  await abrirCheckout(false)
+  await click("Como invitado")
+  await escribir('input[autocomplete="nickname"]', "Invitado QA")
+  await escribir("textarea", "Nota QA")
+  await click("Transferencia")
+  await click("Obtener mi ubicación")
+  await responder("10", Response.json({ delivery: true, precioDelivery: 300, mode: "expert" }))
+  cortarPedido = true
+  await click(/^Confirmar pedido/)
+  expect(pedidos).toHaveLength(0)
+  expect(boton("Resolver pedido pendiente")).toBeDefined()
+  await click("Resolver pedido pendiente")
+  expect(pedidos).toHaveLength(0)
+  expectSinTotalConfirmado()
+  expect(host.querySelector<HTMLInputElement>('input[autocomplete="nickname"]')?.value).toBe("Invitado QA")
+  expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Nota QA")
+  puntoGps = destinos[1]
+  await click("Obtener mi ubicación")
+  await responder("11", Response.json({ delivery: true, precioDelivery: 430, mode: "expert" }))
+  expect(pedidos).toHaveLength(0)
+  await click(`Confirmar pedido · ${formatPrice(1530)}`)
+  expect(pedidos).toEqual([expect.objectContaining({
+    aliasInvitado: "Invitado QA", notas: "Nota QA", metodoPago: "transferencia", precioDelivery: 430, lat: 11,
+  })])
 })
 
 test("cuenta registrada mantiene la dirección de lectura y el cambio histórico a retiro", async () => {

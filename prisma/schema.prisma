@@ -2112,6 +2112,7 @@ model SesionInvitado {
   tokenPendienteHash String?  @unique
   tokenPendienteEn   DateTime?
   accesos            AccesoPedidoInvitado[]
+  intentos           IntentoCompraInvitado[]
 
   @@index([expiraSinPedidosEn, id])
   @@map("sesiones_invitado")
@@ -2125,6 +2126,24 @@ model PresupuestoSesionInvitado {
   emitidasDia     Int
 
   @@map("presupuesto_sesiones_invitado")
+}
+
+model IntentoCompraInvitado {
+  negocioId      String
+  idempotencyKey String         @db.Uuid
+  sesionId       String
+  preparacionId  String         @db.Uuid
+  huella         String         @db.Char(64)
+  preparadoEn    DateTime
+  venceEn        DateTime
+  cerradoEn      DateTime?
+  sesion         SesionInvitado @relation(fields: [sesionId], references: [id], onDelete: Cascade)
+
+  @@id([negocioId, idempotencyKey])
+  @@unique([sesionId, negocioId, preparacionId], map: "intento_compra_invitado_preparacion_key")
+  @@index([sesionId, preparadoEn], map: "intento_compra_invitado_cupo_idx")
+  @@index([preparadoEn], map: "intento_compra_invitado_purga_idx")
+  @@map("intentos_compra_invitado")
 }
 
 model PedidoInvitado {

@@ -32,7 +32,7 @@ import { cn, formatPrice } from "@/lib/utils"
 import { formatOptionalPriceDelta } from "@/lib/product-own-sections"
 import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-store"
 import { toast } from "sonner"
-import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, puedeReintentarCompraInvitada, restablecerSesionInvitadaCaducada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
+import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, puedeReintentarCompraInvitada, recuperarBorradorCompraInvitada, restablecerSesionInvitadaCaducada, ultimoCierreCompraInvitada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
 import { leerAliasInvitado, MAX_ALIAS_INVITADO, type ReciboInvitado } from "@/lib/compra-invitado-contrato"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
 import { getFreshClientLocation, type ClientGeolocationResult, type PosicionCliente } from "@/lib/client-geolocation"
@@ -258,7 +258,7 @@ export function CartPanel({
   const [eligeInvitado, setEligeInvitado] = useState(false)
   const [aliasInvitado, setAliasInvitado] = useState("")
   const [referenciaInvitada, setReferenciaInvitada] = useState("")
-  const [posicionInvitada, setPosicionInvitada] = useState<PosicionCliente | null>(null)
+  const [capturaInvitada, setCapturaInvitada] = useState<{ posicion: PosicionCliente; cierre: string | null } | null>(null)
   const [capturandoPosicion, setCapturandoPosicion] = useState(false)
   const [errorPosicion, setErrorPosicion] = useState<LecturaGps | null>(null)
   const [direccionCapturada, setDireccionCapturada] = useState<{ posicion: PosicionCliente; texto: string } | null>(null)
@@ -270,10 +270,20 @@ export function CartPanel({
     () => estadoIntentoInvitado(carritoInvitado),
     () => null,
   )
+  const cierreVisto = useSyncExternalStore(escucharIntentosInvitados, () => ultimoCierreCompraInvitada(carritoInvitado), () => null)
+  const posicionInvitada = capturaInvitada?.cierre === cierreVisto ? capturaInvitada.posicion : null
+  const borradorEditadoRef = useRef(false)
   const intentoPorResolver = estadoInvitado === "pendiente" || estadoInvitado === "confirmado"
   const ofreceInvitado = !isMesaOrder && !canOrder && comprasInvitadas
   const compraComoInvitado = ofreceInvitado && eligeInvitado
+  const ambitoBorrador = ofreceInvitado ? `${negocio.id}:${carritoId}` : null
+  const ambitoBorradorRef = useRef(ambitoBorrador)
+  useEffect(() => {
+    ambitoBorradorRef.current = ambitoBorrador
+    borradorEditadoRef.current = false
+  }, [ambitoBorrador])
   const marcarEdicionInvitada = () => {
+    if (compraComoInvitado) borradorEditadoRef.current = true
     if (compraComoInvitado && intentoPorResolver) useCartStore.getState().marcarEdicionInvitada(carritoInvitado)
   }
 
@@ -307,6 +317,13 @@ export function CartPanel({
 
   const [metodoPago, setMetodoPago] = useState<"efectivo" | "transferencia">("efectivo")
   const [notas, setNotas] = useState("")
+
+  const restaurarBorradorInvitado = (borrador: Awaited<ReturnType<typeof recuperarBorradorCompraInvitada>>) => {
+    if (!borrador || !ambitoBorrador || ambitoBorradorRef.current !== ambitoBorrador || borradorEditadoRef.current) return
+    setAliasInvitado(borrador.alias)
+    setNotas(borrador.notas)
+    setMetodoPago(borrador.metodoPago)
+  }
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showSuccess, setShowSuccess] = useState(false)
   const [isVisible, setIsVisible] = useState(false)
@@ -327,7 +344,7 @@ export function CartPanel({
     if (!posicionInvitada || !ofreceInvitado) return
     const timer = setTimeout(() => {
       setErrorPosicion("vencida")
-      setPosicionInvitada(null)
+      setCapturaInvitada(null)
     }, Math.max(0, posicionInvitada.timestamp + GPS_ANTIGUEDAD_MAX_MS - Date.now() + 1))
     return () => clearTimeout(timer)
   }, [ofreceInvitado, posicionInvitada])
@@ -345,12 +362,12 @@ export function CartPanel({
     if (!compraComoInvitado || intentoPorResolver || capturandoPosicion || isSubmitting) return
     setCapturandoPosicion(true)
     setErrorPosicion(null)
-    setPosicionInvitada(null)
+    setCapturaInvitada(null)
     setDireccionCapturada(null)
     try {
       const posicion = await getFreshClientLocation()
       const resultado = evaluarUbicacionCliente(posicion, Date.now())
-      if (posicion.ok && resultado.lectura === "valida") setPosicionInvitada(posicion)
+      if (posicion.ok && resultado.lectura === "valida") setCapturaInvitada({ posicion, cierre: cierreVisto })
       else setErrorPosicion(resultado.lectura)
     } catch {
       setErrorPosicion("no_disponible")
@@ -468,7 +485,15 @@ export function CartPanel({
   const verificarIntentoInvitado = async () => {
     setIsSubmitting(true)
     try {
-      const resultado = await verificarReciboInvitado(carritoInvitado)
+      const resultado = await verificarReciboInvitado(carritoInvitado, estadoInvitado === "pendiente")
+      if (resultado.estado === "cerrado_sin_pedido") {
+        restaurarBorradorInvitado(resultado.borrador)
+        setCapturaInvitada(null)
+        setDireccionCapturada(null)
+        setErrorPosicion(null)
+        toast.info("El intento se cerró sin pedido. Cuando puedas comprar, obtené tu ubicación y revisá el total antes de confirmar.")
+        return
+      }
       if (resultado.estado !== "confirmado") {
         toast.info(resultado.estado === "rechazado"
           ? "El servidor rechazó ese envío. Podés revisar el carrito y volver a intentar."
@@ -489,7 +514,7 @@ export function CartPanel({
       setAliasInvitado("")
       setReferenciaInvitada("")
       setDireccionCapturada(null)
-      setPosicionInvitada(null)
+      setCapturaInvitada(null)
     }
   }
 
@@ -626,7 +651,7 @@ export function CartPanel({
     try {
       if (compraComoInvitado && evaluarUbicacionCliente(lecturaCobertura, Date.now()).lectura !== "valida") {
         setErrorPosicion("vencida")
-        setPosicionInvitada(null)
+        setCapturaInvitada(null)
         return
       }
       if (!isMesaOrder && !compraComoInvitado) {
@@ -665,7 +690,7 @@ export function CartPanel({
           ...camposUbicacionPedido(lecturaCobertura, Date.now()),
       }
       const res = compraComoInvitado
-        ? await enviarCompraInvitada(carritoInvitado, { ...body, aliasInvitado: alias })
+        ? await enviarCompraInvitada(carritoInvitado, { ...body, aliasInvitado: alias }, cierreVisto)
         : await fetch("/api/pedidos", {
             method: "POST",
             headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
@@ -676,7 +701,7 @@ export function CartPanel({
         if (compraComoInvitado) {
           if (data.code === "COMPRA_INVITADA_GPS_REQUERIDO") {
             setErrorPosicion("vencida")
-            setPosicionInvitada(null)
+            setCapturaInvitada(null)
           }
           if (data.code === "COMPRA_INVITADA_COTIZACION_CAMBIO") reintentarCotizacion()
         }
@@ -966,8 +991,9 @@ export function CartPanel({
                                 Iniciar sesión
                               </Button>
                               <Button type="button" variant={eligeInvitado ? "default" : "outline"} disabled={isSubmitting} onClick={() => {
-                                if (navegadorAdmiteCompraInvitada()) setEligeInvitado(true)
-                                else toast.info(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
+                                if (!navegadorAdmiteCompraInvitada()) return toast.info(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
+                                setEligeInvitado(true)
+                                void recuperarBorradorCompraInvitada(carritoInvitado).then(restaurarBorradorInvitado).catch(() => {})
                               }}>
                                 Como invitado
                               </Button>
@@ -1026,7 +1052,7 @@ export function CartPanel({
                     {!isMesaOrder && intentoPorResolver && (
                       <div className="px-4 pt-3 space-y-2">
                         <Button type="button" variant="outline" className="w-full" disabled={isSubmitting} onClick={verificarIntentoInvitado}>
-                          Verificar último pedido invitado
+                          {estadoInvitado === "pendiente" ? "Resolver pedido pendiente" : "Verificar último pedido invitado"}
                         </Button>
                         {estadoInvitado === "pendiente" && !canOrder && puedeReintentarCompraInvitada(carritoInvitado) && (
                           <Button type="button" variant="outline" className="w-full" disabled={isSubmitting} onClick={reintentarEnvioInvitado}>

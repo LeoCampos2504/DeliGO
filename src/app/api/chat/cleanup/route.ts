@@ -9,6 +9,7 @@ import {
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { purgarEvaluacionesVencidas } from "@/lib/cobertura-servicio"
 import { purgarSesionesInvitadoVacias } from "@/lib/sesion-invitado"
+import { purgarIntentosCompraInvitado } from "@/lib/intento-compra-invitado"
 
 // ============================================
 // GET/POST /api/chat/cleanup
@@ -221,6 +222,12 @@ async function runCleanup(req: NextRequest) {
       await purgarSesionesInvitadoVacias(db)
     } catch (error) {
       console.error("[Invitado] Purga de sesiones vacías falló:", safeErrorForLog(error))
+    }
+
+    try {
+      await purgarIntentosCompraInvitado(db)
+    } catch (error) {
+      console.error("[Invitado] Purga de intentos vencidos falló:", safeErrorForLog(error))
     }
 
     return NextResponse.json({
