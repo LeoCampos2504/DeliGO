@@ -77,7 +77,7 @@ import { getCatalogoPathActual } from "@/lib/cliente-catalog-navigation"
 import { groupByNormalizedCategory } from "@/lib/category-normalization"
 import dynamic from "next/dynamic"
 import { toast } from "sonner"
-import { comprobarNavegadorCompraInvitada, estadoIntentoInvitado, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE } from "@/lib/compra-invitado-cliente"
+import { comprobarNavegadorCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE } from "@/lib/compra-invitado-cliente"
 
 const ClientAddressModal = dynamic(
   () => import("@/components/location/client-address-modal").then((mod) => mod.ClientAddressModal),
@@ -262,8 +262,6 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   const { isAuthenticated, userType } = useAuth()
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [locationPickerOpen, setLocationPickerOpen] = useState(false)
-  const [direccionInvitadaOpen, setDireccionInvitadaOpen] = useState(false)
-  const [direccionInvitada, setDireccionInvitada] = useState<DeliveryAddress | null>(null)
   const [addressSelectorOpen, setAddressSelectorOpen] = useState(false)
 
 
@@ -533,7 +531,7 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
     staleTime: 0,
   })
   const puedeArmarCarritoInvitado = !isPreview && !isEffectiveMesaOrder && !isAuthenticated() && comprasInvitadas?.navegadorCompatible === true
-  const destinoParaCotizar = puedeArmarCarritoInvitado ? direccionInvitada : deliveryAddress
+  const destinoParaCotizar = puedeArmarCarritoInvitado ? null : deliveryAddress
 
   const requireAuth = (): boolean => {
     if (isEffectiveMesaOrder) return true // mesa orders don't need auth
@@ -1256,9 +1254,6 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           onVerificarUbicacionMesa={shouldCheckMesaGeofence ? verificarUbicacionMesa : undefined}
           canOrder={canOrder}
           comprasInvitadas={puedeArmarCarritoInvitado}
-          direccionInvitada={direccionInvitada}
-          onPedirDireccionInvitada={() => setDireccionInvitadaOpen(true)}
-          onCompraInvitadaConfirmada={() => setDireccionInvitada(null)}
           onRequireAuth={requireAuth}
           onRequireLocation={requireLocation}
           onRefreshAvailability={async () => {
@@ -1325,24 +1320,6 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           queryClient.invalidateQueries({ queryKey: ["cliente-direcciones"] })
         }}
       />
-      {direccionInvitadaOpen && (
-        <ClientAddressModal
-          open={puedeArmarCarritoInvitado}
-          onOpenChange={setDireccionInvitadaOpen}
-          colorPrincipal={negocio?.colorPrincipal}
-          direccionInvitada={direccionInvitada ?? undefined}
-          onUseForOrder={direccion => {
-            const carrito = useCartStore.getState()
-            if (carrito.activeNegocioId) {
-              const identidad = { negocioId: carrito.activeNegocioId, carritoId: carrito.compraCarritoId, revision: carrito.compraCarritoRevision }
-              const intento = estadoIntentoInvitado(identidad)
-              if (intento === "pendiente" || intento === "confirmado") carrito.marcarEdicionInvitada(identidad)
-            }
-            setDireccionInvitada({ ...direccion, alias: "" })
-          }}
-        />
-      )}
-
       {/* ===== ADDRESS SELECTOR SHEET ===== */}
       <AddressSelectorSheet
         open={addressSelectorOpen}

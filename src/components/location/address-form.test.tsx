@@ -57,7 +57,7 @@ function mockFetchOnce(status: number, body: unknown) {
 
 let cleanup: (() => void) | null = null
 
-function renderForm(props: Partial<React.ComponentProps<typeof AddressForm>> & { mode: "create" | "edit" | "guest" }) {
+function renderForm(props: Partial<React.ComponentProps<typeof AddressForm>> & { mode: "create" | "edit" }) {
   const host = document.createElement("div")
   document.body.appendChild(host)
   const root = createRoot(host)
@@ -96,7 +96,7 @@ async function flush() {
 // secas para el submit, siempre ubicarlo por su texto real.
 function submitButton(host: HTMLElement): HTMLButtonElement {
   const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>("button"))
-  const found = buttons.find((b) => /Agregar dirección|Agregando\.\.\.|Guardar cambios|Guardando\.\.\.|Usar para este pedido/.test(b.textContent ?? ""))
+  const found = buttons.find((b) => /Agregar dirección|Agregando\.\.\.|Guardar cambios|Guardando\.\.\./.test(b.textContent ?? ""))
   if (!found) throw new Error("Missing submit button")
   return found
 }
@@ -122,23 +122,6 @@ afterEach(() => {
 })
 
 describe("P2-T32 — AddressForm (autoridad única de dirección)", () => {
-  test("F19-B pide dirección y mapa sin alias de dirección ni llamadas a la cuenta", async () => {
-    const onUseForOrder = mock(() => {})
-    const fetchFn = mock(async () => new Response(null, { status: 500 }))
-    globalThis.fetch = fetchFn as unknown as typeof fetch
-    const host = renderForm({ mode: "guest", onUseForOrder })
-    expect(host.querySelector('input[placeholder="Ej: Casa, Trabajo..."]')).toBeNull()
-    act(() => submitButton(host).click())
-    expect(onUseForOrder).not.toHaveBeenCalled()
-    act(() => host.querySelector<HTMLButtonElement>('[data-testid="mock-address-map-picker"] button')!.click())
-    act(() => submitButton(host).click())
-    await flush()
-    expect(onUseForOrder).toHaveBeenCalledWith({
-      direccion: "Calle Falsa 123, Barrio Test", referencia: "", lat: -26.1856, lng: -58.1732,
-    })
-    expect(fetchFn).not.toHaveBeenCalled()
-  })
-
   test("renderiza alias, dirección y referencia — el mismo contrato de campos sin importar quién lo instancia", () => {
     const host = renderForm({ mode: "create" })
     expect(host.querySelector('input[placeholder="Ej: Casa, Trabajo..."]')).not.toBeNull()

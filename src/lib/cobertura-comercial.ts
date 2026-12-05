@@ -290,7 +290,7 @@ function esNumeroFinito(value: unknown): value is number {
  * la de captura. Es una comprobación de coherencia, no antifraude: el GPS del
  * navegador puede manipularse.
  */
-export function evaluarLecturaGps(ubicacionActual: unknown, ubicacionActualError: unknown): ResultadoLecturaGps {
+export function evaluarLecturaGps(ubicacionActual: unknown, ubicacionActualError: unknown, demoraServidorMs = 0): ResultadoLecturaGps {
   if (ubicacionActual === undefined || ubicacionActual === null) {
     if (typeof ubicacionActualError === "string" && (ERRORES_GPS_CLIENTE as readonly string[]).includes(ubicacionActualError)) {
       return { lectura: ubicacionActualError as ErrorGpsCliente }
@@ -305,7 +305,7 @@ export function evaluarLecturaGps(ubicacionActual: unknown, ubicacionActualError
   if (!esNumeroFinito(accuracy) || accuracy <= 0) return { lectura: "invalida" }
   if (!esNumeroFinito(capturadaEn) || !esNumeroFinito(enviadaEn)) return { lectura: "invalida" }
   const antiguedad = enviadaEn - capturadaEn
-  if (antiguedad < 0 || antiguedad > GPS_ANTIGUEDAD_MAX_MS) return { lectura: "vencida" }
+  if (antiguedad < 0 || antiguedad + demoraServidorMs > GPS_ANTIGUEDAD_MAX_MS) return { lectura: "vencida" }
   if (accuracy > COBERTURA_PRECISION_MAX_METROS) return { lectura: "imprecisa", precisionMetros: accuracy }
   return { lectura: "valida", punto: { lat, lng }, precisionMetros: accuracy }
 }

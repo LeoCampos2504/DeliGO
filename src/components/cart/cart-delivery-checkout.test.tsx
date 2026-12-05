@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test"
 import { GlobalRegistrator } from "@happy-dom/global-registrator"
 import type { ComponentProps } from "react"
-import type { DeliveryAddress } from "@/store/cart-store"
 
 GlobalRegistrator.register({ url: "https://deligo.test/n/qa-para-delivery" })
+const globalsOriginales = new Map(["IS_REACT_ACT_ENVIRONMENT", "isSecureContext"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true })
 Object.defineProperty(globalThis, "isSecureContext", { configurable: true, value: true })
 Object.defineProperty(navigator, "locks", {
@@ -16,23 +16,14 @@ const destinos = [
   { direccion: "QA dentro", lat: 11, lng: 20 },
 ]
 
-mock.module("@/components/location/address-map-picker", () => ({
-  AddressMapPicker: ({ onCoordsChange, onDireccionChange }: {
-    onCoordsChange: (lat: number, lng: number) => void
-    onDireccionChange: (direccion: string) => void
-  }) => destinos.map(destino => (
-    <button type="button" key={destino.lat} onClick={() => {
-      onCoordsChange(destino.lat, destino.lng)
-      onDireccionChange(destino.direccion)
-    }}>{destino.direccion}</button>
-  )),
+mock.module("@/components/location/mapa-destino-invitado", () => ({
+  MapaDestinoInvitado: ({ lat, lng }: { lat: number; lng: number }) => <div role="img" aria-label={`Destino ${lat},${lng}`} />,
 }))
 
-const { act, useState } = await import("react")
+const { act } = await import("react")
 const { createRoot } = await import("react-dom/client")
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query")
 const { CartPanel } = await import("./cart-panel")
-const { ClientAddressModal } = await import("@/components/location/client-address-modal")
 const { useCartStore } = await import("@/store/cart-store")
 const { CatalogDeliveryPrice } = await import("@/components/shared/catalog-delivery-price")
 const { formatPrice } = await import("@/lib/utils")
@@ -49,6 +40,25 @@ let host: HTMLDivElement
 let consultas: { lat: string | null; resolver: (respuesta: Response) => void }[]
 let pedidos: unknown[]
 let sesionActiva: boolean
+let puntoGps: { lat: number; lng: number }
+let lecturasGps: number
+let errorGps: number | null
+let geocodificar: boolean
+Object.defineProperty(navigator, "geolocation", {
+  configurable: true,
+  value: { getCurrentPosition: (ok: PositionCallback, fail: PositionErrorCallback, opciones: PositionOptions) => {
+    expect(opciones.maximumAge).toBe(0)
+    lecturasGps++
+    if (errorGps !== null) {
+      fail({ code: errorGps, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: "QA" })
+    } else {
+      const coordenadas = { latitude: puntoGps.lat, longitude: puntoGps.lng, accuracy: 30,
+        altitude: null, altitudeAccuracy: null, heading: null, speed: null }
+      const timestamp = Date.now()
+      ok({ coords: { ...coordenadas, toJSON: () => coordenadas }, timestamp, toJSON: () => ({ coords: coordenadas, timestamp }) })
+    }
+  } },
+})
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -57,10 +67,17 @@ beforeEach(() => {
   consultas = []
   pedidos = []
   sesionActiva = false
+  puntoGps = destinos[0]
+  lecturasGps = 0
+  errorGps = null
+  geocodificar = true
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "object" && "url" in input ? input.url : String(input), location.origin)
     if (url.pathname === "/api/negocio/delivery-zonas") {
       return new Promise<Response>(resolver => consultas.push({ lat: url.searchParams.get("lat"), resolver }))
+    }
+    if (url.hostname === "nominatim.openstreetmap.org") {
+      return geocodificar ? Response.json({ display_name: "QA dentro" }) : new Response(null, { status: 503 })
     }
     if (url.pathname === "/api/invitado/sesion") {
       if (init?.method === "POST") {
@@ -85,24 +102,21 @@ afterEach(async () => {
   globalThis.fetch = originalFetch
 })
 
-afterAll(() => { GlobalRegistrator.unregister() })
+afterAll(() => {
+  for (const [key, descriptor] of globalsOriginales) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else Reflect.deleteProperty(globalThis, key)
+  }
+  GlobalRegistrator.unregister()
+})
 
 function Checkout({ retiroHabilitado, registrado }: { retiroHabilitado: boolean; registrado: boolean }) {
-  const [direccion, setDireccion] = useState<DeliveryAddress | null>(null)
-  const [abierto, setAbierto] = useState(false)
   return (
-    <>
-      <CartPanel
-        negocio={{ ...negocio, retiroHabilitado }}
-        canOrder={registrado}
-        comprasInvitadas={!registrado}
-        direccionInvitada={direccion}
-        onPedirDireccionInvitada={() => setAbierto(true)}
-      />
-      {abierto && (
-        <ClientAddressModal open={abierto} onOpenChange={setAbierto} direccionInvitada={direccion ?? undefined} onUseForOrder={setDireccion} />
-      )}
-    </>
+    <CartPanel
+      negocio={{ ...negocio, retiroHabilitado }}
+      canOrder={registrado}
+      comprasInvitadas={!registrado}
+    />
   )
 }
 
@@ -130,7 +144,7 @@ function boton(texto: string | RegExp) {
 async function click(texto: string | RegExp) {
   const elemento = boton(texto)
   if (!elemento || elemento.disabled) throw new Error(`No se pudo presionar ${texto}`)
-  await act(() => elemento.click())
+  await act(async () => { elemento.click() })
 }
 
 async function escribir(selector: string, valor: string) {
@@ -178,8 +192,9 @@ test("catálogo por zonas distingue pendiente, válidas, fuera de cobertura y er
   expect(reintentar).toHaveBeenCalledTimes(1)
 })
 
-test.each([true, false])("invitado elige y corrige destino sin perder el checkout (retiro habilitado=%s)", async retiroHabilitado => {
+test.each([true, false])("invitado captura destino fijo y recotiza otro GPS sin perder el checkout (retiro habilitado=%s)", async retiroHabilitado => {
   await abrirCheckout(retiroHabilitado)
+  expect(lecturasGps).toBe(0)
   await click("Como invitado")
   expect(!!boton(/^Retiro/)).toBe(retiroHabilitado)
   await escribir('input[autocomplete="nickname"]', "Invitado QA")
@@ -188,41 +203,80 @@ test.each([true, false])("invitado elige y corrige destino sin perder el checkou
   expectSinTotalConfirmado()
   expect(host.textContent).not.toContain("Volvé al inicio")
 
-  await click("Elegir dirección")
-  await click("QA fuera")
-  await click("Usar para este pedido")
+  await click("Obtener mi ubicación")
   expectSinTotalConfirmado()
   await responder("10", Response.json({ delivery: false, reason: "outside_zones" }))
   expect(host.textContent).toContain("Fuera de la zona de delivery")
   expectSinTotalConfirmado()
 
-  await click("Cambiar dirección")
-  const dialogo = document.querySelector('[role="dialog"]')!
-  expect([...dialogo.querySelectorAll("input")].some(campo => campo.value === "QA fuera")).toBe(true)
-  await click("QA dentro")
-  await click("Usar para este pedido")
+  expect(host.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Destino 10,20")
+  expect(boton("Elegir dirección")).toBeUndefined()
+  expect(boton("Cambiar dirección")).toBeUndefined()
+  puntoGps = destinos[1]
+  geocodificar = retiroHabilitado
+  await click("Actualizar mi ubicación")
   expectSinTotalConfirmado()
 
   if (!retiroHabilitado) {
     await responder("11", new Response(null, { status: 503 }))
     expect(host.textContent).toContain("No pudimos calcular el costo del delivery")
     expectSinTotalConfirmado()
-    expect(boton("Cambiar dirección")).toBeDefined()
+    expect(boton("Actualizar mi ubicación")).toBeDefined()
     await click("Reintentar cálculo del delivery")
     expectSinTotalConfirmado()
   }
 
-  const precioDelivery = retiroHabilitado ? 300 : 0
+  let precioDelivery = retiroHabilitado ? 300 : 0
+  let latEntrega = 11
   await responder("11", Response.json({ delivery: true, precioDelivery, mode: "expert", zonaNombre: "QA" }))
   expect(host.textContent).toContain(`Delivery${precioDelivery === 0 ? "Gratis" : formatPrice(precioDelivery)}`)
+  if (!retiroHabilitado) {
+    expect(boton(/^Confirmar pedido/)?.disabled).toBe(true)
+    await escribir('input[maxlength="200"]', "Portón azul")
+  } else {
+    expect(boton(`Confirmar pedido · ${formatPrice(1400)}`)).toBeDefined()
+    puntoGps = { lat: 12, lng: 20 }
+    await click("Actualizar mi ubicación")
+    expectSinTotalConfirmado()
+    latEntrega = 12
+    precioDelivery = 420
+    await responder("12", Response.json({ delivery: true, precioDelivery, mode: "expert", zonaNombre: "QA" }))
+    expect(pedidos).toHaveLength(0)
+  }
   expect(boton(`Confirmar pedido · ${formatPrice(1100 + precioDelivery)}`)?.disabled).toBe(false)
   await click(/^Confirmar pedido/)
   expect(pedidos).toEqual([expect.objectContaining({
     aliasInvitado: "Invitado QA", notas: "Nota QA", metodoPago: "transferencia", metodoEntrega: "domicilio",
-    direccion: "QA dentro", lat: 11, lng: 20, precioDelivery, total: 1100 + precioDelivery,
+    direccion: retiroHabilitado ? "QA dentro" : "", referencia: retiroHabilitado ? "" : "Portón azul",
+    lat: latEntrega, lng: 20, precioDelivery, total: 1100 + precioDelivery,
+    ubicacionActual: expect.objectContaining({ lat: latEntrega, lng: 20, accuracy: 30 }),
     items: [expect.objectContaining({ productoId: "sku-qa", cantidad: 1 })],
   })])
   expect(host.textContent).toContain(`Pedido 123abc · ${formatPrice(1100 + precioDelivery)}`)
+})
+
+test("retiro invitado en OFF no envía con GPS denegado y no solicita domicilio", async () => {
+  await abrirCheckout(true)
+  await click("Como invitado")
+  await click(/^Retiro/)
+  await escribir('input[autocomplete="nickname"]', "Invitado QA")
+  errorGps = 1
+  await click("Obtener mi ubicación")
+  expect(host.textContent).toContain("Permití el acceso a la ubicación")
+  expect(boton(/^Confirmar pedido/)?.disabled).toBe(true)
+  expect(pedidos).toHaveLength(0)
+  errorGps = 2
+  await click("Obtener mi ubicación")
+  expect(host.textContent).toContain("No pudimos obtener tu ubicación")
+  expect(boton(/^Confirmar pedido/)?.disabled).toBe(true)
+  errorGps = null
+  await click("Obtener mi ubicación")
+  expect(host.textContent).toContain("Ubicación obtenida")
+  expect(host.textContent).not.toContain("Referencia de entrega")
+  expect(consultas).toHaveLength(0)
+  await click(/^Confirmar pedido/)
+  expect(pedidos).toEqual([expect.objectContaining({ metodoEntrega: "retiro", direccion: null, lat: null, lng: null,
+    ubicacionActual: expect.objectContaining({ lat: 10, lng: 20 }) })])
 })
 
 test("cuenta registrada mantiene la dirección de lectura y el cambio histórico a retiro", async () => {
@@ -230,6 +284,7 @@ test("cuenta registrada mantiene la dirección de lectura y el cambio histórico
   expect(host.textContent).toContain("QA fuera")
   expect(boton("Cambiar dirección")).toBeUndefined()
   expect(boton("Elegir dirección")).toBeUndefined()
+  expect(boton("Obtener mi ubicación")).toBeUndefined()
   expectSinTotalConfirmado()
   await responder("10", Response.json({ delivery: false, reason: "outside_zones" }))
   expect(boton(/^Retiro/)).toBeDefined()

@@ -57,6 +57,7 @@ export interface EntradaCoberturaPedido {
   destino: { lat: number; lng: number } | null
   // Cotización con la que se armó el pedido (sólo domicilio).
   quotePrevio: { delivery: boolean; precioDelivery: number } | null
+  revisarCanalEnOff?: boolean
   ahora?: () => Date
 }
 
@@ -71,8 +72,8 @@ export async function evaluarCoberturaEnTransaccion(
   tx: Prisma.TransactionClient,
   entrada: EntradaCoberturaPedido
 ): Promise<DecisionCobertura | null> {
-  const { config, negocio } = await leerCoberturaParaPedido(tx, entrada.negocioId)
-  if (config.modo === "OFF") return null
+  const { config, negocio } = await leerCoberturaParaPedido(tx, entrada.negocioId, entrada.revisarCanalEnOff)
+  if (config.modo === "OFF" && !entrada.revisarCanalEnOff) return null
   if (!negocio) throw new CoberturaConfiguracionCambioError()
   // La validación histórica anterior leyó retiro habilitado. Si cambió antes
   // de adquirir FOR SHARE, el pedido nuevo debe volver a revisar su método.
@@ -87,6 +88,8 @@ export async function evaluarCoberturaEnTransaccion(
     }
     origenDelivery = origen
   }
+
+  if (config.modo === "OFF") return null
 
   const ahora = entrada.ahora ? entrada.ahora() : new Date()
   const decision = autorizarPedido({

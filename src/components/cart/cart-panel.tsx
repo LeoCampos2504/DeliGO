@@ -32,12 +32,15 @@ import { cn, formatPrice } from "@/lib/utils"
 import { formatOptionalPriceDelta } from "@/lib/product-own-sections"
 import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-store"
 import { toast } from "sonner"
-import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, restablecerSesionInvitadaCaducada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
+import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, puedeReintentarCompraInvitada, restablecerSesionInvitadaCaducada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
 import { leerAliasInvitado, MAX_ALIAS_INVITADO, type ReciboInvitado } from "@/lib/compra-invitado-contrato"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
-import { getFreshClientLocation, type ClientGeolocationResult } from "@/lib/client-geolocation"
+import { getFreshClientLocation, type ClientGeolocationResult, type PosicionCliente } from "@/lib/client-geolocation"
+import { GPS_ANTIGUEDAD_MAX_MS, type LecturaGps } from "@/lib/cobertura-comercial"
+import { UbicacionInvitadaCheckout } from "./ubicacion-invitada-checkout"
 import {
   camposUbicacionPedido,
+  evaluarUbicacionCliente,
   esCambioConfiguracionNegocio,
   esRechazoCobertura,
   rechazoCoberturaReintentable,
@@ -115,9 +118,6 @@ interface CartPanelProps {
   onVerificarUbicacionMesa?: () => void
   canOrder?: boolean
   comprasInvitadas?: boolean
-  direccionInvitada?: DeliveryAddress | null
-  onPedirDireccionInvitada?: () => void
-  onCompraInvitadaConfirmada?: () => void
   onRequireAuth?: () => boolean
   onRequireLocation?: () => boolean
   // P2-T56-R3A-I4: vuelve a pedir la disponibilidad pública (catálogo) y
@@ -127,6 +127,18 @@ interface CartPanelProps {
 }
 
 type CartStep = "items" | "checkout"
+
+async function direccionDePosicionInvitada(posicion: PosicionCliente, signal: AbortSignal): Promise<string> {
+  try {
+    const query = new URLSearchParams({ lat: String(posicion.lat), lon: String(posicion.lng), format: "json", "accept-language": "es" })
+    const respuesta = await fetch(`https://nominatim.openstreetmap.org/reverse?${query}`, { signal })
+    if (!respuesta.ok) return ""
+    const { display_name } = await respuesta.json()
+    return typeof display_name === "string" ? display_name.split(",").slice(0, 3).join(",").trim() : ""
+  } catch {
+    return ""
+  }
+}
 
 // P0-C.2: distingue el bloqueo server-side de geocerca (mensaje sanitizado ya
 // listo para mostrar) de cualquier otro error de red/servidor.
@@ -221,8 +233,8 @@ function useDragToDismiss(onDismiss: () => void) {
 // ============================================
 export function CartPanel({
   negocio, isOpen = true, mesaNumero, mesaGeofenceReady, onMesaAccesoPerdido, onVerificarUbicacionMesa,
-  canOrder = true, comprasInvitadas = false, direccionInvitada = null, onPedirDireccionInvitada,
-  onCompraInvitadaConfirmada, onRequireAuth, onRequireLocation, onRefreshAvailability,
+  canOrder = true, comprasInvitadas = false,
+  onRequireAuth, onRequireLocation, onRefreshAvailability,
 }: CartPanelProps) {
   const items = useCartStore((s) => s.items)
   const removeItem = useCartStore((s) => s.removeItem)
@@ -245,6 +257,11 @@ export function CartPanel({
   const [step, setStep] = useState<CartStep>("items")
   const [eligeInvitado, setEligeInvitado] = useState(false)
   const [aliasInvitado, setAliasInvitado] = useState("")
+  const [referenciaInvitada, setReferenciaInvitada] = useState("")
+  const [posicionInvitada, setPosicionInvitada] = useState<PosicionCliente | null>(null)
+  const [capturandoPosicion, setCapturandoPosicion] = useState(false)
+  const [errorPosicion, setErrorPosicion] = useState<LecturaGps | null>(null)
+  const [direccionCapturada, setDireccionCapturada] = useState<{ posicion: PosicionCliente; texto: string } | null>(null)
   const [reciboInvitado, setReciboInvitado] = useState<ReciboInvitado | null>(null)
   const [puedeRestablecerInvitado, setPuedeRestablecerInvitado] = useState(false)
   const carritoInvitado = { negocioId: negocio.id, carritoId, revision: revisionCarrito }
@@ -302,8 +319,45 @@ export function CartPanel({
   const intentoRequiereGpsRef = useRef<string | null>(null)
 
   const direccionGuardada = useCartStore((s) => s.deliveryAddress)
-  const deliveryAddress = ofreceInvitado ? direccionInvitada : direccionGuardada
+  const direccionInvitada = direccionCapturada?.posicion === posicionInvitada ? direccionCapturada.texto : ""
+  const deliveryAddress = ofreceInvitado ? posicionInvitada : direccionGuardada
   const setActiveNegocio = useCartStore((s) => s.setActiveNegocio)
+
+  useEffect(() => {
+    if (!posicionInvitada || !ofreceInvitado) return
+    const timer = setTimeout(() => {
+      setErrorPosicion("vencida")
+      setPosicionInvitada(null)
+    }, Math.max(0, posicionInvitada.timestamp + GPS_ANTIGUEDAD_MAX_MS - Date.now() + 1))
+    return () => clearTimeout(timer)
+  }, [ofreceInvitado, posicionInvitada])
+
+  useEffect(() => {
+    if (!posicionInvitada || !compraComoInvitado || metodoEntrega !== "domicilio") return
+    const controlador = new AbortController()
+    void direccionDePosicionInvitada(posicionInvitada, controlador.signal).then(texto => {
+      if (!controlador.signal.aborted) setDireccionCapturada({ posicion: posicionInvitada, texto })
+    })
+    return () => controlador.abort()
+  }, [posicionInvitada, compraComoInvitado, metodoEntrega])
+
+  const capturarPosicionInvitada = async () => {
+    if (!compraComoInvitado || intentoPorResolver || capturandoPosicion || isSubmitting) return
+    setCapturandoPosicion(true)
+    setErrorPosicion(null)
+    setPosicionInvitada(null)
+    setDireccionCapturada(null)
+    try {
+      const posicion = await getFreshClientLocation()
+      const resultado = evaluarUbicacionCliente(posicion, Date.now())
+      if (posicion.ok && resultado.lectura === "valida") setPosicionInvitada(posicion)
+      else setErrorPosicion(resultado.lectura)
+    } catch {
+      setErrorPosicion("no_disponible")
+    } finally {
+      setCapturandoPosicion(false)
+    }
+  }
 
   // Si el usuario cambia algo que define el contenido del pedido después de un
   // intento fallido, la key vieja queda invalidada — el próximo submit debe ser
@@ -322,7 +376,7 @@ export function CartPanel({
     negocio.slug,
     deliveryAddress?.lat,
     deliveryAddress?.lng,
-    negocio.ofreceDelivery
+    negocio.ofreceDelivery && (!ofreceInvitado || metodoEntrega === "domicilio")
   )
   const { estado: cotizacion, reintentar: reintentarCotizacion } = useDeliveryQuote(
     destinoDelivery,
@@ -352,6 +406,7 @@ export function CartPanel({
         : null
   // El invitado también necesita cotizar cuando todavía está eligiendo el destino.
   const requiereCotizacionDelivery = metodoEntrega === "domicilio" && (ofreceInvitado || destinoDelivery !== null)
+  const faltaReferenciaInvitada = compraComoInvitado && metodoEntrega === "domicilio" && !direccionInvitada && !referenciaInvitada.trim()
   // Nunca se muestra como confirmado un precio que no salió de una cotización
   // válida de la dirección vigente (ni el plano ni uno anterior).
   const deliveryFee = metodoEntrega === "domicilio" && cotizacion.estado === "valida" ? cotizacion.precioDelivery : 0
@@ -432,7 +487,22 @@ export function CartPanel({
     setReciboInvitado(recibo)
     if (useCartStore.getState().conciliarCompraInvitada(carritoInvitado)) {
       setAliasInvitado("")
-      onCompraInvitadaConfirmada?.()
+      setReferenciaInvitada("")
+      setDireccionCapturada(null)
+      setPosicionInvitada(null)
+    }
+  }
+
+  const reintentarEnvioInvitado = async () => {
+    setIsSubmitting(true)
+    try {
+      const res = await enviarCompraInvitada(carritoInvitado)
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "No pudimos resolver el intento anterior.")
+      mostrarReciboInvitado(await res.json() as ReciboInvitado)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No pudimos resolver el intento anterior.")
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -441,7 +511,7 @@ export function CartPanel({
       toast.error("Este negocio no está tomando pedidos online por el momento.")
       return
     }
-    if (!isMesaOrder && (estadoInvitado === "confirmado" || (!compraComoInvitado && intentoPorResolver))) {
+    if (!isMesaOrder && intentoPorResolver) {
       toast.error("Verificá el último intento del carrito como invitado antes de cambiar de sesión.")
       return
     }
@@ -458,8 +528,12 @@ export function CartPanel({
       toast.error("Ingresá un nombre o alias para el pedido.")
       return
     }
-    if (compraComoInvitado && metodoEntrega === "domicilio" && !deliveryAddress) {
-      onPedirDireccionInvitada?.()
+    if (compraComoInvitado && (capturandoPosicion || evaluarUbicacionCliente(posicionInvitada, Date.now()).lectura !== "valida")) {
+      toast.error("Obtené tu ubicación actual para continuar.")
+      return
+    }
+    if (faltaReferenciaInvitada) {
+      toast.error("Agregá una referencia de entrega.")
       return
     }
     if (!compraComoInvitado && !canOrder && onRequireLocation) {
@@ -540,7 +614,9 @@ export function CartPanel({
     // la dirección de entrega nunca se usa como ubicación del cliente. En OFF
     // no se espera al GPS.
     let lecturaCobertura: ClientGeolocationResult | null = null
-    if (!isMesaOrder && requiereLecturaGpsCobertura({
+    if (compraComoInvitado) {
+      lecturaCobertura = posicionInvitada
+    } else if (!isMesaOrder && requiereLecturaGpsCobertura({
       metodoEntrega,
       cobertura: negocio.cobertura,
       gpsRequeridoPorServidor: intentoRequiereGpsRef.current === idempotencyKey,
@@ -548,6 +624,11 @@ export function CartPanel({
       lecturaCobertura = await getFreshClientLocation()
     }
     try {
+      if (compraComoInvitado && evaluarUbicacionCliente(lecturaCobertura, Date.now()).lectura !== "valida") {
+        setErrorPosicion("vencida")
+        setPosicionInvitada(null)
+        return
+      }
       if (!isMesaOrder && !compraComoInvitado) {
         const estadoActual = estadoIntentoInvitado(carritoInvitado)
         if (estadoActual === "pendiente" || estadoActual === "confirmado") {
@@ -575,8 +656,8 @@ export function CartPanel({
           precioDelivery: deliveryFee,
           deliveryMode: negocio.deliveryMode,
           total: finalTotal,
-          direccion: metodoEntrega === "domicilio" && deliveryAddress ? deliveryAddress.direccion : null,
-          referencia: metodoEntrega === "domicilio" && deliveryAddress ? deliveryAddress.referencia : null,
+          direccion: metodoEntrega === "domicilio" ? (compraComoInvitado ? direccionInvitada : direccionGuardada?.direccion) ?? null : null,
+          referencia: metodoEntrega === "domicilio" ? (compraComoInvitado ? referenciaInvitada : direccionGuardada?.referencia) ?? null : null,
           lat: metodoEntrega === "domicilio" && deliveryAddress ? deliveryAddress.lat : null,
           lng: metodoEntrega === "domicilio" && deliveryAddress ? deliveryAddress.lng : null,
           mesaNumero: isMesaOrder ? mesaNumero : undefined,
@@ -592,6 +673,13 @@ export function CartPanel({
           })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
+        if (compraComoInvitado) {
+          if (data.code === "COMPRA_INVITADA_GPS_REQUERIDO") {
+            setErrorPosicion("vencida")
+            setPosicionInvitada(null)
+          }
+          if (data.code === "COMPRA_INVITADA_COTIZACION_CAMBIO") reintentarCotizacion()
+        }
         // T7-F18-B/C/D: rechazo por cobertura comercial (ENFORCE). Se conserva
         // la key: el contenido del pedido no cambió.
         if (esRechazoCobertura(res.status, data.code)) {
@@ -912,8 +1000,13 @@ export function CartPanel({
                         notas={notas}
                         setNotas={value => { if (value !== notas) marcarEdicionInvitada(); setNotas(value) }}
                         etiquetaDelivery={etiquetaDelivery}
-                        deliveryAddress={deliveryAddress}
-                        onPedirDireccionInvitada={compraComoInvitado ? onPedirDireccionInvitada : undefined}
+                        deliveryAddress={direccionGuardada}
+                        ubicacionInvitada={compraComoInvitado && (
+                          <UbicacionInvitadaCheckout posicion={posicionInvitada} error={errorPosicion} capturando={capturandoPosicion}
+                            delivery={metodoEntrega === "domicilio"} direccion={direccionInvitada} referencia={referenciaInvitada}
+                            disabled={isSubmitting || intentoPorResolver} onCapturar={capturarPosicionInvitada}
+                            onReferencia={setReferenciaInvitada} onIniciarSesion={onRequireAuth} />
+                        )}
                         isMesaOrder={isMesaOrder}
                         mesaNumero={mesaNumero}
                         deliveryZoneInfo={deliveryZoneInfo}
@@ -935,11 +1028,16 @@ export function CartPanel({
                         <Button type="button" variant="outline" className="w-full" disabled={isSubmitting} onClick={verificarIntentoInvitado}>
                           Verificar último pedido invitado
                         </Button>
+                        {estadoInvitado === "pendiente" && !canOrder && puedeReintentarCompraInvitada(carritoInvitado) && (
+                          <Button type="button" variant="outline" className="w-full" disabled={isSubmitting} onClick={reintentarEnvioInvitado}>
+                            Reintentar el mismo envío
+                          </Button>
+                        )}
                         {estadoInvitado === "confirmado" && huboCambiosTrasCompraInvitada(carritoInvitado) ? (
                           <Button type="button" variant="ghost" className="w-full" disabled={isSubmitting} onClick={() => {
                             useCartStore.getState().separarCarritoConfirmado(carritoInvitado)
                           }}>Usar los cambios en otro pedido</Button>
-                        ) : (
+                        ) : estadoInvitado !== "pendiente" || canOrder ? (
                           <AlertDialog>
                             <AlertDialogTrigger asChild>
                               <Button type="button" variant="ghost" className="w-full" disabled={isSubmitting}>Vaciar carrito para otro pedido</Button>
@@ -955,7 +1053,7 @@ export function CartPanel({
                               </AlertDialogFooter>
                             </AlertDialogContent>
                           </AlertDialog>
-                        )}
+                        ) : null}
                       </div>
                     )}
                     {step === "items" ? (
@@ -1076,12 +1174,13 @@ export function CartPanel({
                                 <span className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
                                 Calculando costo de delivery…
                               </>
-                            ) : "Elegí una dirección para cotizar"}
+                            ) : "Obtené tu ubicación para cotizar"}
                           </div>
                         ) : (
                           <Button
                             onClick={handleCheckout}
-                            disabled={isSubmitting || (!isMesaOrder && (estadoInvitado === "confirmado" || (intentoPorResolver && !compraComoInvitado))) || (ofreceInvitado && (!eligeInvitado || !leerAliasInvitado(aliasInvitado)))}
+                            disabled={isSubmitting || (!isMesaOrder && intentoPorResolver) || (ofreceInvitado &&
+                              (!eligeInvitado || !leerAliasInvitado(aliasInvitado) || !posicionInvitada || capturandoPosicion || faltaReferenciaInvitada))}
                             className="w-full h-13 py-3.5 rounded-2xl font-bold text-white text-base shadow-lg transition-all hover:brightness-105 active:scale-[0.98]"
                             style={{
                               backgroundColor: negocio.colorPrincipal,
@@ -1439,7 +1538,7 @@ function CartCheckoutStep({
   setNotas,
   etiquetaDelivery,
   deliveryAddress,
-  onPedirDireccionInvitada,
+  ubicacionInvitada,
   isMesaOrder,
   mesaNumero,
   deliveryZoneInfo,
@@ -1460,7 +1559,7 @@ function CartCheckoutStep({
   /** Texto del costo de delivery según la cotización vigente (etiquetaPrecioDelivery). */
   etiquetaDelivery: string
   deliveryAddress: DeliveryAddress | null
-  onPedirDireccionInvitada?: () => void
+  ubicacionInvitada?: React.ReactNode
   isMesaOrder?: boolean
   mesaNumero?: number | null
   deliveryZoneInfo: {
@@ -1481,7 +1580,8 @@ function CartCheckoutStep({
   // El invitado conserva Delivery para poder corregir su dirección. Para el
   // cliente registrado se mantiene el selector de métodos anterior.
   const showRetiroButton = negocio.retiroHabilitado !== false
-  const showDeliveryButton = negocio.ofreceDelivery && (!!onPedirDireccionInvitada || !showRetiroButton || !deliveryUnavailable)
+  const showDeliveryButton = negocio.ofreceDelivery && (!!ubicacionInvitada || !showRetiroButton || !deliveryUnavailable)
+  const hayDestino = !!ubicacionInvitada || deliveryAddress !== null
   const visibleMethodCount = (showRetiroButton ? 1 : 0) + (showDeliveryButton ? 1 : 0)
 
   return (
@@ -1653,10 +1753,10 @@ function CartCheckoutStep({
           </div>
         )}
 
-        {/* Sólo el destino de un pedido invitado es editable desde el carrito. */}
+        {ubicacionInvitada}
         {metodoEntrega === "domicilio" && (
           <>
-          <div
+          {!ubicacionInvitada && <div
             className={cn(
               "w-full mt-3 flex items-center gap-3 p-3.5 rounded-2xl text-left animate-in fade-in slide-in-from-top-1 duration-200",
               isOutsideDeliveryZone
@@ -1693,21 +1793,16 @@ function CartCheckoutStep({
               ) : (
                 <>
                   <p className="text-sm font-semibold">Sin dirección de entrega</p>
-                  {!onPedirDireccionInvitada && <p className="text-[10px] text-muted-foreground">
+                  <p className="text-[10px] text-muted-foreground">
                     Volvé al inicio para setear tu ubicación
-                  </p>}
+                  </p>
                 </>
               )}
-              {onPedirDireccionInvitada && (
-                <Button type="button" variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onPedirDireccionInvitada}>
-                  {deliveryAddress ? "Cambiar dirección" : "Elegir dirección"}
-                </Button>
-              )}
             </div>
-          </div>
+          </div>}
 
           {/* Zone info / warning */}
-          {deliveryAddress && deliveryZoneInfo?.checked && (
+          {hayDestino && deliveryZoneInfo?.checked && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
@@ -1722,8 +1817,8 @@ function CartCheckoutStep({
                       Fuera de la zona de delivery
                     </p>
                     <p className="text-[11px] text-destructive/70 mt-0.5">
-                      {onPedirDireccionInvitada
-                        ? "Cambiá la dirección para cotizar otro destino."
+                      {ubicacionInvitada
+                        ? "Podés actualizar la lectura de tu dispositivo o iniciar sesión para usar otra dirección."
                         : showRetiroButton
                         ? "Tu ubicación no está dentro de las zonas de cobertura. Elegí retirar en local o cambiá tu dirección desde el inicio."
                         : "Tu ubicación no está dentro de las zonas de cobertura. Cambiá tu dirección desde el inicio para continuar."}
@@ -1742,7 +1837,7 @@ function CartCheckoutStep({
           )}
 
           {/* Checking zone loading */}
-          {deliveryAddress && checkingZone && (
+          {hayDestino && checkingZone && (
             <div className="mt-2 flex items-center gap-2 p-2.5 rounded-xl bg-muted/50">
               <span className="h-3.5 w-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
               <p className="text-[11px] text-muted-foreground">Verificando zona de delivery...</p>
@@ -1750,7 +1845,7 @@ function CartCheckoutStep({
           )}
 
           {/* T7-F18-A (F-T7-25): error al cotizar — nunca se asume cobertura ni precio */}
-          {deliveryAddress && cotizacionEstado === "error" && (
+          {hayDestino && cotizacionEstado === "error" && (
             <div className="mt-2 flex items-center gap-2 p-2.5 rounded-xl bg-destructive/5 border border-destructive/20">
               <X className="h-3.5 w-3.5 text-destructive shrink-0" />
               <p className="flex-1 text-[11px] font-medium text-destructive">No pudimos calcular el costo del delivery.</p>

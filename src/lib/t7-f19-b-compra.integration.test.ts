@@ -88,6 +88,11 @@ async function cliente(bloqueado = false) {
   return { id: cuenta.id, token: await createSession(cuenta.id, "cliente") }
 }
 
+function gps(punto = centro, antiguedad = 0, accuracy = 30) {
+  const enviadaEn = Date.now()
+  return { ...punto, accuracy, capturadaEn: enviadaEn - antiguedad, enviadaEn }
+}
+
 function req(data: Awaited<ReturnType<typeof negocio>>, options: {
   sesion?: Awaited<ReturnType<typeof invitado>>; sujeto?: string; cookie?: string; key?: string | null; origin?: string;
   body?: Record<string, unknown>;
@@ -104,7 +109,7 @@ function req(data: Awaited<ReturnType<typeof negocio>>, options: {
   const body = {
     negocioId: data.negocioId, metodoEntrega: "retiro", metodoPago: "efectivo",
     items: [{ productoId: data.productoId, cantidad: 1, precio: 1 }], aliasInvitado: "Alias QA",
-    precioDelivery: 0, total: 1, ...options.body,
+    precioDelivery: 0, total: 1, ubicacionActual: options.sesion ? gps() : undefined, ...options.body,
   }
   return new NextRequest(`${origen}/api/pedidos`, { method: "POST", headers, body: JSON.stringify(body) })
 }
@@ -159,7 +164,7 @@ test("delivery por zona iguala cotización, total e ítems de una sesión regist
   const data = await negocio({ deliveryMode: "expert", zonaDeliveryActiva: true, zonasDelivery: JSON.stringify([{ nombre: "Centro", precio: 375, puntos }]) })
   const sesion = await invitado()
   const cuenta = await cliente()
-  const body = { metodoEntrega: "domicilio", direccion: "Calle de prueba 10", referencia: "Puerta A", ...centro }
+  const body = { metodoEntrega: "domicilio", direccion: "Calle de prueba 10", referencia: "Puerta A", precioDelivery: 375, ...centro }
   const res = await POST(req(data, { sesion, body }))
   const registrado = await POST(req(data, { cookie: `${SESSION_COOKIE_NAME}=${cuenta.token}`, body }))
   expect([res.status, registrado.status]).toEqual([201, 201])
@@ -170,26 +175,65 @@ test("delivery por zona iguala cotización, total e ítems de una sesión regist
     expect(pedido.items.map(({ precio, cantidad }) => ({ precio, cantidad }))).toEqual([{ precio: 900, cantidad: 1 }])
   }
   expect(rows.find(p => p.clienteId === cuenta.id)?.pedidoInvitado).toBeNull()
-  const fuera = await POST(req(data, { sesion, body: { ...body, lat: centro.lat - 1 } }))
+  const destinoFuera = { ...centro, lat: centro.lat - 1 }
+  const fuera = await POST(req(data, { sesion, body: { ...body, ...destinoFuera, ubicacionActual: gps(destinoFuera) } }))
   expect(fuera.status).toBe(400)
   expect((await efectos(data.negocioId))[0]).toBe(2)
 })
 
-test("OBSERVE acepta y ENFORCE bloquea la misma lectura denegada que al registrado", async () => {
+test("OBSERVE permite GPS válido fuera de cobertura y ENFORCE lo rechaza; la cuenta conserva su política de GPS denegado", async () => {
   const data = await negocio()
   const sesion = await invitado()
   const cuenta = await cliente()
-  const body = { ubicacionActualError: "denied" }
+  const cuentaCookie = `${SESSION_COOKIE_NAME}=${cuenta.token}`
+  const fuera = { ubicacionActual: gps({ ...centro, lat: centro.lat - 1 }) }
+  const denegado = { ubicacionActual: null, ubicacionActualError: "denegado" }
   await config({ coberturaModo: "OBSERVE" })
-  expect((await POST(req(data, { sesion, body }))).status).toBe(201)
+  expect((await POST(req(data, { sesion, body: fuera }))).status).toBe(201)
   const metrica = await db.evaluacionCobertura.findFirst({ where: { negocioId: data.negocioId } })
   expect(metrica?.resultado).toBe("habria_rechazado")
+  expect((await POST(req(data, { sesion, body: denegado }))).status).toBe(422)
+  expect((await POST(req(data, { cookie: cuentaCookie, body: denegado }))).status).toBe(201)
   await config({ coberturaModo: "ENFORCE" })
-  const a = await POST(req(data, { sesion, body }))
-  const b = await POST(req(data, { cookie: `${SESSION_COOKIE_NAME}=${cuenta.token}`, body }))
-  expect([a.status, b.status]).toEqual([403, 403])
-  expect(await a.json()).toEqual(await b.json())
-  expect((await efectos(data.negocioId)).slice(0, 4)).toEqual([1, 0, 1, 1])
+  const antes = await efectos(data.negocioId)
+  expect((await POST(req(data, { sesion, body: fuera }))).status).toBe(403)
+  expect((await POST(req(data, { sesion, body: denegado }))).status).toBe(422)
+  expect((await POST(req(data, { cookie: cuentaCookie, body: denegado }))).status).toBe(403)
+  expect(await efectos(data.negocioId)).toEqual(antes)
+  expect((await POST(req(data, { sesion }))).status).toBe(201)
+})
+
+test("GPS obligatorio en OFF para retiro y delivery; rechazos preservan pedido, stock, permisos y finanzas", async () => {
+  const data = await negocio({ stock: 4 })
+  const sesion = await invitado()
+  for (const metodoEntrega of ["retiro", "domicilio"]) {
+    const body = { metodoEntrega, ...centro, referencia: "Portón azul", precioDelivery: 100 }
+    const invalidas = [
+      { ubicacionActual: undefined }, { ubicacionActual: null, ubicacionActualError: "denegado" },
+      { ubicacionActual: null, ubicacionActualError: "no_disponible" }, { ubicacionActual: null, ubicacionActualError: "timeout" },
+      { ubicacionActual: { ...gps(), lat: null } }, { ubicacionActual: gps(centro, 120_001) },
+      { ubicacionActual: gps(centro, 0, 200.1) },
+    ]
+    for (const lectura of invalidas) {
+      const res = await POST(req(data, { sesion, body: { ...body, ...lectura } }))
+      expect(res.status).toBe(422)
+      expect(await res.json()).toMatchObject({ code: "COMPRA_INVITADA_GPS_REQUERIDO" })
+    }
+  }
+  const base = { metodoEntrega: "domicilio", ...centro, referencia: "Portón azul", precioDelivery: 100 }
+  const distinto = await POST(req(data, { sesion, body: { ...base, lat: centro.lat - 1 } }))
+  expect(distinto.status).toBe(422)
+  expect(await distinto.json()).toMatchObject({ code: "COMPRA_INVITADA_DESTINO_INVALIDO" })
+  const precioDesactualizado = await POST(req(data, { sesion, body: { ...base, precioDelivery: 50 } }))
+  expect(precioDesactualizado.status).toBe(422)
+  expect(await precioDesactualizado.json()).toMatchObject({ code: "COMPRA_INVITADA_COTIZACION_CAMBIO" })
+  expect((await POST(req(data, { sesion, body: { ...base, referencia: " " } }))).status).toBe(400)
+  expect(await efectos(data.negocioId)).toEqual([0, 0, 0, 0, 0, 0, 0])
+  const fallback = await POST(req(data, { sesion, body: { ...base, ubicacionActual: gps(centro, 0, 200) } }))
+  expect(fallback.status).toBe(201)
+  expect(await db.pedido.findFirstOrThrow({ where: { negocioId: data.negocioId } })).toMatchObject({
+    direccion: "Portón azul", ...centro, precioDelivery: 100,
+  })
 })
 
 test("recibo y replay sobreviven a respuesta perdida, OFF, negocio suspendido y cambio de catálogo", async () => {
@@ -197,19 +241,21 @@ test("recibo y replay sobreviven a respuesta perdida, OFF, negocio suspendido y 
   const sesion = await invitado()
   const ajeno = await invitado()
   const key = randomUUID()
-  const primera = await POST(req(data, { sesion, key }))
+  const mismoEnvio = { metodoEntrega: "domicilio", ...centro, referencia: "Puerta A", precioDelivery: 100 }
+  const primera = await POST(req(data, { sesion, key, body: mismoEnvio }))
   expect(primera.status).toBe(201)
   const antes = await efectos(data.negocioId)
   expect(antes.slice(0, 4)).toEqual([1, 1, 1, 1])
   await config({ pedidosInvitadosHabilitados: false, coberturaModo: "ENFORCE" })
   await db.negocio.update({ where: { id: data.negocioId }, data: { suspendido: true } })
   await db.producto.update({ where: { id: data.productoId }, data: { precio: 9999 } })
-  const replay = await POST(req(data, { sesion, key, body: { ubicacionActualError: "denied" } }))
+  const replay = await POST(req(data, { sesion, key, body: { ...mismoEnvio, ubicacionActual: null, ubicacionActualError: "denegado" } }))
   const recibo = await verRecibo(data.negocioId, sesion, key)
   expect([replay.status, recibo.status]).toEqual([200, 200])
   expect(await replay.json()).toEqual(await recibo.json())
-  expect((await POST(req(data, { sesion: ajeno, key }))).status).toBe(409)
-  expect((await POST(req(data, { sesion, key, body: { aliasInvitado: "Otro" } }))).status).toBe(409)
+  expect((await POST(req(data, { sesion, key, body: { ...mismoEnvio, ubicacionActual: gps({ ...centro, lat: centro.lat - 1 }, 120_001) } }))).status).toBe(200)
+  expect((await POST(req(data, { sesion: ajeno, key, body: mismoEnvio }))).status).toBe(409)
+  expect((await POST(req(data, { sesion, key, body: { ...mismoEnvio, aliasInvitado: "Otro" } }))).status).toBe(409)
   expect((await verRecibo(data.negocioId, ajeno, key, sesion.id)).status).toBe(404)
   expect((await verRecibo(data.negocioId, ajeno, key)).status).toBe(404)
   expect(await efectos(data.negocioId)).toEqual(antes)

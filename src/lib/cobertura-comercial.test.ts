@@ -201,6 +201,12 @@ describe("Lectura GPS (§7, revisión §2.3)", () => {
     expect(evaluarLecturaGps({ ...ok, enviadaEn: ok.capturadaEn + 120_001 }, null).lectura).toBe("vencida")
     expect(evaluarLecturaGps({ ...ok, enviadaEn: ok.capturadaEn - 1 }, null).lectura).toBe("vencida")
   })
+
+  test("la demora adicional agota la vigencia sin comparar relojes de cliente y servidor", () => {
+    const conEspera = { ...ok, enviadaEn: ok.capturadaEn + 119_999 }
+    expect(evaluarLecturaGps(conEspera, null, 1).lectura).toBe("valida")
+    expect(evaluarLecturaGps(conEspera, null, 2).lectura).toBe("vencida")
+  })
   test("inválidas: (0,0), fuera de rango, no numéricos, precisión ≤ 0 o ausente, marcas ausentes o no finitas", () => {
     for (const malo of [
       { ...ok, lat: 0, lng: 0 },

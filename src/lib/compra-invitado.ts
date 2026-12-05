@@ -40,6 +40,9 @@ export const erroresCompraInvitada = {
   cuenta: { status: 409, code: "COMPRA_INVITADA_CON_CUENTA", error: "Usá tu cuenta o cerrá la sesión para continuar como invitado." },
   off: { status: 403, code: "COMPRAS_INVITADO_DESHABILITADAS", error: "Las compras como invitado están deshabilitadas." },
   limite: { status: 429, code: "COMPRAS_INVITADO_LIMITADAS", error: "Estás haciendo muchos pedidos. Esperá un momento." },
+  gps: { status: 422, code: "COMPRA_INVITADA_GPS_REQUERIDO", error: "Obtené una ubicación actual válida para continuar como invitado." },
+  destino: { status: 422, code: "COMPRA_INVITADA_DESTINO_INVALIDO", error: "El destino debe coincidir con la ubicación del dispositivo." },
+  cotizacion: { status: 422, code: "COMPRA_INVITADA_COTIZACION_CAMBIO", error: "Cambió el delivery. Revisá el importe actualizado antes de confirmar." },
 } as const
 
 export class CompraInvitadaError extends Error {

@@ -20,6 +20,8 @@ export type ClientGeolocationResult =
   | { ok: true; lat: number; lng: number; accuracy: number; timestamp: number }
   | { ok: false; reason: "unsupported" | "denied" | "timeout" | "unavailable" }
 
+export type PosicionCliente = Extract<ClientGeolocationResult, { ok: true }>
+
 const GEOLOCATION_TIMEOUT_MS = 12000
 
 export function getFreshClientLocation(): Promise<ClientGeolocationResult> {

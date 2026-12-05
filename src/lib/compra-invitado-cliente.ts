@@ -12,6 +12,8 @@ export type CarritoCompraInvitada = { negocioId: string; carritoId: string | nul
 type EstadoIntento = "pendiente" | "confirmado" | "rechazado"
 type Intento = { clave: string; sesionId: string; creadoEn: number; estado: EstadoIntento; revision: string | null }
 type ConsultaRecibo = { estado: "confirmado"; recibo: ReciboInvitado } | { estado: "pendiente" | "rechazado" | "no-disponible" }
+// El destino, las referencias y el GPS del intento original viven sólo en esta pestaña.
+let ultimoEnvio: { key: string; body: Record<string, unknown> } | null = null
 
 export const NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE = "Este navegador no admite compras como invitado. Iniciá sesión o abrí DeliGO en un navegador compatible, fuera de esta aplicación."
 
@@ -51,6 +53,10 @@ export function esCarritoInvitadoConfirmado(carrito: CarritoCompraInvitada) {
     const intento = leerIntento(claveLocalCompraInvitada(carrito))
     return intento?.estado === "confirmado" && intento.revision === carrito.revision
   } catch { return false }
+}
+
+export function puedeReintentarCompraInvitada(carrito: CarritoCompraInvitada) {
+  return ultimoEnvio?.key === claveLocalCompraInvitada(carrito)
 }
 
 export function huboCambiosTrasCompraInvitada(carrito: CarritoCompraInvitada) {
@@ -144,6 +150,7 @@ function retirarIntentosAntiguos(actual: string) {
 }
 
 function guardarIntento(key: string, intento: Intento) {
+  if (intento.estado !== "pendiente" && ultimoEnvio?.key === key) ultimoEnvio = null
   localStorage.setItem(key, JSON.stringify(intento))
   window.dispatchEvent(new Event(EVENTO_INTENTO))
 }
@@ -161,33 +168,48 @@ function solicitarRecibo(carrito: CarritoCompraInvitada, intento: Intento) {
   return fetch(COMPRA, { ...HTTP, method: "POST", headers: { ...headersIntento(intento), [NEGOCIO_INVITADO_HEADER]: carrito.negocioId } })
 }
 
-export async function enviarCompraInvitada(carrito: CarritoCompraInvitada, body: object) {
+export async function enviarCompraInvitada(carrito: CarritoCompraInvitada, body?: Record<string, unknown>) {
   if (!navegadorAdmiteCompraInvitada()) throw new ControlSesionInvitadaError(NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE)
   return coordinar(async () => {
     const key = claveLocalCompraInvitada(carrito)
     const anterior = leerIntento(key)
     retirarIntentosAntiguos(key)
+    if (!body && anterior?.estado !== "pendiente" && anterior?.estado !== "confirmado") {
+      throw new ControlSesionInvitadaError("Este intento ya no está pendiente. Revisá el carrito antes de confirmar.")
+    }
     const sesionId = await prepararSesion(anterior?.sesionId)
-    if (anterior?.estado === "confirmado") {
+    if (anterior?.estado === "confirmado" || anterior?.estado === "pendiente") {
       const res = await solicitarRecibo(carrito, anterior)
-      if (!res.ok) throw new ControlSesionInvitadaError("Este intento ya se confirmó. No pudimos abrir el recibo en este momento.")
-      await validarRecibo(res.clone())
-      return res
+      if (res.ok) {
+        await validarRecibo(res.clone())
+        guardarIntento(key, { ...anterior, estado: "confirmado" })
+        return res
+      }
+      // Un 404 puede ocultar un pedido ya creado. Sólo se reenvía a pedido del
+      // usuario, con el cuerpo original todavía disponible en esta pestaña.
+      if (res.status !== 404 || anterior.estado !== "pendiente" || body || ultimoEnvio?.key !== key) {
+        throw new ControlSesionInvitadaError("El resultado del intento sigue sin comprobarse. Conservamos el envío original.")
+      }
     }
     const clave = anterior?.clave ?? carrito.carritoId ?? crypto.randomUUID()
-    const intento: Intento = anterior?.estado === "pendiente"
-      // Una respuesta perdida tras reintentar otra revisión deja incierto cuál se compró.
-      ? { ...anterior, revision: anterior.revision === carrito.revision ? anterior.revision : null }
-      : { clave, sesionId, creadoEn: Date.now(), estado: "pendiente", revision: carrito.revision }
+    const intento: Intento = anterior?.estado === "pendiente" ? anterior : {
+      clave, sesionId, creadoEn: Date.now(), estado: "pendiente", revision: carrito.revision,
+    }
+    const envio = body ?? ultimoEnvio?.body
+    if (!envio) throw new ControlSesionInvitadaError("No tenemos el envío original en esta pestaña. Verificá el recibo.")
+    ultimoEnvio = { key, body: envio }
     guardarIntento(key, intento)
+    const gps = envio.ubicacionActual
+    // Sólo cambia la marca de transporte. La lectura capturada y la intención
+    // original quedan intactas, incluso al intentar desde un destino distinto.
+    const payload = gps && typeof gps === "object" ? { ...envio, ubicacionActual: { ...gps, enviadaEn: Date.now() } } : envio
     const res = await fetch("/api/pedidos", {
       ...HTTP, method: "POST", headers: { ...headersIntento(intento), "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
     })
     if (res.ok) {
       await validarRecibo(res.clone())
-      // Sólo un 201 acredita que la revisión enviada ahora fue la que se compró.
-      guardarIntento(key, { ...intento, estado: "confirmado", revision: res.status === 201 ? carrito.revision : intento.revision })
+      guardarIntento(key, { ...intento, estado: "confirmado" })
     } else if (anterior?.estado !== "pendiente" && res.headers.get(RECHAZO_COMPRA_INVITADA_HEADER) === "1") {
       guardarIntento(key, { ...intento, estado: "rechazado" })
     }

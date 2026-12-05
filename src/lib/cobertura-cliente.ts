@@ -5,7 +5,7 @@
 // las respuestas de cobertura. El servidor es la única autoridad: acá nunca se
 // decide si un pedido está permitido, sólo qué se envía y qué se muestra.
 
-import { mapearErrorGeolocalizacion, type ErrorGpsCliente } from "@/lib/cobertura-comercial"
+import { evaluarLecturaGps, mapearErrorGeolocalizacion, type ErrorGpsCliente } from "@/lib/cobertura-comercial"
 import type { ClientGeolocationResult } from "@/lib/client-geolocation"
 
 export interface EstadoCoberturaNegocio {
@@ -37,6 +37,14 @@ export function camposUbicacionPedido(lectura: ClientGeolocationResult | null, e
       enviadaEn,
     },
   }
+}
+
+export function evaluarUbicacionCliente(lectura: ClientGeolocationResult | null, ahora: number) {
+  const campos = camposUbicacionPedido(lectura, ahora)
+  return evaluarLecturaGps(
+    "ubicacionActual" in campos ? campos.ubicacionActual : undefined,
+    "ubicacionActualError" in campos ? campos.ubicacionActualError : undefined,
+  )
 }
 
 // Sólo retiro y delivery fuera de OFF leen el GPS al confirmar. Mesa nunca

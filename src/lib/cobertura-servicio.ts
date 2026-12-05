@@ -157,10 +157,11 @@ export async function leerConfigCoberturaConBloqueo(tx: Tx, { requerida = false 
 // fuera de OFF. Los pedidos concurrentes comparten el bloqueo.
 export async function leerCoberturaParaPedido(
   tx: Tx,
-  negocioId: string
+  negocioId: string,
+  revisarCanalEnOff = false,
 ): Promise<{ config: ConfigCobertura; negocio: NegocioCoberturaPedido | null }> {
   const config = await leerConfigCoberturaConBloqueo(tx)
-  if (config.modo === "OFF") return { config, negocio: null }
+  if (config.modo === "OFF" && !revisarCanalEnOff) return { config, negocio: null }
   const negocios = await tx.$queryRaw<NegocioCoberturaPedido[]>`
     SELECT "lat", "lng", "ubicacionCalibradaEn", "coberturaPoligono", "createdAt", "coberturaAltaEnEnforce",
            "ofreceRetiro", "ofreceDelivery", "deliveryMode",

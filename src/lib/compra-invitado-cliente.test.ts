@@ -8,7 +8,7 @@ const payload = { aliasInvitado: "Alias QA", direccion: "Calle de prueba", ubica
 const recibo = { codigo: "abc123", total: 1500, metodoEntrega: "domicilio" }
 const objetos = ["navigator", "window", "localStorage", "fetch", "isSecureContext", "crypto"] as const
 const originales = new Map(objetos.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
-const fetches: Array<{ url: string; method: string; key: string | null; sujeto: string | null }> = []
+const fetches: Array<{ url: string; method: string; key: string | null; sujeto: string | null; body: string | null }> = []
 let sesion: string | null
 let ordenes: Map<string, typeof recibo>
 let perderRespuesta: boolean
@@ -50,7 +50,7 @@ beforeEach(() => {
     const headers = new Headers(options.headers)
     const key = headers.get("Idempotency-Key")
     const sujeto = headers.get(SESION_INVITADO_HEADER)
-    fetches.push({ url, method, key, sujeto })
+    fetches.push({ url, method, key, sujeto, body: typeof options.body === "string" ? options.body : null })
     if (url === "/api/invitado/sesion") {
       if (method === "GET") return sesion ? Response.json({ sesionId: sesion }) : new Response(null, { status: 401 })
       if (method === "POST") sesion = "sujeto-invitado"
@@ -148,12 +148,16 @@ test("404 y rechazos de un reintento conservan el intento ambiguo y la clave ori
   expect(await verificarReciboInvitado(carrito)).toEqual({ estado: "pendiente" })
   const original = storage.getItem(claveLocalCompraInvitada(carrito))
   rechazo = new Response(null, { status: 400, headers: { [RECHAZO_COMPRA_INVITADA_HEADER]: "1" } })
-  expect((await enviarCompraInvitada(carrito, payload)).status).toBe(400)
+  expect((await enviarCompraInvitada(carrito)).status).toBe(400)
   expect(storage.getItem(claveLocalCompraInvitada(carrito))).toBe(original)
   expect(estadoIntentoInvitado(carrito)).toBe("pendiente")
-  expect((await enviarCompraInvitada({ ...carrito, revision: "posterior" }, payload)).status).toBe(400)
-  expect(JSON.parse(storage.getItem(claveLocalCompraInvitada(carrito))!)).toMatchObject({ estado: "pendiente", clave: carrito.carritoId, revision: null })
-  expect(fetches.filter(f => f.url === "/api/pedidos").map(f => f.key)).toEqual([carrito.carritoId, carrito.carritoId, carrito.carritoId])
+  const cambio = { ...payload, direccion: "Otra dirección", ubicacionActual: { lat: 2, lng: 2 } }
+  await expect(enviarCompraInvitada({ ...carrito, revision: "posterior" }, cambio)).rejects.toThrow("Conservamos el envío original")
+  expect(storage.getItem(claveLocalCompraInvitada(carrito))).toBe(original)
+  expect((await enviarCompraInvitada({ ...carrito, revision: "posterior" })).status).toBe(400)
+  const pedidos = fetches.filter(f => f.url === "/api/pedidos")
+  expect(pedidos.map(f => f.key)).toEqual([carrito.carritoId, carrito.carritoId, carrito.carritoId])
+  for (const envio of pedidos) expect(JSON.parse(envio.body!)).toMatchObject(payload)
 })
 
 test("sólo un primer rechazo acreditado libera el carrito para otra identidad", async () => {

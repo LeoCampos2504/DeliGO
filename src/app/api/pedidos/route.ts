@@ -745,6 +745,14 @@ class PedidoIdempotencyConflictError extends Error {}
 
 type IntentoInvitado = { negocioId: string; idempotencyKey: string; sesionId: string; fingerprint: string; alias: string }
 
+function validarUbicacionCompraInvitada(pedido: PedidoPayload, lectura: ResultadoLecturaGps | null) {
+  if (lectura?.lectura !== "valida") throw new CompraInvitadaError("gps")
+  if (pedido.metodoEntrega === "domicilio" &&
+      (pedido.lat !== lectura.punto.lat || pedido.lng !== lectura.punto.lng)) {
+    throw new CompraInvitadaError("destino")
+  }
+}
+
 async function validarSesionCompraInvitada(tx: Prisma.TransactionClient, req: NextRequest, intento: IntentoInvitado) {
   const sesion = await bloquearSesionInvitadoParaCompra(tx, req, intento.sesionId)
   if (!sesion) throw new CompraInvitadaError("sesion")
@@ -939,17 +947,13 @@ async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: strin
     const pedidoInput = payloadResult.value
     const requestedNegocioId = pedidoInput.negocioId
 
-    // T7-F18-B/C/D: lectura GPS al confirmar (sólo retiro/domicilio). Se evalúa
-    // acá de forma pura (sin DB ni reloj del servidor); decide únicamente la
-    // compuerta transaccional de más abajo y sólo fuera de OFF. Nunca se guarda,
-    // nunca se registra y nunca forma parte de la huella de idempotencia.
+    // Se conserva el reloj relativo de F18. Para invitados se suma el tiempo
+    // transcurrido en el servidor al revalidar la creación en la transacción.
     const pedidoComercial = pedidoInput.metodoEntrega === "retiro" || pedidoInput.metodoEntrega === "domicilio"
-    const lecturaGps: ResultadoLecturaGps | null = pedidoComercial
-      ? evaluarLecturaGps(
-          isPlainObject(rawPayload) ? rawPayload.ubicacionActual : undefined,
-          isPlainObject(rawPayload) ? rawPayload.ubicacionActualError : undefined
-        )
-      : null
+    const inicioLecturaServidor = performance.now()
+    const gps = isPlainObject(rawPayload) ? rawPayload.ubicacionActual : undefined
+    const errorGps = isPlainObject(rawPayload) ? rawPayload.ubicacionActualError : undefined
+    const lecturaGps = pedidoComercial ? evaluarLecturaGps(gps, errorGps) : null
 
     let intentoInvitado: IntentoInvitado | null = null
     if (sesionInvitada !== null) {
@@ -971,6 +975,7 @@ async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: strin
         return reciboCompraInvitada(existente)
       }
       if (!(await pedidosInvitadosHabilitados(db))) return respuestaErrorCompraInvitada("off")
+      validarUbicacionCompraInvitada(pedidoInput, lecturaGps)
     }
     const invitado = intentoInvitado
 
@@ -1684,7 +1689,7 @@ async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: strin
           { status: 400 }
         )
       }
-      if (!pedidoInput.direccion || pedidoInput.lat === null || pedidoInput.lng === null) {
+      if ((!pedidoInput.direccion && !(invitado && pedidoInput.referencia)) || pedidoInput.lat === null || pedidoInput.lng === null) {
         return NextResponse.json(
           { error: "Direccion y ubicacion son requeridas para delivery" },
           { status: 400 }
@@ -1731,13 +1736,17 @@ async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: strin
           { status: 400 }
         )
       }
+      if (invitado && (!isPlainObject(rawPayload) || rawPayload.precioDelivery !== deliveryQuote.precioDelivery)) {
+        return respuestaErrorCompraInvitada("cotizacion")
+      }
       // Use the server-validated zone price (don't trust client)
       finalPrecioDelivery = deliveryQuote.precioDelivery
       quoteParaCobertura = { delivery: deliveryQuote.delivery, precioDelivery: deliveryQuote.precioDelivery }
     }
     const sinDestino = isMesaOrder || (invitado !== null && pedidoInput.metodoEntrega === "retiro")
-    const finalDireccion = sinDestino ? null : pedidoInput.direccion
-    const finalReferencia = sinDestino ? null : pedidoInput.referencia
+    const usarReferenciaComoDireccion = invitado !== null && !pedidoInput.direccion
+    const finalDireccion = sinDestino ? null : usarReferenciaComoDireccion ? pedidoInput.referencia : pedidoInput.direccion
+    const finalReferencia = sinDestino || usarReferenciaComoDireccion ? null : pedidoInput.referencia
     const finalLat = sinDestino ? null : pedidoInput.lat
     const finalLng = sinDestino ? null : pedidoInput.lng
     const finalTotalWithoutServiceFee = roundMoney(serverTotalProductos + finalPrecioDelivery)
@@ -1935,16 +1944,19 @@ async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: strin
         // histórico (sólo lee el modo con FOR SHARE).
         decisionCobertura = null
         if (lecturaGps && (pedidoInput.metodoEntrega === "retiro" || pedidoInput.metodoEntrega === "domicilio")) {
+          const lecturaVigente = invitado ? evaluarLecturaGps(gps, errorGps, performance.now() - inicioLecturaServidor) : lecturaGps
+          if (invitado) validarUbicacionCompraInvitada(pedidoInput, lecturaVigente)
           coberturaMetricaFinal = { negocioId, metodo: pedidoInput.metodoEntrega, idempotencyKey }
           decisionCobertura = await evaluarCoberturaEnTransaccion(tx, {
             negocioId,
             metodo: pedidoInput.metodoEntrega,
-            lectura: lecturaGps,
+            lectura: lecturaVigente,
             destino:
               pedidoInput.metodoEntrega === "domicilio" && pedidoInput.lat !== null && pedidoInput.lng !== null
                 ? { lat: pedidoInput.lat, lng: pedidoInput.lng }
                 : null,
             quotePrevio: quoteParaCobertura,
+            revisarCanalEnOff: invitado !== null,
           })
           await testHooks?.afterCoberturaEvaluada?.()
         }
@@ -2344,6 +2356,7 @@ async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: strin
       )
     }
     if (error instanceof CoberturaConfiguracionCambioError) {
+      if (sesionInvitada !== null) return respuestaErrorCompraInvitada("cotizacion")
       return NextResponse.json(
         {
           error: "La configuración del negocio cambió mientras confirmabas. Revisá tu pedido e intentá de nuevo.",
