@@ -7,7 +7,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { MapPin } from "lucide-react"
-import { AddressForm, type DireccionRecord } from "./address-form"
+import { AddressForm, type AddressFormProps, type DireccionRecord } from "./address-form"
 
 // ============================================
 // P2-T32 — Modal de checkout para agregar dirección (Problema B)
@@ -21,18 +21,20 @@ import { AddressForm, type DireccionRecord } from "./address-form"
 // que referencia su archivo por path — fuera de alcance de esta tarea).
 // ============================================
 
-interface ClientAddressModalProps {
+type ClientAddressModalProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Se llama sólo cuando la dirección se creó exitosamente en el backend. */
-  onCreated: (direccion: DireccionRecord) => void
   colorPrincipal?: string
-}
+} & (
+  | { onCreated: (direccion: DireccionRecord) => void; onUseForOrder?: never }
+  | { onCreated?: never; onUseForOrder: Extract<AddressFormProps, { mode: "guest" }>["onUseForOrder"] }
+)
 
 export function ClientAddressModal({
   open,
   onOpenChange,
   onCreated,
+  onUseForOrder,
   colorPrincipal = "#FB8C00",
 }: ClientAddressModalProps) {
   return (
@@ -45,6 +47,12 @@ export function ClientAddressModal({
         <DialogDescription className="sr-only">
           Agregá una dirección de entrega con su ubicación en el mapa para continuar tu pedido
         </DialogDescription>
+        {onUseForOrder ? (
+          <AddressForm mode="guest" colorPrincipal={colorPrincipal} onUseForOrder={(direccion) => {
+            onUseForOrder(direccion)
+            onOpenChange(false)
+          }} onCancel={() => onOpenChange(false)} />
+        ) : (
         <AddressForm
           mode="create"
           colorPrincipal={colorPrincipal}
@@ -54,6 +62,7 @@ export function ClientAddressModal({
           }}
           onCancel={() => onOpenChange(false)}
         />
+        )}
       </DialogContent>
     </Dialog>
   )

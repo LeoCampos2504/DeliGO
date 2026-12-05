@@ -50,7 +50,7 @@ import {
   resolveSingleActiveVariant,
   type ClientProductoVariante,
 } from "@/lib/client-product-variants"
-import { useCartStore, type CartItem, type CartItemAgregado, type CartItemSecciones, generateCartItemKey } from "@/store/cart-store"
+import { useCartStore, type CartItem, type CartItemAgregado, type CartItemSecciones, type DeliveryAddress, generateCartItemKey } from "@/store/cart-store"
 import { useDeliveryQuote, destinoCotizacion } from "@/hooks/use-delivery-quote"
 import {
   STOCK_LIMIT_MESSAGE,
@@ -260,6 +260,8 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   const { isAuthenticated, userType } = useAuth()
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [locationPickerOpen, setLocationPickerOpen] = useState(false)
+  const [direccionInvitadaOpen, setDireccionInvitadaOpen] = useState(false)
+  const [direccionInvitada, setDireccionInvitada] = useState<DeliveryAddress | null>(null)
   const [addressSelectorOpen, setAddressSelectorOpen] = useState(false)
 
 
@@ -518,6 +520,17 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   // para que un negocio sin Salón nunca omita login/ubicación solo porque
   // la URL trae ?mesa=N.
   const canOrder = isEffectiveMesaOrder || (isAuthenticated() && userType() === "cliente")
+  const { data: comprasInvitadas } = useQuery({
+    queryKey: ["compras-invitadas"],
+    queryFn: async () => {
+      const res = await fetch("/api/invitado/compra", { cache: "no-store" })
+      return res.ok && (await res.json()).habilitados === true
+    },
+    enabled: !isPreview && !isEffectiveMesaOrder && !isAuthenticated(),
+    staleTime: 0,
+  })
+  const puedeArmarCarritoInvitado = !isEffectiveMesaOrder && !isAuthenticated() && comprasInvitadas === true
+  const destinoParaCotizar = puedeArmarCarritoInvitado ? direccionInvitada : deliveryAddress
 
   const requireAuth = (): boolean => {
     if (isEffectiveMesaOrder) return true // mesa orders don't need auth
@@ -540,7 +553,7 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   // T7-F18-A (F-T7-25): cotización de delivery para la dirección vigente
   // (estados explícitos; un error HTTP/de red nunca se toma como cobertura).
   const { estado: cotizacionDelivery, reintentar: reintentarCotizacionDelivery } = useDeliveryQuote(
-    destinoCotizacion(negocio?.slug, deliveryAddress?.lat, deliveryAddress?.lng, negocio?.ofreceDelivery === true)
+    destinoCotizacion(negocio?.slug, destinoParaCotizar?.lat, destinoParaCotizar?.lng, negocio?.ofreceDelivery === true)
   )
   const isOutsideDeliveryZone = cotizacionDelivery.estado === "fuera_de_zona"
   const deliveryNoDisponibleAhora = cotizacionDelivery.estado === "no_disponible"
@@ -626,7 +639,7 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   // CTA is additionally hidden/disabled in ProductDetailSheet regardless
   // (belt-and-suspenders, see isPreview prop there).
   const openProductDetail = (product: ProductoAPI) => {
-    if (!isBusinessPreview && !requireAuth()) return
+    if (!isBusinessPreview && !puedeArmarCarritoInvitado && !requireAuth()) return
     setSelectedProduct(product)
     setDetailOpen(true)
   }
@@ -636,7 +649,8 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   useEffect(() => {
     if (autoOpenProductId && negocio && autoOpenRef.current) {
       // Only auto-open for authenticated users or mesa orders
-      if (!isEffectiveMesaOrder && !isAuthenticated()) {
+      if (!isEffectiveMesaOrder && !isAuthenticated() && !puedeArmarCarritoInvitado) {
+        if (comprasInvitadas === undefined) return
         autoOpenRef.current = false
         return
       }
@@ -654,14 +668,14 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
         window.history.replaceState({}, '', getCatalogoPathActual(pathname, slug))
       }
     }
-  }, [autoOpenProductId, negocio, pathname, slug])
+  }, [autoOpenProductId, negocio, pathname, slug, comprasInvitadas, puedeArmarCarritoInvitado])
 
   // Handle add to cart (with auth + location gate). Devuelve si se agregó,
   // para que quien llama sólo confirme (toast / cerrar detalle) en éxito.
   const handleAddToCart = (item: CartItem): boolean => {
     if (!negocio) return false
-    if (!requireAuth()) return false
-    if (!requireLocation()) return false
+    if (!puedeArmarCarritoInvitado && !requireAuth()) return false
+    if (!puedeArmarCarritoInvitado && !requireLocation()) return false
     // P2-T56-R3A-I4: negocio genérico — nunca superar el disponible publicado,
     // sumando todas las líneas del carrito de la misma clave de stock.
     if (!puedeAgregarAlCarrito(buildCatalogAvailability(negocio), cartItems, item)) {
@@ -1244,6 +1258,10 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           onMesaAccesoPerdido={avisarMesaAccesoPerdido}
           onVerificarUbicacionMesa={shouldCheckMesaGeofence ? verificarUbicacionMesa : undefined}
           canOrder={canOrder}
+          comprasInvitadas={puedeArmarCarritoInvitado}
+          direccionInvitada={direccionInvitada}
+          onPedirDireccionInvitada={() => setDireccionInvitadaOpen(true)}
+          onCompraInvitadaConfirmada={() => setDireccionInvitada(null)}
           onRequireAuth={requireAuth}
           onRequireLocation={requireLocation}
           onRefreshAvailability={async () => {
@@ -1310,6 +1328,14 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
           queryClient.invalidateQueries({ queryKey: ["cliente-direcciones"] })
         }}
       />
+      {direccionInvitadaOpen && (
+        <ClientAddressModal
+          open={puedeArmarCarritoInvitado}
+          onOpenChange={setDireccionInvitadaOpen}
+          colorPrincipal={negocio?.colorPrincipal}
+          onUseForOrder={direccion => setDireccionInvitada({ ...direccion, alias: "" })}
+        />
+      )}
 
       {/* ===== ADDRESS SELECTOR SHEET ===== */}
       <AddressSelectorSheet

@@ -6,6 +6,19 @@
 - Migraciones 77 aplicadas, 0 fallidas en la base sintética. La 76 conserva su SQL original. Instancia detenida y puerto cerrado. Pasaron los tres contratos de historial, typecheck completo y ESLint focalizado.
 - Suite en el [workflow obligatorio](../.github/workflows/f10-b2-2-e-testing.yml) con PostgreSQL 16. F-T7-22 y el comportamiento de Origin bajo el ingreso real se comprobarán después del despliegue autorizado en TESTING. La coordinación entre pestañas en navegador y el canje de clave privada con compras OFF se certificarán en F19-B y F19-C, respectivamente.
 
+## T7-F19-A — F19_A_CERTIFIED_IN_TESTING_OFF (2026-12-04)
+
+- SHA `d058f253b2661d56a3463ea9635e5bc47d8572f6`. CI de `testing-codex` 139/139, run 47436154411, job 145401706599. SQL aceptado como `PASS_WITH_CATALOG_RECONCILIATION`: 77 migraciones, 0 fallidas y 0 pendientes, ambos modos OFF, presupuesto inicial y 108/108 huellas históricas idénticas.
+- El `FAIL` textual original permanece en `postdeploy-t7-f19-a-20261204T222408Z/resumen.json`. Su dictamen adjunto registra siete posiciones desplazadas por la eliminación histórica de `pushSubscription` y cinco CHECK con agrupación de AND equivalente.
+- Evidencia final aprobada por el operador. Origin autenticado en el ingreso real: GET 200 `habilitados:false`, PATCH 200 `habilitados:false,cambio:false`, POST invitado 403 `COMPRAS_INVITADO_DESHABILITADAS`. Revisión independiente de 262 registros Railway: compilación, migraciones 76 y 77 y arranque correctos, sin errores críticos observados. F-T7-22 sigue abierto y la IP queda fuera de decisiones de identidad.
+- Los futuros verificadores deben guardar el catálogo crudo y distinguir coincidencia textual de equivalencia semántica. Comparar por objeto y conservar el orden de columnas visibles, las propiedades y predicados efectivos y el estado de validación. Justificar cada diferencia antes de aceptar, con un control independiente de huellas de datos.
+
+## T7-F19-B — evidencia de la implementación local
+
+- 8/8 casos de [integración F19-B](../src/lib/t7-f19-b-compra.integration.test.ts) en PostgreSQL 18 efímero. Retiro y delivery por zona con precios, descuentos y tarifas del servidor, paridad con cuenta, mesa sin vínculo invitado, OFF/OBSERVE/ENFORCE, permisos y stock, replays tras pérdida de respuesta, clave ajena, lock real por concurrencia, cierre de flag y revocación a mitad de la operación, y rollback después de vincular el permiso.
+- 3/3 casos del coordinador de compra, 9/9 del formulario compartido y 15/15 regresiones estáticas focalizadas. Typecheck completo y ESLint de los archivos modificados. Las 77 migraciones existentes se provisionaron en la base sintética y el puerto se cerró. F19-B no incorpora una migración.
+- CI de F19-B y certificación en navegador real pendientes. Las pruebas del coordinador simulan el navegador y las respuestas tardías. F19-B permanece local.
+
 ## T7-F18 — certificación vigente (2026-12-04)
 
 - Candidata 35c3b2d86c09dc4df75d131691b33f8f255b2d82. TESTING 39/39 casos B/C/D y 7/7 P5, con cobertura manual, SQL y CI. Favoritos por CI. Caja por contratos y CI. Terminal, Mozo y mesa por validación manual. El registro de certificación y conciliación está en [COMPLETED_TASKS.md](COMPLETED_TASKS.md).

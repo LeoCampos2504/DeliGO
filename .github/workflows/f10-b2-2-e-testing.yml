@@ -307,6 +307,9 @@ jobs:
       - run: bun --no-env-file test src/components/location/exploration-location-selector.test.tsx
       # T7-F19-A: sesión invitada, permiso por pedido y flag sobre el PostgreSQL efímero.
       - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-a-invitado.integration.test.ts
+      - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-b-compra.integration.test.ts
+      - run: bun --no-env-file test src/lib/compra-invitado-cliente.test.ts
+      - run: bun --no-env-file test src/components/location/address-form.test.tsx
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build

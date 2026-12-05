@@ -6,7 +6,13 @@ REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F19-A · FUNDAMENTOS DE INVITADO (2026-12-04)
+=== LATEST HANDOFF — T7-F19 · A CERTIFICADA EN TESTING OFF, B EN REVISIÓN LOCAL (2026-12-04)
+
+F19_A=F19_A_CERTIFIED_IN_TESTING_OFF · d058f253b2661d56a3463ea9635e5bc47d8572f6 · CI testing-codex 47436154411/145401706599 139/139 · SQL 77/0/0, 108/108 huellas y PASS_WITH_CATALOG_RECONCILIATION · Origin autenticado y logs acreditados por revisión independiente
+F19_B=checkout invitado local en codex/t7-f19-b-checkout-invitado · misma autoridad de POST /api/pedidos · permiso atómico y replay ligado al sujeto · sin migración adicional
+SIGUIENTE=revisión independiente de F19-B · compras invitadas deshabilitadas en TESTING · F-T7-22 abierto y sin autoridad de identidad
+
+=== PRECEDING HANDOFF — T7-F19-A · FUNDAMENTOS DE INVITADO (2026-12-04)
 
 AUTORIDAD=operador aprobó D1–D8 y autorizó sólo F19-A · diseño en codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md
 BASE=35c3b2d86c09dc4df75d131691b33f8f255b2d82 / prod-2026-12-04-35c3b2d8 · rama local codex/t7-f19-a-fundamentos-invitado desde d6166b0d714d3c3958b71a908d8ff0552711fdaa

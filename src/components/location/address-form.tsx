@@ -39,25 +39,22 @@ export interface AddressFormInitialValues {
   lng: number | null
 }
 
-export interface AddressFormProps {
-  mode: "create" | "edit"
+type DireccionInvitada = { direccion: string; referencia: string; lat: number; lng: number }
+
+export type AddressFormProps = {
   /** Requerido cuando mode === "edit" — id de la Direccion a actualizar. */
   addressId?: string
   initialValues?: AddressFormInitialValues
-  onSuccess: (direccion: DireccionRecord) => void
   onCancel: () => void
   /** Color de marca del negocio, sólo relevante en el modal de checkout. Perfil no lo pasa. */
   colorPrincipal?: string
-}
+} & (
+  | { mode: "create" | "edit"; onSuccess: (direccion: DireccionRecord) => void }
+  | { mode: "guest"; onUseForOrder: (direccion: DireccionInvitada) => void }
+)
 
-export function AddressForm({
-  mode,
-  addressId,
-  initialValues,
-  onSuccess,
-  onCancel,
-  colorPrincipal,
-}: AddressFormProps) {
+export function AddressForm(props: AddressFormProps) {
+  const { mode, addressId, initialValues, onCancel, colorPrincipal } = props
   const [alias, setAlias] = useState(initialValues?.alias ?? "")
   const [direccion, setDireccion] = useState(initialValues?.direccion ?? "")
   const [referencia, setReferencia] = useState(initialValues?.referencia ?? "")
@@ -86,11 +83,21 @@ export function AddressForm({
       const data = await res.json()
       return data.direccion as DireccionRecord
     },
-    onSuccess: (direccion) => onSuccess(direccion),
+    onSuccess: (direccion) => {
+      if (props.mode !== "guest") props.onSuccess(direccion)
+    },
   })
 
   const handleSubmit = () => {
     setValidationError(null)
+    if (props.mode === "guest") {
+      if (!direccion.trim() || lat === null || lng === null) {
+        setValidationError("Ingresá la dirección y marcá el destino en el mapa")
+        return
+      }
+      props.onUseForOrder({ direccion: direccion.trim(), referencia: referencia.trim(), lat, lng })
+      return
+    }
     if (!alias.trim()) {
       setValidationError("El alias es obligatorio")
       return
@@ -106,7 +113,7 @@ export function AddressForm({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
+      {mode !== "guest" && <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">Alias *</Label>
         <Input
           value={alias}
@@ -115,7 +122,7 @@ export function AddressForm({
           placeholder="Ej: Casa, Trabajo..."
         />
         <p className="text-[10px] text-muted-foreground">Este nombre aparecerá al seleccionar la dirección</p>
-      </div>
+      </div>}
 
       {/* Map picker for coordinates */}
       <div className="space-y-2">
@@ -180,7 +187,7 @@ export function AddressForm({
           disabled={mutation.isPending}
         >
           <Check className="h-3.5 w-3.5" />
-          {mode === "edit"
+          {mode === "guest" ? "Usar para este pedido" : mode === "edit"
             ? mutation.isPending ? "Guardando..." : "Guardar cambios"
             : mutation.isPending ? "Agregando..." : "Agregar dirección"}
         </Button>

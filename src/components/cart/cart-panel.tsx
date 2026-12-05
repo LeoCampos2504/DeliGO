@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useMemo, useRef, useCallback, useEffect } from "react"
+import React, { useState, useMemo, useRef, useCallback, useEffect, useSyncExternalStore } from "react"
 import { motion } from "framer-motion"
 
 import {
@@ -31,6 +31,8 @@ import { cn, formatPrice } from "@/lib/utils"
 import { formatOptionalPriceDelta } from "@/lib/product-own-sections"
 import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-store"
 import { toast } from "sonner"
+import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, hayIntentoInvitado, restablecerSesionInvitadaCaducada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
+import { leerAliasInvitado, MAX_ALIAS_INVITADO, type ReciboInvitado } from "@/lib/compra-invitado-contrato"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
 import { getFreshClientLocation, type ClientGeolocationResult } from "@/lib/client-geolocation"
 import {
@@ -111,6 +113,10 @@ interface CartPanelProps {
   // Acción consciente del cliente: volver a verificar la ubicación (flujo de geocerca existente).
   onVerificarUbicacionMesa?: () => void
   canOrder?: boolean
+  comprasInvitadas?: boolean
+  direccionInvitada?: DeliveryAddress | null
+  onPedirDireccionInvitada?: () => void
+  onCompraInvitadaConfirmada?: () => void
   onRequireAuth?: () => boolean
   onRequireLocation?: () => boolean
   // P2-T56-R3A-I4: vuelve a pedir la disponibilidad pública (catálogo) y
@@ -212,7 +218,11 @@ function useDragToDismiss(onDismiss: () => void) {
 // ============================================
 // Main Cart Panel Component
 // ============================================
-export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceReady, onMesaAccesoPerdido, onVerificarUbicacionMesa, canOrder = true, onRequireAuth, onRequireLocation, onRefreshAvailability }: CartPanelProps) {
+export function CartPanel({
+  negocio, isOpen = true, mesaNumero, mesaGeofenceReady, onMesaAccesoPerdido, onVerificarUbicacionMesa,
+  canOrder = true, comprasInvitadas = false, direccionInvitada = null, onPedirDireccionInvitada,
+  onCompraInvitadaConfirmada, onRequireAuth, onRequireLocation, onRefreshAvailability,
+}: CartPanelProps) {
   const items = useCartStore((s) => s.items)
   const removeItem = useCartStore((s) => s.removeItem)
   const updateQuantity = useCartStore((s) => s.updateQuantity)
@@ -220,6 +230,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
   const totalProductos = useCartStore((s) => s.totalProductos())
   const tarifaServicio = negocio.tarifaServicio
   const activeNegocioId = useCartStore((s) => s.activeNegocioId)
+  const carritoId = useCartStore((s) => s.compraCarritoId)
 
   const isMesaOrder = !!mesaNumero
   // T7-F18-B/C/D (P1): ENFORCE + adaptación vencida sin ubicación confirmada.
@@ -230,6 +241,18 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
 
   const [sheetOpen, setSheetOpen] = useState(false)
   const [step, setStep] = useState<CartStep>("items")
+  const [eligeInvitado, setEligeInvitado] = useState(false)
+  const [aliasInvitado, setAliasInvitado] = useState("")
+  const [reciboInvitado, setReciboInvitado] = useState<ReciboInvitado | null>(null)
+  const [puedeRestablecerInvitado, setPuedeRestablecerInvitado] = useState(false)
+  const carritoInvitado = { negocioId: negocio.id, carritoId }
+  const hayIntento = useSyncExternalStore(
+    escucharIntentosInvitados,
+    () => hayIntentoInvitado(carritoInvitado),
+    () => false,
+  )
+  const ofreceInvitado = !isMesaOrder && !canOrder && comprasInvitadas
+  const compraComoInvitado = ofreceInvitado && eligeInvitado
 
   // TAREA-20-CORRECCIÓN-2: `mesaNumero` llega de forma asíncrona (depende de
   // `negocio.salonHabilitado`, resuelto recién cuando termina la query del
@@ -269,7 +292,8 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
   const idempotencyKeyRef = useRef<string | null>(null)
   const intentoRequiereGpsRef = useRef<string | null>(null)
 
-  const deliveryAddress = useCartStore((s) => s.deliveryAddress)
+  const direccionGuardada = useCartStore((s) => s.deliveryAddress)
+  const deliveryAddress = ofreceInvitado ? direccionInvitada : direccionGuardada
   const setActiveNegocio = useCartStore((s) => s.setActiveNegocio)
 
   // Si el usuario cambia algo que define el contenido del pedido después de un
@@ -359,6 +383,9 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
       void onRefreshAvailability?.()
       setStep("items")
       setShowSuccess(false)
+      setReciboInvitado(null)
+      setEligeInvitado(false)
+      setPuedeRestablecerInvitado(false)
       setIsVisible(true)
       // Small delay so the visibility triggers before animation
       requestAnimationFrame(() => {
@@ -374,17 +401,44 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
   const { dragY, isDragging, handleRef, onHandleTouchStart } =
     useDragToDismiss(() => handleOpenChange(false))
 
+  const verificarIntentoInvitado = async () => {
+    setIsSubmitting(true)
+    try {
+      const recibo = await verificarReciboInvitado(carritoInvitado)
+      if (!recibo) {
+        toast.info("Todavía no hay un pedido confirmado para este intento. Si volvés a enviarlo, usaremos la misma clave.")
+        return
+      }
+      setReciboInvitado(recibo)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No pudimos verificar el pedido.")
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   const handleCheckout = async () => {
     if (pedidosOnlineSuspendidos) {
       toast.error("Este negocio no está tomando pedidos online por el momento.")
       return
     }
-    // Auth gate: require login before submitting order
-    if (!canOrder && onRequireAuth) {
+    if (!isMesaOrder && !compraComoInvitado && hayIntento) {
+      toast.error("Verificá el último intento del carrito como invitado antes de cambiar de sesión.")
+      return
+    }
+    if (!compraComoInvitado && !canOrder && onRequireAuth) {
       if (!onRequireAuth()) return
     }
-    // Location gate: require address before submitting order
-    if (!canOrder && onRequireLocation) {
+    const alias = compraComoInvitado ? leerAliasInvitado(aliasInvitado) : null
+    if (compraComoInvitado && !alias) {
+      toast.error("Ingresá un nombre o alias para el pedido.")
+      return
+    }
+    if (compraComoInvitado && metodoEntrega === "domicilio" && !deliveryAddress) {
+      onPedirDireccionInvitada?.()
+      return
+    }
+    if (!compraComoInvitado && !canOrder && onRequireLocation) {
       if (!onRequireLocation()) return
     }
     // T7-F18-A (F-T7-25): delivery con dirección sólo con cotización válida
@@ -470,10 +524,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
       lecturaCobertura = await getFreshClientLocation()
     }
     try {
-      const res = await fetch("/api/pedidos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({
+      const body = {
           negocioId: negocio.id,
           items: items.map((item) => ({
             productoId: item.productoId,
@@ -501,8 +552,14 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
           mesaNumero: isMesaOrder ? mesaNumero : undefined,
           mesaGeolocation,
           ...camposUbicacionPedido(lecturaCobertura, Date.now()),
-        }),
-      })
+      }
+      const res = compraComoInvitado
+        ? await enviarCompraInvitada(carritoInvitado, { ...body, aliasInvitado: alias })
+        : await fetch("/api/pedidos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+            body: JSON.stringify(body),
+          })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         // T7-F18-B/C/D: rechazo por cobertura comercial (ENFORCE). Se conserva
@@ -516,7 +573,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
           }
           throw new CoberturaRechazadaError(data.error || "Este negocio no toma pedidos desde tu ubicación actual.", data.code)
         }
-        if (res.status === 409 || res.status === 400) {
+        if (!compraComoInvitado && (res.status === 409 || res.status === 400)) {
           // Conflicto de idempotencia o key inválida: reintentar con la misma
           // key no serviría de nada — se libera para que el próximo intento
           // del usuario arranque limpio, sin dejarlo bloqueado.
@@ -560,17 +617,32 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
       }
       // 200 (replay idempotente) y 201 (pedido creado) son ambos éxito.
       idempotencyKeyRef.current = null // listo para el próximo pedido
+      if (compraComoInvitado) {
+        setReciboInvitado(await res.json() as ReciboInvitado)
+        setAliasInvitado("")
+      }
       setShowSuccess(true)
-      setTimeout(() => {
-        clearCart()
+      const cerrarCompra = () => {
+        const actual = useCartStore.getState()
+        const esMismoCarrito = actual.activeNegocioId === negocio.id && actual.compraCarritoId === carritoId && actual.items === items
+        if (!compraComoInvitado || esMismoCarrito) clearCart()
+        if (compraComoInvitado) {
+          if (esMismoCarrito) onCompraInvitadaConfirmada?.()
+          return
+        }
         handleOpenChange(false)
         toast.success("¡Pedido realizado con éxito! 🎉", {
           description: `Tu pedido a ${negocio.nombre} fue recibido`,
           duration: 4000,
         })
-      }, 2200)
+      }
+      if (compraComoInvitado) cerrarCompra()
+      else setTimeout(cerrarCompra, 2200)
     } catch (err: unknown) {
-      if (err instanceof MesaGeofenceBlockedError) {
+      if (err instanceof ControlSesionInvitadaError) {
+        setPuedeRestablecerInvitado(err.permiteRestablecer)
+        toast.error(err.message)
+      } else if (err instanceof MesaGeofenceBlockedError) {
         // Carrito, productos y notas quedan intactos — el usuario solo
         // necesita corregir su ubicación (o pedirle al Mozo) y reintentar.
         toast.error(err.message, {
@@ -616,7 +688,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
     }
   }
 
-  if (!hasItems) return null
+  if (!hasItems && !(isVisible && reciboInvitado)) return null
 
   return (
     <>
@@ -701,8 +773,8 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                 <div className="w-12 h-1.5 rounded-full bg-muted" />
               </div>
 
-              {showSuccess ? (
-                <SuccessAnimation negocioNombre={negocio.nombre} />
+              {showSuccess || reciboInvitado ? (
+                <SuccessAnimation negocioNombre={negocio.nombre} recibo={reciboInvitado} onCerrar={() => handleOpenChange(false)} />
               ) : (
                 <>
                   {/* ===== HEADER ===== */}
@@ -775,6 +847,36 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                         }
                       />
                     ) : (
+                      <>
+                        {ofreceInvitado && (
+                          <div className="px-4 mb-4 space-y-3">
+                            <div className="grid grid-cols-2 gap-2">
+                              <Button type="button" variant="outline" disabled={isSubmitting || hayIntento} onClick={() => onRequireAuth?.()}>
+                                Iniciar sesión
+                              </Button>
+                              <Button type="button" variant={eligeInvitado ? "default" : "outline"} disabled={isSubmitting} onClick={() => setEligeInvitado(true)}>
+                                Como invitado
+                              </Button>
+                            </div>
+                            {eligeInvitado && (
+                              <label className="block text-sm font-medium">
+                                Nombre o alias
+                                <input className="mt-1 w-full rounded-md border bg-background px-3 py-2" value={aliasInvitado}
+                                  autoComplete="nickname" maxLength={MAX_ALIAS_INVITADO} disabled={isSubmitting}
+                                  onChange={e => setAliasInvitado(e.target.value)} />
+                              </label>
+                            )}
+                            {puedeRestablecerInvitado && (
+                              <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => {
+                                setIsSubmitting(true)
+                                void restablecerSesionInvitadaCaducada()
+                                  .then(() => setPuedeRestablecerInvitado(false))
+                                  .catch(error => toast.error(error instanceof Error ? error.message : "No pudimos restablecer la sesión."))
+                                  .finally(() => setIsSubmitting(false))
+                              }}>Restablecer sesión invitada</Button>
+                            )}
+                          </div>
+                        )}
                       <CartCheckoutStep
                         negocio={negocio}
                         metodoEntrega={metodoEntrega}
@@ -795,11 +897,19 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                         onReintentarCotizacion={reintentarCotizacion}
                         disabled={isSubmitting}
                       />
+                      </>
                     )}
                   </div>
 
                   {/* ===== FOOTER (fixed at bottom) ===== */}
                   <div className="shrink-0 border-t border-border/50 bg-card/95 backdrop-blur-md">
+                    {!isMesaOrder && hayIntento && !canOrder && (
+                      <div className="px-4 pt-3">
+                        <Button type="button" variant="outline" className="w-full" disabled={isSubmitting} onClick={verificarIntentoInvitado}>
+                          Verificar último pedido invitado
+                        </Button>
+                      </div>
+                    )}
                     {step === "items" ? (
                       <div className="p-4 space-y-3">
                         <div className="flex items-center justify-between text-sm">
@@ -822,10 +932,10 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                         ) : (
                           <Button
                             onClick={() => {
-                              if (!canOrder && onRequireAuth) {
+                              if (!ofreceInvitado && !canOrder && onRequireAuth) {
                                 if (!onRequireAuth()) return
                               }
-                              if (!canOrder && onRequireLocation) {
+                              if (!ofreceInvitado && !canOrder && onRequireLocation) {
                                 if (!onRequireLocation()) return
                               }
                               if (hasStockIssues) {
@@ -919,7 +1029,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
                         ) : (
                           <Button
                             onClick={handleCheckout}
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || (ofreceInvitado && (!eligeInvitado || !leerAliasInvitado(aliasInvitado)))}
                             className="w-full h-13 py-3.5 rounded-2xl font-bold text-white text-base shadow-lg transition-all hover:brightness-105 active:scale-[0.98]"
                             style={{
                               backgroundColor: negocio.colorPrincipal,
@@ -958,7 +1068,7 @@ export function CartPanel({ negocio, isOpen = true, mesaNumero, mesaGeofenceRead
 // ============================================
 // Success Animation
 // ============================================
-function SuccessAnimation({ negocioNombre }: { negocioNombre: string }) {
+function SuccessAnimation({ negocioNombre, recibo, onCerrar }: { negocioNombre: string; recibo: ReciboInvitado | null; onCerrar: () => void }) {
   return (
     <div className="flex-1 flex flex-col items-center justify-center py-16 px-6">
       <div
@@ -976,7 +1086,12 @@ function SuccessAnimation({ negocioNombre }: { negocioNombre: string }) {
       >
         {negocioNombre} ya lo recibió
       </p>
-      <div
+      {recibo ? (
+        <div className="mt-4 space-y-3 text-center">
+          <p className="font-semibold">Pedido {recibo.codigo} · {formatPrice(recibo.total)}</p>
+          <Button type="button" onClick={onCerrar}>Cerrar</Button>
+        </div>
+      ) : <div
         className="flex gap-1 mt-4 animate-in fade-in duration-300 delay-300"
       >
         {[0, 1, 2].map((i) => (
@@ -987,7 +1102,7 @@ function SuccessAnimation({ negocioNombre }: { negocioNombre: string }) {
             {["🎉", "🎊", "✨"][i]}
           </span>
         ))}
-      </div>
+      </div>}
     </div>
   )
 }

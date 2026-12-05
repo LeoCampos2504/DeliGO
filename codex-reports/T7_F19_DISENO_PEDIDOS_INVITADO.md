@@ -1,6 +1,6 @@
 # T7-F19 / CLIENTE-1 — Pedidos online sin registro obligatorio
 
-**Estado** `F19_A_IMPLEMENTED_LOCALLY — READY_FOR_INDEPENDENT_REVIEW` · 2026-12-04 ART
+**F19-A** `F19_A_CERTIFIED_IN_TESTING_OFF` · **F19-B** en revisión local · 2026-12-04 ART
 
 **Baseline funcional** `35c3b2d86c09dc4df75d131691b33f8f255b2d82`, tag `prod-2026-12-04-35c3b2d8`. Autoridad documental de partida `d6166b0d714d3c3958b71a908d8ff0552711fdaa`.
 
@@ -69,6 +69,7 @@ Puntos de lectura: [esquema](../prisma/schema.prisma), [checkout](../src/compone
 - **Idempotencia.** En invitado exigir clave de intento antes del primer POST. Conservarla en reintentos, recarga o pérdida de respuesta, sin guardar credenciales en JavaScript. Reusar la unicidad de `Pedido` y la resolución transaccional de conflictos. Para invitados, la comparación exige sujeto de compra estable, permiso vigente y huella de intención canónica con versión propia: negocio, artículos/variantes, opcionales, cantidades, método, destino y datos de entrega relevantes. Excluir secretos, precios derivados y GPS fresco. Mantener la huella y compatibilidad de replay de pedidos registrados, mesa, manuales e históricos.
 - **Reintento y concurrencia.** Resolver un replay autorizado antes de volver a decidir cobertura o stock y devolver el pedido existente sin nuevos movimientos, permisos ni avisos. Un contenido distinto o un actor diferente con la misma clave recibe un conflicto genérico sin datos del pedido. Dos solicitudes concurrentes con la misma clave comparten una sola creación, incluso entre réplicas. Un fallo de negocio anterior al commit permite reintentar con la misma intención. Ante una respuesta perdida, resolver la clave de intento en la misma sesión antes de permitir otro envío. Si se pierde también la sesión, sólo una clave privada guardada para ese pedido permite recuperar el acceso. El alcance de deduplicación es el intento explícito, sin deduplicar dos compras legítimas por parecido.
 - **Creación nueva.** En la transacción conservar las autoridades de `POST /api/pedidos`: resolución de la configuración, compuerta F18, plan de stock, reserva, pedido/ítems, tarifa e importes del servidor y efectos de auditoría. Crear el vínculo invitado y su permiso en ese commit. Mostrar el recibo en web y emitir eventos en el canal correspondiente tras el commit. Fallar sin pedido, reservas, movimientos ni consumo de la clave si la compuerta o la transacción rechazan la creación.
+- **Contrato implementado en F19-B.** El cliente serializa emisión, renovación y compra con Web Locks por origen. Persiste sólo el identificador aleatorio del carrito y metadatos de reintento. En cada compra purga los metadatos de los demás intentos con más de 30 días. La dirección invitada vive en memoria y nunca pasa por el guardado de direcciones de cuenta. La ruta vuelve a validar la cookie y el sujeto esperado bajo lock, resuelve el replay antes del flag y de la cobertura, y reusa la unicidad existente. El recibo acotado requiere la sesión y la clave originales y sigue disponible con compras OFF. La cuota de nuevas compras por sesión se comprueba en la misma transacción y comparte la autoridad de límite por negocio. No se usa la IP en esta rama. El presupuesto distribuido para abuso deliberado queda para F19-D.
 - **Apagado de nuevas compras.** Configuración server-side inicialmente desactivada, con acción de SuperAdmin auditada. Leerla en la rama de creación coordinada con el mismo bloqueo de configuración de F18 para definir el orden ante cambios concurrentes. Al apagar, mantener replays autorizados, seguimiento, chat, cancelaciones, recuperación y soporte de los pedidos existentes. Mantener durante un rollback la versión compatible con el acceso de invitados; volver a un binario anterior a F19 rompería ese acceso.
 
 | Modo / flujo | Regla compartida por invitado y registrado |
@@ -159,8 +160,8 @@ Conservar importes, ítems, referencias contables y eventos necesarios para conc
 
 | Fase | Entrega y condición de salida |
 |---|---|
-| F19-A · Fundamentos | Sesión, permiso explícito, admisión, renovación, expiración, revocación e interruptor auditable. Migraciones 76 y 77. F-T7-22 pendiente de la comprobación posterior al despliegue autorizado en TESTING. |
-| F19-B · Compra | Checkout sin contacto con la autoridad actual de pedidos, idempotencia, vínculo y permiso inicial en su transacción. Recibo en web y paridad operativa. |
+| F19-A · Fundamentos | Certificada en TESTING con ambos modos OFF sobre `d058f253`. Origin autenticado aprobado. F-T7-22 abierto. |
+| F19-B · Compra | Checkout local sin contacto con la autoridad actual de pedidos, idempotencia, vínculo y permiso inicial en su transacción. Recibo acotado en web. Certificación en navegador y TESTING pendiente. |
 | F19-C · Acceso y experiencia | Recuperación por clave privada, vinculación a cuenta, Mis pedidos con burbuja, chat, tracking y transiciones compartidas. Sanitización y revocación correspondientes. |
 | F19-D · Protección y certificación | Reportes, bloqueo reversible y límites compartidos. ThumbmarkJS previsto exclusivamente en observación sin conexiones externas, con medición de falsos positivos y estabilidad móvil. Ninguna restricción automática por huella probabilística. CI, certificación manual de TESTING y autorización posterior de Production. |
 
@@ -170,6 +171,13 @@ Conservar importes, ítems, referencias contables y eventos necesarios para conc
 - **Checkout y efecto:** ambos métodos sin datos de contacto; mismas cotización, precio, promoción, disponibilidad, medios y tarifa que cuenta registrada. Replays de invitado entre réplicas, clave ajena, interrupción, cambios concurrentes de flag y modo, y rechazo sin efectos en stock/pedido/finanzas. Cancelación con stock, deuda y notificación consistente. Regresiones de decisiones F18 y separación de mesa y operaciones internas.
 - **Abuso y privacidad:** permisos de reporte y del bloqueo por negocio/global; auditoría de expiración y revocación; contadores atómicos; dos legitimados por IP compartida; navegador protegido o sin huella; evaluación local sin tráfico saliente externo, sin persistencia de componentes crudos y purga comprobable. Prueba de señal y respuesta con las condiciones de la sección 5.4.
 - **Catálogo móvil:** una sola burbuja antes/después del commit y en navegación global. Dos pedidos activos en negocios distintos con cambios simultáneos. Indicadores actualizados, aislamiento por sesión, coordinación carrito/teclado/diálogo, foco y accesibilidad. Mostrar dirección pública y mapa sólo si aplica. Flag apagado deja accesibles pedidos, chat, estado y recuperación previos.
+
+**Contratos de salida para F19-B y F19-D**
+
+- **F19-B.** Certificar la coordinación de inicialización y compra entre pestañas. Probar renovación concurrente, respuestas tardías y pérdida de respuesta. La guarda transaccional debe preservar el sujeto y la clave de idempotencia o rechazar el intento antes de cualquier efecto. La navegación del catálogo sólo consulta la sesión y nunca la emite.
+- **F19-D.** Medir el agotamiento deliberado del presupuesto global, incluidos falsos positivos y demora para altas legítimas, y calibrar los límites piloto de 30/min y 1.200/día. Certificar que la saturación conserva los accesos existentes. ThumbmarkJS se evalúa exclusivamente en observación, sin bloqueos automáticos.
+
+Estos contratos quedan para sus fases. El preflight de F19-A exige mantener las compras de invitados OFF.
 
 **Certificación manual prevista en TESTING**
 

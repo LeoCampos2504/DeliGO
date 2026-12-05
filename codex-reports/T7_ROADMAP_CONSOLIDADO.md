@@ -31,7 +31,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | **T7-F16 Alertas de reposición** | **PROPUESTA — pendiente de priorización** (= C4) |
 | **T7-F17 Delivery propio simplificado desde el negocio** | **NUEVA — pendiente de diseño**; prioridad: después de las principales funcionalidades comerciales y ANTES de T7-F6 y T7-F7 |
 | **T7-F18 Cobertura geográfica y visibilidad de negocios** | **CERRADA Y CERTIFICADA EN PRODUCTION EN OFF** (2026-12-04, SHA 35c3b2d8, tag prod-2026-12-04-35c3b2d8). B/C/D + P5: TESTING 46/46, CI main 138/138, SQL posdespliegue PASS, 75 migraciones. T7-F18-A cerró previamente en 4361ac67 con 31/31. GPS-01 pendiente antes de ENFORCE. Limpieza de TESTING diferida. Detalle en [COMPLETED_TASKS.md](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md). |
-| **T7-F19 Pedidos como invitado (= CLIENTE-1)** | **D1–D8 APROBADAS — F19-A en revisión local** (2026-12-04). F19-A incorpora la sesión, el permiso explícito y el interruptor desactivado por defecto. Checkout y experiencia de pedidos quedan pendientes. F18 conserva la autoridad de cobertura y F-T7-22 sigue abierto. Ver [diseño y fases](T7_F19_DISENO_PEDIDOS_INVITADO.md). |
+| **T7-F19 Pedidos como invitado (= CLIENTE-1)** | **F19-A certificada en TESTING OFF, F19-B en revisión local** (2026-12-04). El checkout local reutiliza la autoridad de pedidos y de cobertura F18. F-T7-22 y la certificación de F19-B siguen pendientes. Ver [diseño y fases](T7_F19_DISENO_PEDIDOS_INVITADO.md). |
 
 ### Alcance registrado de las etapas nuevas (requisitos del operador, sin diseño todavía)
 
@@ -141,7 +141,7 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 | C20 | DF-1 «complemento de egreso» informativo | **5** | ROADMAP «FUTURO (DF-1)» |
 | C21 | Mercado Pago (cobros online / split) | **5** | Diseño `PAYMENTS_MERCADOPAGO_DESIGN.md` (carpeta canónica `deligo-main-limpio/codex-reports`); sin integración en el código |
 | C22 | COMERCIAL-1 (modelo DeliGO Negocios) | **5** | PLANNED_NOT_STARTED; se conservan sus decisiones (ROADMAP «COMERCIAL-1», «Decisiones pendientes») |
-| C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | **T7-F19** · diseño aprobado, F19-A en revisión local (2026-12-04) |
+| C23 | CLIENTE-1 (checkout sin cuenta obligatoria) | **5** | **T7-F19** · F19-A certificada en TESTING OFF, F19-B en revisión local (2026-12-04) |
 | C24 | CLIENTE-2 Puntos · CLIENTE-3 Sorteos · DeliGO Proveedores · DeliGO Inteligencia | **5** | ROADMAP (FUTURE BACKLOG / IDEA_FUTURE); no autorizados |
 | C25 | Variantes con imagen propia | **5** | Idea futura registrada en T7-F4 |
 | C26 | Paridad de enlaces/QR de mesa | **resuelto** (publicado en Production con T7-F5, `51a14e80`, 2026-12-02) — antes 3 | = T7-F5 |
@@ -216,7 +216,7 @@ Clasificación: **1** implementado y publicado · **2** implementado parcialment
 
 ## 4. Orden propuesto por el operador (provisional) y recomendación
 
-**Priorización vigente (operador, 2026-12-04):** F5 y F18 completadas en Production. Sigue la revisión de **T7-F19-A**,
+**Priorización vigente (operador, 2026-12-04):** F5 y F18 completadas en Production. Sigue la revisión de **T7-F19-B**,
 luego la implementación y certificación de las etapas restantes según autorización, los hallazgos UI-01–UI-05 y **T7-F8**. El roadmap continúa
 con T7-F9 y las demás etapas, incluido **T7-F17** antes de **T7-F6** y **T7-F7**. GPS-01 sigue pendiente antes de
 ENFORCE y la limpieza de negocios antiguos de TESTING queda diferida.

@@ -3,8 +3,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { SESSION_COOKIE_NAME, findSesionByToken, getOperationalAccountFromRequest } from "@/lib/auth"
+import { buscarCompraInvitada, CompraInvitadaError, hayCookieDeCuenta, protegerRespuestaCompraInvitada, reciboCompraInvitada, respuestaErrorCompraInvitada, SUJETO_INVITADO_PATRON } from "@/lib/compra-invitado"
+import { CLAVE_PEDIDO_PATRON, leerAliasInvitado, SESION_INVITADO_HEADER } from "@/lib/compra-invitado-contrato"
+import { rechazarMutacionInvitadoDeOtroOrigen } from "@/lib/invitado-http"
+import { bloquearConfigComprasInvitado, pedidosInvitadosHabilitados } from "@/lib/pedidos-invitados-config"
+import { bloquearSesionInvitadoParaCompra } from "@/lib/sesion-invitado"
 import { resolveTerminalSession } from "@/lib/operaciones-terminal-auth"
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
+import { checkRateLimit, getClientIp, RATE_LIMITS, rateLimitResponse } from "@/lib/rate-limit"
 import { getOrCreateDeviceIdentity, setDeviceCookie } from "@/lib/device-identity"
 import {
   applyDeviceEvasionAutoBlock,
@@ -139,9 +144,6 @@ const MAX_IDEMPOTENCY_KEY_LENGTH = 100
 // Mismo patrón ya usado y probado en manual mozo orders (Pedido.idempotencyKey /
 // idempotencyFingerprint, migración 20260627000000_manual_order_idempotency) —
 // formato de UUID v4, generado por el cliente una sola vez por intento de checkout.
-const IDEMPOTENCY_KEY_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
 type MetodoEntrega = "retiro" | "domicilio" | "mesa"
 type MetodoPago = "efectivo" | "transferencia"
 type SectionSelection = string | Record<string, number>
@@ -700,6 +702,21 @@ function createPedidoIdempotencyFingerprint(params: {
   return createHash("sha256").update(stableStringifyForFingerprint(payload)).digest("hex")
 }
 
+function huellaCompraInvitada(input: PedidoPayload, alias: string) {
+  const items = input.items.map(item => stableStringifyForFingerprint({
+    ...item,
+    agregados: item.agregados.map(({ id }) => id).sort(),
+    ingredientesQuitados: [...item.ingredientesQuitados].sort(),
+  })).sort()
+  const destino = input.metodoEntrega === "domicilio"
+    ? [input.direccion, input.referencia, input.lat, input.lng]
+    : null
+  return createHash("sha256").update(stableStringifyForFingerprint({
+    version: "compra-invitada.v1", alias, negocioId: input.negocioId, items,
+    metodoEntrega: input.metodoEntrega, metodoPago: input.metodoPago, notas: input.notas, destino,
+  })).digest("hex")
+}
+
 // Lee y valida el header Idempotency-Key. `null` significa "no vino" (modo legacy:
 // se preserva el comportamiento actual sin ninguna garantía persistente — deuda de
 // frontend pendiente, documentada en CLAUDE_REPORT.md). Si el header vino pero no
@@ -712,7 +729,7 @@ function readIdempotencyKeyHeader(request: NextRequest): ValidationResult<string
   const trimmed = raw.trim()
   if (!trimmed) return fail("Idempotency-Key no puede estar vacío")
   if (trimmed.length > MAX_IDEMPOTENCY_KEY_LENGTH) return fail("Idempotency-Key es demasiado largo")
-  if (!IDEMPOTENCY_KEY_PATTERN.test(trimmed)) return fail("Idempotency-Key tiene un formato inválido")
+  if (!CLAVE_PEDIDO_PATRON.test(trimmed)) return fail("Idempotency-Key tiene un formato inválido")
 
   return ok(trimmed.toLowerCase())
 }
@@ -725,6 +742,40 @@ function isPedidoUniqueConstraintConflict(error: unknown): boolean {
 // u otro contenido bajo el mismo cliente/negocio) — nunca se traduce en éxito ni en
 // 500, siempre en 409 sin filtrar datos del pedido ajeno.
 class PedidoIdempotencyConflictError extends Error {}
+
+type IntentoInvitado = { negocioId: string; idempotencyKey: string; sesionId: string; fingerprint: string; alias: string }
+
+async function validarSesionCompraInvitada(tx: Prisma.TransactionClient, req: NextRequest, intento: IntentoInvitado) {
+  const sesion = await bloquearSesionInvitadoParaCompra(tx, req, intento.sesionId)
+  if (!sesion) throw new CompraInvitadaError("sesion")
+}
+
+async function resolverReplayInvitado(tx: Prisma.TransactionClient, req: NextRequest, intento: IntentoInvitado) {
+  const resultado = await buscarCompraInvitada(tx, req, intento)
+  if (resultado.estado === "conflicto") throw new PedidoIdempotencyConflictError()
+  return resultado.estado === "propio" ? resultado.pedido : null
+}
+
+async function registrarReplayCobertura(
+  negocioId: string, metodo: "retiro" | "domicilio", idempotencyKey: string | null,
+  pedidoId: string, lectura: ResultadoLecturaGps, negocioConfigurado?: boolean,
+) {
+  const modo = await modoParaMetrica(db)
+  if (!modo) return
+  if (negocioConfigurado === undefined) {
+    try {
+      const negocio = await db.negocio.findUnique({ where: { id: negocioId }, select: { ubicacionCalibradaEn: true } })
+      negocioConfigurado = negocio?.ubicacionCalibradaEn != null
+    } catch (error) {
+      console.error("[Cobertura] No se pudo leer el negocio para la métrica:", safeErrorForLog(error))
+      return
+    }
+  }
+  await registrarIntentoCobertura(db, {
+    negocioId, metodo, idempotencyKey, pedidoId, modo, negocioConfigurado, resultado: "replay", motivo: "replay",
+    lectura: lectura.lectura, precisionMetros: lectura.precisionMetros ?? null, distanciaBordeMetros: null,
+  })
+}
 
 // P0-D.2: se lanza dentro de la transacción de creación cuando el pedido
 // público de mesa requiere una ocupación válida y no la tiene (cookie
@@ -794,6 +845,7 @@ export interface PedidoRouteTestHooks {
   // se dispara dentro de la transacción de creación, justo después de la
   // evaluación, mientras se sostienen los bloqueos FOR SHARE.
   afterCoberturaEvaluada?: () => Promise<void>
+  afterPedidoInvitadoVinculado?: () => Promise<void>
 }
 
 export async function POST(request: NextRequest) {
@@ -805,8 +857,14 @@ export async function POST_FOR_TESTS(request: NextRequest, testHooks: PedidoRout
 }
 
 async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRouteTestHooks) {
+  const sesionInvitada = request.headers.get(SESION_INVITADO_HEADER)
+  const response = await crearPedidoSegunActor(request, sesionInvitada, testHooks)
+  return sesionInvitada === null ? response : protegerRespuestaCompraInvitada(response)
+}
+
+async function crearPedidoSegunActor(request: NextRequest, sesionInvitada: string | null, testHooks?: PedidoRouteTestHooks) {
   // Concurrency protection: compute lock key before try block so it's accessible in finally
-  const ip = getClientIp(request)
+  const ip = sesionInvitada === null ? getClientIp(request) : ""
   const rlKey = request.cookies.get(SESSION_COOKIE_NAME)?.value || ip
   const orderLockKey = `order:${rlKey}`
   // P2-T25-R2C (revisión humana de R2B): `releaseLock` no verifica ownership
@@ -834,6 +892,12 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
   let coberturaMetricaFinal: { negocioId: string; metodo: "retiro" | "domicilio"; idempotencyKey: string | null } | null = null
 
   try {
+    if (sesionInvitada !== null) {
+      const origen = rechazarMutacionInvitadoDeOtroOrigen(request)
+      if (origen) return origen
+      if (hayCookieDeCuenta(request)) return respuestaErrorCompraInvitada("cuenta")
+      if (!SUJETO_INVITADO_PATRON.test(sesionInvitada)) return respuestaErrorCompraInvitada("sesion")
+    }
     // P2-T25-R2: the old single rate limit here (session-token-or-IP,
     // 5/5min) was replaced by three independent buckets — see the
     // account/IP/business check further below, once clienteId and negocioId
@@ -847,14 +911,16 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     // codex-reports/P2_T25_R2_ORDER_ABUSE_HARDENING.md section 12.
 
     // Concurrency protection: prevent double orders from the same user/session
-    if (!acquireLock(orderLockKey)) {
-      return NextResponse.json(
-        { error: "Ya hay un pedido en proceso. Esperá un momento." },
-        { status: 409 }
-      )
+    if (sesionInvitada === null) {
+      if (!acquireLock(orderLockKey)) {
+        return NextResponse.json(
+          { error: "Ya hay un pedido en proceso. Esperá un momento." },
+          { status: 409 }
+        )
+      }
+      orderLockAcquired = true
+      await testHooks?.afterOrderLockAcquired?.()
     }
-    orderLockAcquired = true
-    await testHooks?.afterOrderLockAcquired?.()
 
     // Idempotency-Key: validación barata de formato antes de cualquier trabajo
     // pesado. `null` = no vino (modo legacy, sin cambios de comportamiento).
@@ -884,6 +950,29 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
           isPlainObject(rawPayload) ? rawPayload.ubicacionActualError : undefined
         )
       : null
+
+    let intentoInvitado: IntentoInvitado | null = null
+    if (sesionInvitada !== null) {
+      const alias = isPlainObject(rawPayload) ? leerAliasInvitado(rawPayload.aliasInvitado) : null
+      if (!pedidoComercial || !alias || !idempotencyKey) {
+        return NextResponse.json({ code: "COMPRA_INVITADA_INVALIDA", error: "Indicá un nombre para tu pedido y elegí retiro o delivery." }, { status: 400 })
+      }
+      const intento = { sesionId: sesionInvitada, negocioId: requestedNegocioId, idempotencyKey, alias, fingerprint: huellaCompraInvitada(pedidoInput, alias) }
+      intentoInvitado = intento
+      // Resolver antes de consultar disponibilidad, precio, delivery o el interruptor.
+      const existente = await db.$transaction(async tx => {
+        await validarSesionCompraInvitada(tx, request, intento)
+        return resolverReplayInvitado(tx, request, intento)
+      })
+      if (existente) {
+        if (lecturaGps && (pedidoInput.metodoEntrega === "retiro" || pedidoInput.metodoEntrega === "domicilio")) {
+          await registrarReplayCobertura(requestedNegocioId, pedidoInput.metodoEntrega, idempotencyKey, existente.id, lecturaGps)
+        }
+        return reciboCompraInvitada(existente)
+      }
+      if (!(await pedidosInvitadosHabilitados(db))) return respuestaErrorCompraInvitada("off")
+    }
+    const invitado = intentoInvitado
 
     // ============================================
     // SERVER-SIDE PRICE VALIDATION (anti-manipulation)
@@ -1148,7 +1237,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     // respuesta final sólo si `isNew`.
     const deviceIdentity = getOrCreateDeviceIdentity(request)
     let clienteId: string | null = null
-    let clienteNombre = "Invitado"
+    let clienteNombre = invitado?.alias ?? "Invitado"
     let clienteTelefono = ""
     let clienteUpdateData: { ultimoIp: string; dispositivoFingerprint?: string } | null = null
     // P0-C.2: capturado para el bypass de geocerca de mesa de personal
@@ -1233,7 +1322,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     }
 
     // Require authentication for non-mesa orders
-    if (pedidoInput.metodoEntrega !== "mesa" && !clienteId) {
+    if (pedidoInput.metodoEntrega !== "mesa" && !clienteId && !invitado) {
       return NextResponse.json(
         { error: "Debés iniciar sesión para hacer un pedido" },
         { status: 401 }
@@ -1258,7 +1347,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     //    nueva, porque la clave es la CUENTA, nunca el token de sesión
     //    (cierra el bypass que R1 confirmó empíricamente). No aplica a un
     //    pedido de mesa sin cuenta (clienteId null) — ver GUEST_MESA abajo.
-    //  - orderIp: aplica siempre, autenticado o no — cierra el bypass de
+    //  - orderIp: aplica en el flujo existente de cuenta o mesa — cierra el bypass de
     //    "otra cuenta desde la misma IP" que R1 también confirmó.
     //  - orderBusiness (negocioId): agregado entre TODOS los actores —
     //    cierra el ataque distribuido contra un comercio específico.
@@ -1328,7 +1417,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     // milisegundos, nunca lo nota. No aplica cuando no vino Idempotency-Key
     // (`idempotencyKey` null): sin key no hay precheck ni bucket compartido
     // que proteger, cada request crea legítimamente un Pedido nuevo propio.
-    if (idempotencyKey) {
+    if (idempotencyKey && !invitado) {
       const candidateIdempotencyLockKey = `order-idempotency:${negocioId}:${idempotencyKey}`
       if (!acquireLock(candidateIdempotencyLockKey)) {
         return NextResponse.json(
@@ -1344,32 +1433,34 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
       idempotencyLockKey = candidateIdempotencyLockKey
     }
 
-    await testHooks?.beforeIdempotencyPrecheck?.()
+    if (!invitado) {
+      await testHooks?.beforeIdempotencyPrecheck?.()
 
-    const existingIdempotentPedido = idempotencyKey
-      ? await db.pedido.findFirst({ where: { negocioId, idempotencyKey }, select: { id: true } })
-      : null
-    const isExactReplayAttempt = existingIdempotentPedido !== null
+      const existingIdempotentPedido = idempotencyKey
+        ? await db.pedido.findFirst({ where: { negocioId, idempotencyKey }, select: { id: true } })
+        : null
+      const isExactReplayAttempt = existingIdempotentPedido !== null
 
-    const orderIpKey = ip
-    const orderBusinessKey = negocioId
-    const orderAccountPeek = clienteId ? checkRateLimit("orderAccount", clienteId, { dryRun: true }) : null
-    const orderIpPeek = checkRateLimit("orderIp", orderIpKey, { dryRun: true })
-    const orderBusinessPeek = isExactReplayAttempt
-      ? null
-      : checkRateLimit("orderBusiness", orderBusinessKey, { dryRun: true })
+      const orderIpKey = ip
+      const orderBusinessKey = negocioId
+      const orderAccountPeek = clienteId ? checkRateLimit("orderAccount", clienteId, { dryRun: true }) : null
+      const orderIpPeek = checkRateLimit("orderIp", orderIpKey, { dryRun: true })
+      const orderBusinessPeek = isExactReplayAttempt
+        ? null
+        : checkRateLimit("orderBusiness", orderBusinessKey, { dryRun: true })
 
-    const firstBlockedPeek = [orderAccountPeek, orderIpPeek, orderBusinessPeek].find(
-      (peek): peek is NonNullable<typeof peek> => peek !== null && !peek.allowed
-    )
-    if (firstBlockedPeek) {
-      return rateLimitResponse(firstBlockedPeek, "Estás haciendo muchos pedidos. Esperá un momento.")
+      const firstBlockedPeek = [orderAccountPeek, orderIpPeek, orderBusinessPeek].find(
+        (peek): peek is NonNullable<typeof peek> => peek !== null && !peek.allowed
+      )
+      if (firstBlockedPeek) {
+        return rateLimitResponse(firstBlockedPeek, "Estás haciendo muchos pedidos. Esperá un momento.")
+      }
+
+      // All applicable buckets would allow — now actually consume one unit of each.
+      if (clienteId) checkRateLimit("orderAccount", clienteId)
+      checkRateLimit("orderIp", orderIpKey)
+      if (!isExactReplayAttempt) checkRateLimit("orderBusiness", orderBusinessKey)
     }
-
-    // All applicable buckets would allow — now actually consume one unit of each.
-    if (clienteId) checkRateLimit("orderAccount", clienteId)
-    checkRateLimit("orderIp", orderIpKey)
-    if (!isExactReplayAttempt) checkRateLimit("orderBusiness", orderBusinessKey)
 
     // Resolve mesa from numero if mesa order
     let mesaId: string | null = pedidoInput.mesaId
@@ -1644,15 +1735,16 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
       finalPrecioDelivery = deliveryQuote.precioDelivery
       quoteParaCobertura = { delivery: deliveryQuote.delivery, precioDelivery: deliveryQuote.precioDelivery }
     }
-    const finalDireccion = isMesaOrder ? null : pedidoInput.direccion
-    const finalReferencia = isMesaOrder ? null : pedidoInput.referencia
-    const finalLat = isMesaOrder ? null : pedidoInput.lat
-    const finalLng = isMesaOrder ? null : pedidoInput.lng
+    const sinDestino = isMesaOrder || (invitado !== null && pedidoInput.metodoEntrega === "retiro")
+    const finalDireccion = sinDestino ? null : pedidoInput.direccion
+    const finalReferencia = sinDestino ? null : pedidoInput.referencia
+    const finalLat = sinDestino ? null : pedidoInput.lat
+    const finalLng = sinDestino ? null : pedidoInput.lng
     const finalTotalWithoutServiceFee = roundMoney(serverTotalProductos + finalPrecioDelivery)
 
     // Solo se calcula si vino una key válida — en modo legacy (sin key) se guarda
     // `null` en ambas columnas, exactamente el mismo comportamiento que hoy.
-    const idempotencyFingerprint = idempotencyKey
+    const idempotencyFingerprint = invitado?.fingerprint ?? (idempotencyKey
       ? createPedidoIdempotencyFingerprint({
           negocioId,
           clienteId,
@@ -1668,7 +1760,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
           mesaNumero: isMesaOrder ? mesaNumero : null,
           items: validatedItems,
         })
-      : null
+      : null)
 
     // P0-D.2: mesaId/mesaNumero ya resueltos server-side (mesaRow.id/numero)
     // cuando isMesaOrder es true — capturados en constantes propias para que
@@ -1798,7 +1890,20 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
         // de fallar. Verificado dentro de la misma transacción para que la
         // comprobación y la creación sean atómicas entre sí — nunca se crea un
         // segundo pedido para la misma key.
-        if (idempotencyKey && idempotencyFingerprint) {
+        if (invitado) {
+          await validarSesionCompraInvitada(tx, request, invitado)
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`deligo:compra-invitada:${negocioId}:${invitado.idempotencyKey}`}, 0))`
+          const existente = await resolverReplayInvitado(tx, request, invitado)
+          if (existente) return { status: "idempotent" as const, pedido: existente }
+          if (!(await bloquearConfigComprasInvitado(tx))) throw new CompraInvitadaError("off")
+          const { maxRequests, windowMs } = RATE_LIMITS.orderAccount
+          const recientes = await tx.accesoPedidoInvitado.count({
+            where: { sesionId: invitado.sesionId, concedidoEn: { gte: new Date(Date.now() - windowMs) }, invitado: { sesionOrigenId: invitado.sesionId } },
+          })
+          if (recientes >= maxRequests || !checkRateLimit("orderBusiness", negocioId).allowed) {
+            throw new CompraInvitadaError("limite")
+          }
+        } else if (idempotencyKey && idempotencyFingerprint) {
           const existingPedido = await tx.pedido.findFirst({
             where: { negocioId, idempotencyKey },
             include: { items: true },
@@ -1981,6 +2086,12 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
         if (stockPlan) {
           await reservarStockPedido(tx, { negocioId, pedidoId: created.id, lines: stockLines, plan: stockPlan })
         }
+        if (invitado) {
+          await tx.pedidoInvitado.create({
+            data: { pedidoId: created.id, sesionOrigenId: invitado.sesionId, accesos: { create: { sesionId: invitado.sesionId } } },
+          })
+          await testHooks?.afterPedidoInvitadoVinculado?.()
+        }
 
         return { status: "created" as const, pedido: created }
     }
@@ -2000,6 +2111,14 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
         // match seguro, se devuelve como si hubiera sido la respuesta idempotente
         // desde el principio — nunca un 500 para el perdedor de la carrera.
         if (idempotencyKey && idempotencyFingerprint && isPedidoUniqueConstraintConflict(error)) {
+          if (invitado) {
+            return db.$transaction(async tx => {
+              await validarSesionCompraInvitada(tx, request, invitado)
+              const existente = await resolverReplayInvitado(tx, request, invitado)
+              if (!existente) throw error
+              return { status: "idempotent" as const, pedido: existente }
+            })
+          }
           const existingPedido = await db.pedido.findFirst({
             where: { negocioId, idempotencyKey },
             include: { items: true },
@@ -2042,22 +2161,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
           idempotencyKey,
         })
       } else if (result.status === "idempotent") {
-        const modoMetrica = await modoParaMetrica(db)
-        if (modoMetrica) {
-          await registrarIntentoCobertura(db, {
-            negocioId,
-            metodo: pedidoInput.metodoEntrega,
-            resultado: "replay",
-            modo: modoMetrica,
-            motivo: "replay",
-            lectura: lecturaGps.lectura,
-            precisionMetros: lecturaGps.precisionMetros ?? null,
-            distanciaBordeMetros: null,
-            negocioConfigurado: negocio.ubicacionCalibradaEn != null,
-            pedidoId: pedido.id,
-            idempotencyKey,
-          })
-        }
+        await registrarReplayCobertura(negocioId, pedidoInput.metodoEntrega, idempotencyKey, pedido.id, lecturaGps, negocio.ubicacionCalibradaEn != null)
       }
     }
 
@@ -2198,7 +2302,9 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     // creación nueva (201) como para un replay idempotente (200) — los clientes
     // que todavía no envían Idempotency-Key nunca ven el status 200 acá, siguen
     // recibiendo exactamente 201 como hoy.
-    const pedidoResponse = NextResponse.json(pedido, { status: result.status === "created" ? 201 : 200 })
+    const status = result.status === "created" ? 201 : 200
+    if (invitado) return reciboCompraInvitada(pedido, status)
+    const pedidoResponse = NextResponse.json(pedido, { status })
     // SEC-DEVICE-1: sólo setea la cookie cuando no existía una válida — una
     // cookie ya presente nunca se reemplaza en cada pedido.
     if (deviceIdentity.isNew) {
@@ -2206,6 +2312,7 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
     }
     return pedidoResponse
   } catch (error) {
+    if (error instanceof CompraInvitadaError) return respuestaErrorCompraInvitada(error.reason)
     // T7-F18-B/C/D: rechazo de cobertura comercial (sólo ENFORCE). Nada se creó
     // (rollback completo); el carrito se conserva y se puede reintentar.
     if (error instanceof CoberturaRechazadaError) {
@@ -2253,6 +2360,12 @@ async function handlePedidoCreation(request: NextRequest, testHooks?: PedidoRout
       )
     }
     if (error instanceof PedidoIdempotencyConflictError) {
+      if (sesionInvitada !== null) {
+        return NextResponse.json({
+          code: "COMPRA_INVITADA_CONFLICTO",
+          error: "Este intento no se puede volver a enviar con estos datos. Verificá si se confirmó el pedido anterior.",
+        }, { status: 409 })
+      }
       return NextResponse.json(
         {
           error:

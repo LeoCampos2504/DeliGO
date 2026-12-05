@@ -103,6 +103,7 @@ interface CartState {
 
   // Cart items (per business)
   items: CartItem[]
+  compraCarritoId: string | null
 
   // Delivery address
   deliveryAddress: DeliveryAddress | null
@@ -146,6 +147,7 @@ export const useCartStore = create<CartState>()(
       activeNegocioNombre: null,
       precioDelivery: 0,
       items: [],
+      compraCarritoId: null,
       deliveryAddress: null,
       savedAddresses: [],
       tarifaServicio: 0,
@@ -166,6 +168,7 @@ export const useCartStore = create<CartState>()(
             activeNegocioNombre: nombre,
             precioDelivery,
             items: [],
+            compraCarritoId: null,
           })
         } else {
           set({
@@ -184,6 +187,7 @@ export const useCartStore = create<CartState>()(
           activeNegocioNombre: null,
           precioDelivery: 0,
           items: [],
+          compraCarritoId: null,
         })
       },
 
@@ -201,12 +205,16 @@ export const useCartStore = create<CartState>()(
           }
           set({ items: updated })
         } else {
-          set({ items: [...state.items, { ...item, key }] })
+          set({
+            items: [...state.items, { ...item, key }],
+            compraCarritoId: state.items.length ? state.compraCarritoId : globalThis.crypto?.randomUUID?.() ?? null,
+          })
         }
       },
 
       removeItem: (key: string) => {
-        set({ items: get().items.filter((i) => i.key !== key) })
+        const items = get().items.filter((i) => i.key !== key)
+        set({ items, compraCarritoId: items.length ? get().compraCarritoId : null })
       },
 
       updateQuantity: (key: string, cantidad: number) => {
@@ -222,7 +230,7 @@ export const useCartStore = create<CartState>()(
       },
 
       clearCart: () => {
-        set({ items: [], activeNegocioId: null, activeNegocioSlug: null, activeNegocioNombre: null, precioDelivery: 0 })
+        set({ items: [], compraCarritoId: null, activeNegocioId: null, activeNegocioSlug: null, activeNegocioNombre: null, precioDelivery: 0 })
       },
 
       setDeliveryAddress: (address: DeliveryAddress | null) => {
@@ -288,6 +296,7 @@ export const useCartStore = create<CartState>()(
         activeNegocioNombre: state.activeNegocioNombre,
         precioDelivery: state.precioDelivery,
         items: state.items,
+        compraCarritoId: state.compraCarritoId,
         deliveryAddress: state.deliveryAddress,
         savedAddresses: state.savedAddresses,
       }),

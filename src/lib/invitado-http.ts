@@ -7,9 +7,10 @@ export function invitadoJson<T>(data: T, status = 200) {
   return NextResponse.json(data, { status, headers: INVITADO_NO_STORE })
 }
 
-export function rechazarMutacionInvitadoDeOtroOrigen(req: NextRequest): NextResponse | null {
+export function rechazarMutacionInvitadoDeOtroOrigen(req: NextRequest, { lectura = false } = {}): NextResponse | null {
   const origin = req.headers.get("origin")
   const fetchSite = req.headers.get("sec-fetch-site")
+  if (lectura && !origin && fetchSite === "same-origin") return null
   const mismoOrigen = origin === req.nextUrl.origin
   // Si Next ve una URL interna, corroborar con Fetch Metadata y la lista configurada.
   // Los encabezados del proxy no son una fuente de orígenes permitidos.
