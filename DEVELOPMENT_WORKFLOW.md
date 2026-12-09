@@ -68,8 +68,10 @@ ni force push sin autorización.
 
 ## Responsabilidades
 
-Desde la revisión de T7-F18-B/C/D (2026-12-03), **Codex** asume el rol técnico ejecutor identificado abajo y en los
-registros históricos como **Claude**. Se mantienen las responsabilidades del operador y de ChatGPT.
+Desde el 2026-12-09, **Claude** vuelve a ser el ejecutor técnico descrito abajo (operador, «T7-F19-B · Consolidación
+y cierre definitivo»). Entre el 2026-12-03 y el 2026-12-08 ese rol lo ejerció **Codex**; sus commits y handoffs conservan
+esa atribución. Se mantienen las responsabilidades del operador y de ChatGPT. La certificación manual puede hacerla el
+operador con ChatGPT; Claude la consolida en un documento de autoridad sin convertir evidencia automatizada en manual.
 
 - **Operador:** define prioridades y decisiones funcionales; autoriza el alcance; hace la certificación manual
   focalizada; autoriza los despliegues.

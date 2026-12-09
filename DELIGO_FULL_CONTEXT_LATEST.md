@@ -1,4 +1,32 @@
-## LATEST UPDATE — T7-F18 CERRADA EN PRODUCTION EN OFF · F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN (2026-12-04)
+## LATEST UPDATE — T7-F19-B CERTIFICADA EN TESTING OFF · F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
+
+**Roles.** Claude vuelve a ser el ejecutor técnico. ChatGPT diseña y revisa, y el operador aprueba y autoriza. Codex ejecutó del 2026-12-03 al 2026-12-08.
+
+**Repositorio y Production.** El worktree activo es `deligo-estabilizacion`, en la rama `codex/t7-f19-b-checkout-invitado`, igual a `testing-codex` = `cd3dc50a`. `main` y Production siguen en `35c3b2d8` (tag `prod-2026-12-04-35c3b2d8`), con 75 migraciones y cobertura OFF.
+
+**T7-F19 (pedidos como invitado).**
+- **D1–D8:** aprobadas.
+- **F19-A** (`d058f253`, migraciones 76 y 77): certificada en TESTING OFF.
+- **F19-B** (`cd3dc50a`, migración 78 B-04a): certificada en TESTING OFF con evidencia mixta.
+  - CI 143/143; 78/0/0 migraciones y 112/112 huellas.
+  - Casos B-01 a B-08: B-03 y B-04a mixtos, B-07 parcial.
+  - Conciliación SQL de 9 pedidos por $11.300.
+- Compras invitadas y cobertura siguen OFF/OFF.
+- F19-C no está iniciada. F19 no está en Production.
+
+**Autoridades.**
+- [CODEX_REPORT.md](CODEX_REPORT.md): handoff primario y mapa de autoridad.
+- [Certificación F19-B](codex-reports/T7_F19_B_CERTIFICACION_TESTING.md).
+- [Diseño F19](codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md).
+
+**Pendientes antes de habilitar compras invitadas.**
+- F-T7-22, privacidad de Nominatim y OpenStreetMap, compatibilidad móvil complementaria, alternativa a Web Locks, rotación del secreto, límites piloto y F19-D, y F19-C.
+- Observaciones abiertas sin diagnóstico: F-T7-30 (503 de consola) y F-T7-31 (SSL eof de PostgreSQL en ambos entornos).
+- GPS-01 antes de ENFORCE.
+
+**Próximo paso.** La documentación de esta consolidación está sin commit; requiere autorización y sigue la regla 12 de `DEVELOPMENT_WORKFLOW.md`. Después, F19-C, según autorización expresa.
+
+## PRECEDING UPDATE — T7-F18 CERRADA EN PRODUCTION EN OFF · F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN (2026-12-04)
 
 Production, main y testing-codex en el SHA funcional 35c3b2d86c09dc4df75d131691b33f8f255b2d82, tag prod-2026-12-04-35c3b2d8. Certificación TESTING 46/46 y CI de main 138/138 (run 47382283221, job 145213297686). DeliGO, chat y ambos cron en SUCCESS; PostgreSQL en línea. Verificación SQL posdespliegue PASS, con 75 migraciones aplicadas, cero fallidas o pendientes, OFF con fecha de adaptación nula y datos históricos preservados. Evidencia y alcance en [CODEX_REPORT.md](CODEX_REPORT.md) y [COMPLETED_TASKS.md](codex-reports/COMPLETED_TASKS.md).
 

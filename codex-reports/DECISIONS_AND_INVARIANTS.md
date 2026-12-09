@@ -1,5 +1,65 @@
 # CURRENT DECISIONS AND INVARIANTS — POST-P2-T02-R6 (2026-09-13)
 
+## Roles de ejecución (operador, 2026-12-09)
+
+- Claude retoma el rol de ejecutor técnico desde el 2026-12-09. ChatGPT sigue como diseñador y revisor independiente, y el operador conserva la autoridad de aprobación y las autorizaciones operativas.
+- Entre el 2026-12-03 y el 2026-12-08, Codex fue el ejecutor técnico. Ese período abarcó las correcciones de T7-F18-B/C/D, el cierre de F18 en Production y F19-A/F19-B hasta `cd3dc50a`. Sus commits y registros conservan esa atribución.
+
+## T7-F19 / CLIENTE-1 — pedidos como invitado (operador, 2026-12-04; F19-B certificada 2026-12-09)
+
+**Decisiones D1–D8.** Aprobadas el 2026-12-04; texto completo en `T7_F19_DISENO_PEDIDOS_INVITADO.md` §9.
+
+| ID | Decisión |
+|---|---|
+| D1 | Compra sin cuenta, correo, teléfono, contraseña ni verificación previa; sólo alias y los datos estrictamente necesarios según modalidad. Sin contacto externo en las superficies de invitado. |
+| D2 | Sesión persistente y clave privada opcional de un solo uso por pedido. Perder ambas impide recuperar el acceso. |
+| D3 | Vinculación posterior voluntaria, con prueba de control de la cuenta y del permiso. Sin puntos retroactivos. |
+| D4 | Avisos y mensajes mediante «Mis pedidos». Push diferido. |
+| D5 | Bloqueo por negocio a cargo del dueño y global a cargo de SuperAdmin, auditables, reversibles y limitados a compras nuevas. |
+| D6 | Acceso durante el pedido activo y 30 días desde el cierre. Fingerprint 90 días, auditoría de seguridad 180 días. |
+| D7 | Interruptor de SuperAdmin inicialmente desactivado. Cerrar compras nuevas conserva los permisos de pedidos existentes. |
+| D8 | Burbuja «Mis pedidos» persistente en el catálogo. |
+
+**Invariantes de F19-A y F19-B**
+
+*Autoridad y sesión*
+- La compra invitada usa la misma autoridad transaccional de `POST /api/pedidos`: precio, promoción, cotización, tarifa, stock y cobertura F18. No existe un camino paralelo de pedidos.
+- Un `clienteId` nulo no identifica a un invitado ni acredita propiedad. El acceso requiere `SesionInvitado` y un permiso explícito por pedido (`PedidoInvitado`/`AccesoPedidoInvitado`) creado en la misma transacción que el pedido.
+- La navegación del catálogo sólo consulta la sesión y nunca la emite. La guarda transaccional conserva el sujeto y la clave de idempotencia, o rechaza antes de cualquier efecto.
+
+*Ubicación*
+- La compra invitada exige GPS actual en retiro y en delivery, también con F18 en OFF. Explorar y agregar productos nunca piden GPS.
+- La cuenta registrada conserva su política de ubicación. Mesa, Caja, Terminal y Mozo no tienen vínculo invitado.
+
+*Identidad y origen*
+- La IP queda fuera de la identidad, la autorización y la admisión de sesiones mientras F-T7-22 siga abierto.
+- Ninguna restricción automática se basa en una huella probabilística.
+- Las rutas mutantes de invitado exigen un Origin autenticado y `no-store`.
+
+**Invariantes de B-04a (migración aditiva 78, `intentos_compra_invitado`)**
+
+*Clave y fila de intento*
+- La clave la genera el servidor al preparar el intento. Va acompañada de un comprobante HMAC versionado, ligado a sesión, negocio, clave, huella SHA-256 de la intención y fechas.
+- La firma usa `PEDIDO_INVITADO_INTENTO_SECRET`, de al menos 32 caracteres y común a las réplicas, más `_ANTERIOR` durante una rotación.
+- La fila guarda sólo metadatos y huellas: sin alias, GPS, domicilio, precio ni credenciales. `Pedido` sigue siendo el registro del éxito.
+- Un trigger permite fijar `cerradoEn` una única vez.
+
+*Locks y resolución*
+- Creación y resolución adquieren en orden el lock de sesión, el lock asesor `(negocioId, idempotencyKey)` y el de la fila del intento.
+- Si existe pedido y la sesión tiene permiso, se devuelve sólo su recibo. Si la ausencia queda acreditada bajo los locks, la resolución cierra el intento como `cerrado_sin_pedido`.
+- Un intento cerrado jamás crea un pedido: el envío tardío responde 409. Un 404, 422 o timeout ordinario jamás libera el carrito.
+- Sólo una confirmación explícita nueva, con GPS fresco y recotización, prepara otra clave.
+
+*Compatibilidad y límites*
+- La resolución funciona también con compras OFF y responde uniformemente ante sesión, negocio o comprobante ajenos, sin revelar pedidos.
+- Límites del piloto: clave apta durante 15 minutos, retención de 30 días, purga en lotes de 256 con `SKIP LOCKED`, 20 preparaciones por sesión en 24 h y 50.000 filas globales.
+- Una fila purgada no reabre la clave. Sólo el comprobante auténtico del sujeto acredita el cierre.
+- Los intentos antiguos sin comprobante y sin pedido verificable quedan `no_verificable`.
+
+**Activación**
+- Cualquier habilitación de compras invitadas fuera de una ventana QA autorizada requiere cumplir las condiciones de `T7_F19_B_CERTIFICACION_TESTING.md` §5 y una autorización expresa.
+- Production requiere un ciclo propio con respaldo y ensayo de las migraciones 76 a 78.
+
 ## T7-F18-B/C/D — commercial coverage context (operator, 2026-12-03)
 
 - **P5 aprobada por el operador (2026-12-03).** La cohorte se decide al registrar el negocio bajo el modo vigente.

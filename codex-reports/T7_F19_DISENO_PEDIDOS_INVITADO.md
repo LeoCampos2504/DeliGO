@@ -1,6 +1,6 @@
 # T7-F19 / CLIENTE-1 — Pedidos online sin registro obligatorio
 
-**F19-A** `F19_A_CERTIFIED_IN_TESTING_OFF` · **F19-B** en revisión local · 2026-12-04 ART
+**F19-A** `F19_A_CERTIFIED_IN_TESTING_OFF` · **F19-B** `F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE` ([certificación](T7_F19_B_CERTIFICACION_TESTING.md)) · F19-C no iniciada · 2026-12-09
 
 **Baseline funcional** `35c3b2d86c09dc4df75d131691b33f8f255b2d82`, tag `prod-2026-12-04-35c3b2d8`. Autoridad documental de partida `d6166b0d714d3c3958b71a908d8ff0552711fdaa`.
 
@@ -104,7 +104,7 @@ Una alternativa para evaluación posterior es usar IndexedDB para elegir atómic
 
 ### 4.2 B-04a · cierre definitivo de un intento invitado
 
-**Estado.** Esquema B-04a aprobado e implementado en la rama candidata. La candidata anterior `50a95737` queda sin promover. En ese SHA, un corte antes del envío seguido por GPS vencido dejó el intento pendiente tras un `404` de recibo y un `422` del reintento. La prueba local original simuló el corte y las respuestas HTTP con el coordinador y el validador GPS reales. El POST original no creó pedido en la simulación.
+**Estado.** Esquema B-04a desplegado en TESTING con ambos interruptores OFF sobre `cd3dc50a`. SQL y runtime aceptados según [la evidencia de M78](TEST_AUTHORITY.md#t7-f19-b--f19_b_m78_postdeploy_accepted--ready_for_final_certification-2026-12-05). Certificado el 2026-12-09 con evidencia mixta: el flujo se probó manualmente y la continuidad íntegra del borrador sólo por CI ([certificación §4.1](T7_F19_B_CERTIFICACION_TESTING.md#41-controles-de-b-04a-y-sus-aserciones-paso-134-salvo-indicación)). En la candidata anterior `50a95737`, un corte antes del envío seguido por GPS vencido dejó el intento pendiente tras un `404` de recibo y un `422` del reintento. La prueba local original simuló el corte y las respuestas HTTP con el coordinador y el validador GPS reales. El POST original no creó pedido en la simulación.
 
 **Autoridad disponible.** `Pedido` registra la clave sólo al crear el pedido. `PedidoInvitado` y `AccesoPedidoInvitado` requieren un pedido existente. `SesionInvitado` representa la credencial y sus accesos. El presupuesto de F19-A cuenta emisiones, y las evaluaciones F18 son métricas que pueden faltar aun con actividad real. `IntentoCajaComercial` es un precedente de cierre persistente, ligado a una venta y un actor de Caja. El lock asesor serializa dentro de una transacción, pero al liberarse no impide que llegue otra solicitud. Una clave firmada con caducidad sola tampoco permite cerrar irrevocablemente un intento vigente. Por eso se propone una única tabla dedicada.
 
@@ -201,7 +201,7 @@ Conservar importes, ítems, referencias contables y eventos necesarios para conc
 | Fase | Entrega y condición de salida |
 |---|---|
 | F19-A · Fundamentos | Certificada en TESTING con ambos modos OFF sobre `d058f253`. Origin autenticado aprobado. F-T7-22 abierto. |
-| F19-B · Compra | Checkout local sin contacto con la autoridad actual de pedidos, idempotencia, vínculo y permiso inicial en su transacción. Recibo acotado en web. Certificación en navegador y TESTING pendiente. |
+| F19-B · Compra | Checkout sin contacto con la autoridad actual de pedidos, idempotencia, vínculo y permiso inicial en su transacción. Recibo acotado en web. Certificada en TESTING OFF con evidencia mixta sobre `cd3dc50a` (2026-12-09). Ver [certificación](T7_F19_B_CERTIFICACION_TESTING.md). |
 | F19-C · Acceso y experiencia | Recuperación por clave privada, vinculación a cuenta, Mis pedidos con burbuja, chat, tracking y transiciones compartidas. Sanitización y revocación correspondientes. |
 | F19-D · Protección y certificación | Reportes, bloqueo reversible y límites compartidos. ThumbmarkJS previsto exclusivamente en observación sin conexiones externas, con medición de falsos positivos y estabilidad móvil. Ninguna restricción automática por huella probabilística. CI, certificación manual de TESTING y autorización posterior de Production. |
 

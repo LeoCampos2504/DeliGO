@@ -1,3 +1,5 @@
+> **HISTÓRICO — NO ES AUTORIDAD (marcado el 2026-12-09).** Última tarea registrada aquí el 2026-08-30. La tarea vigente consta en el LATEST HANDOFF de `CODEX_REPORT.md`. Se conserva sin cambios como evidencia.
+
 # PRODUCTION-PILOT-CATALOG-E2E-01-R1 — Cierre: imágenes recuperadas + horarios + onboarding certificado (PASS)
 
 FECHA=2026-08-30

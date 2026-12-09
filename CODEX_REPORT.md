@@ -2,15 +2,37 @@ REPORT_SCHEMA_VERSION=2
 REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
-REPORT_DIR_CANONICAL=C:\Leo Campos\Trabajo\deligo-main-limpio\codex-reports
+REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
+ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-b-checkout-invitado = testing-codex); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
-=== LATEST HANDOFF — T7-F19 · A CERTIFICADA EN TESTING OFF, B EN REVISIÓN LOCAL (2026-12-04)
+=== AUTHORITY MAP (2026-12-09)
+
+PRIMARY=CODEX_REPORT.md (root, this file) · SECONDARY_CROSS_CHAT=DELIGO_FULL_CONTEXT_LATEST.md (root, Git-tracked)
+METHODOLOGY=DEVELOPMENT_WORKFLOW.md + CLAUDE.md
+REGISTRIES=codex-reports/ROADMAP.md · T7_ROADMAP_CONSOLIDADO.md · FINDINGS.md · TEST_AUTHORITY.md · DECISIONS_AND_INVARIANTS.md · COMPLETED_TASKS.md · GIT_DEPLOY_HISTORY.md
+SPECIALIZED_CURRENT=codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md (F19 design) · T7_F19_B_CERTIFICACION_TESTING.md (F19-B certification) · T7_F18_BCD_DISENO_TECNICO.md (F18)
+HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era delta; superseded by the root file) · codex-reports/CURRENT_TASK.md (2026-08-30; superseded by the LATEST HANDOFF below) · codex-reports/archive/* (immutable) · every PRECEDING HANDOFF below · stage-specific P2_*/F10_*/CERTIFICACION_* reports
+EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
+ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
+
+=== LATEST HANDOFF — T7-F19-B CERTIFICADA EN TESTING OFF · F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-B · Consolidación y cierre definitivo»: sólo consolidación y edición documental local · sin código, migraciones, commits, push, despliegues, main, interruptores ni variables · sin F19-C
+ESTADO_GIT=origin/testing-codex = rama codex/t7-f19-b-checkout-invitado = cd3dc50a1406b8fbca8e92be0b213581e8d425bc · origin/main = 35c3b2d86c09dc4df75d131691b33f8f255b2d82 (tag prod-2026-12-04-35c3b2d8) · testing-codex 9 por delante y 0 por detrás · documentación de esta consolidación SIN COMMIT en el worktree deligo-estabilizacion
+TESTING=DeliGO Copy 09a46aff SUCCESS sobre cd3dc50a · CI 47560299741/145799778466 143/143 · 78 migraciones, 0 fallidas, 0 pendientes, 112/112 huellas · SECRETO_RUNTIME_PRESENTE · compras invitadas OFF, cobertura F18 OFF
+CERTIFICACION=ventana 2026-12-05T20:14:16.788Z–20:57:11.080Z sobre qa-t7-f19-b y qa-t7-f19-b-comercio · B-01, B-02, B-04, B-05, B-06 y B-08 aprobados · B-03 y B-04a evidencia mixta · B-07 parcial · SQL 2026-12-09: 9 pedidos, $11.300, 6 permisos, 6 reservas, 0 duplicados · detalle en codex-reports/T7_F19_B_CERTIFICACION_TESTING.md
+HALLAZGOS=F-T7-28 (INC-01) y F-T7-29 (INC-02) resueltos y certificados · F-T7-30 503 de consola sin correlación (0 5xx en el borde) · F-T7-31 SSL eof de PostgreSQL en ambos entornos sin diagnóstico · F-T7-32 sondeo 401 del panel del dueño en TESTING · F-T7-22 abierto
+PRODUCTION=sin cambios: DeliGO f918a582 y servicios en 35c3b2d8, 75 migraciones, cobertura OFF, sin invitados
+CONDICIONES_ANTES_DE_HABILITAR=F-T7-22 · privacidad Nominatim/OpenStreetMap · compatibilidad móvil complementaria · alternativa a Web Locks · rotación del secreto · límites piloto/F19-D · F19-C · GPS-01 antes de ENFORCE
+PROXIMO=autorización del operador para commitear esta documentación según DEVELOPMENT_WORKFLOW regla 12 (primer commit de la rama del ciclo siguiente o rama codex/docs-*; nunca adelantar testing-codex ni main con un commit sólo documental) · luego diseño o implementación de F19-C según autorización expresa · sin Production de F19 hasta completar C/D
+
+=== PRECEDING HANDOFF — T7-F19-B · M78 ACEPTADA EN TESTING OFF (2026-12-05, Codex)
 
 F19_A=F19_A_CERTIFIED_IN_TESTING_OFF · d058f253b2661d56a3463ea9635e5bc47d8572f6 · CI testing-codex 47436154411/145401706599 139/139 · SQL 77/0/0, 108/108 huellas y PASS_WITH_CATALOG_RECONCILIATION · Origin autenticado y logs acreditados por revisión independiente
-F19_B=checkout invitado local en codex/t7-f19-b-checkout-invitado · misma autoridad de POST /api/pedidos · permiso atómico y replay ligado al sujeto · sin migración adicional
-SIGUIENTE=revisión independiente de F19-B · compras invitadas deshabilitadas en TESTING · F-T7-22 abierto y sin autoridad de identidad
+F19_B=F19_B_M78_POSTDEPLOY_ACCEPTED — READY_FOR_FINAL_CERTIFICATION · cd3dc50a1406b8fbca8e92be0b213581e8d425bc · Railway TESTING 09a46aff-d598-4c5d-a107-e2118a98fab5 · SQL PASS 78/0/0 y 112/112 huellas · SECRETO_RUNTIME_PRESENTE acreditado por el operador mediante Bash · evidencia en codex-reports/TEST_AUTHORITY.md
+SIGUIENTE=B-01 a B-08 incluido B-04a · observación SQL M78 · compras invitadas y cobertura OFF · apertura de la nueva ventana con autorización posterior · F-T7-22 abierto e IP fuera de identidad
 
 === PRECEDING HANDOFF — T7-F19-A · FUNDAMENTOS DE INVITADO (2026-12-04)
 

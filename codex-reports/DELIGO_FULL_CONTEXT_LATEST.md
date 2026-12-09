@@ -1,3 +1,5 @@
+> **HISTÓRICO — NO ES AUTORIDAD (marcado el 2026-12-09).** Delta antiguo de la era P2-T23. El contexto secundario vigente es `DELIGO_FULL_CONTEXT_LATEST.md` en la raíz del repositorio y el handoff primario es `CODEX_REPORT.md`. Se conserva sin cambios como evidencia.
+
 # DeliGO — authoritative context delta: P2-T02-R6
 
 ## CURRENT T23 AUTHORITY — P2-T23-R3B (2026-09-13)

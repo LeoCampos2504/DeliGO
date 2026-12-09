@@ -1,5 +1,25 @@
 # CURRENT TEST AUTHORITY — POST-P2-T02-R6 (2026-09-13)
 
+> El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
+
+## T7-F19-B — F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
+
+- **Autoridad de la certificación:** [T7_F19_B_CERTIFICACION_TESTING.md](T7_F19_B_CERTIFICACION_TESTING.md), con la matriz que separa evidencia manual, automatizada y pendiente.
+- **Alcance:** SHA `cd3dc50a`, despliegue `09a46aff`, CI `testing-codex` 143/143 (run 47560299741, job 145799778466).
+- **Evidencia automatizada vigente**, pasos del CI obligatorio:
+  - 133: `t7-f19-a-invitado.integration.test.ts`
+  - 134: `t7-f19-b-compra.integration.test.ts`, 15 casos, incluidos los 5 de B-04a
+  - 135: `compra-invitado-cliente.test.ts`, 8 casos
+  - 137: `cart-delivery-checkout.test.tsx`, 5 definiciones y 6 ejecuciones por un `test.each`
+
+  ChatGPT revisó independientemente las suites de los pasos 134, 135 y 137.
+- **Evidencia manual:** el operador y ChatGPT ejecutaron B-01 a B-08 en la ventana 2026-12-05T20:14:16.788Z–20:57:11.080Z. El operador hizo la conciliación SQL de 9 pedidos el 2026-12-09.
+- **Evidencia mixta o parcial:**
+  - B-03: OBSERVE y ENFORCE, sólo por CI.
+  - B-04a: continuidad íntegra del borrador, sólo por CI.
+  - B-07: un teléfono físico con PWA, sin modelo ni versión. Faltan Safari iOS, Samsung Internet, navegación privada, contenedores y la recuperación móvil de una respuesta perdida.
+- **Pruebas en esta consolidación:** Claude no ejecutó pruebas locales ni relanzó el CI; la consolidación fue sólo documental.
+
 ## T7-F19-A — evidencia local (2026-12-04)
 
 - 13/13 casos de [integración F19-A](../src/lib/t7-f19-a-invitado.integration.test.ts) en PostgreSQL 18 efímero. Correcciones verificadas con presupuesto durable y concurrente, purga bajo bloqueos, inicialización sin cookie desde dos solicitudes, guarda transaccional de sujeto, renovación con OFF, respuesta perdida y origen tras proxy simulado. También se verificaron los controles de sesión, permiso y administración de la candidata original.
@@ -17,12 +37,25 @@
 
 - 8/8 casos de [integración F19-B](../src/lib/t7-f19-b-compra.integration.test.ts) en PostgreSQL 18 efímero. Retiro y delivery por zona con precios, descuentos y tarifas del servidor, paridad con cuenta, mesa sin vínculo invitado, OFF/OBSERVE/ENFORCE, permisos y stock, replays tras pérdida de respuesta, clave ajena, lock real por concurrencia, cierre de flag y revocación a mitad de la operación, y rollback después de vincular el permiso.
 - 3/3 casos del coordinador de compra, 9/9 del formulario compartido y 15/15 regresiones estáticas focalizadas. Typecheck completo y ESLint de los archivos modificados. Las 77 migraciones existentes se provisionaron en la base sintética y el puerto se cerró. F19-B no incorpora una migración.
-- CI de F19-B y certificación en navegador real pendientes. Las pruebas del coordinador simulan el navegador y las respuestas tardías. F19-B permanece local.
+- Dictamen de la implementación inicial. Las pruebas del coordinador de esta etapa simulan el navegador y las respuestas tardías.
+
+## T7-F19-B — F19_B_POSTDEPLOY_ACCEPTED — READY_FOR_FINAL_CERTIFICATION (2026-12-05)
+
+- `testing-codex` y DeliGO Copy en `a2fbe7ccc0e984ece5b6e5bda15b649cab1b0b62`, despliegue TESTING `4cf3b641-a943-42ff-8edc-d8092c7e4c0c`. CI 142/142 verificado independientemente, run 47490579341, job 145582141365. Revisión de 212 registros de compilación y 32 de ejecución, sin errores críticos observados. `main` conserva `35c3b2d86c09dc4df75d131691b33f8f255b2d82`.
+- PASS del operador en `deligo-testing-backups/postdeploy-t7-f19-b-20261205T065531Z/resumen.json`. SQL autenticado con TLS y solo lectura sobre `7670747276630863924|16384|railway`. 77 migraciones aplicadas, 0 fallidas, 0 pendientes, 112/112 huellas idénticas, 0 tablas a conciliar y M1–M3 y P5-07 preservados. Invitados y cobertura comercial OFF.
+- La matriz `F19-B-MATRIZ-CERTIFICACION-TESTING.txt` conserva B-01 a B-08 pendientes y reutiliza 77 casos focalizados y CI. La habilitación temporal requiere autorización posterior. F-T7-22 sigue abierto y la IP queda fuera de identidad.
 
 ## T7-F19-B — resolución persistente B-04a
 
 - Migración aditiva 78. Las suites de PostgreSQL, coordinación del navegador y checkout del [CI obligatorio](../.github/workflows/f10-b2-2-e-testing.yml) cubren cierre frente a compra, envío tardío, respuesta perdida, recarga, aislamiento, compras OFF, saturación, purga y compatibilidad de recibos históricos.
 - Certificación manual en TESTING pendiente. Mantener la primera ventana QA separada. Antes de lanzar, verificar límites piloto, privacidad de Nominatim/OpenStreetMap y el estado de F-T7-22. El diseño y el preflight de configuración están en [F19 §4.2](T7_F19_DISENO_PEDIDOS_INVITADO.md#42-b-04a--cierre-definitivo-de-un-intento-invitado).
+
+## T7-F19-B — F19_B_M78_POSTDEPLOY_ACCEPTED — READY_FOR_FINAL_CERTIFICATION (2026-12-05)
+
+- TESTING `f37d0c49-b737-49e8-be89-a00c13734fae`, DeliGO Copy `c6335604-063a-4a10-9c82-b0acb9e8ca7a`, despliegue `09a46aff-d598-4c5d-a107-e2118a98fab5`, SHA `cd3dc50a1406b8fbca8e92be0b213581e8d425bc`. CI de `testing-codex` 143/143, run `47560299741`, job `145799778466`.
+- SQL del operador `PASS` en `deligo-testing-backups/verificacion-m78-postdeploy-20261205T195157Z/resumen.json` (SHA-256 `59c7cfe1f5b07d406168c286b56451aa0b326523d6176f36cc29669deb9d2ecf`). Identidad `7670747276630863924|16384|railway`, TLS y solo lectura. 78 aplicadas, 0 fallidas, 0 pendientes y 112/112 huellas históricas idénticas. Columnas, restricciones, índices, trigger instalado y tabla inicial vacía acreditados. Compras y cobertura OFF. M1–M3 presentes. P5-07 conserva el dictamen de ausencia QA previa y su evidencia histórica anterior a la eliminación.
+- Runtime informado por el operador, `SECRETO_RUNTIME_PRESENTE` por SSH mediante Bash. Se verificaron entorno, servicio, despliegue y SHA exactos. El operador utilizó Bash porque `bun` y `node` no estaban en el PATH de su sesión SSH. Se registró sólo el resultado de presencia.
+- Matriz activa `F19-B-MATRIZ-CERTIFICACION-TESTING.txt`, B-01 a B-08 incluido B-04a. Observación de solo lectura con `consultar-certificacion-f19-b-m78-testing.ps1` y sus SQL M78. Primera ventana separada con `ojusma` por marcador y `qislhs` como único candidato registrado sin nota, pendiente de cotejo. La apertura temporal sigue pendiente de autorización expresa.
 
 ## T7-F18 — certificación vigente (2026-12-04)
 

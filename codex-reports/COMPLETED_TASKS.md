@@ -1,5 +1,45 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-B — checkout invitado certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-09)
+
+- **Estado:** `F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE`.
+- **Despliegue:** SHA `cd3dc50a1406b8fbca8e92be0b213581e8d425bc` en DeliGO Copy `09a46aff-d598-4c5d-a107-e2118a98fab5`.
+- **CI:** `testing-codex` 143/143 (run 47560299741, job 145799778466).
+- **Base de datos:** 78 migraciones, 0 fallidas y 0 pendientes. 112/112 huellas idénticas.
+- **Interruptores:** compras invitadas y cobertura F18 en OFF.
+- **Production:** sin cambios en `35c3b2d8`.
+- **Ventana QA:** del 2026-12-05T20:14:16.788Z al 20:57:11.080Z, con conciliación SQL ampliada el 2026-12-09.
+- **Resultados de los casos:**
+  - B-01, B-02, B-04, B-05, B-06 y B-08 aprobados.
+  - B-03 y B-04a con evidencia mixta.
+  - B-07 parcial.
+- **SQL:** 9 pedidos (6 invitados, 2 registrados y 1 de mesa) por $11.300, con 6 permisos, 6 reservas y 0 duplicados.
+- **Detalle y matriz:** [T7_F19_B_CERTIFICACION_TESTING.md](T7_F19_B_CERTIFICACION_TESTING.md).
+- **Incidencias de la primera ventana (`a2fbe7cc`):** INC-01 (F-T7-28) e INC-02 (F-T7-29), resueltas y certificadas por B-02.
+- **Condiciones previas a la habilitación comercial:**
+  - F-T7-22.
+  - Privacidad de Nominatim y OpenStreetMap.
+  - Compatibilidad móvil complementaria.
+  - Alternativa a Web Locks.
+  - Rotación del secreto.
+  - Límites piloto y F19-D.
+  - F19-C.
+- **Fuera del alcance de F19-B:** GPS-01, antes de ENFORCE.
+
+## T7-F19-A — fundamentos de invitado certificados en TESTING OFF (operador, 2026-12-04; registro regularizado el 2026-12-09)
+
+- **Estado:** `F19_A_CERTIFIED_IN_TESTING_OFF`.
+- **Despliegue:** SHA `d058f253b2661d56a3463ea9635e5bc47d8572f6` en DeliGO Copy `a1f9893f-07ca-409f-9e1c-dd584c6419a8`, hoy retirado.
+- **CI:** `testing-codex` 139/139 (run 47436154411, job 145401706599).
+- **Base de datos:** migraciones 76 y 77. SQL `PASS_WITH_CATALOG_RECONCILIATION`, con 77/0/0 y 108/108 huellas. El `FAIL` textual original se conserva con su dictamen en `deligo-testing-backups/postdeploy-t7-f19-a-20261204T222408Z/`.
+- **Origin autenticado en el ingreso real:**
+  - GET 200 `habilitados:false`.
+  - PATCH 200 sin cambio.
+  - POST invitado 403 `COMPRAS_INVITADO_DESHABILITADAS`.
+- **Logs:** revisión independiente de 262 registros, sin errores críticos.
+- **Hallazgos:** F-T7-22 sigue abierto.
+- **Evidencia:** [TEST_AUTHORITY.md](TEST_AUTHORITY.md) y diseño §3.1.
+
 ## T7-F18-B/C/D/P5 — cierre de Production en OFF (2026-12-04)
 
 - F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN. SHA publicado 35c3b2d86c09dc4df75d131691b33f8f255b2d82, tag prod-2026-12-04-35c3b2d8, CI de main run 47382283221 / job 145213297686 SUCCESS 138/138.

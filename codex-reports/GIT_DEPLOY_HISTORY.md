@@ -1,5 +1,20 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F18/T7-F19 — TESTING deploys of DeliGO Copy, 2026-12-03 → 2026-12-05 (Codex executor; recorded by Claude 2026-12-09 from Railway metadata, read-only)
+
+```text
+ENV=Railway TESTING f37d0c49-b737-49e8-be89-a00c13734fae · service DeliGO Copy c6335604-063a-4a10-9c82-b0acb9e8ca7a · branch testing-codex (fast-forward, no force)
+D1=ad112ae7-64ca-4036-ba92-3a1e5ed9a358 · f3b8b5f0 (F18 B/C/D + review fixes, migration 74) · 2026-12-03T18:46Z · CI 47177624309 / 144507723819 138/138 · REMOVED 2026-12-03T23:48Z
+D2=1d14832d-4180-480b-8756-07f4b4ac1030 · 35c3b2d8 (F18 P5, migration 75) · 2026-12-03T23:46Z · CI testing-codex 47230408045 / 144695666928 138/138 · REMOVED 2026-12-04T22:16Z · certified 46/46, then published to Production (see next section below)
+D3=a1f9893f-07ca-409f-9e1c-dd584c6419a8 · d058f253 (F19-A, migrations 76-77) · 2026-12-04T22:13Z · CI 47436154411 / 145401706599 139/139 · REMOVED 2026-12-05T06:47Z · F19_A_CERTIFIED_IN_TESTING_OFF
+D4=4cf3b641-a943-42ff-8edc-d8092c7e4c0c · a2fbe7cc (F19-B initial) · 2026-12-05T06:45Z · CI 47490579341 / 145582141365 142/142 · REMOVED 2026-12-05T19:35:57Z · first QA window 07:24:56–07:37:42Z (B-01 PASS, B-02 blocked by INC-01/INC-02 = F-T7-28/29)
+D5=09a46aff-d598-4c5d-a107-e2118a98fab5 · cd3dc50a (F19-B fixes 8e8e811b/50a95737 + B-04a migration 78) · 2026-12-05T19:33:43Z SUCCESS 19:35:53Z · CI 47560299741 / 145799778466 143/143 · ACTIVE · postdeploy SQL PASS 78/0/0, 112/112 · F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (T7_F19_B_CERTIFICACION_TESTING.md)
+NOT_DEPLOYED=50a95737 (CI 47497684452 143/143) excluded by B-04a · 8e8e811b and be33579c branch-only (be33579c CI 47538003867 failure, fixed by cd3dc50a CI 47538439304 success) · fe17787f branch CI 47482995052 failure, fixed by a2fbe7cc
+COMPANION_SERVICES_D5=chat en vivo 658116ff · Mesa Occupancy Cron 89785f10 · Review Moderation Expiry c9476546 — SUCCESS, same commit
+MAIN_PRODUCTION=unchanged at 35c3b2d86c09dc4df75d131691b33f8f255b2d82 (tag prod-2026-12-04-35c3b2d8); testing-codex 9 commits ahead, 0 behind
+TESTING_SWITCHES=guest purchases OFF, commercial coverage OFF (both after the audited QA window close 2026-12-05T20:57:11.080Z)
+```
+
 ## T7-F18 (B/C/D + P5) — PRODUCTION publication and verification in OFF (2026-12-04)
 
 ```text

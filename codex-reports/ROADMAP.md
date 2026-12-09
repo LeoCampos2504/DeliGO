@@ -14,7 +14,7 @@
 
 ### T7 — FUNCIONALIDADES (operador, 2026-11-30)
 
-- **Prioridad vigente (operador, 2026-12-04).** Revisión independiente de F19-B / CLIENTE-1 y etapas restantes de F19 según autorización. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
+- **Prioridad vigente (operador, 2026-12-09).** F19-B certificada en TESTING OFF con evidencia mixta. Siguen las etapas restantes de F19 (F19-C, luego F19-D) según autorización expresa. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
   establecido. GPS-01 requiere comprobación física antes de ENFORCE. La limpieza de negocios antiguos de TESTING
   queda diferida. La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
 
@@ -88,8 +88,10 @@
   (2026-12-04, prod-2026-12-04-35c3b2d8). Cierre B/C/D + P5 con 46/46 casos en TESTING, CI main 138/138
   y SQL posdespliegue PASS con 75 migraciones aplicadas. T7-F18-A conserva su cierre previo en 4361ac67
   y su certificación 31/31. Ver [registro de cierre](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md).
-- **T7-F19 Pedidos como invitado (CLIENTE-1) — F19-A certificada en TESTING OFF, F19-B en revisión local.** Alcance en el
-  [diseño técnico](T7_F19_DISENO_PEDIDOS_INVITADO.md). F19-B/C/D pendientes.
+- **T7-F19 Pedidos como invitado (CLIENTE-1) — F19-A certificada en TESTING OFF (`d058f253`) y F19-B certificada en TESTING
+  OFF con evidencia mixta (`cd3dc50a`, 2026-12-09).** Sin Production: `main` sigue en `35c3b2d8`. F19-C y F19-D pendientes.
+  Alcance en el [diseño técnico](T7_F19_DISENO_PEDIDOS_INVITADO.md) y evidencia en la
+  [certificación F19-B](T7_F19_B_CERTIFICACION_TESTING.md).
 
 - **ORDEN PROVISIONAL (operador, 2026-12-02), sujeto a la revisión de los hallazgos:** Nunito → T7-F5 → T7-F9 →
   T7-F11 → T7-F12 → T7-F10 → T7-F13 → T7-F8 → T7-F6 → T7-F7.
@@ -707,7 +709,7 @@ transacción READ ONLY, ROLLBACK).
 ### COMERCIAL-1 y CLIENTE-1
 
 - **COMERCIAL-1** (ARS 10.000 mensuales con bonificación por pedidos online): PLANNED_NOT_STARTED, sin cambios.
-- **CLIENTE-1** (checkout sin cuenta obligatoria): T7-F19, F19-A certificada en TESTING OFF y checkout F19-B en revisión local.
+- **CLIENTE-1** (checkout sin cuenta obligatoria): T7-F19, F19-A y F19-B certificadas en TESTING OFF (F19-B con evidencia mixta). F19-C y F19-D pendientes.
 
 ### Mejoras de UX y accesibilidad pendientes
 
@@ -956,13 +958,15 @@ explícita. Documento de diseño futuro: `codex-reports/DELIGO_PROVEEDORES_DISEN
 ## FUTURE BACKLOG — Plataforma de clientes (decisiones del operador, 2026-11-04)
 
 Funcionalidades de la plataforma para clientes finales, independientes de los módulos de negocios genéricos (F1–F11).
-Las etapas requieren autorización propia. F19-A está certificada en TESTING OFF y F19-B está en revisión local.
+Las etapas requieren autorización propia. F19-A y F19-B están certificadas en TESTING OFF; F19-C no está iniciada.
 
 ### CLIENTE-1 — Checkout sin cuenta obligatoria — T7-F19
 
 El operador aprobó D1–D8 el 2026-12-04. La [autoridad de diseño](T7_F19_DISENO_PEDIDOS_INVITADO.md) registra
 las decisiones y fases. F19-A certificó sesión, permisos e interruptor en TESTING OFF. F19-B agrega el checkout
-y el recibo inicial en una rama local. El seguimiento general, la recuperación y el chat quedan para F19-C.
+y el recibo inicial, certificados en TESTING OFF el 2026-12-09 con evidencia mixta. El seguimiento general, la
+recuperación y el chat quedan para F19-C. Las condiciones previas a la habilitación comercial están en la
+[certificación F19-B](T7_F19_B_CERTIFICACION_TESTING.md#5-pendientes-y-condiciones-antes-de-la-habilitación-comercial).
 
 Estado actual verificado (2026-11-04): los pedidos que no son de mesa exigen sesión de cliente
 (`src/app/api/pedidos/route.ts`: «Debés iniciar sesión para hacer un pedido»); los pedidos de mesa ya funcionan sin
