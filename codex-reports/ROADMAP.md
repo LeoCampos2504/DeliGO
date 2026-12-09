@@ -89,7 +89,8 @@
   y SQL posdespliegue PASS con 75 migraciones aplicadas. T7-F18-A conserva su cierre previo en 4361ac67
   y su certificación 31/31. Ver [registro de cierre](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md).
 - **T7-F19 Pedidos como invitado (CLIENTE-1) — F19-A certificada en TESTING OFF (`d058f253`) y F19-B certificada en TESTING
-  OFF con evidencia mixta (`cd3dc50a`, 2026-12-09).** Sin Production: `main` sigue en `35c3b2d8`. F19-C y F19-D pendientes.
+  OFF con evidencia mixta (`cd3dc50a`, 2026-12-09).** Sin Production: `main` sigue en `35c3b2d8`. F19-C con diseño técnico consolidado (P1–P6 aprobadas)
+  ([T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md), 2026-12-09, sin implementación; C1 espera autorización). F19-D pendiente.
   Alcance en el [diseño técnico](T7_F19_DISENO_PEDIDOS_INVITADO.md) y evidencia en la
   [certificación F19-B](T7_F19_B_CERTIFICACION_TESTING.md).
 

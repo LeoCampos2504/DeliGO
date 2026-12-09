@@ -58,6 +58,38 @@
 
 **Activación**
 - Cualquier habilitación de compras invitadas fuera de una ventana QA autorizada requiere cumplir las condiciones de `T7_F19_B_CERTIFICACION_TESTING.md` §5 y una autorización expresa.
+
+**Decisiones F19-C P1–P6 (aprobadas por el operador el 2026-12-09).** Detalle en `T7_F19_C_DISENO_TECNICO.md` §0.
+
+| ID | Decisión |
+|---|---|
+| P1 | Migraciones aditivas agrupadas según las dependencias reales de cada subfase, sin estructuras prematuras ni una migración obligatoria por subfase. |
+| P2 | Secreto dedicado e independiente para claves de recuperación, con rotación. El operador provisiona los valores. |
+| P3 | Invitados envían y reciben imágenes y PDF con controles de seguridad. F-T7-07 es requisito previo. |
+| P4 | Vinculación con autenticación de cuenta de 10 minutos o menos y permiso invitado vigente. |
+| P5 | Sanitización de alias, destino, mensajes y adjuntos a los 90 días del cierre, preservando reclamos, evidencias y registros contables. D6 se mantiene. |
+| P6 | Revocación realtime inmediata, con respaldo máximo de 120 s y revalidación de permisos. |
+
+**Invariantes de diseño F19-C (no implementadas todavía).**
+
+*Recuperación*
+- La clave privada se consume sólo en una solicitud autenticada por la sesión que recibe el permiso y después de que esa sesión quedó acreditada en el navegador. No existe el estado «clave consumida sin cookie».
+- Una reserva de canje es independiente por sesión y nunca desplaza el permiso original ni las reservas ajenas. El permiso original se conserva hasta la transferencia.
+
+*Concurrencia*
+- Orden global de bloqueo: `Pedido` → `PedidoInvitado` → clave → sesión → permiso.
+
+*Adjuntos*
+- Ningún cliente recibe una URL de almacenamiento: una URL nunca autoriza por sí sola.
+- Todo adjunto nuevo de chat pasa por la autoridad privada única.
+
+*Cuenta y origen invitado*
+- `Sesion.createdAt` es el instante de autenticación de la cuenta. Rotar o extender una sesión no es reautenticar.
+- `PedidoInvitado` nunca se borra. `sesionOrigenId` y `vinculadoEn` son inmutables. Un pedido vinculado nunca vuelve a ser accesible como invitado.
+
+*Realtime*
+- La revocación realtime se describe por garantías: G1 HTTP inmediata, G2 filtrado por destinatario en eventos del monolito, G3 expulsión sujeta a disponibilidad y G4 respaldo de 120 s.
+- Nunca se afirma «instantánea» sin calificar.
 - Production requiere un ciclo propio con respaldo y ensayo de las migraciones 76 a 78.
 
 ## T7-F18-B/C/D — commercial coverage context (operator, 2026-12-03)

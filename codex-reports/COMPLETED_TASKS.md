@@ -13,7 +13,10 @@
   - B-01, B-02, B-04, B-05, B-06 y B-08 aprobados.
   - B-03 y B-04a con evidencia mixta.
   - B-07 parcial.
-- **SQL:** 9 pedidos (6 invitados, 2 registrados y 1 de mesa) por $11.300, con 6 permisos, 6 reservas y 0 duplicados.
+- **SQL:** 9 pedidos QA (6 invitados, 2 registrados y 1 de mesa) por $11.300, con 6 permisos, 6 reservas y 0 duplicados.
+  - 7 son de la ventana activa ($9.400).
+  - 2 son de B-08 (`gzl8ce` registrado de retiro y `4w9xql` de mesa, $1.900), creados después de la ventana con compras invitadas OFF.
+  - Precisión del 2026-12-09.
 - **Detalle y matriz:** [T7_F19_B_CERTIFICACION_TESTING.md](T7_F19_B_CERTIFICACION_TESTING.md).
 - **Incidencias de la primera ventana (`a2fbe7cc`):** INC-01 (F-T7-28) e INC-02 (F-T7-29), resueltas y certificadas por B-02.
 - **Condiciones previas a la habilitación comercial:**

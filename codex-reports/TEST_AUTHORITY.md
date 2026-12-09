@@ -13,7 +13,7 @@
   - 137: `cart-delivery-checkout.test.tsx`, 5 definiciones y 6 ejecuciones por un `test.each`
 
   ChatGPT revisó independientemente las suites de los pasos 134, 135 y 137.
-- **Evidencia manual:** el operador y ChatGPT ejecutaron B-01 a B-08 en la ventana 2026-12-05T20:14:16.788Z–20:57:11.080Z. El operador hizo la conciliación SQL de 9 pedidos el 2026-12-09.
+- **Evidencia manual:** el operador y ChatGPT ejecutaron B-01 a B-07 en la ventana 2026-12-05T20:14:16.788Z–20:57:11.080Z. B-08 se completó después del cierre, con compras invitadas OFF. El operador hizo la conciliación SQL de 9 pedidos el 2026-12-09: 7 de la ventana y 2 de B-08 (precisión del 2026-12-09).
 - **Evidencia mixta o parcial:**
   - B-03: OBSERVE y ENFORCE, sólo por CI.
   - B-04a: continuidad íntegra del borrador, sólo por CI.

@@ -1,6 +1,6 @@
 # T7-F19 / CLIENTE-1 — Pedidos online sin registro obligatorio
 
-**F19-A** `F19_A_CERTIFIED_IN_TESTING_OFF` · **F19-B** `F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE` ([certificación](T7_F19_B_CERTIFICACION_TESTING.md)) · F19-C no iniciada · 2026-12-09
+**F19-A** `F19_A_CERTIFIED_IN_TESTING_OFF` · **F19-B** `F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE` ([certificación](T7_F19_B_CERTIFICACION_TESTING.md)) · **F19-C** `F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW` ([diseño técnico](T7_F19_C_DISENO_TECNICO.md), P1–P6 aprobadas, sin implementación) · 2026-12-09
 
 **Baseline funcional** `35c3b2d86c09dc4df75d131691b33f8f255b2d82`, tag `prod-2026-12-04-35c3b2d8`. Autoridad documental de partida `d6166b0d714d3c3958b71a908d8ff0552711fdaa`.
 
@@ -202,7 +202,7 @@ Conservar importes, ítems, referencias contables y eventos necesarios para conc
 |---|---|
 | F19-A · Fundamentos | Certificada en TESTING con ambos modos OFF sobre `d058f253`. Origin autenticado aprobado. F-T7-22 abierto. |
 | F19-B · Compra | Checkout sin contacto con la autoridad actual de pedidos, idempotencia, vínculo y permiso inicial en su transacción. Recibo acotado en web. Certificada en TESTING OFF con evidencia mixta sobre `cd3dc50a` (2026-12-09). Ver [certificación](T7_F19_B_CERTIFICACION_TESTING.md). |
-| F19-C · Acceso y experiencia | Recuperación por clave privada, vinculación a cuenta, Mis pedidos con burbuja, chat, tracking y transiciones compartidas. Sanitización y revocación correspondientes. |
+| F19-C · Acceso y experiencia | Recuperación por clave privada, vinculación a cuenta, Mis pedidos con burbuja, chat, tracking y transiciones compartidas. Sanitización y revocación correspondientes. Diseño técnico consolidado y subfases C1–C7 en [T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md), con P1–P6 aprobadas el 2026-12-09. Ajusta el orden del canje de §3.2 (§2.5 de ese documento). |
 | F19-D · Protección y certificación | Reportes, bloqueo reversible y límites compartidos. ThumbmarkJS previsto exclusivamente en observación sin conexiones externas, con medición de falsos positivos y estabilidad móvil. Ninguna restricción automática por huella probabilística. CI, certificación manual de TESTING y autorización posterior de Production. |
 
 **Pruebas automatizadas previstas**

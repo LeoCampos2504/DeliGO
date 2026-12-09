@@ -24,6 +24,7 @@
 **Ventana certificada.** Sobre `cd3dc50a`, despliegue `09a46aff`.
 - Apertura auditada: 2026-12-05T20:14:16.788Z. Cierre auditado: 2026-12-05T20:57:11.080Z.
 - El operador ejecutó la conciliación SQL ampliada el 2026-12-09 y verificó que el SHA y el despliegue seguían siendo los mismos.
+- **Precisión (regularización 2026-12-09):** dentro de la ventana activa se crearon **7 pedidos** (`xqcyzs`, `751jnc`, `uxnbr5`, `g37hvz`, `x7gtd5`, `zymgsx`, `bt039u`). Los **2 pedidos de B-08** (`gzl8ce` y `4w9xql`) se hicieron **después** de la ventana, con compras invitadas OFF. La conciliación del §7 cubre los 9 y los distingue.
 
 **Fixtures.**
 - Restaurante: `qa-t7-f19-b`. La nota de la primera ventana (`F19-B-VENTANA-QA-20261205T072456Z.txt`) lo llama `qa-t7-f19-b-restaurante`. La nota se conserva sin cambios, pero el nombre correcto es `qa-t7-f19-b`.
@@ -44,7 +45,7 @@
 - **B-03:** aprobado con evidencia mixta. OFF se comprobó manualmente; OBSERVE y ENFORCE, por CI.
 - **B-04a:** aprobado con evidencia mixta. La continuidad del borrador quedó acreditada sólo por CI.
 - **B-07:** evidencia parcial. Sólo cubre el teléfono probado.
-- **SQL:** concilia exactamente los nueve pedidos de la ventana, sin duplicados ni efectos fuera de los fixtures.
+- **SQL:** concilia exactamente los nueve pedidos QA de los fixtures, sin duplicados ni efectos fuera de ellos. Son los 7 de la ventana activa y los 2 de B-08, creados después con compras invitadas OFF (§2 y §7). *Redacción original del 2026-12-09: «los nueve pedidos de la ventana»; corregida porque B-08 quedó fuera de ella.*
 
 **No hay bloqueo material, y la certificación no requiere ningún control adicional.** Los contratos de salida de F19-B (§8 del diseño) quedan acreditados de forma manual y automatizada: pestañas, renovación, respuestas tardías, pérdida de respuesta y guarda transaccional. La compatibilidad móvil amplia es una condición previa al lanzamiento comercial (diseño §8), no una condición de salida de F19-B; se conserva en §5.
 
@@ -130,20 +131,23 @@ No se clasifican como benignas y queda abierto como F-T7-31. La conciliación SQ
 
 ## 7. Conciliación SQL definitiva (operador, 2026-12-09)
 
-| Código | Canal | Total | Permisos invitados | Reservas |
-|---|---|---:|---:|---:|
-| xqcyzs | Invitado retiro | 1000 | 1 | 0 |
-| 751jnc | Invitado delivery | 1400 | 1 | 1 |
-| uxnbr5 | Registrado delivery | 1400 | 0 | 1 |
-| g37hvz | Invitado delivery | 1400 | 1 | 1 |
-| x7gtd5 | Invitado delivery | 1400 | 1 | 1 |
-| zymgsx | Invitado delivery | 1400 | 1 | 1 |
-| bt039u | Invitado delivery | 1400 | 1 | 1 |
-| gzl8ce | Registrado retiro | 1000 | 0 | 0 |
-| 4w9xql | Mesa | 900 | 0 | 0 |
+| Código | Canal | Momento | Total | Permisos invitados | Reservas |
+|---|---|---|---:|---:|---:|
+| xqcyzs | Invitado retiro | Ventana activa | 1000 | 1 | 0 |
+| 751jnc | Invitado delivery | Ventana activa | 1400 | 1 | 1 |
+| uxnbr5 | Registrado delivery | Ventana activa | 1400 | 0 | 1 |
+| g37hvz | Invitado delivery | Ventana activa | 1400 | 1 | 1 |
+| x7gtd5 | Invitado delivery | Ventana activa | 1400 | 1 | 1 |
+| zymgsx | Invitado delivery | Ventana activa | 1400 | 1 | 1 |
+| bt039u | Invitado delivery | Ventana activa | 1400 | 1 | 1 |
+| gzl8ce | Registrado retiro | B-08, posterior, con OFF | 1000 | 0 | 0 |
+| 4w9xql | Mesa | B-08, posterior, con OFF | 900 | 0 | 0 |
 
 **Totales**
 - 9 pedidos: 6 invitados, 2 registrados y 1 de mesa.
+  - Ventana activa: 7 pedidos (6 invitados y 1 registrado), $9.400, 6 permisos y 6 reservas.
+  - B-08, posterior y con OFF: 2 pedidos (1 registrado de retiro y 1 de mesa), $1.900, sin permisos ni reservas.
+  - La conciliación entregada no desglosa por grupo las tarifas de servicio. La mesa no tiene tarifa (B-08).
 - Importe total $11.300, del cual $800 son tarifas de servicio.
 - 6 permisos invitados activos.
 - 6 reservas, con 6 unidades reservadas en total.
@@ -154,7 +158,7 @@ No se clasifican como benignas y queda abierto como F-T7-31. La conciliación SQ
 - Las dos auditorías de transición del interruptor están presentes.
 - 78 migraciones aplicadas, 0 fallidas. Interruptores OFF/OFF.
 
-**Verificación de Claude.** Cotejó la aritmética del total, los permisos y las reservas con la tabla y coincide. No ejecutó SQL contra TESTING.
+**Verificación de Claude.** Cotejó la aritmética del total, los permisos y las reservas con la tabla y coincide. También coincide la separación por grupo: $9.400 + $1.900 = $11.300. No ejecutó SQL contra TESTING.
 
 ## 8. Evidencia fuera del repositorio (sin modificar)
 

@@ -1,4 +1,34 @@
-## LATEST UPDATE — T7-F19-B CERTIFICADA EN TESTING OFF · F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
+## LATEST UPDATE — T7-F19-C DISEÑO CONSOLIDADO · F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+
+**Repositorio.**
+- Worktree `deligo-estabilizacion`, rama `codex/t7-f19-c-acceso-invitado`.
+  - Contiene el commit documental de F19-B (`5fb18208`) y el de esta consolidación.
+  - Está publicada en origin, sin promover.
+- `testing-codex` = `cd3dc50a` y `main`/Production = `35c3b2d8`, sin cambios.
+- CI `48387298248` sobre `5fb18208`: verde, 143/143.
+
+**Decisiones P1–P6.** Aprobadas por el operador el 2026-12-09 y registradas en `DECISIONS_AND_INVARIANTS.md`:
+- migraciones por dependencia real;
+- secreto dedicado y rotable;
+- adjuntos bidireccionales con F-T7-07 como requisito;
+- reautenticación de 10 min o menos;
+- sanitización a 90 días con reclamos preservados;
+- revocación realtime inmediata con respaldo de 120 s.
+
+**Diseño.** [T7_F19_C_DISENO_TECNICO.md](codex-reports/T7_F19_C_DISENO_TECNICO.md):
+- canje en dos pasos sin bloqueo del titular;
+- autoridad privada única de adjuntos;
+- garantías realtime G1–G4;
+- vinculación con `Sesion.createdAt`;
+- suspensión de retención SuperAdmin;
+- migraciones 79–83 distribuidas por subfase (C1 y C4 sin migración);
+- subfases C1–C7 con pruebas, controles y aceptación.
+
+**Regularización F19-B.** Conservada: los 7 pedidos de la ventana y los 2 de B-08, posteriores y con OFF.
+
+**Próximo paso.** Revisión independiente de ChatGPT y luego la autorización expresa para implementar C1 (§8 del diseño).
+
+## PRECEDING UPDATE — T7-F19-B CERTIFICADA EN TESTING OFF · F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
 
 **Roles.** Claude vuelve a ser el ejecutor técnico. ChatGPT diseña y revisa, y el operador aprueba y autoriza. Codex ejecutó del 2026-12-03 al 2026-12-08.
 
@@ -10,7 +40,7 @@
 - **F19-B** (`cd3dc50a`, migración 78 B-04a): certificada en TESTING OFF con evidencia mixta.
   - CI 143/143; 78/0/0 migraciones y 112/112 huellas.
   - Casos B-01 a B-08: B-03 y B-04a mixtos, B-07 parcial.
-  - Conciliación SQL de 9 pedidos por $11.300.
+  - Conciliación SQL de 9 pedidos por $11.300: 7 de la ventana activa y 2 de B-08, posteriores y con OFF (precisión del 2026-12-09).
 - Compras invitadas y cobertura siguen OFF/OFF.
 - F19-C no está iniciada. F19 no está en Production.
 
@@ -24,7 +54,7 @@
 - Observaciones abiertas sin diagnóstico: F-T7-30 (503 de consola) y F-T7-31 (SSL eof de PostgreSQL en ambos entornos).
 - GPS-01 antes de ENFORCE.
 
-**Próximo paso.** La documentación de esta consolidación está sin commit; requiere autorización y sigue la regla 12 de `DEVELOPMENT_WORKFLOW.md`. Después, F19-C, según autorización expresa.
+**Próximo paso.** La documentación de esta consolidación está sin commit; requiere autorización y sigue la regla 12 de `DEVELOPMENT_WORKFLOW.md`. Después, F19-C, según autorización expresa. *Actualización del 2026-12-09: publicada en `5fb18208` sobre la rama `codex/t7-f19-c-acceso-invitado`.*
 
 ## PRECEDING UPDATE — T7-F18 CERRADA EN PRODUCTION EN OFF · F18_COMPLETED_AND_CERTIFIED_IN_PRODUCTION_OFF — READY_FOR_F19_DESIGN (2026-12-04)
 

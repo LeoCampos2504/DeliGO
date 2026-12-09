@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-b-checkout-invitado = testing-codex); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 5fb18208, testing-codex cd3dc50a + F19-B docs commit, pushed to origin, not promoted; the former branch codex/t7-f19-b-checkout-invitado equals testing-codex); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -12,17 +12,31 @@ WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root 
 PRIMARY=CODEX_REPORT.md (root, this file) · SECONDARY_CROSS_CHAT=DELIGO_FULL_CONTEXT_LATEST.md (root, Git-tracked)
 METHODOLOGY=DEVELOPMENT_WORKFLOW.md + CLAUDE.md
 REGISTRIES=codex-reports/ROADMAP.md · T7_ROADMAP_CONSOLIDADO.md · FINDINGS.md · TEST_AUTHORITY.md · DECISIONS_AND_INVARIANTS.md · COMPLETED_TASKS.md · GIT_DEPLOY_HISTORY.md
-SPECIALIZED_CURRENT=codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md (F19 design) · T7_F19_B_CERTIFICACION_TESTING.md (F19-B certification) · T7_F18_BCD_DISENO_TECNICO.md (F18)
+SPECIALIZED_CURRENT=codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md (F19 design) · T7_F19_C_DISENO_TECNICO.md (F19-C consolidated technical design, P1–P6 approved) · T7_F19_B_CERTIFICACION_TESTING.md (F19-B certification) · T7_F18_BCD_DISENO_TECNICO.md (F18)
 HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era delta; superseded by the root file) · codex-reports/CURRENT_TASK.md (2026-08-30; superseded by the LATEST HANDOFF below) · codex-reports/archive/* (immutable) · every PRECEDING HANDOFF below · stage-specific P2_*/F10_*/CERTIFICACION_* reports
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-B CERTIFICADA EN TESTING OFF · F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
+=== LATEST HANDOFF — T7-F19-C DISEÑO CONSOLIDADO · F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C — Consolidación de decisiones y revisión técnica final» · P1–P6 aprobadas el 2026-12-09 · un commit exclusivamente documental y push sólo de codex/t7-f19-c-acceso-invitado · sin código, migraciones, despliegues, testing-codex, main, interruptores ni secretos · sin implementar C1
+ESTADO_GIT=rama codex/t7-f19-c-acceso-invitado = commit documental de esta consolidación, hijo de 5fb18208 (padre cd3dc50a = origin/testing-codex) · origin/testing-codex = cd3dc50a y origin/main = 35c3b2d8, sin cambios
+CI=run 48387298248 (push de 5fb18208) success, job validate 148601151229 143/143 · el push documental de esta consolidación dispara un run nuevo sobre la rama
+DECISIONES=P1 migraciones agrupadas por dependencia real · P2 secreto HMAC dedicado y rotable (INVITADO_RECUPERACION_HMAC_KEY[_ANTERIOR], valores del operador) · P3 adjuntos bidireccionales con F-T7-07 como requisito · P4 cuenta autenticada hace 10 min o menos + permiso invitado · P5 sanitización a 90 días con suspensión por reclamo · P6 revocación inmediata con respaldo de 120 s · registradas en DECISIONS_AND_INVARIANTS
+DISENO=codex-reports/T7_F19_C_DISENO_TECNICO.md · canje en dos pasos con reservas independientes por sesión, consumo sólo con la sesión ya acreditada, original conservado hasta transferir, presupuestos separados para inválidas y por clave · autoridad privada única de adjuntos de chat (recodificación sin metadatos, PDF sin contenido activo, pendiente→vinculado, huérfanos, idempotencia, descarga autorizada sin URL) · realtime G1 HTTP / G2 filtro por destinatario / G3 expulsión sujeta a disponibilidad / G4 120 s · reautenticación = Sesion.createdAt (sin renovación de sesiones) · suspensión de retención SuperAdmin auditada, +30 días tras la resolución
+MIGRACIONES_PROPUESTAS=C1 ninguna · 79 (C2) estadoRevisado · 80 (C3) autorInvitado + adjuntos_chat · C4 ninguna · 81 (C5) claves, reservas y presupuesto · 82 (C6) vinculación · 83 (C7) retención · ninguna ejecutada
+HALLAZGOS=F-T7-07 bloqueante, F-T7-06 y F-T7-05 dependencias reales de C3 (anotados en FINDINGS) · F-T7-11 sin dependencia · P2-T09 (fan-out) fuera de alcance, con residual declarado
+REQUISITOS_OPERADOR=configuración privada de Cloudinary presente antes de C3 (sólo nombres) · secreto de recuperación antes de C5 · réplicas del chat-service verificadas antes de C4 · confirmación legal de plazos antes del piloto
+REGULARIZACION_F19_B=conservada (7 pedidos de la ventana + 2 de B-08 posteriores con OFF)
+PRUEBAS=ninguna local (documental)
+PROXIMO=revisión independiente de ChatGPT · autorización expresa para implementar C1 (alcance exacto en §8 del diseño: resolver común, proyección compartida y tres rutas GET invitadas, sin migración ni interfaz)
+
+=== PRECEDING HANDOFF — T7-F19-B CERTIFICADA EN TESTING OFF · F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
 
 AUTORIZACION=operador «T7-F19-B · Consolidación y cierre definitivo»: sólo consolidación y edición documental local · sin código, migraciones, commits, push, despliegues, main, interruptores ni variables · sin F19-C
-ESTADO_GIT=origin/testing-codex = rama codex/t7-f19-b-checkout-invitado = cd3dc50a1406b8fbca8e92be0b213581e8d425bc · origin/main = 35c3b2d86c09dc4df75d131691b33f8f255b2d82 (tag prod-2026-12-04-35c3b2d8) · testing-codex 9 por delante y 0 por detrás · documentación de esta consolidación SIN COMMIT en el worktree deligo-estabilizacion
+ESTADO_GIT=origin/testing-codex = rama codex/t7-f19-b-checkout-invitado = cd3dc50a1406b8fbca8e92be0b213581e8d425bc · origin/main = 35c3b2d86c09dc4df75d131691b33f8f255b2d82 (tag prod-2026-12-04-35c3b2d8) · testing-codex 9 por delante y 0 por detrás · documentación de esta consolidación SIN COMMIT en el worktree deligo-estabilizacion · ACTUALIZACIÓN 2026-12-09: publicada en 5fb18208 sobre la rama codex/t7-f19-c-acceso-invitado (push sólo de esa rama; testing-codex y main intactas)
 TESTING=DeliGO Copy 09a46aff SUCCESS sobre cd3dc50a · CI 47560299741/145799778466 143/143 · 78 migraciones, 0 fallidas, 0 pendientes, 112/112 huellas · SECRETO_RUNTIME_PRESENTE · compras invitadas OFF, cobertura F18 OFF
-CERTIFICACION=ventana 2026-12-05T20:14:16.788Z–20:57:11.080Z sobre qa-t7-f19-b y qa-t7-f19-b-comercio · B-01, B-02, B-04, B-05, B-06 y B-08 aprobados · B-03 y B-04a evidencia mixta · B-07 parcial · SQL 2026-12-09: 9 pedidos, $11.300, 6 permisos, 6 reservas, 0 duplicados · detalle en codex-reports/T7_F19_B_CERTIFICACION_TESTING.md
+CERTIFICACION=ventana 2026-12-05T20:14:16.788Z–20:57:11.080Z sobre qa-t7-f19-b y qa-t7-f19-b-comercio · B-01, B-02, B-04, B-05, B-06 y B-08 aprobados · B-03 y B-04a evidencia mixta · B-07 parcial · SQL 2026-12-09: 9 pedidos, $11.300, 6 permisos, 6 reservas, 0 duplicados (7 de la ventana + 2 de B-08 posteriores con OFF; precisión del 2026-12-09) · detalle en codex-reports/T7_F19_B_CERTIFICACION_TESTING.md
 HALLAZGOS=F-T7-28 (INC-01) y F-T7-29 (INC-02) resueltos y certificados · F-T7-30 503 de consola sin correlación (0 5xx en el borde) · F-T7-31 SSL eof de PostgreSQL en ambos entornos sin diagnóstico · F-T7-32 sondeo 401 del panel del dueño en TESTING · F-T7-22 abierto
 PRODUCTION=sin cambios: DeliGO f918a582 y servicios en 35c3b2d8, 75 migraciones, cobertura OFF, sin invitados
 CONDICIONES_ANTES_DE_HABILITAR=F-T7-22 · privacidad Nominatim/OpenStreetMap · compatibilidad móvil complementaria · alternativa a Web Locks · rotación del secreto · límites piloto/F19-D · F19-C · GPS-01 antes de ENFORCE
