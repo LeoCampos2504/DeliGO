@@ -823,3 +823,31 @@ describe("T7-F18-A (F-T7-25) — cotización pública de delivery: excepción EX
     expect(res.status).toBe(401)
   })
 })
+
+// ============================================
+// T7-F19-C1 — lectura de pedidos invitados
+// ============================================
+// `/api/invitado/*` no pertenece a ninguna familia de cuenta: el proxy no la bloquea por falta de
+// sesión y la autorización real es del handler (cookie invitada + permiso por pedido). La cookie
+// invitada nunca se convierte en `deligo_session`, y una cookie de cuenta presente no la reemplaza.
+describe("T7-F19-C1 — /api/invitado/pedidos fuera de las familias de cuenta", () => {
+  const INVITADO = "__Host-deligo_invitado"
+  const tokenInvitado = "i".repeat(43)
+
+  for (const path of ["/api/invitado/pedidos", "/api/invitado/pedidos/ck123", "/api/invitado/pedidos/ck123/tracking"]) {
+    test(`${path}: sin sesión de cuenta no hay 401 del proxy ni Set-Cookie`, () => {
+      const res = proxy(req(path, { [INVITADO]: tokenInvitado }))
+      expect(res.status).not.toBe(401)
+      expect(res.headers.get("set-cookie")).toBeNull()
+      expect(hasResolvedSessionCookie(res)).toBe(false)
+    })
+  }
+
+  test("con cookie de cliente y cookie invitada, el proxy deja pasar sin elegir por la ruta invitada", () => {
+    const clienteToken = uuid()
+    const res = proxy(req("/api/invitado/pedidos", { [CLIENTE_COOKIE]: clienteToken, [INVITADO]: tokenInvitado }))
+    expect(res.status).not.toBe(401)
+    expect(res.headers.get("set-cookie")).toBeNull()
+    expect(forwardedCookie(res) ?? "").not.toContain(`${LEGACY_COOKIE}=${tokenInvitado}`)
+  })
+})

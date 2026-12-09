@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F19-C DISEÑO CONSOLIDADO · F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+## LATEST UPDATE — T7-F19-C1 · F19_C1_CANDIDATE_PUBLISHED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+
+- C1 está publicado como candidato en `codex/t7-f19-c-acceso-invitado`: un commit hijo de `0d64e106`, con su CI. `testing-codex` y `main` no cambiaron.
+- Incluye el resolver por familia explícita con autorización y lectura en una sola consulta, y las proyecciones invitadas con lista explícita de campos.
+- El listado se pagina por sección con cursores separados y la primera página es coherente (`REPEATABLE READ` de sólo lectura).
+- También la transformación de tracking compartida con la cuenta y las tres rutas GET `/api/invitado/pedidos[/id[/tracking]]`.
+- Sin migraciones, interfaz ni C2–C7.
+- Detalle: `CODEX_REPORT.md` (LATEST HANDOFF) y `codex-reports/T7_F19_C_DISENO_TECNICO.md` §7.1 y §8.1.
+- Próximo paso: revisión de ChatGPT y autorización para promover a TESTING.
+
+## PRECEDING UPDATE — T7-F19-C DISEÑO CONSOLIDADO · F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
 
 **Repositorio.**
 - Worktree `deligo-estabilizacion`, rama `codex/t7-f19-c-acceso-invitado`.

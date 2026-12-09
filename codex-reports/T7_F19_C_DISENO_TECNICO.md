@@ -430,6 +430,33 @@ salvo una ventana QA autorizada. Ninguna adelanta F19-D, más allá de los lími
 **F19-D:** calibrar presupuestos y límites, añadir reportes por pedido propio (usan el resolver de C1) y conectar el
 pedido de suspensión por soporte. El bloqueo de D5 sólo afecta compras nuevas, nunca el acceso.
 
+### 7.1 Condiciones de aceptación registradas en la revisión de C1 (ChatGPT, 2026-12-09)
+
+Son requisitos de aceptación de cada subfase, no se implementan en C1 y no reabren P1–P6.
+
+- **C3:**
+  - Buscar nombres en el PDF no prueba la ausencia de contenido activo comprimido u ofuscado. C3 debe definir una validación estructural segura.
+  - Acotar los píxeles decodificados, la memoria y la concurrencia del procesamiento de imágenes.
+  - La idempotencia de adjuntos se ata al actor, al pedido y al hash del contenido, no sólo al UUID.
+  - Resolver las carreras entre carga, vinculación y limpieza.
+- **C4:**
+  - P6 exige revocación inmediata, con respaldo de 120 s.
+  - Durante esa ventana no se acepta una exposición deliberada del tracking local ni de datos privados.
+  - Revalidar el destinatario y resolver la revocación entre réplicas aunque falle la notificación.
+  - No confundir el vencimiento de la credencial con la autorización vigente.
+- **C5:**
+  - Los presupuestos cuentan operaciones reales; no dependen sólo de filas con upsert.
+  - Evitar reservas renovables indefinidamente y que el consumo de cuota bloquee al titular.
+  - El canje de claves válidas sigue siendo posible durante la rotación.
+  - Al confirmar el reintento de una clave ya consumida, revalidar el permiso vigente.
+- **C3–C7:**
+  - Contrastar el orden global de bloqueo con las autoridades existentes de F19-A/B y con las transiciones del pedido.
+  - No introducir un orden incompatible con el checkout actual.
+- **C7:**
+  - Armonizar la limpieza de 10 días con los 90 días de P5.
+  - La retención por reclamo debe poder operar antes de cualquier borrado irreversible.
+  - Especificar la retención de pedidos vinculados, la preservación contable y las obligaciones legales.
+
 ## 8. Alcance exacto propuesto para implementar C1
 
 **Sin migración. Sin interfaz. Sin cambios de comportamiento para cuentas.**
@@ -453,3 +480,26 @@ pedido de suspensión por soporte. El bloqueo de D5 sólo afecta compras nuevas,
    - En otro navegador, la lista vacía y 404 para el id del primero.
    - Comparar el detalle y el tracking de un pedido de cuenta antes y después del despliegue.
 6. **Fuera de C1:** burbuja, no leídos, chat, adjuntos, acciones, realtime, clave, vinculación y retención.
+
+### 8.1 Implementación de C1 (2026-12-09)
+
+Ajustes respecto de §8, por las precisiones de la autorización de C1 y por la revisión de ChatGPT del informe local:
+
+- **Resolver:** se implementó `filtroPedidosComprador(req, familia, ahora)` en lugar de `resolverCompradorPedido(...)`.
+  - Devuelve el `where` que la ruta combina con su propia lectura, en una sola consulta. Así no hay ventana entre comprobar el permiso y exponer datos.
+  - La familia la fija la ruta.
+  - El predicado invitado `pedidoAccesibleInvitado` reutiliza `credencial` y la misma ventana de `resolverAccesoPedidoInvitado`, extraída a `pedidoEnVentana` sin cambio de comportamiento.
+  - Una prueba de integración acredita que listado, detalle y tracking coinciden con `resolverAccesoPedidoInvitado` pedido por pedido.
+- **Proyección:** el invitado no recibe la proyección amplia del listado de cuenta. Tiene listas explícitas de campos (`pedido-comprador-proyeccion.ts`).
+  - Los ítems se proyectan con los parsers compartidos de `pedido-item-personalizacion`: agregados con nombre y precio, secciones saneadas y nombres de ingredientes quitados. Sin el id del ítem ni campos internos del JSON persistido.
+  - La ubicación del local se muestra sólo en retiro listo para retirar, con las coordenadas actuales y sólo mientras el negocio es público (`aprobado` y no `suspendido`, la compuerta del perfil público).
+- **Rutas de cuenta:** no se reconectaron. `getAuthenticatedCliente` colapsa en `null` tres casos: sin cookie, actor que no es cliente y cliente inexistente. El tracking histórico responde 401, 403 y 404 en esos casos, y conservarlos exige no unificarlos.
+  - Sólo la transformación de tracking pasó a `tracking-comprador.ts` (pura). Mantiene el mismo orden de decisión, las mismas consultas y la misma forma.
+- **Capacidades:** `seguimientoDisponible` del detalle usa `isTrackingCoreEligible`. Las capacidades de escritura siguen en C3.
+- **Listado (`pedidos-invitado-listado.ts`):**
+  - Dos secciones, `activos` y `recientes`. Cada una se pagina de a 20, en orden `fecha desc, id desc`, con su propio cursor opaco (`?activos=` / `?recientes=`).
+  - Todo pedido autorizado es alcanzable. Ya no hay tope ni marca de truncado.
+  - Los cursores sólo marcan una posición. Se validan sin consultar la base y el filtro de acceso se vuelve a aplicar en cada lectura.
+  - La primera página lee ambas secciones en una transacción `REPEATABLE READ` de sólo lectura (mismo patrón que `caja/ventas`), sin bloqueos explícitos ni cambios en el orden de locks de F19-A/B.
+  - Entre páginas pueden verse cambios legítimos (un pedido cerrado pasa de sección).
+- **Errores:** un 500 en las rutas invitadas es genérico, con `private, no-store` y sin el mensaje interno.

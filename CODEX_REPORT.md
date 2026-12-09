@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 5fb18208, testing-codex cd3dc50a + F19-B docs commit, pushed to origin, not promoted; the former branch codex/t7-f19-b-checkout-invitado equals testing-codex); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = commit C1, child of 0d64e106, pushed, not promoted; testing-codex cd3dc50a, main 35c3b2d8, unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,7 +17,18 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C DISEÑO CONSOLIDADO · F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+=== LATEST HANDOFF — T7-F19-C1 AUTORIDAD COMÚN DE ACCESO Y LECTURA · F19_C1_CANDIDATE_PUBLISHED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C1 — Correcciones focalizadas y publicación» tras la revisión de ChatGPT del informe local · commit C1 y push exclusivamente de codex/t7-f19-c-acceso-invitado, con su CI · sin testing-codex, main, despliegues, migraciones, secretos, interruptores ni C2
+ESTADO_GIT=rama codex/t7-f19-c-acceso-invitado = commit C1 (hijo de 0d64e106), publicada · origin/testing-codex = cd3dc50a y origin/main = 35c3b2d8, sin cambios · los scripts QA F18 sin seguimiento quedan fuera del commit
+CODIGO=src/lib/acceso-comprador-pedido.ts (familia explícita + respuesta uniforme) · src/lib/pedido-comprador-proyeccion.ts (listas explícitas de campos, ítems por parsers compartidos, ubicación con compuerta pública, cursores por sección) · src/lib/pedidos-invitado-listado.ts (paginación por sección + primera página en REPEATABLE READ de sólo lectura) · src/lib/tracking-comprador.ts (transformación pura compartida) · src/lib/sesion-invitado.ts (pedidoEnVentana extraída + pedidoAccesibleInvitado, sin cambio de comportamiento) · src/app/api/pedidos/[id]/tracking/route.ts (misma autenticación y códigos) · rutas GET /api/invitado/pedidos, /api/invitado/pedidos/[id], /api/invitado/pedidos/[id]/tracking
+CORRECCIONES_REVISION=sin tope de 100 activos: cursores separados ?activos= y ?recientes= · listado coherente en una sola instantánea (la prueba falla con READ COMMITTED y pasa con REPEATABLE READ) · 500 genérico sin caché ni mensaje interno · ubicación del local sólo con negocio aprobado y no suspendido · ítems sin id ni campos internos del JSON · equivalencia con resolverAccesoPedidoInvitado acreditada
+PRUEBAS_LOCALES=primera ronda: unitaria 8/8, C1 11/11, F19-A 13/13, F19-B 15/15, tracking de cuenta 12/12 y proxy 92/92 · tras las correcciones, sólo las afectadas: unitaria 10/10, C1 14/14 en PostgreSQL 18 efímero, 500 1/1 · tsc exit 0 · eslint de los archivos tocados exit 0 · git diff --check limpio
+CI=pasos en f10-b2-2-e-testing.yml: acceso-comprador-pedido.test.ts, t7-f19-c1-acceso.integration.test.ts, invitado/pedidos/route.test.ts (500) y pedidos/[id]/tracking/route.test.ts · el SHA y el resultado del run están en el informe de esta publicación
+DISENO=codex-reports/T7_F19_C_DISENO_TECNICO.md §7.1 (condiciones de aceptación C3/C4/C5/C3–C7/C7) y §8.1 (implementación y correcciones)
+PROXIMO=revisión independiente de ChatGPT del candidato · autorización expresa para promover a TESTING y certificación manual focalizada de §8 punto 5
+
+=== PRECEDING HANDOFF — T7-F19-C DISEÑO CONSOLIDADO · F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
 
 AUTORIZACION=operador «T7-F19-C — Consolidación de decisiones y revisión técnica final» · P1–P6 aprobadas el 2026-12-09 · un commit exclusivamente documental y push sólo de codex/t7-f19-c-acceso-invitado · sin código, migraciones, despliegues, testing-codex, main, interruptores ni secretos · sin implementar C1
 ESTADO_GIT=rama codex/t7-f19-c-acceso-invitado = commit documental de esta consolidación, hijo de 5fb18208 (padre cd3dc50a = origin/testing-codex) · origin/testing-codex = cd3dc50a y origin/main = 35c3b2d8, sin cambios

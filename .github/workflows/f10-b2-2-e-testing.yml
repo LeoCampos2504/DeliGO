@@ -309,6 +309,12 @@ jobs:
       - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-a-invitado.integration.test.ts
       - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-b-compra.integration.test.ts
       - run: bun --no-env-file test src/lib/compra-invitado-cliente.test.ts
+      # T7-F19-C1: autoridad común de lectura del comprador (unitaria + PostgreSQL efímero).
+      - run: bun --no-env-file test src/lib/acceso-comprador-pedido.test.ts
+      - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-c1-acceso.integration.test.ts
+      - run: bun --no-env-file test src/app/api/invitado/pedidos/route.test.ts
+      # T7-F19-C1 reutiliza la transformación de tracking en la ruta de cuenta: su contrato aislado.
+      - run: bun --no-env-file test "src/app/api/pedidos/[id]/tracking/route.test.ts"
       - run: bun --no-env-file test src/components/location/address-form.test.tsx
       - run: bun --no-env-file test src/components/cart/cart-delivery-checkout.test.tsx
       - name: Typecheck completo

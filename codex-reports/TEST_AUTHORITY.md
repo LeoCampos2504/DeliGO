@@ -2,6 +2,25 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C1 — candidata publicada (2026-12-09)
+
+- [Integración C1](../src/lib/t7-f19-c1-acceso.integration.test.ts), 14/14 en PostgreSQL 18 efímero:
+  - invitados A y B, ambas cookies, cuenta dueña y ajena;
+  - sesión y permiso revocados, cuenta eliminada, mesa e internos;
+  - borde exacto de 30 días, con fechas terminales nulas, futuras o cruzadas;
+  - compras OFF;
+  - tracking habilitado, deshabilitado y fuera de estado;
+  - lista explícita de campos, ítems e indicador de ubicación;
+  - 404 uniforme con `private, no-store`;
+  - más de 100 activos recorridos por completo, con orden estable y desempate;
+  - cursores que no autorizan y cursores mezclados rechazados;
+  - una instantánea coherente ante un cambio de estado concurrente (la misma prueba falla con READ COMMITTED);
+  - equivalencia con `resolverAccesoPedidoInvitado`;
+  - cero escrituras.
+- 10/10 [unitarias](../src/lib/acceso-comprador-pedido.test.ts) y 1/1 [500 genérico](../src/app/api/invitado/pedidos/route.test.ts).
+- La primera ronda, sin cambios posteriores en esas áreas: F19-A 13/13, F19-B 15/15, tracking de cuenta 12/12 y proxy 92/92.
+- Cuatro pasos en el workflow obligatorio. El resultado del CI de la rama se registra en el informe de publicación.
+
 ## T7-F19-B — F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (2026-12-09)
 
 - **Autoridad de la certificación:** [T7_F19_B_CERTIFICACION_TESTING.md](T7_F19_B_CERTIFICACION_TESTING.md), con la matriz que separa evidencia manual, automatizada y pendiente.

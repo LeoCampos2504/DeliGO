@@ -8,6 +8,8 @@ export const INVITADO_COOKIE = "__Host-deligo_invitado"
 const TOKEN_VALIDO = /^[A-Za-z0-9_-]{43}$/
 const DIA_SEGUNDOS = 86_400
 const VENTANA_ACCESO_MS = 30 * DIA_SEGUNDOS * 1000
+/** D6: un pedido cerrado sigue accesible como invitado durante 30 días desde su cierre registrado. */
+export const VENTANA_ACCESO_INVITADO_MS = VENTANA_ACCESO_MS
 const ROTAR_DESPUES_MS = 180 * DIA_SEGUNDOS * 1000
 const REINTENTO_RENOVACION_MS = 60_000
 const COOKIE = { httpOnly: true, secure: true, sameSite: "lax", path: "/" } as const
@@ -25,20 +27,22 @@ function hashCookie(req: NextRequest): string | null {
   return token && TOKEN_VALIDO.test(token) ? hashSessionToken(token) : null
 }
 
-function pedidoVigente(ahora: Date): Prisma.PedidoInvitadoWhereInput {
+function pedidoEnVentana(ahora: Date): Prisma.PedidoWhereInput {
   const desde = new Date(ahora.getTime() - VENTANA_ACCESO_MS)
   const cierreVigente = { gt: desde, lte: ahora }
   return {
-    pedido: {
-      clienteId: null,
-      metodoEntrega: { in: ["retiro", "domicilio"] },
-      OR: [
-        { estado: { notIn: [...TERMINAL_ESTADOS] } },
-        { estado: "cancelado", canceladoFecha: cierreVigente },
-        { estado: "entregado", entregadoFecha: cierreVigente },
-      ],
-    },
+    clienteId: null,
+    metodoEntrega: { in: ["retiro", "domicilio"] },
+    OR: [
+      { estado: { notIn: [...TERMINAL_ESTADOS] } },
+      { estado: "cancelado", canceladoFecha: cierreVigente },
+      { estado: "entregado", entregadoFecha: cierreVigente },
+    ],
   }
+}
+
+function pedidoVigente(ahora: Date): Prisma.PedidoInvitadoWhereInput {
+  return { pedido: pedidoEnVentana(ahora) }
 }
 
 function sesionVigente(hash: string, ahora: Date): Prisma.SesionInvitadoWhereInput {
@@ -103,6 +107,22 @@ export async function resolverAccesoPedidoInvitado(db: LectorAcceso, req: NextRe
     where: { pedidoId, revocadoEn: null, sesion: credencial(tokenHash), invitado: pedidoVigente(ahora) },
     select: { pedidoId: true, sesionId: true },
   })
+}
+
+// T7-F19-C1: predicado único para LEER pedidos como invitado. Exige el vínculo explícito
+// `PedidoInvitado`, un permiso sin revocar de la credencial de la cookie y la ventana del pedido,
+// con las mismas condiciones que `resolverAccesoPedidoInvitado`. Se usa como `where` de la misma
+// consulta que lee los datos: autorización y lectura ocurren sobre la misma instantánea. No lee la
+// cookie de cuenta, no escribe y no renueva la sesión. Sin cookie válida devuelve null.
+export function pedidoAccesibleInvitado(req: NextRequest, ahora: Date): Prisma.PedidoWhereInput | null {
+  const tokenHash = hashCookie(req)
+  if (!tokenHash) return null
+  return {
+    AND: [
+      pedidoEnVentana(ahora),
+      { pedidoInvitado: { accesos: { some: { revocadoEn: null, sesion: credencial(tokenHash) } } } },
+    ],
+  }
 }
 
 export async function renovarSesionInvitado(db: LectorSesion, req: NextRequest, ahora = new Date()) {
