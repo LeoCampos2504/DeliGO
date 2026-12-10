@@ -1,6 +1,6 @@
 # T7-F19 / CLIENTE-1 — Pedidos online sin registro obligatorio
 
-**F19-A** `F19_A_CERTIFIED_IN_TESTING_OFF` · **F19-B** `F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE` ([certificación](T7_F19_B_CERTIFICACION_TESTING.md)) · **F19-C** `F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW` ([diseño técnico](T7_F19_C_DISENO_TECNICO.md), P1–P6 aprobadas, sin implementación) · 2026-12-09
+**F19-A** `F19_A_CERTIFIED_IN_TESTING_OFF` · **F19-B** `F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE` ([certificación](T7_F19_B_CERTIFICACION_TESTING.md)) · **F19-C** en curso ([diseño técnico](T7_F19_C_DISENO_TECNICO.md), P1–P6 aprobadas): C1 `F19_C1_CERTIFIED_IN_TESTING_OFF` ([certificación](T7_F19_C1_CERTIFICACION_TESTING.md)) · C2 `F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW` ([diseño](T7_F19_C2_DISENO_TECNICO.md), D-C2-1…7 aprobadas) · 2026-12-09
 
 **Baseline funcional** `35c3b2d86c09dc4df75d131691b33f8f255b2d82`, tag `prod-2026-12-04-35c3b2d8`. Autoridad documental de partida `d6166b0d714d3c3958b71a908d8ff0552711fdaa`.
 
@@ -171,6 +171,8 @@ Un negocio puede reportar abuso **de un pedido propio**, con evento y motivo tra
 
 ## 6. D8 · burbuja «Mis pedidos»
 
+> **D-C2-6 (operador, 2026-12-09):** el invitado no recibe coordenadas ni mapa del repartidor. Conserva estados, detalle, avisos, chat futuro, la dirección de entrega propia y la ubicación del local para retiro. Prevalece sobre las menciones de mapa de tracking de esta sección. Detalle en [T7_F19_C2_DISENO_TECNICO.md](T7_F19_C2_DISENO_TECNICO.md) §1.
+
 - **Una instancia persistente** en el contenedor compartido del catálogo público que cubra el listado y las fichas, incluso al navegar entre negocios y regresar con Atrás. Mostrar después del primer pedido con commit confirmado o al recuperar uno. Mantener entrada visible mientras existan pedidos accesibles en esa sesión, aun con cero activos. Ocultarla si se cierra la sesión de invitado o no hay permisos vigentes. El panel lista varios pedidos con negocio, código público, estado y no leídos. Separar activos de recientes con la misma autoridad de estados terminales que en la vista de cuenta.
 - **Contadores desde servidor.** Resumen privado de pedidos autorizados, cantidad activa, mensajes sin leer y cambios de estado aún sin revisar. El resumen se actualiza por confirmación, foco y revocación. Reutilizar eventos y fallback actuales sin duplicar transiciones. Entre pestañas difundir sólo una indicación para refrescar; el servidor vuelve a verificar la sesión. Un cambio relevante se anuncia una vez, sin mostrar contenido privado en la burbuja. Marcar mensajes leídos al abrir la conversación autorizada con la lógica existente; abrir la lista no marca todo como leído.
 - **Cada pedido abre la misma experiencia de cuenta.** Consumir vistas compartidas de ítems, cantidades, importes, progreso, mapa de tracking cuando la misma regla lo permita, dirección pública del local cuando está habilitada, chat y acciones permitidas por estado. Adaptar la resolución de actor y datos de entrada, no copiar el cálculo de precios, progreso, revocación ni permisos. Limitar suscripciones a pedidos habilitados y conversación seleccionada; usar la versión de tracking existente para evitar retrocesos visuales.
@@ -240,6 +242,6 @@ Estos contratos quedan para sus fases. El preflight de F19-A exige mantener las 
 | D5 | Bloqueo por negocio a cargo del dueño y global a cargo de SuperAdmin. Ambos auditables y reversibles, limitados a compras nuevas. |
 | D6 | Acceso durante el pedido activo y 30 días desde el cierre. Señales de fingerprint 90 días y auditoría de seguridad 180 días. Preservar reclamos, bloqueos vigentes e integridad financiera. Vigencia de la cookie de dispositivo intacta. |
 | D7 | Interruptor de SuperAdmin inicialmente desactivado. Cerrar compras nuevas conserva permisos de pedidos existentes. |
-| D8 | Burbuja Mis pedidos persistente en catálogo, con múltiples pedidos, detalles, estados, tracking GPS, dirección pública habilitada y chat. |
+| D8 | Burbuja Mis pedidos persistente en catálogo, con múltiples pedidos, detalles, estados, tracking GPS, dirección pública habilitada y chat. **Modificada por D-C2-6 (2026-12-09):** sin tracking GPS del repartidor para invitados; el seguimiento geográfico es exclusivo de cuentas registradas autorizadas. |
 
 Las ocho decisiones comerciales quedan aprobadas. Los umbrales de observación, la verificación de IP y la eventual adopción de bibliotecas requieren evidencia de sus etapas. Riesgos prioritarios: pérdida de acceso tras perder ambas credenciales, acceso cruzado por sesiones compartidas, coincidencias probabilísticas erróneas, fuga de señales por configuración del proveedor y regresiones por duplicar la lógica de pedidos en el catálogo.

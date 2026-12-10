@@ -1,5 +1,20 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C1 — TESTING deploy of DeliGO Copy, 2026-12-09 (Claude executor)
+
+```text
+AUTHORIZATION=operator «T7-F19-C1 — Promoción controlada a TESTING» after ChatGPT F19_C1_INDEPENDENT_REVIEW_PASS
+GIT=testing-codex cd3dc50a → 6496a2eb55df2a7e94c87a9f781f674f9375c2c7 (fast-forward, no force/squash/merge, no new commits) · main 35c3b2d8 unchanged
+CI=testing-codex run 48401767918, job validate 148653126218 success 147/147 (branch run 48400017259 / job 148646823733 also 147/147)
+RAILWAY_TESTING=env f37d0c49 · DeliGO Copy 4146d702-8ef2-4a57-ab8d-5ad4d2f0565b SUCCESS (commitHash 6496a2eb; «78 migrations found» · «No pending migrations to apply.»; Ready in 121 ms 20:49:46Z) · chat en vivo 10cd8396 SUCCESS · Review Moderation Expiry 4be2309e SUCCESS · Mesa Occupancy Cron 4126ddea SKIPPED (watch patterns; previous 89785f10 stays active, last run succeeded 20:47Z)
+MIGRATIONS=none new (no prisma/ changes vs cd3dc50a)
+SWITCHES=compras invitadas OFF ({"habilitados":false}) · cobertura comercial OFF ({"modo":"OFF"}) · read anonymously before and after
+SMOKES=20:53Z anonymous: /api/invitado/pedidos 200 empty lists · /[id] 404 PEDIDO_NO_DISPONIBLE · /[id]/tracking same 404 · bad cursor 400 · all private, no-store, no Set-Cookie · catalog /api/negocios, /api/negocios/<slug>, /n/<slug> 200, / 307
+LOGS_HTTP=no application errors after boot · last hour 0 5xx (4xx only from smokes and pre-existing traffic) · Postgres TESTING shows 2 warnings already present before the deploy
+PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched
+```
+
+
 ## T7-F18/T7-F19 — TESTING deploys of DeliGO Copy, 2026-12-03 → 2026-12-05 (Codex executor; recorded by Claude 2026-12-09 from Railway metadata, read-only)
 
 ```text

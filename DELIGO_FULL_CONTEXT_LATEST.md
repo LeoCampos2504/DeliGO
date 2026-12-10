@@ -1,4 +1,45 @@
-## LATEST UPDATE — T7-F19-C1 · F19_C1_CANDIDATE_PUBLISHED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+## LATEST UPDATE — T7-F19-C2 · F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-09)
+
+- Ajustes finales de la revisión preliminar de ChatGPT incorporados al diseño C2:
+  - Web Lock único;
+  - revisión atómica con `FOR SHARE`;
+  - contadores completos;
+  - ámbito y generación contra respuestas tardías;
+  - tracking invitado leyendo sólo `id`.
+- Cierre de C1 y diseño de C2 publicados en un commit documental sobre `6496a2eb`, sólo en `codex/t7-f19-c-acceso-invitado`.
+- `testing-codex` = `6496a2eb`; `main` `35c3b2d8` y Production intactos.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+
+- El operador aprobó D-C2-1…7. Diseño reescrito en `codex-reports/T7_F19_C2_DISENO_TECNICO.md`.
+- **D-C2-6:** el invitado no recibe el seguimiento geográfico del repartidor.
+  - Tracking invitado constante `{"trackable":false}`.
+  - Sin `seguimientoDisponible` en el detalle.
+  - Sin `tracking:watch` en C4.
+- **M79:** sólo `estadoRevisado`, porque los estados nunca se repiten.
+- **Avisos:** deduplicados con claves opacas y Web Locks.
+- **Riesgo:** C1 (`6496a2eb`) en TESTING todavía devuelve coordenadas en el caso elegible, y no se promueve a Production sin C2.
+- **Git:** `testing-codex` = `6496a2eb`; `main` `35c3b2d8` y Production intactos. Documentación local, sin commit.
+
+## PRECEDING UPDATE — T7-F19-C1 · F19_C1_CLOSED_LOCALLY — C2_DESIGN_READY_FOR_REVIEW (2026-12-09)
+
+- **C1:** `F19_C1_CERTIFIED_IN_TESTING_OFF`.
+  - `6496a2eb` en DeliGO Copy `4146d702`; CI 147/147.
+  - Ventana manual 21:00:28Z–21:10:58Z; seis bloques aprobados; 0 respuestas 5xx.
+  - Matriz conciliada en `codex-reports/T7_F19_C1_CERTIFICACION_TESTING.md`.
+- **C2:** diseño en `codex-reports/T7_F19_C2_DISENO_TECNICO.md`, con migración 79 sólo `estadoRevisado` y siete decisiones del operador abiertas (D-C2-1…7).
+- **Git:** `testing-codex` = rama = `6496a2eb`; `main` `35c3b2d8` y Production intactos.
+- La documentación queda local, sin commit. Próximo paso: revisión de ChatGPT y decisiones del operador.
+
+## PRECEDING UPDATE — T7-F19-C1 · F19_C1_DEPLOYED_IN_TESTING_OFF — READY_FOR_MANUAL_CERTIFICATION (2026-12-09)
+
+- `testing-codex` = `6496a2eb` (fast-forward desde `cd3dc50a`). CI 48401767918 147/147.
+- DeliGO Copy `4146d702` SUCCESS, sin migraciones nuevas. Interruptores OFF/OFF. Smokes anónimos OK.
+- Production intacta (`f918a582` sobre `35c3b2d8`).
+- Matriz manual: `codex-reports/T7_F19_C1_CERTIFICACION_TESTING.md`.
+- Este registro queda local, sin commit.
+
+## PRECEDING UPDATE — T7-F19-C1 · F19_C1_CANDIDATE_PUBLISHED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
 
 - C1 está publicado como candidato en `codex/t7-f19-c-acceso-invitado`: un commit hijo de `0d64e106`, con su CI. `testing-codex` y `main` no cambiaron.
 - Incluye el resolver por familia explícita con autorización y lectura en una sola consulta, y las proyecciones invitadas con lista explícita de campos.

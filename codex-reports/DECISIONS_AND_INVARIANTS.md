@@ -92,6 +92,38 @@
 - Nunca se afirma «instantánea» sin calificar.
 - Production requiere un ciclo propio con respaldo y ensayo de las migraciones 76 a 78.
 
+**Decisiones F19-C2 D-C2-1…7 (aprobadas por el operador el 2026-12-09).** Detalle en `T7_F19_C2_DISENO_TECNICO.md` §0.
+
+| ID | Decisión |
+|---|---|
+| D-C2-1 | Burbuja flotante inferior derecha, adaptada a carrito, navegación inferior, teclado, diálogos y safe areas. |
+| D-C2-2 | Mis pedidos unificada con pestañas Cuenta e Invitado. Sin mezclar permisos ni cachés y sin vinculación automática. Reutiliza el acceso registrado existente. |
+| D-C2-3 | Una novedad se marca como revisada sólo después de mostrar correctamente su detalle. Una transición posterior genera una novedad nueva. |
+| D-C2-4 | Indicador persistente y aviso emergente por cambio, sin duplicados entre pestañas, remontajes ni recargas. Sin interrumpir el checkout ni los diálogos. Anuncio accesible. |
+| D-C2-5 | Panel inferior de consulta rápida, con detalle individual y «Ver todos los pedidos». |
+| D-C2-6 | **Modificación comercial.** El seguimiento geográfico del repartidor es exclusivo de usuarios registrados con autorización sobre el pedido. El invitado no recibe coordenadas ni mapa del repartidor. |
+| D-C2-7 | `/cliente/mis-pedidos`, accesible sin autenticación obligatoria. |
+
+**Invariantes de F19-C2 (diseño; se implementan en C2 y C4).**
+- **Ubicación del repartidor:** ninguna ruta, proyección ni canal realtime invitado lee o entrega sus coordenadas, su hora de posición ni su revisión de ubicación.
+- **Tracking invitado:** la ruta responde `{"trackable":false}` constante.
+- **Familias:** una sesión de cuenta nunca habilita el tracking de un pedido invitado; eso queda para la vinculación voluntaria (C6).
+- **Qué no es seguimiento:** la ubicación pública del local para retiro y la dirección de entrega propia.
+- **Revisión:** sólo se marca el estado efectivamente mostrado y sólo si sigue siendo el estado vigente del pedido.
+  - Autorización, estado observado y escritura se resuelven en una transacción bajo `FOR SHARE` del pedido.
+  - `estadoRevisado` nunca retrocede.
+  - Es válido mientras ninguna autoridad de escritura retroceda el estado; lo protegen una prueba de rango y un contrato estático sobre las escrituras reales.
+- **Datos y caché:**
+  - los contadores del resumen cubren todos los pedidos autorizados;
+  - un error de red nunca equivale a «sin pedidos»;
+  - una respuesta de otra sesión (`ambito`) o de otra generación de caché se descarta;
+  - las cachés de cuenta e invitado son independientes.
+- **Avisos:** el toast se comprueba, se emite y se registra bajo el mismo Web Lock.
+  - Sin Web Locks o sin almacenamiento operativo no hay toast, sólo el indicador persistente.
+  - Un aviso pendiente no se registra antes de mostrarse.
+- **Almacenamiento web:** no contiene datos de pedidos invitados, sólo claves opacas derivadas en el servidor.
+- **C1 y Production:** C1 no se promueve a Production sin la restricción geográfica de C2.
+
 ## T7-F18-B/C/D — commercial coverage context (operator, 2026-12-03)
 
 - **P5 aprobada por el operador (2026-12-03).** La cohorte se decide al registrar el negocio bajo el modo vigente.

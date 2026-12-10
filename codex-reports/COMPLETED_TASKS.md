@@ -1,5 +1,20 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C1 — autoridad común de acceso y lectura invitada certificada en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-09)
+
+- **Estado:** `F19_C1_CERTIFIED_IN_TESTING_OFF`. Cierre documental local, sin commit.
+- **Despliegue:** SHA `6496a2eb55df2a7e94c87a9f781f674f9375c2c7` en DeliGO Copy `4146d702-8ef2-4a57-ab8d-5ad4d2f0565b`, sin migraciones nuevas (78).
+- **CI:** `testing-codex` 147/147 (run 48401767918, job 148653126218).
+- **Interruptores:** compras invitadas y cobertura F18 en OFF. **Production:** sin cambios en `35c3b2d8`.
+- **Ventana manual:** 2026-12-09T21:00:28.731Z – 21:10:58.774Z. Seis bloques funcionales aprobados. En la matriz: M-01 a M-09 aprobados y M-10 sin ejecutar (cubierto por smokes y F19-B).
+- **Logs** (ChatGPT, 21:00:00Z–21:11:15Z): 209 solicitudes, 0 respuestas 5xx y 0 errores de aplicación. Las 10 respuestas 404 son esperadas; las 3 respuestas 401 no son incidencias de C1.
+- **Observaciones vigentes:**
+  - un cursor válido no autoriza;
+  - sin `relationJoins`, el detalle y el tracking leen ítems y negocio en sentencias posteriores (propuesta en el diseño C2, §10);
+  - las condiciones de C3 a C7 siguen en el diseño F19-C, §7.1;
+  - D-C2-6 (2026-12-09): C2 restringirá el tracking invitado a `{"trackable":false}` y C1 no se promueve a Production sin C2.
+- **Detalle:** [T7_F19_C1_CERTIFICACION_TESTING.md](T7_F19_C1_CERTIFICACION_TESTING.md).
+
 ## T7-F19-B — checkout invitado certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-09)
 
 - **Estado:** `F19_B_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE`.

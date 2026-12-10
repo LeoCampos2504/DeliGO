@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = commit C1, child of 0d64e106, pushed, not promoted; testing-codex cd3dc50a, main 35c3b2d8, unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = testing-codex = 6496a2eb, C1 certified in TESTING OFF; main 35c3b2d8 unchanged; C1 closure and C2 design docs local, uncommitted); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -12,12 +12,67 @@ WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root 
 PRIMARY=CODEX_REPORT.md (root, this file) · SECONDARY_CROSS_CHAT=DELIGO_FULL_CONTEXT_LATEST.md (root, Git-tracked)
 METHODOLOGY=DEVELOPMENT_WORKFLOW.md + CLAUDE.md
 REGISTRIES=codex-reports/ROADMAP.md · T7_ROADMAP_CONSOLIDADO.md · FINDINGS.md · TEST_AUTHORITY.md · DECISIONS_AND_INVARIANTS.md · COMPLETED_TASKS.md · GIT_DEPLOY_HISTORY.md
-SPECIALIZED_CURRENT=codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md (F19 design) · T7_F19_C_DISENO_TECNICO.md (F19-C consolidated technical design, P1–P6 approved) · T7_F19_B_CERTIFICACION_TESTING.md (F19-B certification) · T7_F18_BCD_DISENO_TECNICO.md (F18)
+SPECIALIZED_CURRENT=codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md (F19 design) · T7_F19_C1_CERTIFICACION_TESTING.md (C1 certification) · T7_F19_C2_DISENO_TECNICO.md (C2 design) · T7_F19_C_DISENO_TECNICO.md (F19-C consolidated technical design, P1–P6 approved) · T7_F19_B_CERTIFICACION_TESTING.md (F19-B certification) · T7_F18_BCD_DISENO_TECNICO.md (F18)
 HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era delta; superseded by the root file) · codex-reports/CURRENT_TASK.md (2026-08-30; superseded by the LATEST HANDOFF below) · codex-reports/archive/* (immutable) · every PRECEDING HANDOFF below · stage-specific P2_*/F10_*/CERTIFICACION_* reports
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C1 AUTORIDAD COMÚN DE ACCESO Y LECTURA · F19_C1_CANDIDATE_PUBLISHED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+=== LATEST HANDOFF — T7-F19-C2 DISEÑO PUBLICADO · F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C2 — Ajustes finales y publicación documental» · un único commit documental sobre 6496a2eb · fast-forward sólo de codex/t7-f19-c-acceso-invitado · sin código funcional, M79, testing-codex, despliegues, interruptores ni Production
+AJUSTES=en codex-reports/T7_F19_C2_DISENO_TECNICO.md
+  - avisos: comprobación, emisión y registro bajo el mismo Web Lock · sin toast si faltan Web Locks o almacenamiento · pendientes no registrados · registro acotado a 100 claves · siembra al recargar cubierta por el indicador persistente
+  - M79: sólo estadoRevisado · revisión en una transacción con FOR SHARE del pedido, autoridad de C1 y estado vigente · rango de estados y contrato estático sobre las escrituras reales de Pedido.estado
+  - resumen y caché: count sobre todos los pedidos autorizados · ámbito opaco y generación de caché contra respuestas tardías · error de red distinto de vacío · cachés y avisos de la cuenta intactos
+  - tracking invitado: 200 {"trackable":false} seleccionando sólo id · el detalle deja de leer los campos de seguimiento · C4 sin tracking:watch
+GIT=commit documental sobre 6496a2eb publicado sólo en origin/codex/t7-f19-c-acceso-invitado · testing-codex sigue en 6496a2eb · main en 35c3b2d8 · el SHA y el CI se informan en el cierre de la tarea y en GIT_DEPLOY_HISTORY no se registra (no hubo despliegue)
+RIESGO=C1 en TESTING todavía puede devolver coordenadas a un invitado en el caso elegible · no provocarlo · C1 no se promueve a Production sin C2
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión de implementación de ChatGPT sobre el diseño publicado · después, autorización para implementar C2 · el cambio de estado de g37hvz para la certificación sigue pendiente de autorización
+
+=== PRECEDING HANDOFF — T7-F19-C2 DECISIONES CONSOLIDADAS · F19_C2_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C2 — Consolidación de decisiones funcionales» · sólo documentación · sin código funcional, migraciones, commits, push, despliegues, interruptores ni Production
+DECISIONES=D-C2-1…7 aprobadas (registradas en DECISIONS_AND_INVARIANTS.md y en el diseño C2 §0)
+D-C2-6=modificación comercial: sin coordenadas ni mapa del repartidor para invitados
+  - la ruta invitada de tracking pasa a responder siempre 200 {"trackable":false} sin leer datos del repartidor
+  - el detalle invitado pierde seguimientoDisponible
+  - C4 sin scope tracking:watch para el invitado
+  - la cuenta no cambia
+  - el retiro conserva la ubicación del local
+M79=sólo accesos_pedido_invitado.estadoRevisado TEXT NULL · los grafos de transición sólo avanzan y un pedido nunca repite un estado · una prueba pura de aciclicidad lo protege · sin ampliación
+AVISOS=claves opacas SHA-256(sesionId‖pedidoId‖estado) calculadas en el servidor · registro local sólo de claves · Web Locks entre pestañas (respaldo: pestaña con foco) · siembra silenciosa en el primer resumen de cada carga · posposición durante checkout o diálogos
+RIESGO=el C1 desplegado (6496a2eb) puede devolver coordenadas a un invitado con un pedido en en_camino elegible · no provocar ese caso en TESTING · C1 no se promueve a Production sin C2
+DISENO=codex-reports/T7_F19_C2_DISENO_TECNICO.md (reescrito) · F19-C, F19 D8, certificación C1, ROADMAP y COMPLETED_TASKS anotados
+ESTADO_GIT=testing-codex = rama = 6496a2eb · origin/main = 35c3b2d8 · toda la documentación desde el despliegue de C1 queda local, sin commit
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión independiente de ChatGPT del diseño C2 · después, autorización para registrar la documentación e implementar C2 · el cambio de estado de g37hvz para la certificación sigue pendiente de autorización
+
+=== PRECEDING HANDOFF — T7-F19-C1 CERTIFICADA Y C2 DISEÑADA · F19_C1_CLOSED_LOCALLY — C2_DESIGN_READY_FOR_REVIEW (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C1 — Cierre de certificación y preparación de C2» · sólo consolidación documental y diseño de C2 · sin código funcional, migraciones, commits, push ni despliegues · testing-codex, main, interruptores y secretos sin cambios
+C1=F19_C1_CERTIFIED_IN_TESTING_OFF (dictamen de ChatGPT y del operador) · SHA 6496a2eb · DeliGO Copy 4146d702 · CI 48401767918 147/147 · ventana manual 21:00:28Z–21:10:58Z · matriz conciliada (M-01 a M-09 aprobados, M-10 sin ejecutar y cubierto por smokes y F19-B) · logs de ChatGPT con 209 solicitudes, 0 respuestas 5xx y 0 errores de aplicación · detalle en codex-reports/T7_F19_C1_CERTIFICACION_TESTING.md
+C2=diseño en codex-reports/T7_F19_C2_DISENO_TECNICO.md
+  - contenido: burbuja montada en los layouts de /cliente y /n; resumen del servidor; migración 79 (estadoRevisado, aditiva); POST de revisado; página /cliente/mis-pedidos; detalle compartido; mapa invitado por sondeo; pausa por visibilidad; señal entre pestañas sin datos; pruebas y matriz manual
+  - decisiones abiertas del operador: D-C2-1 a D-C2-7, con recomendación
+OBSERVACIONES=un cursor válido no autoriza · sin relationJoins, el detalle y el tracking leen ítems y negocio en sentencias posteriores; C2 propone envolverlos en la transacción de lectura · las condiciones de C3–C7 siguen en el diseño F19-C §7.1
+ESTADO_GIT=testing-codex = rama = 6496a2eb · origin/main = 35c3b2d8 · documentación de despliegue, cierre y diseño C2 local, sin commit
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión independiente de ChatGPT del diseño C2 y decisiones D-C2-1…7 del operador · después, autorización para registrar la documentación y para implementar C2
+
+=== PRECEDING HANDOFF — T7-F19-C1 DESPLEGADA EN TESTING OFF · F19_C1_DEPLOYED_IN_TESTING_OFF — READY_FOR_MANUAL_CERTIFICATION (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C1 — Promoción controlada a TESTING» tras F19_C1_INDEPENDENT_REVIEW_PASS de ChatGPT · fast-forward de testing-codex al SHA aprobado · sin main, Production, migraciones, interruptores, variables, pedidos nuevos ni C2
+ESTADO_GIT=testing-codex = codex/t7-f19-c-acceso-invitado = 6496a2eb · origin/main = 35c3b2d8 · el registro documental de este despliegue queda local, sin commit (la tarea no autorizó commits)
+CI=testing-codex run 48401767918 / job 148653126218 success 147/147
+RAILWAY_TESTING=DeliGO Copy 4146d702 SUCCESS sobre 6496a2eb, sin migraciones pendientes · chat 10cd8396 SUCCESS · Review Moderation 4be2309e SUCCESS · Mesa Occupancy 4126ddea SKIPPED (watch patterns) · detalle en GIT_DEPLOY_HISTORY
+SMOKES=listado anónimo 200 vacío · detalle y tracking ficticios 404 PEDIDO_NO_DISPONIBLE idénticos · cursor inválido 400 · private, no-store y sin Set-Cookie · catálogo público sin regresión · interruptores OFF/OFF
+MATRIZ_MANUAL=codex-reports/T7_F19_C1_CERTIFICACION_TESTING.md (M-01…M-10, navegadores y pedidos de F19-B; sin pedidos nuevos)
+OBSERVACIONES=un cursor válido no autoriza · sin relationJoins, detalle y tracking leen ítems y negocio en sentencias siguientes sin reaplicar el permiso (residual acotado; endurecimiento posible: misma transacción de lectura, en una subfase posterior)
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=ejecución de la matriz manual por el operador con ChatGPT · Claude contrasta los logs HTTP de esa ventana · después, cierre de la certificación de C1
+
+=== PRECEDING HANDOFF — T7-F19-C1 AUTORIDAD COMÚN DE ACCESO Y LECTURA · F19_C1_CANDIDATE_PUBLISHED — READY_FOR_INDEPENDENT_REVIEW (2026-12-09)
 
 AUTORIZACION=operador «T7-F19-C1 — Correcciones focalizadas y publicación» tras la revisión de ChatGPT del informe local · commit C1 y push exclusivamente de codex/t7-f19-c-acceso-invitado, con su CI · sin testing-codex, main, despliegues, migraciones, secretos, interruptores ni C2
 ESTADO_GIT=rama codex/t7-f19-c-acceso-invitado = commit C1 (hijo de 0d64e106), publicada · origin/testing-codex = cd3dc50a y origin/main = 35c3b2d8, sin cambios · los scripts QA F18 sin seguimiento quedan fuera del commit

@@ -1,6 +1,6 @@
 # T7-F19-C · Diseño técnico de acceso y experiencia del invitado
 
-Estado: `F19_C_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-09).
+Estado: `F19_C_DESIGN_CONSOLIDATED` (2026-12-09). **C1** `F19_C1_CERTIFIED_IN_TESTING_OFF` (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)). **C2** `F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW` ([diseño técnico C2](T7_F19_C2_DISENO_TECNICO.md), decisiones D-C2-1…7 aprobadas). **D-C2-6 modifica este diseño:** el invitado no recibe el seguimiento geográfico del repartidor. Prevalece sobre §4.1, §4.2, §7 y §8 donde digan lo contrario.
 
 - Diseño documental. No hay código, migraciones, despliegues ni cambios de interruptores o secretos.
 - Rama `codex/t7-f19-c-acceso-invitado`. La versión anterior (`F19_C_DESIGN_READY_FOR_REVIEW`) se reemplaza por esta consolidación, que incorpora P1–P6 y la revisión técnica de ChatGPT.
@@ -246,7 +246,7 @@ PyR e invitado. No es una solución paralela. Generaliza `private-evidence-stora
 - **Capacidad por pedido:**
   - `POST /api/realtime/authorize` resuelve el permiso con el resolver común.
   - La política pura recibe `compradorInvitadoSesionId`.
-  - Scopes del invitado: `chat:read`, `chat:typing` y `tracking:watch`, con 120 s. Nunca `tracking:publish` ni el relay heredado `message-sent`.
+  - Scopes del invitado: `chat:read` y `chat:typing`, con 120 s. Nunca `tracking:watch` (D-C2-6), `tracking:publish` ni el relay heredado `message-sent`.
 - **Privacidad:** el evento `messages-read` no expone el `sid` invitado y usa `readBy: "comprador"`.
 
 ### 4.2 Garantías, de la más fuerte a la de respaldo
@@ -254,7 +254,7 @@ PyR e invitado. No es una solución paralela. Generaliza `private-evidence-stora
 | Garantía | Alcance | Depende de |
 |---|---|---|
 | **G1 · Inmediata y determinista** | HTTP: detalle, chat, adjuntos, acciones, emisión de tokens y capacidades. Cada solicitud resuelve el permiso en la base después del commit de la revocación. Un actor desplazado no renueva su capacidad. | Sólo PostgreSQL |
-| **G2 · Inmediata para eventos publicados por el monolito, en todas las réplicas** | Cada evento de chat, estado o tracking del puente lleva `compradorAutorizado`, el `sid` invitado con permiso activo leído al publicar. El chat-service entrega a sockets invitados sólo si coincide; si es nulo, a ninguno. | Que el evento se lea después del commit de la revocación. Un evento cuya lectura fue anterior puede llegar dentro de esa misma ventana de milisegundos. |
+| **G2 · Inmediata para eventos publicados por el monolito, en todas las réplicas** | Cada evento de chat, estado o tracking del puente lleva `compradorAutorizado` (los eventos de ubicación del repartidor nunca se entregan a sockets invitados, D-C2-6), el `sid` invitado con permiso activo leído al publicar. El chat-service entrega a sockets invitados sólo si coincide; si es nulo, a ninguno. | Que el evento se lea después del commit de la revocación. Un evento cuya lectura fue anterior puede llegar dentro de esa misma ventana de milisegundos. |
 | **G3 · Expulsión rápida de la sala, sujeta a disponibilidad** | Después del commit, el puente HMAC publica `revocar-acceso { pedidoId, sid }`. El chat-service retira el permiso de sala de ese `sid` sólo en ese pedido, saca los sockets de la sala y emite `acceso-revocado`. Es idempotente: duplicados o permisos ausentes no tienen efecto. | Chat-service accesible. Llega sólo a la réplica que recibe la llamada. Un reintento con espera; si falla, se registra sin datos y aplica G4. |
 | **G4 · Respaldo de 120 s como máximo** | El permiso de sala y el token de actor vencen a los 120 s y la renovación exige G1, así que un actor desplazado no la obtiene. | Reloj del chat-service |
 
@@ -410,9 +410,9 @@ salvo una ventana QA autorizada. Ninguna adelanta F19-D, más allá de los lími
 | Subfase | Depende de | Alcance | Pruebas focalizadas (nuevas) | Manual esencial | Aceptación |
 |---|---|---|---|---|---|
 | **C1** Autoridad común y lectura | F19-B | Ver §8 | Matriz de actores. Ajeno igual a inexistente. Ventana de 30 días. OFF. Sesión revocada | Ver §8 | Resolver único y cero cambios de contrato en las rutas de cuenta |
-| **C2** Burbuja y Mis pedidos | C1, migración 79 | `src/app/n/layout.tsx`, `MisPedidosInvitado`, `/mis-pedidos` con la entrada a la recuperación (formulario en C5), detalle extraído de `client-orders-panel` sin duplicar, coordinador de capas, señal entre pestañas y `estadoRevisado` | Una instancia al navegar. Ocultamiento con teclado o diálogo. Dos pedidos. Estado revisado por sesión | Teléfono estrecho con carrito y teclado, Atrás entre negocios, zoom y foco | Sin solapamientos ni datos privados para dibujar |
+| **C2** Burbuja y Mis pedidos (detalle en [T7_F19_C2_DISENO_TECNICO.md](T7_F19_C2_DISENO_TECNICO.md)) | C1, migración 79 (sólo `estadoRevisado`) | Burbuja en los layouts de `/cliente` y `/n`, `SeccionMisPedidos` con pestañas Cuenta e Invitado, `/cliente/mis-pedidos` sin autenticación obligatoria y lugar reservado para la recuperación (formulario en C5), resumen con claves opacas de novedad, revisión condicionada, avisos deduplicados entre pestañas, restricción del tracking invitado (D-C2-6), detalle extraído de `client-orders-panel` sin duplicar, coordinador de capas, señal entre pestañas y `estadoRevisado` | Una instancia al navegar. Ocultamiento con teclado o diálogo. Dos pedidos. Estado revisado por sesión | Teléfono estrecho con carrito y teclado, Atrás entre negocios, zoom y foco | Sin solapamientos ni datos privados para dibujar |
 | **C3** Acciones, chat y adjuntos | C2, migración 80, configuración privada presente (sólo nombres) | Núcleos compartidos de cancelar y confirmar, con R3A y Seguridad-2B intactos. Chat invitado. `autorInvitado` y enmascarado corregido. No leídos. Autoridad única de adjuntos para todos los actores. Rutas de descarga. Huérfanos. Idempotencia. Límites. Comprobantes | Cancelación con reservas y deuda una sola vez. Revocación concurrente. Rechazo por firma o contenido activo. Metadatos eliminados. Reintento idempotente. `put` fallido sin mensaje. Huérfano borrado. Cuenta borrada sigue enmascarada. Ninguna respuesta con URL | Cancelar y confirmar con SQL de sólo lectura. Chat bidireccional con imagen y PDF. Comprobante de prueba. Descarga revocada tras cierre | Mismos efectos que la cuenta. Ningún adjunto nuevo público. F-T7-05, F-T7-06 y F-T7-07 resueltos para lo nuevo |
-| **C4** Realtime invitado | C3. Réplicas del chat-service verificadas | Actor `invitado`, `canUseScope`, `compradorAutorizado` en eventos (G2), `revocar-acceso` (G3), `readBy` neutro y abandono de salas en el cliente | Política pura. Filtrado G2 por `sid`. Expulsión G3 idempotente. Reconexión de una sesión revocada rechazada. `message-sent` y `tracking:publish` denegados | Dos navegadores: cierre de sesión que retira la sala y tracking en vivo | G1–G4 medidos y descritos sin «instantáneo» sin calificar |
+| **C4** Realtime invitado | C3. Réplicas del chat-service verificadas | Actor `invitado`, `canUseScope`, `compradorAutorizado` en eventos (G2), `revocar-acceso` (G3), `readBy` neutro y abandono de salas en el cliente | Política pura. Filtrado G2 por `sid`. Expulsión G3 idempotente. Reconexión de una sesión revocada rechazada. `message-sent`, `tracking:publish` y `tracking:watch` denegados al invitado (D-C2-6) | Dos navegadores: cierre de sesión que retira la sala y estado en vivo sin ubicación del repartidor | G1–G4 medidos y descritos sin «instantáneo» sin calificar |
 | **C5** Clave y recuperación | C4, migración 81, secreto provisionado | Todo §2 y formulario de recuperación | Todos los escenarios de §2.5. Rotación con `_ANTERIOR`. Tiempo y forma uniformes. Presupuestos. Ninguna clave en logs ni almacenamiento web | Emitir, recuperar en otro navegador, original desplazado, corte entre pasos, dos dispositivos y regeneración simultánea | Ningún escenario deja al titular sin acceso y el original se conserva hasta transferir |
 | **C6** Vinculación | C5, migración 82 | Todo §5.1–§5.2 | Sesión de más de 10 min rechazada. Login fresco aceptado. Concurrencia con canje y cancelación. Idempotencia. Borrado de cuenta sin reapertura | Vincular con reautenticación y borrar una cuenta QA | Origen y auditoría preservados. Permisos, clave y sala revocados |
 | **C7** Retención | C6, migración 83 | Job de §5.3, suspensión SuperAdmin auditada y verificación de crons | Plazos 30/90/180. Suspensión y resolución +30. Idempotencia. `SKIP LOCKED`. Datos contables intactos. Vinculados excluidos | Fixtures con fechas controladas y consulta de sólo lectura | Purga acotada, observable y reversible por suspensión |
@@ -442,6 +442,7 @@ Son requisitos de aceptación de cada subfase, no se implementan en C1 y no reab
 - **C4:**
   - P6 exige revocación inmediata, con respaldo de 120 s.
   - Durante esa ventana no se acepta una exposición deliberada del tracking local ni de datos privados.
+  - D-C2-6: el invitado nunca recibe la ubicación del repartidor por realtime, ni con un permiso vigente.
   - Revalidar el destinatario y resolver la revocación entre réplicas aunque falle la notificación.
   - No confundir el vencimiento de la credencial con la autorización vigente.
 - **C5:**
@@ -469,7 +470,7 @@ Son requisitos de aceptación de cada subfase, no se implementan en C1 y no reab
 3. **Rutas nuevas de sólo lectura**, con `invitadoJson` (`private, no-store`), sin emitir sesiones y válidas con OFF:
    - `GET /api/invitado/pedidos`: id, código público, negocio (nombre, slug, logo, color), modalidad, estado, total y fecha. Separa activos y recientes con `TERMINAL_ESTADOS`.
    - `GET /api/invitado/pedidos/[id]`: detalle compartido. El pedido ajeno, inexistente, fuera de ventana, de mesa, de cuenta o de cuenta borrada devuelve el mismo 404.
-   - `GET /api/invitado/pedidos/[id]/tracking`: misma proyección y la misma regla que la cuenta.
+   - `GET /api/invitado/pedidos/[id]/tracking`: misma proyección y la misma regla que la cuenta. **Reemplazado en C2 por D-C2-6:** respuesta constante `200 {"trackable":false}` para un pedido invitado autorizado, sin leer ni devolver datos del repartidor; el detalle pierde `seguimientoDisponible` (diseño C2, §1.2).
 4. **Pruebas:**
    - `src/lib/acceso-comprador-pedido.test.ts`: unitarias del resolver puro y de las capacidades.
    - `src/lib/t7-f19-c1-acceso.integration.test.ts`: PostgreSQL. Matriz de invitados A y B, cuenta, negocio, mesa, cuenta borrada y operación interna. Ventana. OFF. Sesión revocada. Uniformidad del 404.
