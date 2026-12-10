@@ -5,7 +5,8 @@ import { ChevronRight, Loader2, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useMasPedidosInvitado, usePrimeraPaginaInvitado } from "@/hooks/use-pedidos-invitado"
 import type { PedidoListadoInvitado } from "@/lib/pedidos-invitado-cliente"
-import { cn, formatPrice, statusEmoji, statusLabel, timeAgo } from "@/lib/utils"
+import { cn, formatPrice, statusLabel, timeAgo } from "@/lib/utils"
+import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 
 // T7-F19-C2: lista de pedidos invitados (panel rápido y sección completa). Primera página de una sola
 // instantánea con ambas secciones; «Cargar más» por sección con los cursores opacos de C1. Los ids
@@ -22,8 +23,8 @@ function TarjetaPedido({ pedido, onAbrir }: { pedido: PedidoListadoInvitado; onA
         className="w-full flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-left hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`${pedido.negocioNombre}, pedido ${pedido.codigo}, ${statusLabel(pedido.estado)}${pedido.cambioSinRevisar ? ", con novedades" : ""}`}
       >
-        <span className="relative text-xl shrink-0" aria-hidden="true">
-          {statusEmoji(pedido.estado)}
+        <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
+          <EstadoPedidoIcono estado={pedido.estado} className="h-[18px] w-[18px]" />
           {pedido.cambioSinRevisar && <span className="absolute -top-0.5 -right-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-card" />}
         </span>
         <span className="flex-1 min-w-0">

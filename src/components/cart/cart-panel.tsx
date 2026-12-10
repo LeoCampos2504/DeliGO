@@ -24,6 +24,7 @@ import {
   Armchair,
   ExternalLink,
 } from "lucide-react"
+import { RubroIcono } from "@/components/shared/rubro-icono"
 import { Button } from "@/components/ui/button"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
@@ -1284,18 +1285,7 @@ function SuccessAnimation({ negocioNombre, recibo, onCerrar }: { negocioNombre: 
           <p className="font-semibold">Pedido {recibo.codigo} · {formatPrice(recibo.total)}</p>
           <Button type="button" onClick={onCerrar}>Cerrar</Button>
         </div>
-      ) : <div
-        className="flex gap-1 mt-4 animate-in fade-in duration-300 delay-300"
-      >
-        {[0, 1, 2].map((i) => (
-          <span
-            key={i}
-            className="text-2xl"
-          >
-            {["🎉", "🎊", "✨"][i]}
-          </span>
-        ))}
-      </div>}
+      ) : null}
     </div>
   )
 }
@@ -1464,9 +1454,7 @@ function CartItemCard({
             background: `linear-gradient(135deg, ${negocio.colorPrincipal}18, ${negocio.colorPrincipal}08)`,
           }}
         >
-          <span className="text-xl opacity-30">
-            {negocio.rubro === "restaurante" ? "🍽️" : "🛍️"}
-          </span>
+          <RubroIcono rubro={negocio.rubro} className="h-6 w-6 opacity-30" strokeWidth={1.5} />
         </div>
 
         {/* Item info */}

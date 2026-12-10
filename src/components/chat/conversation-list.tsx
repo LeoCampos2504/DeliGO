@@ -140,13 +140,9 @@ function ConversationItem({
     )
 
   // Determine last message preview
-  const lastMessagePreview = conv.lastMessage
-    ? conv.lastMessageRemitente === "vendedor"
-      ? `🏪 ${conv.lastMessage}`
-      : conv.lastMessageRemitente === "repartidor"
-      ? `🛵 ${conv.lastMessage}`
-      : `👤 ${conv.lastMessage}`
-    : "Sin mensajes aún"
+  const lastMessagePreview = conv.lastMessage ?? "Sin mensajes aún"
+  const RemitenteIcon =
+    conv.lastMessageRemitente === "vendedor" ? Store : conv.lastMessageRemitente === "repartidor" ? Bike : User
 
   return (
     <motion.button
@@ -216,6 +212,9 @@ function ConversationItem({
                 : "text-muted-foreground"
             )}
           >
+            {conv.lastMessage && (
+              <RemitenteIcon className="inline h-3 w-3 mr-1 align-[-2px]" strokeWidth={2} aria-hidden="true" />
+            )}
             {lastMessagePreview}
           </p>
 

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { usePathname } from "next/navigation"
 import { motion, AnimatePresence } from "framer-motion"
-import { Download, X, Share, Smartphone, ChevronRight, ChevronDown, ShieldCheck, Wifi, Globe, Chrome, MoreVertical } from "lucide-react"
+import { Download, X, Share, Smartphone, ChevronRight, ChevronDown, ShieldCheck, Wifi, Globe, Chrome, MoreVertical, Bell, Zap, Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useInstallPrompt, detectAndroidBrowser } from "@/hooks/use-install-prompt"
 import { getRoleFromPath, getRoleConfig } from "@/lib/role-config"
@@ -285,10 +285,10 @@ function AndroidInstallBanner({
                     <Smartphone className="w-3 h-3" /> Sin navegador
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-medium text-white/90 bg-white/15 rounded-full px-2 py-0.5">
-                    🔔 Notificaciones
+                    <Bell className="w-3 h-3" /> Notificaciones
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-medium text-white/90 bg-white/15 rounded-full px-2 py-0.5">
-                    ⚡ Más rápido
+                    <Zap className="w-3 h-3" /> Más rápido
                   </span>
                 </div>
               </div>
@@ -636,7 +636,7 @@ function getBrowserSteps(browser: ReturnType<typeof detectAndroidBrowser>): Inst
           visual: (
             <>
               <MoreVertical className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
-              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">⋮ Menú</span>
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">Menú</span>
             </>
           ),
         },
@@ -664,7 +664,7 @@ function getBrowserSteps(browser: ReturnType<typeof detectAndroidBrowser>): Inst
           visual: (
             <>
               <MoreVertical className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
-              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">⋮ Menú</span>
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">Menú</span>
             </>
           ),
         },
@@ -685,7 +685,7 @@ function getBrowserSteps(browser: ReturnType<typeof detectAndroidBrowser>): Inst
           description: "Está en la esquina inferior derecha",
           visual: (
             <>
-              <span className="text-sm">☰</span>
+              <Menu className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
               <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">Menú</span>
             </>
           ),
@@ -707,7 +707,7 @@ function getBrowserSteps(browser: ReturnType<typeof detectAndroidBrowser>): Inst
           visual: (
             <>
               <MoreVertical className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
-              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">⋮ Menú</span>
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">Menú</span>
             </>
           ),
         },

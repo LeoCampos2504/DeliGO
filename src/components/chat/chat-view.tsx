@@ -15,6 +15,9 @@ import {
   Paperclip,
   FileText,
   X,
+  MessageCircle,
+  Check,
+  CheckCheck,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -852,7 +855,7 @@ export function ChatView({
         ) : currentMessages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center gap-2">
             <div className="w-12 h-12 rounded-xl bg-muted/50 flex items-center justify-center">
-              <span className="text-2xl">💬</span>
+              <MessageCircle className="h-6 w-6 text-muted-foreground" strokeWidth={2} aria-hidden="true" />
             </div>
             <p className="text-sm font-semibold">Iniciá la conversación</p>
             <p className="text-xs text-muted-foreground">
@@ -945,7 +948,7 @@ export function ChatView({
             )}
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium truncate">
-                {pendingAttachment.type === "image" ? "📷 Imagen" : "📄 Archivo"}
+                {pendingAttachment.type === "image" ? "Imagen" : "Archivo"}
               </p>
               <p className="text-[10px] text-muted-foreground truncate">
                 {pendingAttachment.nombre}
@@ -995,7 +998,7 @@ export function ChatView({
                 }}
               >
                 <ImageIcon className="h-4 w-4 text-emerald-600" />
-                <span>📷 Imagen</span>
+                <span>Imagen</span>
               </button>
               <button
                 type="button"
@@ -1006,7 +1009,7 @@ export function ChatView({
                 }}
               >
                 <FileText className="h-4 w-4 text-red-500" />
-                <span>📄 Archivo (PDF)</span>
+                <span>Archivo (PDF)</span>
               </button>
             </PopoverContent>
           </Popover>
@@ -1189,7 +1192,11 @@ function MessageBubble({
                   : "text-primary-foreground/40"
               )}
             >
-              {message.leido ? "✓✓" : "✓"}
+              {message.leido ? (
+                <CheckCheck className="inline h-3.5 w-3.5" strokeWidth={2} role="img" aria-label="Leído" />
+              ) : (
+                <Check className="inline h-3.5 w-3.5" strokeWidth={2} role="img" aria-label="Enviado" />
+              )}
             </span>
           )}
         </div>

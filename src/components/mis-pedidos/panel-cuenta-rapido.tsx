@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cantidadPedidos } from "@/hooks/use-pedidos-cuenta"
 import { puedeSeguirDeliveryCuenta } from "@/lib/pedido-cuenta-acciones"
-import { statusEmoji, statusLabel } from "@/lib/utils"
+import { statusLabel } from "@/lib/utils"
+import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 
 // T7-F19-C2 (acceso unificado): bloque «Cuenta» del panel rápido. Sólo presenta los pedidos activos de
 // la consulta compartida `["cliente-pedidos","activos", idCliente]` (sin consultas propias) y delega las
@@ -52,8 +53,8 @@ export function PanelCuentaRapido({ pedidos, truncado = false, cargando, noLeido
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold truncate">{pedido.negocioNombre}</p>
-                    <p className="text-xs text-muted-foreground">
-                      <span aria-hidden="true">{statusEmoji(pedido.estado)} </span>
+                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <EstadoPedidoIcono estado={pedido.estado} />
                       {statusLabel(pedido.estado)}
                     </p>
                   </div>

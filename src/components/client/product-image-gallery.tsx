@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
 export function buildProductDisplayImages(mainImage: string | null | undefined, extraImages: unknown): string[] {
@@ -18,7 +18,8 @@ interface ProductImageGalleryProps {
   mainImage: string | null | undefined
   extraImages: unknown
   alt: string
-  placeholder: string
+  /** Ícono (o texto) que se muestra cuando el producto no tiene imagen. */
+  placeholder: ReactNode
   discountLabel?: string | null
   className?: string
 }

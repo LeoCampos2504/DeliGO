@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/carousel"
 import { Badge } from "@/components/ui/badge"
 import { Star, Bike, Clock, Flame, ChevronRight, ShoppingCart, Sparkles, Store } from "lucide-react"
+import { RubroIcono } from "@/components/shared/rubro-icono"
 import { formatPrice } from "@/lib/utils"
 import Link from "next/link"
 import { cn } from "@/lib/utils"
@@ -81,15 +82,6 @@ interface PromocionadosResponse {
 // ============================================
 // Helpers
 // ============================================
-function getRubroEmoji(rubro: string): string {
-  const map: Record<string, string> = {
-    restaurante: "🍔",
-    ropa: "👕",
-    negocio: "🏪",
-  }
-  return map[rubro] || "🏪"
-}
-
 function getRubroLabel(rubro: string): string {
   const map: Record<string, string> = {
     restaurante: "Restaurante",
@@ -311,7 +303,6 @@ function NegocioFullSlide({
   isOutsideZone?: boolean
 }) {
   const isOpen = negocio.isOpen
-  const rubroEmoji = getRubroEmoji(negocio.rubro)
   const rubroLabel = getRubroLabel(negocio.rubro)
   const allProducts = [...negocio.productosTop, ...negocio.productosGenerales]
   const hasProducts = allProducts.length > 0
@@ -340,7 +331,7 @@ function NegocioFullSlide({
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
-              <span className="text-5xl opacity-10">{rubroEmoji}</span>
+              <RubroIcono rubro={negocio.rubro} className="h-12 w-12 opacity-10" strokeWidth={1.5} />
             </div>
           )}
           {/* Gradient overlay */}
@@ -387,8 +378,9 @@ function NegocioFullSlide({
               </Link>
               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                 {/* Rubro */}
-                <span className="text-xs text-muted-foreground">
-                  {rubroEmoji} {rubroLabel}
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <RubroIcono rubro={negocio.rubro} className="h-3 w-3" />
+                  {rubroLabel}
                 </span>
                 {/* Open/Closed */}
                 <span className="flex items-center gap-1">
@@ -460,7 +452,7 @@ function NegocioFullSlide({
                     key={producto.id}
                     producto={producto}
                     negocioSlug={negocio.slug}
-                    rubroEmoji={rubroEmoji}
+                    rubro={negocio.rubro}
                     colorPrincipal={negocio.colorPrincipal}
                     isTop
                   />
@@ -484,7 +476,7 @@ function NegocioFullSlide({
                     key={producto.id}
                     producto={producto}
                     negocioSlug={negocio.slug}
-                    rubroEmoji={rubroEmoji}
+                    rubro={negocio.rubro}
                     colorPrincipal={negocio.colorPrincipal}
                   />
                 ))}
@@ -555,13 +547,13 @@ function getDeliveryLabel(
 function ProductCard({
   producto,
   negocioSlug,
-  rubroEmoji,
+  rubro,
   colorPrincipal,
   isTop = false,
 }: {
   producto: ProductoItem
   negocioSlug: string
-  rubroEmoji: string
+  rubro: string
   colorPrincipal: string
   isTop?: boolean
 }) {
@@ -602,7 +594,7 @@ function ProductCard({
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
-              <span className="text-2xl opacity-40">{rubroEmoji}</span>
+              <RubroIcono rubro={rubro} className="h-6 w-6 opacity-40" strokeWidth={1.5} />
             </div>
           )}
 

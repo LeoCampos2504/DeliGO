@@ -211,7 +211,7 @@ export function PermissionPrompt() {
                 transition={{ type: "spring", damping: 15, stiffness: 200, delay: 0.1 }}
                 className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-3"
               >
-                <span className="text-2xl">🔔</span>
+                <Bell className="h-7 w-7 text-primary" strokeWidth={2} aria-hidden="true" />
               </motion.div>
 
               <h2 className="text-lg font-extrabold">Activá las notificaciones</h2>

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { X, Download, Smartphone, ChevronRight, Monitor } from "lucide-react"
+import { X, Download, Smartphone, ChevronRight, Monitor, Zap, Bell, WifiOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Logo } from "@/components/shared/logo"
 
@@ -243,13 +243,13 @@ export function InstallBanner({
               {/* Benefits */}
               <div className="space-y-3 mb-5">
                 {[
-                  { icon: "⚡", text: "Más rápida, como una app nativa" },
-                  { icon: "📱", text: "Accedé directo desde tu inicio" },
-                  { icon: "🔔", text: "Recibí notificaciones de tus pedidos" },
-                  { icon: "📴", text: "Funciona mejor incluso sin señal" },
+                  { icon: Zap, text: "Más rápida, como una app nativa" },
+                  { icon: Smartphone, text: "Accedé directo desde tu inicio" },
+                  { icon: Bell, text: "Recibí notificaciones de tus pedidos" },
+                  { icon: WifiOff, text: "Funciona mejor incluso sin señal" },
                 ].map((item) => (
                   <div key={item.text} className="flex items-center gap-3">
-                    <span className="text-lg shrink-0">{item.icon}</span>
+                    <item.icon className="h-5 w-5 shrink-0 text-primary" strokeWidth={2} aria-hidden="true" />
                     <span className="text-sm text-foreground/80">{item.text}</span>
                   </div>
                 ))}

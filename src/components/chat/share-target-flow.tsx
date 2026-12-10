@@ -8,7 +8,8 @@ import { Card, CardContent } from "@/components/ui/card"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Label } from "@/components/ui/label"
 import { Logo } from "@/components/shared/logo"
-import { cn, statusLabel, statusEmoji, timeAgo } from "@/lib/utils"
+import { cn, statusLabel, timeAgo } from "@/lib/utils"
+import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 import { toast } from "sonner"
 import { getPendingShare, deletePendingShare, type PendingShare } from "@/lib/share-target-store"
 
@@ -27,6 +28,7 @@ interface ChatTarget {
   pedidoId: string
   label: string
   sublabel: string
+  estado: string
 }
 
 type Phase =
@@ -52,7 +54,8 @@ async function loadTargets(role: Role): Promise<{ ok: true; targets: ChatTarget[
     const targets: ChatTarget[] = data.pedidos.slice(0, MAX_TARGETS).map((p: { id: string; clienteNombre: string | null; estado: string; fecha: string }) => ({
       pedidoId: p.id,
       label: p.clienteNombre || "Cliente",
-      sublabel: `${statusEmoji(p.estado)} ${statusLabel(p.estado)} · ${timeAgo(new Date(p.fecha))}`,
+      sublabel: `${statusLabel(p.estado)} · ${timeAgo(new Date(p.fecha))}`,
+      estado: p.estado,
     }))
     return { ok: true, targets }
   }
@@ -76,7 +79,8 @@ async function loadTargets(role: Role): Promise<{ ok: true; targets: ChatTarget[
   }) => ({
     pedidoId: c.pedidoId,
     label: role === "cliente" ? c.negocioNombre : c.clienteNombre,
-    sublabel: `${statusEmoji(c.estado)} ${statusLabel(c.estado)} · ${timeAgo(new Date(c.fecha))}`,
+    sublabel: `${statusLabel(c.estado)} · ${timeAgo(new Date(c.fecha))}`,
+    estado: c.estado,
   }))
   return { ok: true, targets }
 }
@@ -297,7 +301,7 @@ export function ShareTargetFlow({ role }: { role: Role }) {
                       <RadioGroupItem value={target.pedidoId} id={`target-${target.pedidoId}`} />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold truncate">{target.label}</p>
-                        <p className="text-xs text-muted-foreground">{target.sublabel}</p>
+                        <p className="flex items-center gap-1 text-xs text-muted-foreground"><EstadoPedidoIcono estado={target.estado} className="h-3 w-3" />{target.sublabel}</p>
                       </div>
                     </Label>
                   ))}

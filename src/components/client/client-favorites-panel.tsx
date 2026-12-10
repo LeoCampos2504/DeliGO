@@ -13,6 +13,7 @@ import {
   Store,
   ShoppingBag,
 } from "lucide-react"
+import { RubroIcono } from "@/components/shared/rubro-icono"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -184,14 +185,6 @@ function FavoriteCard({
       : negocio.rubro === "negocio"
       ? "Negocio"
       : "Negocio"
-  const rubroEmoji =
-    negocio.rubro === "restaurante"
-      ? "🍽️"
-      : negocio.rubro === "ropa"
-      ? "👕"
-      : negocio.rubro === "negocio"
-      ? "🏪"
-      : "🏪"
 
   return (
     <motion.div
@@ -220,7 +213,7 @@ function FavoriteCard({
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
-                <span className="text-3xl opacity-15">{rubroEmoji}</span>
+                <RubroIcono rubro={negocio.rubro} className="h-8 w-8 opacity-15" strokeWidth={1.5} />
               </div>
             )}
 

@@ -31,7 +31,12 @@ import {
   Navigation,
   ExternalLink,
   MessageCircle,
+  ClipboardList,
+  History,
+  Inbox,
+  Archive,
 } from "lucide-react"
+import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
@@ -56,7 +61,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { cn, formatPrice, timeAgo, statusLabel, statusEmoji } from "@/lib/utils"
+import { cn, formatPrice, timeAgo, statusLabel } from "@/lib/utils"
 import { getClientReviewVisibilityCopy } from "@/lib/review-moderation-client-ui"
 import { useCartStore, type CartItemAgregado } from "@/store/cart-store"
 import { ReviewDialog } from "@/components/client/review-dialog"
@@ -354,7 +359,7 @@ export function ClientOrdersPanel() {
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
-            <span>📋</span>
+            <ClipboardList className="h-4 w-4" strokeWidth={activeTab === "activos" ? 2.5 : 2} aria-hidden="true" />
             Activos
             {pedidosActivos.length > 0 && (
               <Badge variant="secondary" className="text-[10px] h-5 px-1.5 ml-0.5">
@@ -371,7 +376,7 @@ export function ClientOrdersPanel() {
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
-            <span>📜</span>
+            <History className="h-4 w-4" strokeWidth={activeTab === "historial" ? 2.5 : 2} aria-hidden="true" />
             Historial
             {pedidosHistorial.length > 0 && (
               <Badge variant="secondary" className="text-[10px] h-5 px-1.5 ml-0.5">
@@ -401,7 +406,7 @@ export function ClientOrdersPanel() {
                     />
                   )}
                   <EmptyState
-                    emoji="📭"
+                    icon={Inbox}
                     title="Sin pedidos activos"
                     description="Cuando hagas un pedido, vas a poder seguirlo en tiempo real desde acá"
                   />
@@ -429,7 +434,7 @@ export function ClientOrdersPanel() {
             >
               {pedidosHistorial.length === 0 ? (
                 <EmptyState
-                  emoji="🗃️"
+                  icon={Archive}
                   title="Sin historial"
                   description="Tus pedidos completados y cancelados van a aparecer acá"
                 />
@@ -948,9 +953,9 @@ function OrdersHeader() {
           initial={{ scale: 0.8, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: "spring", stiffness: 300, damping: 25 }}
-          className="text-4xl mb-2"
+          className="mb-2"
         >
-          📦
+          <Package className="h-10 w-10 text-white" strokeWidth={1.75} aria-hidden="true" />
         </motion.div>
         <motion.h1
           className="text-xl font-bold text-white"
@@ -1057,7 +1062,7 @@ function ActiveOrderCard({
       highlighted={showHighlight}
       icon={Package}
       title={pedido.negocioNombre}
-      badge={`${statusEmoji(pedido.estado)} ${statusLabel(pedido.estado)}`}
+      badge={<><EstadoPedidoIcono estado={pedido.estado} className="h-3 w-3" />{statusLabel(pedido.estado)}</>}
     >
       {/* Delivery method & time */}
       <div className="flex items-center gap-3 mb-3">
@@ -1142,7 +1147,7 @@ function ActiveOrderCard({
             onClick={() => onTrackDelivery(pedido)}
           >
             <Navigation className="h-4 w-4" />
-            🛵 Seguir delivery en vivo
+            Seguir delivery en vivo
           </Button>
         </>
       )}
@@ -1303,7 +1308,7 @@ function HistoryOrderCard({
       highlighted={showHighlight}
       icon={isCancelled ? XCircle : CheckCircle2}
       title={pedido.negocioNombre}
-      badge={`${statusEmoji(pedido.estado)} ${statusLabel(pedido.estado)}`}
+      badge={<><EstadoPedidoIcono estado={pedido.estado} className="h-3 w-3" />{statusLabel(pedido.estado)}</>}
     >
       {/* Delivery method & time */}
       <div className="flex items-center gap-3 mb-2">
@@ -1466,11 +1471,11 @@ function ItemsList({ items }: { items: PedidoItem[] }) {
 // Empty State
 // ============================================
 function EmptyState({
-  emoji,
+  icon: Icon,
   title,
   description,
 }: {
-  emoji: string
+  icon: React.ElementType
   title: string
   description: string
 }) {
@@ -1480,7 +1485,7 @@ function EmptyState({
       animate={{ opacity: 1, y: 0 }}
       className="flex flex-col items-center justify-center py-16 text-center"
     >
-      <span className="text-6xl mb-4">{emoji}</span>
+      <Icon className="h-14 w-14 mb-4 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
       <h3 className="font-bold text-lg">{title}</h3>
       <p className="text-sm text-muted-foreground mt-1 max-w-[260px]">{description}</p>
     </motion.div>
@@ -1500,7 +1505,7 @@ function SectionCard({
 }: {
   icon: React.ElementType
   title: string
-  badge?: string
+  badge?: React.ReactNode
   children: React.ReactNode
   id?: string
   /** Bugfix-4B [17B]: resalta brevemente la tarjeta (deep link de notificación). */

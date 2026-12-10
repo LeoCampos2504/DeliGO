@@ -32,7 +32,16 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertTriangle,
+  SearchX,
+  Shirt,
+  Spool,
+  User,
+  Zap,
+  Sparkles,
+  CircleDollarSign,
+  MessageSquareText,
 } from "lucide-react"
+import { RubroIcono } from "@/components/shared/rubro-icono"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -721,7 +730,7 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
   if (error || !negocio) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background px-4">
-        <span className="text-5xl mb-4">😕</span>
+        <Store className="h-12 w-12 mb-4 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
         <h2 className="font-bold text-xl mb-2">No encontramos este local</h2>
         <p className="text-muted-foreground text-sm mb-4 text-center">
           Puede que no exista o no esté disponible en este momento.
@@ -1218,7 +1227,7 @@ function CatalogoPageContent({ params }: { params: Promise<{ slug: string }> }) 
       <div className="px-4">
         {filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center py-12 text-center">
-            <span className="text-4xl mb-3">🔍</span>
+            <SearchX className="h-10 w-10 mb-3 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
             <h3 className="font-bold text-base">Sin resultados</h3>
             <p className="text-sm text-muted-foreground mt-1">
               No hay productos que coincidan con tu búsqueda.
@@ -1556,7 +1565,7 @@ function ProductCard({
                 background: `linear-gradient(135deg, ${negocio.colorPrincipal}18, ${negocio.colorPrincipal}08)`,
               }}
             >
-              <span className="text-4xl opacity-20">👕</span>
+              <Shirt className="h-10 w-10 opacity-20" strokeWidth={1.5} aria-hidden="true" />
             </div>
           )}
 
@@ -1710,9 +1719,7 @@ function ProductCard({
               background: `linear-gradient(135deg, ${negocio.colorPrincipal}18, ${negocio.colorPrincipal}08)`,
             }}
           >
-            <span className="text-3xl opacity-20">
-              {negocio.rubro === "restaurante" ? "🍽️" : negocio.rubro === "ropa" ? "👕" : "🛒"}
-            </span>
+            <RubroIcono rubro={negocio.rubro} className="h-8 w-8 opacity-20" strokeWidth={1.5} />
           </div>
         )}
 
@@ -2194,7 +2201,7 @@ function ProductDetailSheet({
             mainImage={product.imagenUrl}
             extraImages={product.imagenesExtra}
             alt={product.nombre}
-            placeholder={negocio.rubro === "restaurante" ? "🍽️" : negocio.rubro === "ropa" ? "👕" : "🛒"}
+            placeholder={<RubroIcono rubro={negocio.rubro} className="h-16 w-16" strokeWidth={1.5} />}
             discountLabel={product.descuentoLabel}
           />
         </div>
@@ -2248,12 +2255,14 @@ function ProductDetailSheet({
             <div className="flex gap-2 mt-3">
               {product.material && (
                 <Badge variant="secondary" className={cn("text-xs", isRopa && "border px-3 py-1 font-medium")}>
-                  {isRopa ? `🧵 ${product.material}` : product.material}
+                  {isRopa && <Spool className="h-3.5 w-3.5 mr-1" strokeWidth={2} aria-hidden="true" />}
+                  {product.material}
                 </Badge>
               )}
               {product.genero && (
                 <Badge variant="secondary" className={cn("text-xs", isRopa && "border px-3 py-1 font-medium")}>
-                  {isRopa ? `👤 ${product.genero}` : product.genero}
+                  {isRopa && <User className="h-3.5 w-3.5 mr-1" strokeWidth={2} aria-hidden="true" />}
+                  {product.genero}
                 </Badge>
               )}
             </div>
@@ -2947,9 +2956,9 @@ function ReviewsSheet({ negocio }: { negocio: NegocioAPI }) {
                     )}
                     {(r.rapidez || r.calidad || r.precio) && (
                       <div className="flex gap-3 text-[10px] text-muted-foreground">
-                        {r.rapidez && <span>⚡ Rapidez: {r.rapidez}/5</span>}
-                        {r.calidad && <span>✨ Calidad: {r.calidad}/5</span>}
-                        {r.precio && <span>💰 Precio: {r.precio}/5</span>}
+                        {r.rapidez && <span className="inline-flex items-center gap-1"><Zap className="h-3 w-3" strokeWidth={2} aria-hidden="true" />Rapidez: {r.rapidez}/5</span>}
+                        {r.calidad && <span className="inline-flex items-center gap-1"><Sparkles className="h-3 w-3" strokeWidth={2} aria-hidden="true" />Calidad: {r.calidad}/5</span>}
+                        {r.precio && <span className="inline-flex items-center gap-1"><CircleDollarSign className="h-3 w-3" strokeWidth={2} aria-hidden="true" />Precio: {r.precio}/5</span>}
                       </div>
                     )}
                     {/* Business reply */}
@@ -2970,7 +2979,7 @@ function ReviewsSheet({ negocio }: { negocio: NegocioAPI }) {
                 ))
               ) : (
                 <div className="text-center py-8">
-                  <span className="text-3xl mb-2 block">📝</span>
+                  <MessageSquareText className="h-8 w-8 mb-2 mx-auto text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
                   <p className="text-sm text-muted-foreground">
                     Aún no hay reseñas con comentarios
                   </p>
@@ -2980,7 +2989,7 @@ function ReviewsSheet({ negocio }: { negocio: NegocioAPI }) {
           </>
         ) : (
           <div className="text-center py-12">
-            <span className="text-4xl mb-3 block">⭐</span>
+            <Star className="h-10 w-10 mb-3 mx-auto text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
             <h3 className="font-bold text-base">Sin reseñas aún</h3>
             <p className="text-sm text-muted-foreground mt-1">
               Sé el primero en calificar este local

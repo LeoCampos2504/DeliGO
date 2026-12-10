@@ -38,6 +38,10 @@ import {
   Navigation,
   Copy,
   Loader2,
+  Sun,
+  Moon,
+  Monitor,
+  UserX,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -166,7 +170,7 @@ export function ClientProfilePanel() {
     return (
       <div className="flex-1 flex items-center justify-center">
         <div className="text-center">
-          <span className="text-5xl mb-4 block">😕</span>
+          <UserX className="h-12 w-12 mb-4 mx-auto text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
           <p className="text-muted-foreground">No se pudo cargar tu perfil</p>
         </div>
       </div>
@@ -948,10 +952,10 @@ function SettingsSection() {
           </div>
           <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
             {([
-              { value: "light", icon: "☀️" },
-              { value: "system", icon: "💻" },
-              { value: "dark", icon: "🌙" },
-            ] as const).map(({ value, icon }) => (
+              { value: "light", icon: Sun, label: "Modo claro" },
+              { value: "system", icon: Monitor, label: "Automático" },
+              { value: "dark", icon: Moon, label: "Modo oscuro" },
+            ] as const).map(({ value, icon: Icon, label }) => (
               <button
                 key={value}
                 onClick={() => setTheme(value)}
@@ -961,8 +965,10 @@ function SettingsSection() {
                     ? "bg-background shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 )}
+                aria-label={label}
+                aria-pressed={theme === value}
               >
-                {icon}
+                <Icon className="h-4 w-4" strokeWidth={theme === value ? 2.5 : 2} aria-hidden="true" />
               </button>
             ))}
           </div>

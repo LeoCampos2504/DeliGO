@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { Heart, Star, Clock, Bike } from "lucide-react"
+import { RubroIcono } from "@/components/shared/rubro-icono"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { cn, formatPrice, formatDistance } from "@/lib/utils"
@@ -68,7 +69,7 @@ export function BusinessCard({
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
-                <span className="text-4xl opacity-20">🍽️</span>
+                <RubroIcono rubro={rubro} className="h-10 w-10 opacity-20" strokeWidth={1.5} />
               </div>
             )}
 

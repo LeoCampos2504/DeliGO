@@ -71,6 +71,17 @@ const SOCKET_POLL_HEARTBEAT = 20_000 // 20 seconds heartbeat even with Socket.IO
 // ============================================
 // Custom marker icons
 // ============================================
+// Iconografía de interfaz: trazos de los íconos Lucide «Bike» y «Store» (lucide-react 0.525,
+// licencia ISC) para los marcadores HTML de Leaflet, que no pueden montar componentes React.
+const TRAZOS_BIKE =
+  '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>'
+const TRAZOS_STORE =
+  '<path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/>'
+
+function svgLucide(trazos: string, size: number, stroke: string, posicion = ""): string {
+  return `<svg ${posicion} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trazos}</svg>`
+}
+
 function createRepartidorIcon(colorPrincipal?: string) {
   const color = colorPrincipal || "#10b981"
   return L.divIcon({
@@ -93,7 +104,7 @@ function createRepartidorIcon(colorPrincipal?: string) {
           font-size: 18px;
           line-height: 1;
           z-index: 2;
-        ">🛵</div>
+        ">${svgLucide(TRAZOS_BIKE, 18, "white")}</div>
         <style>
           @keyframes pulse-ring {
             0% { transform: scale(1); opacity: 0.6; }
@@ -162,7 +173,7 @@ function createOrigenIcon(colorPrincipal?: string | null, logoUrl?: string | nul
             justify-content: center;
             font-size: 12px;
             line-height: 1;
-          ">🏪</span>
+          ">${svgLucide(TRAZOS_STORE, 14, color)}</span>
         </div>
       `,
       className: "origen-marker",
@@ -176,7 +187,7 @@ function createOrigenIcon(colorPrincipal?: string | null, logoUrl?: string | nul
       <div style="position: relative; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">
         <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M14 0C6.268 0 0 6.268 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.268 21.732 0 14 0z" fill="${color}"/>
-          <text x="14" y="17" text-anchor="middle" dominant-baseline="central" font-size="12" fill="white">🏪</text>
+          ${svgLucide(TRAZOS_STORE, 12, "white", 'x="8" y="8"')}
         </svg>
       </div>
     `,
@@ -526,7 +537,7 @@ export function DeliveryTrackingMap({
       .addTo(map)
       .bindPopup(
         `<div style="font-size: 13px; font-weight: 600; padding: 2px 4px;">
-          📍 ${destinoDireccion || "Tu domicilio"}
+          ${destinoDireccion || "Tu domicilio"}
         </div>`
       )
 
@@ -547,7 +558,7 @@ export function DeliveryTrackingMap({
         .addTo(map)
         .bindPopup(
           `<div style="font-size: 13px; font-weight: 600; padding: 2px 4px;">
-            🏪 ${origenNameToUse || "Origen"}
+            ${origenNameToUse || "Origen"}
           </div>`
         )
       origenMarkerRef.current = origenMarker
@@ -566,7 +577,7 @@ export function DeliveryTrackingMap({
         .addTo(map)
         .bindPopup(
           `<div style="font-size: 13px; font-weight: 600; padding: 2px 4px;">
-            🛵 Tu repartidor
+            Tu repartidor
           </div>`
         )
       repartidorMarkerRef.current = repartidorMarker
@@ -628,7 +639,7 @@ export function DeliveryTrackingMap({
       origenMarkerRef.current.setIcon(createOrigenIcon(negocioColor, negocioLogo))
       origenMarkerRef.current.setPopupContent(
         `<div style="font-size: 13px; font-weight: 600; padding: 2px 4px;">
-          🏪 ${trackingData.negocioNombre || origenNombre || "Origen"}
+          ${trackingData.negocioNombre || origenNombre || "Origen"}
         </div>`
       )
     } else {
@@ -637,7 +648,7 @@ export function DeliveryTrackingMap({
         .addTo(mapInstanceRef.current)
         .bindPopup(
           `<div style="font-size: 13px; font-weight: 600; padding: 2px 4px;">
-            🏪 ${trackingData.negocioNombre || origenNombre || "Origen"}
+            ${trackingData.negocioNombre || origenNombre || "Origen"}
           </div>`
         )
       origenMarkerRef.current = origenMarker
@@ -670,7 +681,7 @@ export function DeliveryTrackingMap({
         .addTo(mapInstanceRef.current)
         .bindPopup(
           `<div style="font-size: 13px; font-weight: 600; padding: 2px 4px;">
-            🛵 Tu repartidor
+            Tu repartidor
           </div>`
         )
       repartidorMarkerRef.current = repartidorMarker
@@ -833,7 +844,8 @@ export function DeliveryTrackingMap({
                   </p>
                   {destinoDireccion && (
                     <p className="text-[11px] text-muted-foreground truncate max-w-[200px] sm:max-w-xs">
-                      📍 {destinoDireccion}
+                      <MapPin className="inline h-3 w-3 mr-0.5 align-[-2px]" strokeWidth={2} aria-hidden="true" />
+                      {destinoDireccion}
                     </p>
                   )}
                 </div>

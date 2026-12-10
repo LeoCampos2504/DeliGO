@@ -32,7 +32,13 @@ import {
   LayoutGrid,
   Utensils,
   Shirt,
+  Shield,
+  Megaphone,
+  Compass,
+  ShieldCheck,
+  SearchX,
 } from "lucide-react"
+import { RubroIcono } from "@/components/shared/rubro-icono"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -641,7 +647,7 @@ function HomePageContent() {
                       className="gap-2 rounded-full"
                     >
                       <div className="w-7 h-7 rounded-full bg-emerald-500/10 flex items-center justify-center">
-                        <span className="text-sm">🏪</span>
+                        <Store className="h-4 w-4 text-emerald-600 dark:text-emerald-400" strokeWidth={2} aria-hidden="true" />
                       </div>
                       <span className="text-sm font-semibold max-w-[80px] truncate">
                         {userName()?.split(" ")[0]}
@@ -655,7 +661,7 @@ function HomePageContent() {
                       className="gap-2 rounded-full"
                     >
                       <div className="w-7 h-7 rounded-full bg-blue-500/10 flex items-center justify-center">
-                        <span className="text-sm">🛵</span>
+                        <Bike className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2} aria-hidden="true" />
                       </div>
                       <span className="text-sm font-semibold max-w-[80px] truncate">
                         {userName()?.split(" ")[0]}
@@ -669,7 +675,7 @@ function HomePageContent() {
                       className="gap-2 rounded-full"
                     >
                       <div className="w-7 h-7 rounded-full bg-purple-500/10 flex items-center justify-center">
-                        <span className="text-sm">🔐</span>
+                        <Shield className="h-4 w-4 text-purple-600 dark:text-purple-400" strokeWidth={2} aria-hidden="true" />
                       </div>
                       <span className="text-sm font-semibold">Admin</span>
                     </Button>
@@ -703,7 +709,7 @@ function HomePageContent() {
               <div>
                 <p className="text-sm">
                   <span className="font-semibold">
-                    ¡Hola, {userName()?.split(" ")[0]}! 👋
+                    ¡Hola, {userName()?.split(" ")[0]}!
                   </span>{" "}
                   ¿Qué vas a pedir hoy?
                 </p>
@@ -747,7 +753,7 @@ function HomePageContent() {
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">
-                ¡Buen provecho! 🍽️ Descubrí los mejores locales
+                ¡Buen provecho! Descubrí los mejores locales
               </p>
             )}
           </div>
@@ -811,7 +817,7 @@ function HomePageContent() {
             <div className="relative flex items-center justify-between">
               <div className="flex-1">
                 <h3 className="font-extrabold text-lg">
-                  Ofertas cerca tuyo 🔥
+                  Ofertas cerca tuyo
                 </h3>
                 <p className="text-white/80 text-sm mt-0.5">
                   Descuentos{" "}
@@ -839,7 +845,7 @@ function HomePageContent() {
                   <ChevronRight className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              <div className="text-5xl ml-4 shrink-0">📢</div>
+              <Megaphone className="h-12 w-12 ml-4 shrink-0 text-white/90" strokeWidth={1.5} aria-hidden="true" />
             </div>
           </div>
         </div>
@@ -926,7 +932,7 @@ function HomePageContent() {
             <EmptyState />
           ) : negociosExplorados.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center px-6">
-              <span className="text-4xl mb-3">🧭</span>
+              <Compass className="h-10 w-10 mb-3 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
               <h3 className="font-bold text-base">Ningún local toma pedidos en esa zona todavía</h3>
               <p className="text-sm text-muted-foreground mt-1">
                 Estás explorando en {ubicacionExploracion?.etiqueta}. Probá con otra localidad desde «Explorando en».
@@ -964,10 +970,10 @@ function HomePageContent() {
         <div className="px-4 pb-6">
           <div className="grid grid-cols-3 gap-3">
             {[
-              { icon: "🛵", title: "Envío rápido", desc: "Seguimiento en vivo" },
-              { icon: "🛡️", title: "Pago seguro", desc: "Datos protegidos" },
+              { icon: Bike, title: "Envío rápido", desc: "Seguimiento en vivo" },
+              { icon: ShieldCheck, title: "Pago seguro", desc: "Datos protegidos" },
               {
-                icon: "🏷️",
+                icon: Tag,
                 title: "Promos exclusivas",
                 desc: "Solo en la app",
               },
@@ -976,7 +982,7 @@ function HomePageContent() {
                 key={badge.title}
                 className="flex flex-col items-center text-center p-3 rounded-xl bg-muted/40"
               >
-                <span className="text-2xl mb-1">{badge.icon}</span>
+                <badge.icon className="h-6 w-6 mb-1 text-primary" strokeWidth={2} aria-hidden="true" />
                 <span className="text-xs font-bold">{badge.title}</span>
                 <span className="text-[10px] text-muted-foreground">
                   {badge.desc}
@@ -1078,13 +1084,7 @@ function BusinessCard({
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
-              <span className="text-4xl opacity-15">
-                {negocio.rubro === "restaurante"
-                  ? "🍽️"
-                  : negocio.rubro === "ropa"
-                  ? "👕"
-                  : "🛒"}
-              </span>
+              <RubroIcono rubro={negocio.rubro} className="h-10 w-10 opacity-15" strokeWidth={1.5} />
             </div>
           )}
 
@@ -1283,7 +1283,7 @@ function CardSkeleton() {
 function EmptyState() {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <span className="text-5xl mb-4">😕</span>
+      <SearchX className="h-12 w-12 mb-4 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
       <h3 className="font-bold text-lg">Ups... sin resultados</h3>
       <p className="text-sm text-muted-foreground mt-1">
         No encontramos locales con ese filtro.

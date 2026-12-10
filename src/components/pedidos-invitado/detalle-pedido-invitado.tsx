@@ -12,7 +12,8 @@ import {
   avisarCambioPedidosInvitado, claveInvitado, marcaRevisionInvitado, marcarRevisadoInvitado, MAXIMO_INTENTOS_REVISION,
   olvidarPedidoInvitado, useIdentidadInvitado, type DetalleNoDisponibleInvitado,
 } from "@/lib/pedidos-invitado-cliente"
-import { formatPrice, statusEmoji, statusLabel, timeAgo } from "@/lib/utils"
+import { formatPrice, statusLabel, timeAgo } from "@/lib/utils"
+import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 
 // T7-F19-C2: detalle de un pedido invitado. Sin mapa ni posición del repartidor (D-C2-6) y sin
 // acciones. Cuando el detalle se MOSTRÓ con un cambio sin revisar, informa el estado mostrado
@@ -98,8 +99,9 @@ export function DetallePedidoInvitadoVista({ id }: { id: string }) {
       <header className="space-y-1">
         <h3 id={`pedido-invitado-${data.id}`} className="font-bold text-base">{data.negocioNombre}</h3>
         <p className="text-xs text-muted-foreground">Pedido #{data.codigo}</p>
-        <p className="text-sm font-semibold" aria-live="polite">
-          {statusEmoji(data.estado)} {statusLabel(data.estado)}
+        <p className="flex items-center gap-1.5 text-sm font-semibold" aria-live="polite">
+          <EstadoPedidoIcono estado={data.estado} className="h-4 w-4 text-primary" />
+          {statusLabel(data.estado)}
         </p>
       </header>
 

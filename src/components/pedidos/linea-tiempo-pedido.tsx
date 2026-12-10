@@ -2,6 +2,8 @@
 
 import { motion } from "framer-motion"
 import { cn } from "@/lib/utils"
+import type { LucideIcon } from "lucide-react"
+import { iconoEstadoPedido } from "@/components/shared/estado-pedido-icono"
 
 // T7-F19-C2: línea de tiempo compartida por la cuenta (`client-orders-panel`) y el invitado. Extraída
 // sin cambios de comportamiento; `client-orders-panel` reexporta los mapas y funciones de pasos.
@@ -37,9 +39,11 @@ export const RETIRO_STEP_INDEX: Record<string, number> = {
 // el negocio aceptó (cualquier estado posterior a recibido/confirmado), el
 // nodo "Recibido" pasa a mostrarse como "Aceptado" EN EL MISMO lugar —
 // nunca coexisten como dos nodos separados.
-function firstTimelineStepMeta(estado: string): { label: string; emoji: string } {
+function firstTimelineStepMeta(estado: string): { label: string; icon: LucideIcon } {
   const isAcceptedOrLater = estado !== "recibido" && estado !== "confirmado"
-  return isAcceptedOrLater ? { label: "Aceptado", emoji: "✅" } : { label: "Recibido", emoji: "📩" }
+  return isAcceptedOrLater
+    ? { label: "Aceptado", icon: iconoEstadoPedido("aceptado") }
+    : { label: "Recibido", icon: iconoEstadoPedido("recibido") }
 }
 
 // Domicilio: exactamente 5 posiciones visuales (decisión del operador,
@@ -47,11 +51,11 @@ function firstTimelineStepMeta(estado: string): { label: string; emoji: string }
 export function domicilioTimelineSteps(estado: string) {
   const first = firstTimelineStepMeta(estado)
   return [
-    { key: "recibido", label: first.label, emoji: first.emoji },
-    { key: "preparando", label: "Preparando", emoji: "👨‍🍳" },
-    { key: "esperando_repartidor", label: "Buscando delivery", emoji: "🔍" },
-    { key: "en_camino", label: "En camino", emoji: "🛵" },
-    { key: "listo_para_retirar", label: "Listo", emoji: "📦" },
+    { key: "recibido", label: first.label, icon: first.icon },
+    { key: "preparando", label: "Preparando", icon: iconoEstadoPedido("preparando") },
+    { key: "esperando_repartidor", label: "Buscando delivery", icon: iconoEstadoPedido("esperando_repartidor") },
+    { key: "en_camino", label: "En camino", icon: iconoEstadoPedido("en_camino") },
+    { key: "listo_para_retirar", label: "Listo", icon: iconoEstadoPedido("listo_para_retirar") },
   ]
 }
 
@@ -61,10 +65,10 @@ export function domicilioTimelineSteps(estado: string) {
 export function retiroTimelineSteps(estado: string) {
   const first = firstTimelineStepMeta(estado)
   return [
-    { key: "recibido", label: first.label, emoji: first.emoji },
-    { key: "confirmado", label: "Confirmado", emoji: "✅" },
-    { key: "preparando", label: "Preparando", emoji: "👨‍🍳" },
-    { key: "listo_para_retirar", label: "Listo", emoji: "📦" },
+    { key: "recibido", label: first.label, icon: first.icon },
+    { key: "confirmado", label: "Confirmado", icon: iconoEstadoPedido("confirmado") },
+    { key: "preparando", label: "Preparando", icon: iconoEstadoPedido("preparando") },
+    { key: "listo_para_retirar", label: "Listo", icon: iconoEstadoPedido("listo_para_retirar") },
   ]
 }
 
@@ -107,7 +111,7 @@ export function LineaTiempoPedido({ estado, metodoEntrega }: { estado: string; m
                 animate={isCurrent ? { scale: 1.1 } : {}}
                 transition={{ type: "spring", stiffness: 300, damping: 20 }}
               >
-                {isCompleted ? step.emoji : (i + 1)}
+                {isCompleted ? <step.icon className="h-4 w-4" strokeWidth={2} aria-hidden="true" /> : (i + 1)}
               </motion.div>
               <span
                 className={cn(

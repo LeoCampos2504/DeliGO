@@ -475,7 +475,7 @@ function RoleSelectStep({ onSelect }: { onSelect: (type: UserType) => void }) {
               <div
                 className={`w-12 h-12 rounded-xl ${role.bgLight} flex items-center justify-center shrink-0`}
               >
-                <span className="text-2xl">{role.emoji}</span>
+                <role.icon className={`h-6 w-6 ${role.textColor}`} strokeWidth={2} aria-hidden="true" />
               </div>
               <div className="flex-1 min-w-0">
                 <h3 className="font-bold text-sm">{role.label}</h3>
@@ -569,7 +569,7 @@ function LoginStep({
     <div>
       <div className="mb-5">
         <div className="flex items-center gap-2 mb-2">
-          <span className="text-2xl">{roleData.emoji}</span>
+          <roleData.icon className={`h-6 w-6 ${roleData.textColor}`} strokeWidth={2} aria-hidden="true" />
           <h2 className="text-xl font-extrabold">
             {role === "cliente"
               ? "Ingresá a tu cuenta"
@@ -895,7 +895,7 @@ export function RegisterStep({
     <div>
       <div className="mb-5">
         <div className="flex items-center gap-2 mb-2">
-          <span className="text-2xl">{roleData.emoji}</span>
+          <roleData.icon className={`h-6 w-6 ${roleData.textColor}`} strokeWidth={2} aria-hidden="true" />
           <h2 className="text-xl font-extrabold">
             {role === "cliente"
               ? "Creá tu cuenta"

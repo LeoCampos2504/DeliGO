@@ -20,6 +20,10 @@ import {
   MailCheck,
   RefreshCw,
   CheckCircle2,
+  ShoppingBag,
+  Store,
+  Bike,
+  Shield,
 } from "lucide-react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -255,7 +259,7 @@ function ClienteLoginPageContent() {
         {/* Header */}
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="h-16 w-16 rounded-3xl bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center shadow-lg shadow-primary/20">
-            <span className="text-3xl">🍔</span>
+            <ShoppingBag className="h-8 w-8 text-primary-foreground" strokeWidth={2} aria-hidden="true" />
           </div>
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">Ingresá a tu cuenta</h1>
@@ -468,17 +472,20 @@ function ClienteLoginPageContent() {
           <div className="flex gap-2 justify-center">
             <Link href="/negocio">
               <Button variant="outline" size="sm" className="rounded-full text-xs gap-1.5">
-                🏪 Negocio
+                <Store className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                Negocio
               </Button>
             </Link>
             <Link href="/repartidor">
               <Button variant="outline" size="sm" className="rounded-full text-xs gap-1.5">
-                🛵 Repartidor
+                <Bike className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                Repartidor
               </Button>
             </Link>
             <Link href="/admin">
               <Button variant="outline" size="sm" className="rounded-full text-xs gap-1.5">
-                🔐 Admin
+                <Shield className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                Admin
               </Button>
             </Link>
           </div>

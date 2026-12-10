@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { createElement, useState, useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import Link from "next/link"
@@ -10,6 +10,24 @@ import {
   Store,
   Flame,
   ArrowRight,
+  LayoutGrid,
+  Utensils,
+  Shirt,
+  SearchX,
+  CloudOff,
+  Hamburger,
+  Pizza,
+  Fish,
+  Croissant,
+  Beef,
+  UtensilsCrossed,
+  Salad,
+  CakeSlice,
+  CupSoda,
+  IceCreamCone,
+  Gem,
+  Smartphone,
+  type LucideIcon,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -49,37 +67,42 @@ interface Promocion {
 // Category pills (same as home page)
 // ============================================
 const categories = [
-  { id: "todos", label: "Todos", icon: "📋" },
-  { id: "restaurante", label: "Restaurantes", icon: "🍔" },
-  { id: "ropa", label: "Ropa", icon: "👕" },
-  { id: "negocio", label: "Negocios", icon: "🏪" },
+  { id: "todos", label: "Todos", icon: LayoutGrid },
+  { id: "restaurante", label: "Restaurantes", icon: Utensils },
+  { id: "ropa", label: "Ropa", icon: Shirt },
+  { id: "negocio", label: "Negocios", icon: Store },
 ]
 
-// Category emoji fallback for product images
-const categoryEmojis: Record<string, string> = {
-  hamburguesas: "🍔",
-  pizzas: "🍕",
-  sushi: "🍣",
-  empanadas: "🥟",
-  milanesas: "🥩",
-  pastas: "🍝",
-  ensaladas: "🥗",
-  postres: "🍰",
-  bebidas: "🥤",
-  helados: "🍦",
-  ropa: "👕",
-  accesorios: "💍",
-  tecnologia: "📱",
-  default: "🏷️",
+// Category icon fallback for product images (misma detección por categoría que antes)
+const categoryIcons: Record<string, LucideIcon> = {
+  hamburguesas: Hamburger,
+  pizzas: Pizza,
+  sushi: Fish,
+  empanadas: Croissant,
+  milanesas: Beef,
+  pastas: UtensilsCrossed,
+  ensaladas: Salad,
+  postres: CakeSlice,
+  bebidas: CupSoda,
+  helados: IceCreamCone,
+  ropa: Shirt,
+  accesorios: Gem,
+  tecnologia: Smartphone,
+  default: Tag,
 }
 
-function getCategoryEmoji(categoria: string): string {
-  if (!categoria) return categoryEmojis.default
+function getCategoryIcon(categoria: string): LucideIcon {
+  if (!categoria) return categoryIcons.default
   const lower = categoria.toLowerCase()
-  for (const [key, emoji] of Object.entries(categoryEmojis)) {
-    if (lower.includes(key)) return emoji
+  for (const [key, icon] of Object.entries(categoryIcons)) {
+    if (lower.includes(key)) return icon
   }
-  return categoryEmojis.default
+  return categoryIcons.default
+}
+
+function CategoryIcon({ categoria }: { categoria: string }) {
+  // createElement: el ícono es uno de los componentes estáticos de Lucide de categoryIcons.
+  return createElement(getCategoryIcon(categoria), { className: "h-12 w-12 opacity-30", strokeWidth: 1.5, "aria-hidden": true })
 }
 
 // ============================================
@@ -191,7 +214,7 @@ export function ClientPromosPanel({ deliveryPrecios, hasDeliveryAddress }: Clien
   if (isError) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-16">
-        <span className="text-5xl mb-4">😵</span>
+        <CloudOff className="h-12 w-12 mb-4 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
         <h3 className="font-bold text-lg">Error al cargar</h3>
         <p className="text-sm text-muted-foreground mt-1">
           No pudimos obtener las promociones. Intentá de nuevo.
@@ -266,7 +289,8 @@ export function ClientPromosPanel({ deliveryPrecios, hasDeliveryAddress }: Clien
                 </p>
               </div>
               <Badge variant="secondary" className="text-[10px] shrink-0">
-                🔥 Ofertas
+                <Flame className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                Ofertas
               </Badge>
             </CardContent>
           </Card>
@@ -297,7 +321,9 @@ export function ClientPromosPanel({ deliveryPrecios, hasDeliveryAddress }: Clien
           transition={{ delay: 0.2 }}
         >
           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {categories.map((cat) => (
+            {categories.map((cat) => {
+              const Icon = cat.icon
+              return (
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
@@ -308,10 +334,16 @@ export function ClientPromosPanel({ deliveryPrecios, hasDeliveryAddress }: Clien
                     : "bg-muted/60 text-muted-foreground hover:bg-muted"
                 )}
               >
-                <span>{cat.icon}</span>
+                {/* Mismo grosor de trazo que el BottomNav del cliente. */}
+                <Icon
+                  className="h-4 w-4 shrink-0"
+                  strokeWidth={activeCategory === cat.id ? 2.5 : 2}
+                  aria-hidden="true"
+                />
                 {cat.label}
               </button>
-            ))}
+              )
+            })}
           </div>
         </motion.div>
 
@@ -417,9 +449,7 @@ function PromoCard({ promo, index }: { promo: Promocion; index: number }) {
                   background: `linear-gradient(135deg, ${promo.negocio.colorPrincipal}22, ${promo.negocio.colorPrincipal}08)`,
                 }}
               >
-                <span className="text-5xl opacity-30">
-                  {getCategoryEmoji(promo.categoria)}
-                </span>
+                <CategoryIcon categoria={promo.categoria} />
               </div>
             )}
 
@@ -497,7 +527,11 @@ function PromoCard({ promo, index }: { promo: Promocion; index: number }) {
 function EmptyState({ hasFilters }: { hasFilters: boolean }) {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <span className="text-5xl mb-4">{hasFilters ? "🔍" : "🏷️"}</span>
+      {hasFilters ? (
+        <SearchX className="h-12 w-12 mb-4 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
+      ) : (
+        <Tag className="h-12 w-12 mb-4 text-muted-foreground/60" strokeWidth={1.5} aria-hidden="true" />
+      )}
       <h3 className="font-bold text-lg">
         {hasFilters ? "Sin resultados" : "No hay promociones todavía"}
       </h3>
