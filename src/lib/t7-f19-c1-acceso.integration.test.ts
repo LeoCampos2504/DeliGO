@@ -427,12 +427,12 @@ test("la primera página lee activos y recientes sobre una sola instantánea aun
   const id = await pedido("coherencia", { estado: "en_camino" }, { sesion })
   const filtro = (await filtroPedidosComprador(request("/x", [sesion.cookie]), "invitado"))!
   let confirmado = ""
-  const respuesta = await leerListadoInvitado(db, filtro, { seccion: "inicio" }, async () => {
+  const respuesta = await leerListadoInvitado(db, filtro, { seccion: "inicio" }, { entreConsultas: async () => {
     // Otra conexión confirma el cierre del pedido entre la consulta de activos y la de recientes.
     // Cierre anterior al `ahora` del filtro: con READ COMMITTED la segunda consulta lo vería en recientes.
     await db.pedido.update({ where: { id }, data: { estado: "entregado", entregadoFecha: new Date(Date.now() - 60_000) } })
     confirmado = (await db.pedido.findUniqueOrThrow({ where: { id }, select: { estado: true } })).estado
-  })
+  } })
   expect(confirmado).toBe("entregado")
   if (!("recientes" in respuesta) || !("activos" in respuesta)) throw new Error("se esperaban ambas secciones")
   const todos = [...respuesta.activos, ...respuesta.recientes].map((x) => x.id)

@@ -8,33 +8,42 @@
 //   si la escritura falla, no hay toast; si el navegador se cierra entre la reserva y el toast, el
 //   aviso se pierde (nunca se duplica) y el indicador persistente sigue mostrando la novedad.
 //
-// Todo cambio del registro ocurre bajo el mismo Web Lock (`deligo-invitado-avisos`) y relee el
-// registro dentro del lock. Sin Web Locks o sin localStorage operativo no se muestran toasts.
+// Todo cambio del registro ocurre bajo el mismo Web Lock (`deligo-invitado-avisos`), relee el
+// registro dentro del lock y sólo procede si la identidad (generación y ámbito) que produjo el resumen
+// sigue vigente. Sin Web Locks o sin localStorage operativo no se muestran toasts.
 //
-// Reglas por resumen (sólo resúmenes válidos de la generación vigente; un error de red no llega acá):
-// - Conjunto incompleto (`novedadesCompletas:false`): no depura, no siembra y no avisa.
+// Reglas por resumen (sólo resúmenes válidos; un error de red no llega acá):
+// - Conjunto incompleto (`novedadesCompletas:false`): no toca el registro y no avisa.
 // - Primer resumen completo de cada carga del documento, registro ausente/ilegible o de otro ámbito:
-//   siembra en silencio todas las claves vigentes (no repite avisos históricos ni tras un borrado).
-// - Depuración: sólo con conjunto completo, y sólo reservas hechas ANTES de que empezara la solicitud
-//   que produjo ese resumen. Una respuesta vieja (de otra pestaña o demorada) no puede borrar una
-//   reserva más nueva que su propia instantánea; una clave ausente de una instantánea posterior a su
-//   reserva no vuelve a aparecer porque el estado de un pedido nunca se repite (contrato de rango).
-// - Pestaña oculta o capa bloqueante: no reserva claves nuevas (quedan pendientes).
-// - Registro acotado: si las claves vigentes no entran en el máximo, no hay toasts.
+//   reserva en silencio todas las claves vigentes (no repite avisos históricos ni tras un borrado).
+// - Las reservas NO se depuran cuando una clave deja de aparecer: quedan como marcas, de modo que
+//   una respuesta atrasada (capturada antes de la revisión, de otra pestaña o demorada) que todavía
+//   contiene la clave la encuentra reservada y no la anuncia de nuevo.
+// - Sólo se descartan marcas para respetar el máximo, y sólo las que una instantánea posterior a su
+//   reserva confirmó ausentes (clave retirada: el estado de un pedido nunca se repite). Cada descarte
+//   sube el `horizonte` al instante del descarte; ninguna respuesta cuya solicitud empezó antes del
+//   horizonte puede anunciar (podría contener una clave descartada). Una solicitud iniciada después
+//   del descarte obtiene una instantánea posterior a la que confirmó el retiro, que ya no la contiene.
+//   Un registro nuevo arranca con el horizonte en el instante de su creación.
+// - Pestaña oculta, capa bloqueante o respuesta anterior al horizonte: las claves nuevas quedan
+//   pendientes, sin reservar; se reevalúan con el siguiente resumen o al liberarse la capa.
+// - Sin capacidad segura (no alcanza el máximo ni descartando marcas retiradas): no hay toasts.
 //
 // Límite real de la garantía: borrar el almacenamiento del sitio, perfiles distintos del navegador,
 // almacenamiento particionado (p. ej. navegadores dentro de otras apps), relojes del sistema que
 // retroceden entre pestañas o un navegador con Web Locks defectuoso pueden perder avisos; nunca se
 // emite un aviso sin una reserva verificada.
 
-export const CLAVE_REGISTRO_AVISOS = "deligo:invitado:avisos:v1"
+export const CLAVE_REGISTRO_AVISOS = "deligo:invitado:avisos:v2"
 export const LOCK_AVISOS = "deligo-invitado-avisos"
 export const MAXIMO_RESERVAS = 256
 
 export interface RegistroAvisos {
-  v: 1
+  v: 2
   ambito: string
-  /** Pares [clave, instante de la reserva en ms]. */
+  /** Ninguna respuesta solicitada antes de este instante (ms) puede anunciar. */
+  horizonte: number
+  /** Pares [clave, instante de la reserva en ms]; incluye marcas de claves ya retiradas. */
   reservas: Array<[string, number]>
 }
 
@@ -59,7 +68,7 @@ export interface DecisionAvisos {
   registro: RegistroAvisos | null
   /** Claves que se reservan ahora y pueden anunciarse tras verificar la escritura. */
   anunciar: string[]
-  /** Claves nuevas que quedaron sin reservar (pestaña oculta o capa bloqueante). */
+  /** Claves nuevas que quedaron sin reservar (oculta, capa bloqueante, respuesta atrasada o sin capacidad). */
   pendientes: string[]
   sembrado: boolean
 }
@@ -70,14 +79,15 @@ export function leerRegistroAvisos(raw: string | null): RegistroAvisos | null {
   if (!raw) return null
   try {
     const dato = JSON.parse(raw) as Partial<RegistroAvisos>
-    if (dato?.v !== 1 || typeof dato.ambito !== "string" || !CLAVE_VALIDA.test(dato.ambito) || !Array.isArray(dato.reservas)) return null
+    if (dato?.v !== 2 || typeof dato.ambito !== "string" || !CLAVE_VALIDA.test(dato.ambito) || !Array.isArray(dato.reservas)) return null
+    if (typeof dato.horizonte !== "number" || !Number.isFinite(dato.horizonte)) return null
     if (dato.reservas.length > MAXIMO_RESERVAS) return null
     const reservas: Array<[string, number]> = []
     for (const par of dato.reservas) {
       if (!Array.isArray(par) || typeof par[0] !== "string" || !CLAVE_VALIDA.test(par[0]) || !Number.isFinite(par[1])) return null
       reservas.push([par[0], par[1]])
     }
-    return { v: 1, ambito: dato.ambito, reservas }
+    return { v: 2, ambito: dato.ambito, horizonte: dato.horizonte, reservas }
   } catch {
     return null
   }
@@ -85,35 +95,49 @@ export function leerRegistroAvisos(raw: string | null): RegistroAvisos | null {
 
 const iguales = (a: RegistroAvisos | null, b: RegistroAvisos) => a !== null && JSON.stringify(a) === JSON.stringify(b)
 
+/**
+ * Descarta, de la más vieja a la más nueva, marcas retiradas (ausentes de esta instantánea completa y
+ * reservadas antes de que empezara su solicitud) hasta que quepan `agregar` claves. Devuelve null si
+ * ni así hay lugar.
+ */
+function hacerLugar(reservas: Array<[string, number]>, vigentes: Set<string>, solicitadoEn: number, agregar: number) {
+  const sobran = reservas.length + agregar - MAXIMO_RESERVAS
+  if (sobran <= 0) return { reservas, descartadas: 0 }
+  const retiradas = reservas.filter(([clave, en]) => !vigentes.has(clave) && en < solicitadoEn).sort((a, b) => a[1] - b[1])
+  if (retiradas.length < sobran) return null
+  const fuera = new Set(retiradas.slice(0, sobran).map(([clave]) => clave))
+  return { reservas: reservas.filter(([clave]) => !fuera.has(clave)), descartadas: sobran }
+}
+
 export function decidirAvisos(actual: RegistroAvisos | null, resumen: ResumenParaAvisos, ctx: ContextoAvisos): DecisionAvisos {
   const nada: DecisionAvisos = { registro: null, anunciar: [], pendientes: [], sembrado: false }
   if (!resumen.ambito || !resumen.novedadesCompletas) return nada
   const vigentes = [...new Set(resumen.novedades.filter((clave) => CLAVE_VALIDA.test(clave)))]
-  const propio = actual && actual.ambito === resumen.ambito ? actual : null
-  if (ctx.sembrar || !propio) {
-    // Sembrar también respeta la regla de depuración: una reserva posterior al inicio de esta
-    // solicitud (hecha por otra pestaña) se conserva aunque esta instantánea no la contenga.
-    const previas = new Map(propio?.reservas ?? [])
-    const recientes = (propio?.reservas ?? []).filter(([clave, en]) => en >= ctx.solicitadoEn && !vigentes.includes(clave))
-    const reservas: Array<[string, number]> = [...vigentes.map((clave): [string, number] => [clave, previas.get(clave) ?? ctx.ahora]), ...recientes]
-    if (reservas.length > MAXIMO_RESERVAS) return nada
-    const registro: RegistroAvisos = { v: 1, ambito: resumen.ambito, reservas }
-    return { registro: iguales(actual, registro) ? null : registro, anunciar: [], pendientes: [], sembrado: true }
-  }
   const vigente = new Set(vigentes)
-  const conservadas = propio.reservas.filter(([clave, en]) => vigente.has(clave) || en >= ctx.solicitadoEn)
-  const reservadas = new Set(conservadas.map(([clave]) => clave))
+  const propio = actual && actual.ambito === resumen.ambito ? actual : null
+  const base = propio?.reservas ?? []
+  const horizonte = propio?.horizonte ?? ctx.ahora
+  const reservadas = new Set(base.map(([clave]) => clave))
   const nuevas = vigentes.filter((clave) => !reservadas.has(clave))
-  const puede = ctx.visible && !ctx.bloqueado && conservadas.length + nuevas.length <= MAXIMO_RESERVAS
-  const anunciar = puede ? nuevas : []
+  const sembrar = ctx.sembrar || !propio
+  const puedeAnunciar = ctx.visible && !ctx.bloqueado && ctx.solicitadoEn >= horizonte
+  const agregar = sembrar || puedeAnunciar ? nuevas : []
+  const lugar = hacerLugar(base, vigente, ctx.solicitadoEn, agregar.length)
+  if (!lugar) {
+    // Sin capacidad segura: nada se reserva ni se anuncia; el indicador persistente sigue.
+    return { ...nada, pendientes: nuevas }
+  }
   const registro: RegistroAvisos = {
-    v: 1, ambito: propio.ambito, reservas: [...conservadas, ...anunciar.map((clave): [string, number] => [clave, ctx.ahora])],
+    v: 2,
+    ambito: resumen.ambito,
+    horizonte: lugar.descartadas > 0 ? Math.max(horizonte, ctx.ahora) : horizonte,
+    reservas: [...lugar.reservas, ...agregar.map((clave): [string, number] => [clave, ctx.ahora])],
   }
   return {
     registro: iguales(actual, registro) ? null : registro,
-    anunciar,
-    pendientes: puede ? [] : nuevas,
-    sembrado: false,
+    anunciar: sembrar ? [] : agregar,
+    pendientes: sembrar ? [] : nuevas.filter((clave) => !agregar.includes(clave)),
+    sembrado: sembrar,
   }
 }
 
@@ -131,8 +155,12 @@ export type EjecutorLock = <T>(accion: () => Promise<T> | T) => Promise<T>
  */
 export async function reservarAvisos(
   lock: EjecutorLock, almacen: AlmacenAvisos, resumen: ResumenParaAvisos, ctx: () => ContextoAvisos,
+  vigente: () => boolean = () => true,
 ): Promise<DecisionAvisos> {
   return lock(() => {
+    // Respuesta de una identidad anterior (otra generación u otro ámbito) que esperaba el lock: no
+    // toca el registro ni anuncia.
+    if (!vigente()) return { registro: null, anunciar: [], pendientes: [], sembrado: false }
     const decision = decidirAvisos(leerRegistroAvisos(almacen.leer()), resumen, ctx())
     if (decision.registro) {
       const valor = JSON.stringify(decision.registro)

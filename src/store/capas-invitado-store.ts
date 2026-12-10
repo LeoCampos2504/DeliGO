@@ -84,3 +84,11 @@ export function useSeccionMisPedidosVisible(id: string, visible: boolean) {
     return () => fijarSeccion(id, false)
   }, [id, visible])
 }
+
+export type PestanaMisPedidos = "cuenta" | "invitado"
+
+/** Pestaña pedida a la sección «Mis pedidos» (redirección de `/cliente/mis-pedidos` o «Ver» del aviso). */
+export const usePestanaMisPedidos = create<{ solicitada: PestanaMisPedidos | null; solicitar: (p: PestanaMisPedidos | null) => void }>((set) => ({
+  solicitada: null,
+  solicitar: (solicitada) => set({ solicitada }),
+}))

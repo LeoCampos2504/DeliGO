@@ -60,19 +60,42 @@ async function leerSeccion(
 
 export const LISTADO_INVITADO_VACIO = { activos: [], siguienteActivos: null, recientes: [], siguienteRecientes: null } as const
 
+/** Devuelve, dentro de la misma transacción, el ámbito de la sesión vigente o null. */
+export type LectorAmbito = (tx: Prisma.TransactionClient) => Promise<string | null>
+
+export interface OpcionesListadoInvitado {
+  /** Sólo para pruebas: se ejecuta entre las dos consultas de la primera página. */
+  entreConsultas?: () => Promise<void>
+  /** Sólo para pruebas: se ejecuta después de leer el ámbito y antes de leer los pedidos. */
+  trasAmbito?: () => Promise<void>
+  marcarNovedades?: MarcadorNovedades
+  leerAmbito?: LectorAmbito
+}
+
 // T7-F19-C2: también las páginas siguientes se leen dentro de una transacción `REPEATABLE READ` de
-// sólo lectura, para que la página y su marca de novedad salgan de la misma instantánea.
+// sólo lectura. El ámbito, los pedidos y sus marcas de novedad salen de la MISMA instantánea (el
+// ámbito es la primera lectura, que fija la instantánea): una revocación o un cambio de sesión
+// concurrente nunca etiqueta pedidos leídos con otra identidad. Sin sesión vigente en esa instantánea
+// la respuesta es vacía con ámbito null (el filtro tampoco habría devuelto pedidos).
 export async function leerListadoInvitado(
   db: Pick<PrismaClient, "$transaction" | "pedido">,
   filtro: Prisma.PedidoWhereInput,
   solicitud: SolicitudListadoInvitado,
-  /** Sólo para pruebas: se ejecuta entre las dos consultas de la primera página. */
-  entreConsultas?: () => Promise<void>,
-  marcarNovedades?: MarcadorNovedades,
-): Promise<RespuestaListadoInvitado> {
+  opciones: OpcionesListadoInvitado = {},
+): Promise<RespuestaListadoInvitado & { ambito?: string | null }> {
+  const { entreConsultas, trasAmbito, marcarNovedades, leerAmbito } = opciones
   return db.$transaction(
     async (tx) => {
       await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY")
+      const conAmbito = <T extends RespuestaListadoInvitado>(respuesta: T) =>
+        (leerAmbito ? { ...respuesta, ambito } : respuesta) as T & { ambito?: string | null }
+      const ambito = leerAmbito ? await leerAmbito(tx) : undefined
+      await trasAmbito?.()
+      if (leerAmbito && ambito === null) {
+        if (solicitud.seccion === "activos") return conAmbito({ activos: [], siguienteActivos: null })
+        if (solicitud.seccion === "recientes") return conAmbito({ recientes: [], siguienteRecientes: null })
+        return conAmbito({ ...LISTADO_INVITADO_VACIO, activos: [], recientes: [] })
+      }
       const conMarca = async (...paginas: PaginaSeccion[]) => {
         const ids = paginas.flatMap((pagina) => pagina.pedidos.map((pedido) => pedido.id))
         const pendientes = marcarNovedades ? await marcarNovedades(tx, ids) : new Set<string>()
@@ -81,23 +104,23 @@ export async function leerListadoInvitado(
       if (solicitud.seccion === "activos") {
         const pagina = await leerSeccion(tx, filtro, "activos", solicitud.cursor)
         const [activos] = await conMarca(pagina)
-        return { activos, siguienteActivos: pagina.siguiente }
+        return conAmbito({ activos, siguienteActivos: pagina.siguiente })
       }
       if (solicitud.seccion === "recientes") {
         const pagina = await leerSeccion(tx, filtro, "recientes", solicitud.cursor)
         const [recientes] = await conMarca(pagina)
-        return { recientes, siguienteRecientes: pagina.siguiente }
+        return conAmbito({ recientes, siguienteRecientes: pagina.siguiente })
       }
       const activos = await leerSeccion(tx, filtro, "activos", null)
       await entreConsultas?.()
       const recientes = await leerSeccion(tx, filtro, "recientes", null)
       const [activosMarcados, recientesMarcados] = await conMarca(activos, recientes)
-      return {
+      return conAmbito({
         activos: activosMarcados,
         siguienteActivos: activos.siguiente,
         recientes: recientesMarcados,
         siguienteRecientes: recientes.siguiente,
-      }
+      })
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 5000, timeout: 10000 },
   )

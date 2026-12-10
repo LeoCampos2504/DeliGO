@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F19-C2 · F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW (2026-12-09)
+## LATEST UPDATE — T7-F19-C2 · F19_C2_CORRECTED — READY_FOR_FINAL_INDEPENDENT_REVIEW (2026-12-09)
+
+- La revisión de código de ChatGPT sobre `46cdf1d2` pidió 4 correcciones; están en un commit hijo de `46cdf1d2`, publicado sólo en `codex/t7-f19-c-acceso-invitado` (SHA y CI en el cierre de la tarea).
+- **H1 avisos:** registro v2 con marcas y horizonte; sin reanuncios por respuestas atrasadas.
+- **H2 revisión:** sólo con el detalle visible y una obtención exitosa de la identidad vigente.
+- **H3 caché:** ámbito en la misma instantánea que los pedidos; secuencia de rechazos en el cliente.
+- **H4 historial:** burbuja robusta a recarga, Atrás/Adelante y «Ver todos».
+- Detalle en `codex-reports/T7_F19_C2_DISENO_TECNICO.md` §12. Sin cambios a M79, `testing-codex` (`6496a2eb`), `main` (`35c3b2d8`) ni Production.
+- Próximo paso: revisión final de ChatGPT.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW (2026-12-09)
 
 - C2 implementada sobre `0ae3ede5` en un commit publicado sólo en `codex/t7-f19-c-acceso-invitado` (SHA y CI en el cierre de la tarea).
 - **D-C2-6:** tracking invitado constante `{"trackable":false}`, con la autorización de C1; la cuenta no cambia.

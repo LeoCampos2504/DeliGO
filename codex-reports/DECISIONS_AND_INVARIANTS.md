@@ -5157,3 +5157,10 @@ T40_PUSH_ARCHITECTURE_COMPATIBILITY=PRESERVED_UNCHANGED_FOR_OTHER_4_OWNERS (stal
 - **Revisión condicionada.** Sólo marca el estado mostrado si sigue vigente y el permiso y la credencial siguen activos, en una transacción con `FOR SHARE` de pedido y sesión; sin acceso responde 404 antes de distinguir 409. No es una autoridad de estado ni toca pedido, stock o finanzas.
 - **Avisos.** Como máximo un intento por clave por navegador: la reserva se escribe y verifica bajo el Web Lock antes del toast. Sin garantía de deduplicación, no hay toast; el indicador persistente del servidor cubre toda novedad. El almacenamiento local guarda sólo claves opacas, el ámbito y su instante.
 - **Caché invitada.** Separada de la cuenta; un cambio de `ambito` es un cambio de identidad (nueva generación); la señal entre pestañas sólo refresca; ninguna respuesta de una generación anterior repuebla datos.
+
+## 2026-12-09 — T7-F19-C2: correcciones de la revisión de código
+
+- **Avisos (reemplaza la regla de depuración anterior).** Las reservas no se depuran al desaparecer una clave: quedan como marcas. Sólo se descartan por capacidad, y sólo marcas retiradas. Cada descarte sube el `horizonte`, y una respuesta solicitada antes del horizonte no anuncia. Ninguna respuesta de otra generación o ámbito toca el registro.
+- **Revisión.** Se informa sólo desde un detalle renderizado, en una pestaña visible, con una obtención exitosa tras montar de la identidad vigente; nunca desde datos conservados tras un error.
+- **Identidad del listado.** El ámbito se lee en la misma transacción REPEATABLE READ que los pedidos y sus marcas, incluidas las páginas siguientes.
+- **Caché invitada.** Un rechazo confirmado (detalle 404 o resumen vacío) no se revierte con respuestas de solicitudes iniciadas antes. Los datos privados del detalle 404 se reemplazan. La ausencia en una página no es revocación.

@@ -6,9 +6,11 @@ import { randomUUID } from "crypto"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth"
-import { claveNovedadInvitado, LIMITE_CLAVES_NOVEDAD } from "@/lib/novedades-invitado"
+import { ambitoInvitado, claveNovedadInvitado, idsConNovedadInvitado, LIMITE_CLAVES_NOVEDAD } from "@/lib/novedades-invitado"
+import { filtroPedidosComprador } from "@/lib/acceso-comprador-pedido"
+import { leerListadoInvitado } from "@/lib/pedidos-invitado-listado"
 import { PLATFORM_CONFIG_KEY } from "@/lib/platform-settings"
-import { crearSesionInvitado, INVITADO_COOKIE, marcarEstadoRevisadoInvitado } from "@/lib/sesion-invitado"
+import { crearSesionInvitado, INVITADO_COOKIE, marcarEstadoRevisadoInvitado, sesionDeCredencialInvitado } from "@/lib/sesion-invitado"
 import { GET as resumenRuta } from "@/app/api/invitado/pedidos/resumen/route"
 import { GET as listarInvitado } from "@/app/api/invitado/pedidos/route"
 import { GET as detalleInvitado } from "@/app/api/invitado/pedidos/[id]/route"
@@ -245,6 +247,38 @@ test("revisión con revocación concurrente de la sesión: espera y responde sin
   expect(await marca!).toBe("no_disponible")
   expect(await estadoRevisado(id, C.id)).toBeNull()
   expect((await revisar(id, "preparando", [C.cookie])).status).toBe(404)
+})
+
+test("listado: ámbito, pedidos y marcas en una instantánea; una revocación concurrente no los etiqueta con null", async () => {
+  const D = await nuevaSesion()
+  const id = await pedido("l-revocacion", "preparando", D)
+  const req = request("/api/invitado/pedidos", [D.cookie])
+  const filtro = (await filtroPedidosComprador(req, "invitado"))!
+  const opciones = (revocar: "trasAmbito" | "entreConsultas") => ({
+    marcarNovedades: (tx: Parameters<typeof idsConNovedadInvitado>[0], ids: string[]) => idsConNovedadInvitado(tx, req, filtro, ids),
+    leerAmbito: async (tx: Parameters<typeof sesionDeCredencialInvitado>[0]) => {
+      const sesion = await sesionDeCredencialInvitado(tx, req)
+      return sesion ? ambitoInvitado(sesion.id) : null
+    },
+    // Otra conexión revoca la sesión y lo confirma en medio de la lectura.
+    [revocar]: async () => {
+      await db.sesionInvitado.update({ where: { id: D.id }, data: { revocadaEn: new Date() } })
+      expect((await db.sesionInvitado.findUniqueOrThrow({ where: { id: D.id } })).revocadaEn).not.toBeNull()
+    },
+  })
+  for (const momento of ["trasAmbito", "entreConsultas"] as const) {
+    await db.sesionInvitado.update({ where: { id: D.id }, data: { revocadaEn: null } })
+    const respuesta = await leerListadoInvitado(db, filtro, { seccion: "inicio" }, opciones(momento))
+    if (!("activos" in respuesta)) throw new Error("se esperaba la primera página")
+    // La instantánea es la de antes de la revocación: pedidos, marcas y ámbito de la misma sesión.
+    expect(respuesta.ambito).toBe(ambitoInvitado(D.id))
+    expect(respuesta.activos.map((x) => [x.id, x.cambioSinRevisar])).toEqual([[id, true]])
+  }
+  // Revocación confirmada antes de la lectura: vacío con ámbito null, también en una página siguiente.
+  expect(await json(await listarInvitado(req))).toEqual({ activos: [], siguienteActivos: null, recientes: [], siguienteRecientes: null, ambito: null })
+  const sinSesion = await leerListadoInvitado(db, filtro, { seccion: "activos", cursor: { seccion: "activos", fecha: new Date(), id: "z" } },
+    { leerAmbito: opciones("trasAmbito").leerAmbito })
+  expect(sinSesion).toEqual({ activos: [], siguienteActivos: null, ambito: null })
 })
 
 test("la revisión sólo escribe estadoRevisado del permiso propio; las lecturas no escriben", async () => {

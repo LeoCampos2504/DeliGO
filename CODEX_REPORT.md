@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = C2 implementation commit, child of 0ae3ede5, pushed, not promoted; testing-codex 6496a2eb (C1 certified in TESTING OFF); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = C2 review-fix commit on top of 46cdf1d2, pushed, not promoted; testing-codex 6496a2eb (C1 certified in TESTING OFF); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,7 +17,21 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C2 IMPLEMENTADA · F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW (2026-12-09)
+=== LATEST HANDOFF — T7-F19-C2 CORREGIDA · F19_C2_CORRECTED — READY_FOR_FINAL_INDEPENDENT_REVIEW (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C2 — Correcciones de revisión independiente» tras F19_C2_INDEPENDENT_REVIEW — FIXES_REQUIRED_BEFORE_TESTING sobre 46cdf1d2 · un commit correctivo por fast-forward sólo en codex/t7-f19-c-acceso-invitado con CI completo · sin cambios a M79, testing-codex, main, Railway, interruptores, secretos ni pedidos persistentes · g37hvz sin tocar
+CORRECCIONES=detalle en codex-reports/T7_F19_C2_DISENO_TECNICO.md §12
+  - H1: registro de avisos v2 con marcas (sin depuración) y horizonte de descarte · identidad verificada dentro del lock y antes del toast · reproducción previa a la corrección
+  - H2: revisión sólo con consulta exitosa tras montar, identidad vigente, detalle renderizado y pestaña visible · reevaluación por visibilidad · máximo dos intentos
+  - H3: ámbito, pedidos y marcas en la misma transacción REPEATABLE READ (también páginas siguientes) · cliente con secuencia de solicitudes y rechazos: 404 o resumen vacío no se revierten por respuestas anteriores · detalle 404 reemplaza los datos en caché
+  - H4: historial de la burbuja con entradas vivas en memoria (recarga, Atrás/Adelante, «Ver todos», sección visible) · «Ver» con la sección visible pide la pestaña Invitado · avisos pendientes reevaluados por visibilidad, teclado y capas
+PRUEBAS_LOCALES=avisos y caché 25/25 · comportamiento DOM 9/9 (las 9 fallan contra 46cdf1d2) · integración C2 9/9 y C1 14/14 en PostgreSQL efímero · contratos de interfaz 9/9 y de rango 7/7 · rutas y carrito 7/7 · línea de tiempo 13/13 · bunx tsc exit 0 · bunx eslint de lo tocado exit 0 · git diff --check limpio · smoke local de historial y revisión con datos ficticios
+GIT=commit correctivo hijo de 46cdf1d2 publicado sólo en origin/codex/t7-f19-c-acceso-invitado · el SHA y el CI se informan en el cierre de la tarea · testing-codex 6496a2eb · main 35c3b2d8
+RIESGO=C1 en TESTING (6496a2eb) todavía puede devolver coordenadas a un invitado en el caso elegible hasta desplegar C2 · no provocarlo · C1 no se promueve a Production sin C2
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión independiente final de ChatGPT · después, autorización de promoción a TESTING con M79 (respaldo previo) y matriz MC-01…MC-08 · el cambio de estado de g37hvz sigue pendiente de autorización
+
+=== PRECEDING HANDOFF — T7-F19-C2 IMPLEMENTADA · F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW (2026-12-09)
 
 AUTORIZACION=operador «T7-F19-C2 — Implementación completa» tras F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS de ChatGPT · un commit acotado sobre 0ae3ede5 · fast-forward sólo de codex/t7-f19-c-acceso-invitado con su CI · sin testing-codex, main, despliegues, M79 en Railway, interruptores, secretos ni C3–C7
 IMPLEMENTACION=detalle en codex-reports/T7_F19_C2_DISENO_TECNICO.md §11

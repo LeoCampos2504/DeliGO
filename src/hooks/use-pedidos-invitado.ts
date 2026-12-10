@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { capacidadesAvisosNavegador, reservarAvisos } from "@/lib/avisos-invitado"
@@ -77,7 +77,10 @@ export function useDetalleInvitado(id: string | null) {
     staleTime: 5_000,
     gcTime: 30_000,
     refetchOnWindowFocus: true,
-    refetchInterval: (query) => (query.state.data?.activo ? INTERVALO_PEDIDOS_MS : false),
+    refetchInterval: (query) => {
+      const datos = query.state.data
+      return datos && !datos.noDisponible && datos.activo ? INTERVALO_PEDIDOS_MS : false
+    },
     retry: reintentarConsultaInvitado,
   })
 }
@@ -98,22 +101,51 @@ function campoEditableActivo() {
   return !!activo && (activo instanceof HTMLInputElement || activo instanceof HTMLTextAreaElement || (activo as HTMLElement).isContentEditable)
 }
 
+function libreParaAvisar() {
+  return document.visibilityState === "visible" && !hayCapaBloqueanteInvitado() && !campoEditableActivo()
+}
+
 /**
  * Avisos de novedades (D-C2-4). Montarlo en UN solo componente por árbol (la burbuja). Procesa cada
- * resumen una vez; con una capa bloqueante, reintenta al cerrarse con el último resumen válido.
+ * resumen una vez. Si quedaron claves pendientes (pestaña oculta, capa bloqueante o teclado), vuelve
+ * a evaluar el último resumen cuando la pestaña vuelve a estar visible, se cierra la capa o el foco
+ * sale de un campo de texto; sólo por esos eventos (sin temporizadores ni bucles).
+ *
+ * Sólo procesa resúmenes de la identidad vigente, y lo vuelve a comprobar dentro del Web Lock y antes
+ * del toast: una respuesta de otra generación o ámbito no toca el registro ni avisa.
  */
 export function useAvisosPedidosInvitado(resumen: ResumenInvitadoCliente | undefined, alVer: () => void) {
   const bloqueado = useCapasInvitado((s) => Object.keys(s.bloqueos).length > 0)
+  const [reevaluacion, setReevaluacion] = useState(0)
   const pendiente = useRef(false)
   const alVerRef = useRef(alVer)
   useEffect(() => { alVerRef.current = alVer }, [alVer])
 
   useEffect(() => {
+    const reevaluar = () => { if (pendiente.current) setReevaluacion((n) => n + 1) }
+    // El foco todavía no se movió durante `focusout`: se evalúa en la siguiente vuelta.
+    const alSalirDeCampo = () => { window.setTimeout(reevaluar, 0) }
+    document.addEventListener("visibilitychange", reevaluar)
+    document.addEventListener("focusout", alSalirDeCampo)
+    return () => {
+      document.removeEventListener("visibilitychange", reevaluar)
+      document.removeEventListener("focusout", alSalirDeCampo)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!resumen || toastsDesactivados) return
-    if (resumen === ultimoProcesado && !(pendiente.current && !bloqueado)) return
+    const repetido = resumen === ultimoProcesado
+    if (repetido && !(pendiente.current && libreParaAvisar())) return
+    const { generacion, ambito } = useIdentidadInvitado.getState()
+    if (ambito !== resumen.ambito) return
     ultimoProcesado = resumen
     const capacidades = capacidadesAvisosNavegador()
     if (!capacidades) return
+    const vigente = () => {
+      const actual = useIdentidadInvitado.getState()
+      return actual.generacion === generacion && actual.ambito === resumen.ambito
+    }
     const contexto = () => ({
       sembrar: !sembradoEnDocumento,
       visible: document.visibilityState === "visible",
@@ -121,12 +153,13 @@ export function useAvisosPedidosInvitado(resumen: ResumenInvitadoCliente | undef
       solicitadoEn: resumen.solicitadoEn,
       ahora: Date.now(),
     })
-    reservarAvisos(capacidades.lock, capacidades.almacen, resumen, contexto)
+    reservarAvisos(capacidades.lock, capacidades.almacen, resumen, contexto, vigente)
       .then((decision) => {
         if (decision.sembrado) sembradoEnDocumento = true
         pendiente.current = decision.pendientes.length > 0
-        // Reservadas de forma durable: el aviso se intenta aunque el componente ya haya cambiado.
-        if (decision.anunciar.length === 0) return
+        // Reservadas de forma durable: el aviso se intenta aunque el componente ya haya cambiado,
+        // salvo que la identidad cambió (el aviso se pierde; nunca se duplica).
+        if (decision.anunciar.length === 0 || !vigente()) return
         const cantidad = decision.anunciar.length
         toast(cantidad === 1 ? "Hay novedades en tu pedido" : `Hay novedades en ${cantidad} pedidos`, {
           id: "deligo-invitado-novedades",
@@ -137,5 +170,5 @@ export function useAvisosPedidosInvitado(resumen: ResumenInvitadoCliente | undef
         // La reserva no se pudo verificar: sin toasts el resto de esta carga; el indicador persiste.
         toastsDesactivados = true
       })
-  }, [resumen, bloqueado])
+  }, [resumen, bloqueado, reevaluacion])
 }

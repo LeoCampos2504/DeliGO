@@ -2,6 +2,19 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C2 — correcciones de revisión (2026-12-09)
+
+- [Avisos y caché](../src/lib/t7-f19-c2-avisos-cache.test.ts) 25/25. Agrega:
+  - reproducción de la respuesta atrasada tras la depuración (falló antes de corregir);
+  - descarte por capacidad con horizonte;
+  - respuesta de una identidad anterior que esperaba el lock;
+  - respuestas diferidas ante un 404 y ante un resumen vacío;
+  - ausencia en una página;
+  - decisión de revisión.
+- [Comportamiento en DOM](../src/components/pedidos-invitado/t7-f19-c2-comportamiento.test.tsx) 9/9, nueva, con happy-dom: revisión del detalle (oculta→visible, error con caché, 404, cambio de identidad), historial de la burbuja (recarga, Atrás/Adelante, «Ver todos», sección visible) y avisos pendientes (teclado, pestaña oculta, capa, «Ver»). Contra los componentes de `46cdf1d2` fallan las 9.
+- [Integración C2](../src/lib/t7-f19-c2-mis-pedidos.integration.test.ts) 9/9: nueva revocación concurrente durante el listado. [Integración C1](../src/lib/t7-f19-c1-acceso.integration.test.ts) 14/14, con la firma nueva de `leerListadoInvitado`.
+- Paso nuevo del workflow para la suite de comportamiento (proceso propio por `mock.module`).
+
 ## T7-F19-C2 — implementación (2026-12-09)
 
 - [Integración C2](../src/lib/t7-f19-c2-mis-pedidos.integration.test.ts), 8/8 en PostgreSQL 18 efímero: resumen vacío sin cookie y con cuenta sola; contadores con más de 200 novedades (`novedadesCompletas:false`); claves opacas; `cambioSinRevisar` y `ambito`; D-C2-6 en el detalle y el tracking; revisión con origen, 400, 404 antes de 409, idempotencia y nueva novedad tras otra transición; transición concurrente y revocación concurrente (ambas esperan el bloqueo y no marcan); sólo se escribe `estadoRevisado` del permiso propio.

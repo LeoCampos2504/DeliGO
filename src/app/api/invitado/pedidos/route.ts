@@ -16,7 +16,8 @@ import { sesionDeCredencialInvitado } from "@/lib/sesion-invitado"
 // propios de cada sección; mezclarlos, enviar ambos o uno manipulado responde 400.
 //
 // T7-F19-C2: cada pedido suma `cambioSinRevisar` y la respuesta suma `ambito` (identificador opaco de
-// la sesión invitada, o null), para que el cliente descarte respuestas de otra identidad.
+// la sesión invitada, o null), para que el cliente descarte respuestas de otra identidad. El ámbito se
+// lee en la misma transacción REPEATABLE READ que los pedidos y sus marcas (también las páginas siguientes).
 function solicitud(req: NextRequest): SolicitudListadoInvitado | null {
   const params = req.nextUrl.searchParams
   const pedidas = (["activos", "recientes"] as const).filter((seccion) => params.has(seccion))
@@ -38,9 +39,14 @@ export async function GET(req: NextRequest) {
       if (pedida.seccion === "recientes") return invitadoJson({ recientes: [], siguienteRecientes: null, ambito: null })
       return invitadoJson({ ...LISTADO_INVITADO_VACIO, ambito: null })
     }
-    const listado = await leerListadoInvitado(db, filtro, pedida, undefined, (tx, ids) => idsConNovedadInvitado(tx, req, filtro, ids))
-    const sesion = await sesionDeCredencialInvitado(db, req)
-    return invitadoJson({ ...listado, ambito: sesion ? ambitoInvitado(sesion.id) : null })
+    const listado = await leerListadoInvitado(db, filtro, pedida, {
+      marcarNovedades: (tx, ids) => idsConNovedadInvitado(tx, req, filtro, ids),
+      leerAmbito: async (tx) => {
+        const sesion = await sesionDeCredencialInvitado(tx, req)
+        return sesion ? ambitoInvitado(sesion.id) : null
+      },
+    })
+    return invitadoJson(listado)
   } catch (error) {
     console.error("Error al listar pedidos de invitado:", safeErrorForLog(error))
     return invitadoJson({ error: "No se pudieron obtener los pedidos." }, 500)

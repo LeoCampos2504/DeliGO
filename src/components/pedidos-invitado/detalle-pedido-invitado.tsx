@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Bike, Clock, Loader2, MapPin, RefreshCw, ShoppingBag } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -9,35 +9,68 @@ import { LineaTiempoPedido } from "@/components/pedidos/linea-tiempo-pedido"
 import { itemsDesdeInvitado, ListaItemsPedido } from "@/components/pedidos/lista-items-pedido"
 import { useDetalleInvitado, useGeneracionInvitado } from "@/hooks/use-pedidos-invitado"
 import {
-  avisarCambioPedidosInvitado, claveInvitado, ErrorConsultaInvitado, marcarRevisadoInvitado, olvidarPedidoInvitado,
+  avisarCambioPedidosInvitado, claveInvitado, marcaRevisionInvitado, marcarRevisadoInvitado, MAXIMO_INTENTOS_REVISION,
+  olvidarPedidoInvitado, useIdentidadInvitado, type DetalleNoDisponibleInvitado,
 } from "@/lib/pedidos-invitado-cliente"
 import { formatPrice, statusEmoji, statusLabel, timeAgo } from "@/lib/utils"
 
 // T7-F19-C2: detalle de un pedido invitado. Sin mapa ni posición del repartidor (D-C2-6) y sin
-// acciones. Cuando el detalle se mostró con un cambio sin revisar, informa el estado MOSTRADO
+// acciones. Cuando el detalle se MOSTRÓ con un cambio sin revisar, informa el estado mostrado
 // (`POST …/revisado`); el servidor sólo lo marca si sigue siendo el vigente.
+//
+// Sólo se informa con una consulta exitosa del pedido abierto obtenida tras montar, de la identidad
+// vigente, con el detalle renderizado y la pestaña visible (`marcaRevisionInvitado`): nunca desde
+// datos conservados tras un error ni desde una pestaña oculta. Al volver la visibilidad se reevalúa.
+// Una marca por generación, ámbito, pedido y estado; como máximo dos intentos y sin temporizadores.
+
+function useDocumentoVisible() {
+  const [visible, setVisible] = useState(() => typeof document !== "undefined" && document.visibilityState === "visible")
+  useEffect(() => {
+    const alCambiar = () => setVisible(document.visibilityState === "visible")
+    alCambiar()
+    document.addEventListener("visibilitychange", alCambiar)
+    return () => document.removeEventListener("visibilitychange", alCambiar)
+  }, [])
+  return visible
+}
 
 export function DetallePedidoInvitadoVista({ id }: { id: string }) {
   const queryClient = useQueryClient()
   const generacion = useGeneracionInvitado()
-  const { data, error, isPending, refetch, isFetching } = useDetalleInvitado(id)
-  const informado = useRef<string | null>(null)
-  const sinAcceso = error instanceof ErrorConsultaInvitado && error.status === 404
+  const identidad = useIdentidadInvitado()
+  const consulta = useDetalleInvitado(id)
+  const { data: respuesta, error, isPending, refetch, isFetching } = consulta
+  const visible = useDocumentoVisible()
+  const [articulo, setArticulo] = useState<HTMLElement | null>(null)
+  const intentos = useRef(new Map<string, number>())
+  const sinAcceso = !!respuesta?.noDisponible
+  const data = respuesta && !respuesta.noDisponible ? respuesta : undefined
+
+  const marca = marcaRevisionInvitado({
+    id, generacion, identidad, estado: consulta.status, obtenidoTrasMontar: consulta.isFetchedAfterMount,
+    datos: respuesta, visible, mostrado: !!articulo?.isConnected,
+  })
 
   useEffect(() => {
-    if (!data || !data.cambioSinRevisar) return
-    const marca = `${generacion}:${data.id}:${data.estado}`
-    if (informado.current === marca) return
-    informado.current = marca
-    void marcarRevisadoInvitado(data.id, data.estado).then((resultado) => {
+    if (!marca || !data) return
+    const previos = intentos.current.get(marca) ?? 0
+    if (previos >= MAXIMO_INTENTOS_REVISION) return
+    intentos.current.set(marca, previos + 1)
+    const { id: pedidoId, estado } = data
+    void marcarRevisadoInvitado(pedidoId, estado).then((resultado) => {
+      if (resultado === "error") return // admite un reintento al próximo cambio o al volver la visibilidad
+      intentos.current.set(marca, MAXIMO_INTENTOS_REVISION)
       if (resultado === "revisado") avisarCambioPedidosInvitado(queryClient)
       else if (resultado === "desactualizado") void refetch()
-      else if (resultado === "no_disponible") {
-        olvidarPedidoInvitado(queryClient, generacion, data.id)
-        queryClient.removeQueries({ queryKey: claveInvitado(generacion, "detalle", data.id) })
-      } else informado.current = null
+      else {
+        // Sin acceso: los datos privados del detalle se reemplazan y el pedido sale de las listas.
+        olvidarPedidoInvitado(queryClient, generacion, pedidoId)
+        const noDisponible: DetalleNoDisponibleInvitado = { noDisponible: true, id: pedidoId }
+        queryClient.setQueryData(claveInvitado(generacion, "detalle", pedidoId), noDisponible)
+      }
     })
-  }, [data, generacion, queryClient, refetch])
+    // Depende sólo de `marca`: ya incluye generación, ámbito, pedido y estado de `data`.
+  }, [marca])
 
   if (sinAcceso || (!data && error)) {
     return (
@@ -61,7 +94,7 @@ export function DetallePedidoInvitadoVista({ id }: { id: string }) {
 
   const esDomicilio = data.metodoEntrega === "domicilio"
   return (
-    <article className="space-y-4" aria-labelledby={`pedido-invitado-${data.id}`}>
+    <article ref={setArticulo} className="space-y-4" aria-labelledby={`pedido-invitado-${data.id}`}>
       <header className="space-y-1">
         <h3 id={`pedido-invitado-${data.id}`} className="font-bold text-base">{data.negocioNombre}</h3>
         <p className="text-xs text-muted-foreground">Pedido #{data.codigo}</p>

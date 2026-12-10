@@ -18,8 +18,17 @@ import type { DetallePedidoInvitado, ResumenPedidoInvitado } from "@/lib/pedido-
 // - Respuesta de una generación que ya no es la vigente: se descarta (nunca repuebla la anterior).
 // La señal entre pestañas y la compra sólo INVALIDAN (refresco); no cambian la identidad por sí solas.
 //
-// Errores: un error de red/500 conserva los datos de la misma generación (TanStack); un 404 del
-// detalle elimina ese detalle; un resumen `hayPedidos:false` elimina listas y detalles.
+// Errores: un error de red/500 conserva los datos de la misma generación (TanStack).
+//
+// Pérdida de acceso confirmada (detalle 404 o resumen `hayPedidos:false`):
+// - El detalle 404 reemplaza los datos en caché por `{ noDisponible: true }` (no quedan datos privados
+//   reutilizables) y el pedido sale de todas las páginas en caché; el resumen vacío elimina listas y
+//   detalles de la identidad.
+// - Cada solicitud toma un número de secuencia al empezar y cada rechazo se marca con el número del
+//   momento en que se procesó. Una respuesta cuya solicitud empezó ANTES del rechazo pudo leer una
+//   instantánea anterior: no reinserta ese pedido (o ninguno, tras un resumen vacío) y un detalle así
+//   se trata como no disponible. Una solicitud iniciada después lee una instantánea posterior y manda.
+// - La ausencia de un pedido en una página nunca se interpreta como pérdida de acceso.
 
 export const SENAL_PEDIDOS_INVITADO = "deligo:invitado:pedidos:senal"
 export const RAIZ_INVITADO = "invitado" as const
@@ -72,7 +81,40 @@ export interface PaginaSeccionInvitado {
   siguiente: string | null
 }
 
-export type DetalleInvitadoCliente = DetallePedidoInvitado & { cambioSinRevisar: boolean; ambito: string | null }
+export type DetalleInvitadoCliente = DetallePedidoInvitado & { cambioSinRevisar: boolean; ambito: string | null; noDisponible?: undefined }
+
+/** Detalle cuyo acceso se confirmó perdido: reemplaza en caché a los datos privados anteriores. */
+export interface DetalleNoDisponibleInvitado { noDisponible: true; id: string }
+
+export type RespuestaDetalleInvitado = DetalleInvitadoCliente | DetalleNoDisponibleInvitado
+
+// Secuencia de solicitudes y rechazos confirmados, por generación (ver encabezado).
+let secuencia = 0
+const rechazos = new Map<number, { todos: number; pedidos: Map<string, number> }>()
+
+/** Número de secuencia al iniciar una solicitud o al procesar un rechazo. */
+export function marcaSecuenciaInvitado() {
+  secuencia += 1
+  return secuencia
+}
+
+function registrarRechazo(generacion: number, id: string | null) {
+  for (const otra of rechazos.keys()) if (otra < generacion) rechazos.delete(otra)
+  const registro = rechazos.get(generacion) ?? { todos: 0, pedidos: new Map<string, number>() }
+  const marca = marcaSecuenciaInvitado()
+  if (id === null) registro.todos = marca
+  else registro.pedidos.set(id, marca)
+  rechazos.set(generacion, registro)
+}
+
+/** ¿El acceso a `id` se rechazó después de que empezara la solicitud iniciada en `inicio`? */
+export function rechazadoTrasInicio(generacion: number, id: string, inicio: number) {
+  const registro = rechazos.get(generacion)
+  return !!registro && (registro.todos > inicio || (registro.pedidos.get(id) ?? 0) > inicio)
+}
+
+const sinRechazados = <T extends { id: string }>(generacion: number, inicio: number, pedidos: T[]) =>
+  pedidos.filter((pedido) => !rechazadoTrasInicio(generacion, pedido.id, inicio))
 
 export class ErrorConsultaInvitado extends Error {
   constructor(readonly status: number, readonly code: string | null) {
@@ -133,8 +175,10 @@ export async function consultarResumenInvitado(queryClient: QueryClient, generac
   }
   const datos = aplicarIdentidad(queryClient, generacion, ["resumen"], resumen.ambito, resumen)
   if (!datos.hayPedidos) {
-    // Acceso confirmado vacío: no quedan listas ni detalles de esta identidad en memoria.
+    // Acceso confirmado vacío: no quedan listas ni detalles de esta identidad en memoria, y ninguna
+    // respuesta en vuelo iniciada antes de este punto puede reinsertarlos.
     const vigente = useIdentidadInvitado.getState().generacion
+    registrarRechazo(vigente, null)
     queryClient.removeQueries({ queryKey: [RAIZ_INVITADO, vigente, "listado"] })
     queryClient.removeQueries({ queryKey: [RAIZ_INVITADO, vigente, "detalle"] })
   }
@@ -142,18 +186,25 @@ export async function consultarResumenInvitado(queryClient: QueryClient, generac
 }
 
 export async function consultarPrimeraPaginaInvitado(queryClient: QueryClient, generacion: number, signal?: AbortSignal): Promise<PrimeraPaginaInvitado> {
+  const inicio = marcaSecuenciaInvitado()
   const crudo = await pedirJson("/api/invitado/pedidos", signal) as unknown as PrimeraPaginaInvitado
-  return aplicarIdentidad(queryClient, generacion, ["listado", "inicio"], crudo.ambito ?? null, crudo)
+  const pagina: PrimeraPaginaInvitado = {
+    ...crudo,
+    activos: sinRechazados(generacion, inicio, crudo.activos ?? []),
+    recientes: sinRechazados(generacion, inicio, crudo.recientes ?? []),
+  }
+  return aplicarIdentidad(queryClient, generacion, ["listado", "inicio"], crudo.ambito ?? null, pagina)
 }
 
 export async function consultarPaginaSeccionInvitado(
   queryClient: QueryClient, generacion: number, seccion: "activos" | "recientes", cursor: string, signal?: AbortSignal,
 ): Promise<PaginaSeccionInvitado> {
+  const inicio = marcaSecuenciaInvitado()
   const crudo = await pedirJson(`/api/invitado/pedidos?${seccion}=${encodeURIComponent(cursor)}`, signal)
   const ambito = typeof crudo.ambito === "string" ? crudo.ambito : null
   const pagina: PaginaSeccionInvitado = {
     ambito,
-    pedidos: (crudo[seccion] as PedidoListadoInvitado[] | undefined) ?? [],
+    pedidos: sinRechazados(generacion, inicio, (crudo[seccion] as PedidoListadoInvitado[] | undefined) ?? []),
     siguiente: (crudo[seccion === "activos" ? "siguienteActivos" : "siguienteRecientes"] as string | null | undefined) ?? null,
   }
   // Una página siguiente que revela otra identidad invalida todo; sus datos no se reutilizan.
@@ -166,18 +217,29 @@ export async function consultarPaginaSeccionInvitado(
   return pagina
 }
 
-export async function consultarDetalleInvitado(queryClient: QueryClient, generacion: number, id: string, signal?: AbortSignal): Promise<DetalleInvitadoCliente> {
+export async function consultarDetalleInvitado(
+  queryClient: QueryClient, generacion: number, id: string, signal?: AbortSignal,
+): Promise<RespuestaDetalleInvitado> {
+  const inicio = marcaSecuenciaInvitado()
+  const noDisponible: DetalleNoDisponibleInvitado = { noDisponible: true, id }
+  let crudo: DetalleInvitadoCliente
   try {
-    const crudo = await pedirJson(`/api/invitado/pedidos/${encodeURIComponent(id)}`, signal) as unknown as DetalleInvitadoCliente
-    return aplicarIdentidad(queryClient, generacion, ["detalle", id], crudo.ambito ?? null, crudo)
+    crudo = await pedirJson(`/api/invitado/pedidos/${encodeURIComponent(id)}`, signal) as unknown as DetalleInvitadoCliente
   } catch (error) {
-    if (error instanceof ErrorConsultaInvitado && error.status === 404) olvidarPedidoInvitado(queryClient, generacion, id)
-    throw error
+    if (!(error instanceof ErrorConsultaInvitado && error.status === 404)) throw error
+    // Sin acceso confirmado: reemplaza los datos en caché (no quedan reutilizables) y sale de las listas.
+    if (useIdentidadInvitado.getState().generacion !== generacion) throw new RespuestaDescartadaInvitado()
+    olvidarPedidoInvitado(queryClient, generacion, id)
+    return noDisponible
   }
+  const datos = aplicarIdentidad(queryClient, generacion, ["detalle", id], crudo.ambito ?? null, crudo)
+  // Solicitud anterior a un rechazo ya procesado: pudo leer una instantánea vieja.
+  return rechazadoTrasInicio(useIdentidadInvitado.getState().generacion, id, inicio) ? noDisponible : datos
 }
 
 /** Pérdida confirmada de acceso a un pedido: se quita de detalles y de todas las páginas en caché. */
 export function olvidarPedidoInvitado(queryClient: QueryClient, generacion: number, id: string) {
+  registrarRechazo(generacion, id)
   queryClient.setQueriesData<PrimeraPaginaInvitado>({ queryKey: [RAIZ_INVITADO, generacion, "listado", "inicio"] }, (previo) =>
     previo ? { ...previo, activos: previo.activos.filter((x) => x.id !== id), recientes: previo.recientes.filter((x) => x.id !== id) } : previo)
   queryClient.setQueriesData<{ pages: PaginaSeccionInvitado[]; pageParams: unknown[] }>({ queryKey: [RAIZ_INVITADO, generacion, "listado", "mas"] }, (previo) =>
@@ -185,6 +247,40 @@ export function olvidarPedidoInvitado(queryClient: QueryClient, generacion: numb
 }
 
 export type ResultadoRevisado = "revisado" | "desactualizado" | "no_disponible" | "error"
+
+/** Lo que el detalle sabe en el momento de decidir si informa la revisión. */
+export interface EntradaRevisionInvitado {
+  /** Pedido que el usuario abrió. */
+  id: string
+  /** Generación de la consulta del detalle. */
+  generacion: number
+  identidad: IdentidadInvitado
+  /** Estado de la consulta (TanStack): "success" sólo si la última obtención fue exitosa. */
+  estado: "pending" | "error" | "success"
+  /** La consulta obtuvo datos desde que se montó el detalle (no sólo caché previa). */
+  obtenidoTrasMontar: boolean
+  datos: RespuestaDetalleInvitado | undefined
+  /** `document.visibilityState === "visible"`. */
+  visible: boolean
+  /** El detalle está renderizado y conectado al documento. */
+  mostrado: boolean
+}
+
+/**
+ * Marca de la revisión a informar, o null si todavía no corresponde. Sólo con una consulta exitosa
+ * del pedido abierto, obtenida tras montar, de la identidad vigente, con el detalle renderizado en
+ * una pestaña visible y un cambio sin revisar. Nunca desde datos conservados tras un error.
+ */
+export function marcaRevisionInvitado(e: EntradaRevisionInvitado): string | null {
+  if (e.estado !== "success" || !e.obtenidoTrasMontar || !e.visible || !e.mostrado) return null
+  const datos = e.datos
+  if (!datos || datos.noDisponible || datos.id !== e.id || !datos.cambioSinRevisar || datos.ambito === null) return null
+  if (e.identidad.generacion !== e.generacion || e.identidad.ambito !== datos.ambito) return null
+  return `${e.generacion}:${datos.ambito}:${datos.id}:${datos.estado}`
+}
+
+/** Intentos por marca: uno, y un reintento sólo tras un error de red (al próximo cambio o visibilidad). */
+export const MAXIMO_INTENTOS_REVISION = 2
 
 export async function marcarRevisadoInvitado(id: string, estado: string): Promise<ResultadoRevisado> {
   try {

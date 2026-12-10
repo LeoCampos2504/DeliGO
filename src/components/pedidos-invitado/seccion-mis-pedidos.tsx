@@ -1,14 +1,13 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 import { ArrowLeft, LogIn } from "lucide-react"
-import { create } from "zustand"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useResumenInvitado, useSenalPedidosInvitado } from "@/hooks/use-pedidos-invitado"
-import { useSeccionMisPedidosVisible } from "@/store/capas-invitado-store"
+import { usePestanaMisPedidos, useSeccionMisPedidosVisible, type PestanaMisPedidos } from "@/store/capas-invitado-store"
 import { cn } from "@/lib/utils"
 import { DetallePedidoInvitadoVista } from "./detalle-pedido-invitado"
 import { ListaPedidosInvitado } from "./lista-pedidos-invitado"
@@ -25,13 +24,7 @@ const ClientOrdersPanel = dynamic(
   { ssr: false, loading: () => <Skeleton className="h-40 m-4 rounded-2xl" /> },
 )
 
-export type PestanaMisPedidos = "cuenta" | "invitado"
-
-/** Pestaña pedida por `/cliente/mis-pedidos?pestana=…` antes de redirigir a `/cliente`. */
-export const usePestanaMisPedidos = create<{ solicitada: PestanaMisPedidos | null; solicitar: (p: PestanaMisPedidos | null) => void }>((set) => ({
-  solicitada: null,
-  solicitar: (solicitada) => set({ solicitada }),
-}))
+export { usePestanaMisPedidos, type PestanaMisPedidos }
 
 function MisPedidosInvitado() {
   const [abierto, setAbierto] = useState<string | null>(null)
@@ -72,10 +65,20 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
   useSeccionMisPedidosVisible("seccion-mis-pedidos", true)
   useSenalPedidosInvitado()
   const resumen = useResumenInvitado()
-  const solicitada = usePestanaMisPedidos((s) => s.solicitada)
-  const [elegida, setElegida] = useState<PestanaMisPedidos | null>(null)
+  // Una pestaña pedida (redirección de /cliente/mis-pedidos antes de montar, o «Ver» del aviso con la
+  // sección visible) gana sobre la elegida y se consume.
+  const [elegida, setElegida] = useState<PestanaMisPedidos | null>(() => usePestanaMisPedidos.getState().solicitada)
+  useEffect(() => {
+    const desuscribir = usePestanaMisPedidos.subscribe((estado) => {
+      if (!estado.solicitada) return
+      setElegida(estado.solicitada)
+      estado.solicitar(null)
+    })
+    usePestanaMisPedidos.getState().solicitar(null)
+    return desuscribir
+  }, [])
   const conInvitado = !conCuenta || !!resumen.data?.hayPedidos
-  const pestana: PestanaMisPedidos = !conCuenta ? (elegida ?? "invitado") : conInvitado ? (elegida ?? solicitada ?? "cuenta") : "cuenta"
+  const pestana: PestanaMisPedidos = !conCuenta ? (elegida ?? "invitado") : conInvitado ? (elegida ?? "cuenta") : "cuenta"
 
   if (conCuenta && !conInvitado) return <ClientOrdersPanel />
 

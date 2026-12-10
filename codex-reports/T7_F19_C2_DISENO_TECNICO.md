@@ -1,6 +1,6 @@
 # T7-F19-C2 · Mis pedidos y burbuja persistente — diseño técnico
 
-**Estado:** `F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW` (2026-12-09). Diseño aprobado por ChatGPT (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`) e implementado en la rama `codex/t7-f19-c-acceso-invitado`; ver §11. Sin despliegue ni M79 en Railway.
+**Estado:** `F19_C2_CORRECTED — READY_FOR_FINAL_INDEPENDENT_REVIEW` (2026-12-09). Diseño aprobado por ChatGPT (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`), implementado (§11) y corregido tras la revisión de código `F19_C2_INDEPENDENT_REVIEW — FIXES_REQUIRED_BEFORE_TESTING` sobre `46cdf1d2` (§12). Sin despliegue ni M79 en Railway.
 **Base:** C1 certificada en TESTING OFF (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)).
 **Marco:** [diseño F19-C](T7_F19_C_DISENO_TECNICO.md) y [diseño F19](T7_F19_DISENO_PEDIDOS_INVITADO.md) §6 (D8, modificado por D-C2-6).
 
@@ -472,3 +472,66 @@ Límite real: borrar el almacenamiento del sitio, perfiles o particiones distint
 - MC-06 `/cliente/mis-pedidos` sin cuenta, con cuenta y con otro rol.
 - MC-07 móvil: teclado, safe area, Atrás (detalle → panel → página) y lector de pantalla (etiquetas y anuncio del toast).
 - MC-08 compras OFF: burbuja, panel, sección y revisión funcionan sin ofrecer compra.
+
+## 12. Correcciones de la revisión independiente de código (2026-12-09)
+
+Revisión de ChatGPT sobre `46cdf1d2` (CI 48451638530, 149/149): conformes la restricción geográfica, M79, el resumen global y la revisión atómica del servidor. Cuatro hallazgos corregidos; donde difiere de §11, manda esta sección.
+
+**H1 — Avisos ante respuestas desordenadas** (`src/lib/avisos-invitado.ts`). Causa: la depuración borraba la reserva de una clave ausente de una instantánea posterior a la reserva; una respuesta atrasada, capturada antes de la revisión, todavía la traía y la anunciaba de nuevo. La prueba «respuesta atrasada tras la depuración» lo reprodujo antes de corregir (recibió la clave en `anunciar`). Corrección:
+- el registro pasa a `deligo:invitado:avisos:v2` con `horizonte`;
+- las reservas ya no se depuran: quedan como marcas, así que una respuesta atrasada encuentra la clave reservada;
+- sólo se descartan marcas para respetar el máximo (256), y sólo las retiradas: ausentes de una instantánea completa cuya solicitud empezó después de reservarlas;
+- cada descarte sube `horizonte` al instante del descarte, y ninguna respuesta solicitada antes puede anunciar. El razonamiento es causal: el descarte ocurre después de recibir la instantánea que confirmó el retiro, y una solicitud iniciada después lee una instantánea posterior;
+- un registro nuevo (ausente, ilegible o de otro ámbito) arranca con el horizonte en su creación;
+- sin capacidad segura: sin toasts y con indicador.
+
+Identidad: `reservarAvisos` recibe `vigente()` y, si la generación o el ámbito cambiaron mientras la respuesta esperaba el lock, no toca el registro ni anuncia. El hook lo vuelve a comprobar antes del toast.
+
+**H2 — Revisión sólo tras mostrar el detalle** (`marcaRevisionInvitado` en `src/lib/pedidos-invitado-cliente.ts`, `detalle-pedido-invitado.tsx`). Antes bastaban `data` y `cambioSinRevisar`. Ahora se informa sólo si se cumplen todas estas condiciones:
+- la consulta está en `success` (nunca con datos conservados tras un error);
+- hubo una obtención tras montar (`isFetchedAfterMount`), así que no basta la caché previa;
+- es el pedido abierto;
+- generación y ámbito vigentes coinciden con los de la respuesta;
+- el `<article>` está renderizado y conectado;
+- `document.visibilityState === "visible"` (se reevalúa con `visibilitychange`).
+
+Se informa una vez por generación, ámbito, pedido y estado; un error de red admite un solo reintento ante el próximo cambio, sin temporizadores. Sin acceso (404), los datos del detalle se reemplazan por `{ noDisponible: true }`.
+
+**H3 — Coherencia de identidad y caché.**
+- **Servidor:** `leerListadoInvitado(db, filtro, solicitud, { leerAmbito, marcarNovedades })` lee el ámbito como primera sentencia de la transacción REPEATABLE READ (la que fija la instantánea), y después los pedidos y sus marcas; también en las páginas siguientes. Sin sesión vigente en esa instantánea, la respuesta es vacía con `ambito:null`. Una revocación concurrente ya no etiqueta datos anteriores con `null` ni con otro ámbito.
+- **Cliente, secuencia de solicitudes:** cada solicitud toma un número de secuencia al empezar, y cada rechazo confirmado se marca con el número del momento en que se procesó (detalle 404: ese pedido; resumen `hayPedidos:false`: todos).
+- **Cliente, respuestas anteriores al rechazo:** una respuesta de listado, página o detalle iniciada antes del rechazo no reinserta ese pedido (o ninguno), y su detalle se trata como no disponible. Una solicitud iniciada después manda.
+- **Cliente, datos privados:** el detalle 404 reemplaza los datos en caché (no quedan reutilizables). La ausencia en una página no se interpreta como revocación, y los errores transitorios conservan los datos.
+
+**H4 — Navegación y capas** (`burbuja-pedidos-invitado.tsx`, `use-pedidos-invitado.ts`).
+- **Historial:** cada entrada lleva un identificador que sólo vale si está registrado en memoria en esta carga del documento. Tras una recarga o un abandono, las entradas viejas cuentan como nivel 0; abrir sobre una entrada muerta primero la limpia (`replaceState`) y después empuja.
+- **Atrás y Adelante:** Adelante restaura el detalle.
+- **Abandono del panel:** «Ver todos los pedidos» y la sección completa visible (suscripción al coordinador de capas) abandonan el panel, que no queda abierto por debajo ni reaparece al volver.
+- **«Ver» del aviso:** con la sección visible pide la pestaña Invitado (`usePestanaMisPedidos`, ahora en `capas-invitado-store.ts` y consumida por la sección); si no, abre el panel.
+- **Avisos pendientes:** se reevalúan con `visibilitychange`, `focusout` (teclado), cierre de capa bloqueante y nuevos resúmenes, sólo por eventos.
+
+**Pruebas.**
+
+| Suite | Resultado | Qué cubre |
+|---|---|---|
+| Avisos y caché | 25/25 | Reproducción de H1, descarte con horizonte, identidad que esperaba el lock, respuestas diferidas ante 404 y ante resumen vacío, ausencia en una página, decisión de revisión |
+| Comportamiento en DOM (happy-dom, nueva) | 9/9 | Detalle oculto→visible, error con caché, 404, cambio de identidad; recarga con detalle abierto, Atrás/Adelante, «Ver todos» y regreso, sección visible; teclado, pestaña oculta, capa bloqueante y «Ver» |
+| Comportamiento contra los componentes de `46cdf1d2` | 9/9 fallan | Discrimina |
+| Integración C2 (PostgreSQL efímero) | 9/9 | Nueva: revocación concurrente tras leer el ámbito y entre consultas, con ámbito, pedidos y marcas de la misma instantánea |
+| Integración C1 | 14/14 | |
+| Contrato de interfaz | 9/9 | |
+| Contrato de rango | 7/7 | |
+| Rutas y carrito | 7/7 | |
+| Línea de tiempo | 13/13 | |
+
+`bunx tsc` y `bunx eslint` sobre los archivos tocados: exit 0. Smoke local con datos ficticios en PostgreSQL efímero:
+- recarga con el detalle abierto: el panel queda cerrado y la burbuja abre (nivel 1); Atrás lo cierra;
+- Atrás y Adelante entre detalle y lista, con cierre final;
+- «Ver todos» → `/cliente/mis-pedidos?pestana=invitado` con la pestaña Invitado; al volver, el panel está cerrado y la burbuja se reabre;
+- una revisión 204 por cada detalle abierto, registrada en `estadoRevisado`;
+- registro de avisos v2 sembrado en silencio.
+
+**Límites que se mantienen.** Los de §11: almacenamiento borrado, perfiles o particiones, relojes que retroceden, cierre abrupto o Web Locks defectuosos pueden perder avisos, no duplicarlos. Además:
+- un descarte por capacidad bloquea los avisos de respuestas en vuelo hasta la siguiente solicitud;
+- tras un cambio de identidad, la revisión espera una obtención propia de la identidad nueva (sondeo o foco);
+- la ruta `/cliente/mis-pedidos` con otro rol no abandona el panel, que queda oculto mientras esté en esa ruta.
