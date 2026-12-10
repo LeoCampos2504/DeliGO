@@ -5172,3 +5172,15 @@ T40_PUSH_ARCHITECTURE_COMPATIBILITY=PRESERVED_UNCHANGED_FOR_OTHER_4_OWNERS (stal
 - **Una autoridad por dato.** Activos de la cuenta: una consulta (`cliente-pedidos`, por identidad) con sondeo de 15 s sólo desde la burbuja, sólo con activos y página visible. No leídos del chat: sigue siendo ChatFab (montado, sin botón para el cliente). Novedades invitadas: resumen C2 sin cambios. No se suman mensajes a activos ni se persiste novedad nueva.
 - **Regreso.** El origen de «Volver» vive en memoria, sólo rutas internas, una vez y por 10 s; sin origen se vuelve a `/cliente`. Ningún regreso reabre el panel.
 - **Capas.** Toda hoja o diálogo abierto que no sea el propio panel oculta la burbuja y pospone avisos; el teclado iOS la oculta con la clase de la autoridad existente.
+
+## 2026-12-10 — T7-F19-C2: identidad autenticada en las respuestas privadas del cliente
+
+- **Respuestas atribuibles.** Una respuesta privada que la pestaña guarda bajo una identidad debe traer la identidad que el servidor autenticó con la cookie de esa petición: `clienteId` en `/api/cliente/pedidos` y `actorId`/`actorType` en `/api/chat/no-leidos`, como campos aditivos. Si no coincide con la identidad en memoria, no se guarda ni se muestra.
+- **Pérdida de acceso confirmada** (discrepancia o 401):
+  - Retiene los datos de la cuenta en esa pestaña y llama la autoridad existente de sincronización (`useAuth().syncSession`), con la familia como constante del código.
+  - Nunca cierra sesiones del servidor ni toca cookies, así que otras familias y otras pestañas no se afectan.
+  - No se reintenta a ciegas ni en bucle.
+- **Errores transitorios.** No confirman pérdida de acceso: los datos válidos se conservan.
+- **Cambio de actor.** Cierra todo lo de la cuenta anterior: panel, acciones diferidas, chat y `ClientOrdersPanel` remontado por identidad.
+- **Capas sobre el panel.** Una apertura del ChatSheet que no hizo el panel lo cierra antes de montarse, sin perder el destino ni reabrirse.
+- **Listas limitadas.** Una lista limitada por el servidor informa si está truncada; la interfaz no la presenta como un total exacto.

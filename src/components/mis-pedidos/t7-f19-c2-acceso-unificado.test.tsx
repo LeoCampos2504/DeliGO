@@ -31,7 +31,10 @@ const { createRoot } = await import("react-dom/client")
 const { QueryClient, QueryClientProvider, useQueryClient } = await import("@tanstack/react-query")
 const { BurbujaMisPedidos } = await import("./burbuja-mis-pedidos")
 const { VolverMisPedidos } = await import("./volver-mis-pedidos")
-const { usePedidosCuentaActivos } = await import("@/hooks/use-pedidos-cuenta")
+const { refrescarPedidosCuentaActivos, reiniciarRetencionCuentaParaPruebas, usePedidosCuentaActivos } = await import("@/hooks/use-pedidos-cuenta")
+const { ChatFab } = await import("@/components/chat/chat-fab")
+const { useChatDeepLink, useChatActorReset } = await import("@/providers/chat-provider")
+const { RealtimeContext } = await import("@/providers/realtime-provider")
 const { useIdentidadInvitado } = await import("@/lib/pedidos-invitado-cliente")
 const { consumirOrigenMisPedidos, registrarOrigenMisPedidos } = await import("@/lib/mis-pedidos-navegacion")
 const { useCapasInvitado, usePestanaMisPedidos } = await import("@/store/capas-invitado-store")
@@ -46,12 +49,27 @@ let host: HTMLDivElement
 let cuentaServidor: Record<string, unknown[]>
 let resumenServidor: Record<string, unknown>
 let consultas: string[]
+// Cookie vigente en el servidor. `undefined`: sigue a la identidad en memoria (casos sin otra pestaña).
+// Un valor fijo simula que otra pestaña cambió la cookie (cuenta B) o cerró la sesión (null).
+let cookieServidor: string | null | undefined
+// Identidad que responde /api/auth/me cuando difiere de la cookie de /api/cliente/* (sólo para el caso
+// de una identidad que el servidor confirma como la misma).
+let meServidor: string | null | undefined
+let falloCuenta: number | "red" | null
+let compuertaCuenta: Promise<void> | null
+let compuertaMe: Promise<void> | null
+let noLeidosServidor: Record<string, number>
 
 const pedidoCuenta = (id: string, extra: Record<string, unknown> = {}) => ({
   id, negocioNombre: `Comercio ${id}`, estado: "preparando", metodoEntrega: "retiro", seguimientoDeliveryActivo: true, ...extra,
 })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
 const cliente = (id: string) => ({ id, type: "cliente" as const, nombre: `Cliente ${id}` })
+const identidadServidor = () => {
+  if (cookieServidor !== undefined) return cookieServidor
+  const actual = useAuthStore.getState().user
+  return actual?.type === "cliente" ? actual.id : null
+}
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -61,6 +79,13 @@ beforeEach(() => {
   navegaciones.length = 0
   consultas = []
   cuentaServidor = {}
+  cookieServidor = undefined
+  meServidor = undefined
+  falloCuenta = null
+  compuertaCuenta = null
+  compuertaMe = null
+  noLeidosServidor = {}
+  reiniciarRetencionCuentaParaPruebas()
   resumenServidor = { ambito: AMBITO, hayPedidos: false, activos: 0, novedadesTotal: 0, novedades: [], novedadesCompletas: true }
   useIdentidadInvitado.setState({ generacion: 0, ambito: AMBITO })
   useCapasInvitado.setState({ barras: {}, bloqueos: {}, secciones: {} })
@@ -73,8 +98,27 @@ beforeEach(() => {
     const url = new URL(String(input), location.origin)
     consultas.push(`${url.pathname}${url.search}`)
     if (url.pathname === "/api/cliente/pedidos") {
-      const actual = useAuthStore.getState().user
-      return json({ pedidos: url.searchParams.get("estado") === "activos" && actual ? cuentaServidor[actual.id] ?? [] : [] })
+      // La identidad se resuelve con la cookie del momento de la petición (como el servidor real).
+      const id = identidadServidor()
+      if (compuertaCuenta) {
+        const compuerta = compuertaCuenta
+        compuertaCuenta = null
+        await compuerta
+      }
+      if (falloCuenta === "red") throw new TypeError("Failed to fetch")
+      if (falloCuenta) return json({ error: "Error interno del servidor" }, falloCuenta)
+      if (!id) return json({ error: "No autenticado" }, 401)
+      const lista = url.searchParams.get("estado") === "activos" ? cuentaServidor[id] ?? [] : []
+      return json({ ok: true, clienteId: id, pedidos: lista.slice(0, 20), truncado: lista.length > 20 })
+    }
+    if (url.pathname === "/api/auth/me") {
+      if (compuertaMe) await compuertaMe
+      const id = meServidor !== undefined ? meServidor : identidadServidor()
+      return id ? json({ ok: true, user: { id, type: "cliente", nombre: `Cliente ${id}`, email: "cliente@ejemplo.test" } }) : json({ error: "No autenticado" }, 401)
+    }
+    if (url.pathname === "/api/chat/no-leidos") {
+      const id = identidadServidor()
+      return id ? json({ noLeidos: noLeidosServidor[id] ?? 0, pedidosActivos: 0, actorId: id, actorType: "cliente" }) : json({ error: "No autenticado" }, 401)
     }
     if (url.pathname === "/api/invitado/pedidos/resumen") return json(resumenServidor)
     if (url.pathname === "/api/invitado/pedidos") return json({ ambito: AMBITO, activos: [], recientes: [], siguienteActivos: null, siguienteRecientes: null })
@@ -347,5 +391,295 @@ describe("nav-store: valor persistido «pedidos»", () => {
     await useNavStore.persist.rehydrate()
     expect(useNavStore.getState().activeTab).toBe("inicio")
     expect(JSON.parse(localStorage.getItem("deligo-nav")!)).toEqual({ state: { activeTab: "inicio" }, version: 1 })
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------
+// T7-F19-C2 (correcciones): identidad autenticada por el servidor, aperturas externas del chat,
+// acciones diferidas y listas limitadas.
+// ---------------------------------------------------------------------------------------------------
+
+const consultasMe = () => consultas.filter((c) => c === "/api/auth/me?actorFamily=cliente").length
+const datosCuentaEnCache = (qc: InstanceType<typeof QueryClient>, id: string) =>
+  qc.getQueryData<{ pedidos: Array<{ id: string }> }>(["cliente-pedidos", "activos", id])
+const realtimeFalso = {
+  client: { registerResync: () => () => {} },
+} as unknown as NonNullable<Parameters<typeof RealtimeContext.Provider>[0]["value"]>
+
+function DeepLinkYReinicio() {
+  useChatDeepLink()
+  useChatActorReset()
+  return null
+}
+
+describe("identidad autenticada por el servidor (cookie cambiada en otra pestaña)", () => {
+  test("cookie B con identidad A en memoria: la respuesta de B nunca se guarda ni se muestra como de A; sincroniza y pasa a B", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1"), pedidoCuenta("a2")]
+    cuentaServidor.B = [pedidoCuenta("b1"), pedidoCuenta("b2"), pedidoCuenta("b3")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "2")
+    const guardadoBajoA: string[] = []
+    qc.getQueryCache().subscribe((evento) => {
+      const datos = evento.query.state.data as { pedidos?: Array<{ id: string }> } | undefined
+      if (evento.query.queryKey[2] === "A") for (const p of datos?.pedidos ?? []) guardadoBajoA.push(p.id)
+    })
+    // Otra pestaña cambia la cookie a B; esta pestaña sigue en A. La sincronización queda en espera
+    // para observar el estado intermedio.
+    cookieServidor = "B"
+    let liberarMe!: () => void
+    compuertaMe = new Promise((r) => { liberarMe = r })
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => consultasMe() === 1)
+    await tic(30)
+    expect(useAuthStore.getState().user?.id).toBe("A")
+    expect(indicador("activos")).toBeNull()
+    expect(datosCuentaEnCache(qc, "A")).toBeUndefined()
+    // Sin consultas mientras la cuenta está retenida.
+    const antes = consultasActivosCuenta()
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await tic(30)
+    expect(consultasActivosCuenta()).toBe(antes)
+    liberarMe()
+    await esperar(() => useAuthStore.getState().user?.id === "B")
+    await esperar(() => indicador("activos") === "3")
+    expect(guardadoBajoA.some((id) => id.startsWith("b"))).toBe(false)
+    expect(datosCuentaEnCache(qc, "A")).toBeUndefined()
+    expect(datosCuentaEnCache(qc, "B")?.pedidos.map((p) => p.id)).toEqual(["b1", "b2", "b3"])
+    expect(consultasMe()).toBe(1)
+    // La autoridad de sesión sólo resincroniza ESTA pestaña: nunca cierra sesiones ni toca cookies.
+    expect(consultas.some((c) => c.startsWith("/api/auth/logout"))).toBe(false)
+  })
+
+  test("401 confirmado (sesión cerrada en otra pestaña): oculta y elimina la cuenta, logout local y conserva el invitado", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    resumenServidor = { ...resumenServidor, hayPedidos: true, activos: 1 }
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "2")
+    cookieServidor = null
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => useAuthStore.getState().user === null)
+    await esperar(() => indicador("activos") === "1")
+    expect(burbuja()!.getAttribute("aria-label")).toBe("Mis pedidos: 1 pedido activo")
+    expect(qc.getQueriesData({ queryKey: ["cliente-pedidos"] }).filter(([, datos]) => datos !== undefined)).toEqual([])
+    expect(qc.getQueriesData({ queryKey: ["invitado"] }).some(([, datos]) => datos !== undefined)).toBe(true)
+    expect(consultasMe()).toBe(1)
+    expect(consultas.some((c) => c.startsWith("/api/auth/logout"))).toBe(false)
+  })
+
+  test("errores transitorios (500 y red) no confirman pérdida de acceso: se conservan los datos y no se sincroniza", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1"), pedidoCuenta("a2")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "2")
+    falloCuenta = 500
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await tic(60)
+    expect(indicador("activos")).toBe("2")
+    falloCuenta = "red"
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await tic(60)
+    expect(indicador("activos")).toBe("2")
+    expect(datosCuentaEnCache(qc, "A")?.pedidos).toHaveLength(2)
+    expect(consultasMe()).toBe(0)
+    expect(useAuthStore.getState().user?.id).toBe("A")
+  })
+
+  test("respuesta atrasada de A que llega después del cambio a B: no repuebla ni se muestra", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    cuentaServidor.B = [pedidoCuenta("b1"), pedidoCuenta("b2")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "1")
+    let liberar!: () => void
+    compuertaCuenta = new Promise((r) => { liberar = r })
+    await act(async () => { void refrescarPedidosCuentaActivos(qc) })
+    await tic(20)
+    await act(async () => useAuthStore.setState({ user: cliente("B") }))
+    await esperar(() => indicador("activos") === "2")
+    liberar()
+    await tic(80)
+    expect(indicador("activos")).toBe("2")
+    expect(datosCuentaEnCache(qc, "A")).toBeUndefined()
+    expect(consultasMe()).toBe(0)
+  })
+
+  test("el servidor confirma la misma cuenta: un solo reintento; una nueva discrepancia la deja retenida, sin bucles", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    cuentaServidor.B = [pedidoCuenta("b1")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "1")
+    cookieServidor = "B"
+    meServidor = "A"
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => consultasMe() === 2)
+    await tic(150)
+    // Inicial + refresco + único reintento; dos sincronizaciones y nada más.
+    expect(consultasActivosCuenta()).toBe(3)
+    expect(consultasMe()).toBe(2)
+    expect(indicador("activos")).toBeNull()
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await act(async () => { window.dispatchEvent(new Event("focus")) })
+    await tic(80)
+    expect(consultasActivosCuenta()).toBe(3)
+    expect(consultasMe()).toBe(2)
+    expect(useAuthStore.getState().user?.id).toBe("A")
+  })
+
+  test("no leídos: el total de otra identidad nunca se muestra como de A; tras sincronizar se ve el de B", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    cuentaServidor.B = [pedidoCuenta("b1")]
+    noLeidosServidor = { A: 2, B: 7 }
+    const qc = await montar(
+      <RealtimeContext.Provider value={realtimeFalso}>
+        <DeepLinkYReinicio />
+        <ChatFab />
+        <BurbujaMisPedidos />
+      </RealtimeContext.Provider>,
+    )
+    await esperar(() => indicador("mensajes") === "2")
+    cookieServidor = "B"
+    // Una consulta de no leídos de ChatFab (apertura del chat) con la cookie ya cambiada.
+    await act(async () => useChatStore.getState().setSheetOpen(true))
+    await esperar(() => consultas.filter((c) => c.startsWith("/api/chat/no-leidos")).length >= 2)
+    await tic(30)
+    expect(useAuthStore.getState().user?.id).toBe("A")
+    expect(useChatStore.getState().unreadCount).toBe(0)
+    await act(async () => useChatStore.getState().setSheetOpen(false))
+    // La consulta de pedidos detecta la discrepancia y la autoridad de sesión pasa la pestaña a B.
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => useAuthStore.getState().user?.id === "B")
+    await esperar(() => indicador("mensajes") === "7" && indicador("activos") === "1")
+    expect(datosCuentaEnCache(qc, "B")?.pedidos.map((p) => p.id)).toEqual(["b1"])
+  })
+})
+
+describe("aperturas externas del chat con el panel abierto", () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("o1")]
+  })
+
+  test("otra capa abre el ChatSheet: el panel cede, se conserva el destino, no se reabre y el foco vuelve a la burbuja", async () => {
+    await montar(<BurbujaMisPedidos />)
+    await abrirPanel()
+    await act(async () => {
+      const chat = useChatStore.getState()
+      chat.openConversation("externo")
+      chat.setSheetOpen(true)
+    })
+    await esperar(() => !panel())
+    expect(useChatStore.getState().isSheetOpen).toBe(true)
+    expect(useChatStore.getState().activePedidoId).toBe("externo")
+    expect((window.history.state as Record<string, unknown> | null)?.deligoPedidosInvitado).toBeUndefined()
+    expect(navegaciones).toEqual([])
+    await act(async () => useChatStore.getState().setSheetOpen(false))
+    await esperar(() => !!burbuja() && document.activeElement === burbuja())
+    await tic(60)
+    expect(panel()).toBeNull()
+    expect(useChatStore.getState().activePedidoId).toBe("externo")
+  })
+
+  test("deep link `?chat=` de una notificación con el panel abierto: abre ese pedido, consume el parámetro y cierra el panel", async () => {
+    await montar(<><DeepLinkYReinicio /><BurbujaMisPedidos /></>)
+    await abrirPanel()
+    window.history.replaceState(window.history.state, "", "/n/demo?chat=notificado")
+    await act(async () => { window.dispatchEvent(new Event("focus")) })
+    await esperar(() => !panel())
+    expect(useChatStore.getState().isSheetOpen).toBe(true)
+    expect(useChatStore.getState().activePedidoId).toBe("notificado")
+    await tic(60)
+    expect(window.location.search).toBe("")
+    expect(leerNivelHistorial()).toBeUndefined()
+    await act(async () => useChatStore.getState().setSheetOpen(false))
+    await tic(80)
+    expect(panel()).toBeNull()
+  })
+
+  test("el chat abierto desde el propio panel no se trata como apertura externa", async () => {
+    await montar(<BurbujaMisPedidos />)
+    await abrirPanel()
+    const largo = window.history.length
+    await clic(botonPorEtiqueta("Abrir el chat del pedido a Comercio o1"))
+    await esperar(() => useChatStore.getState().isSheetOpen && !panel())
+    await tic(60)
+    expect(useChatStore.getState().activePedidoId).toBe("o1")
+    expect(window.history.length).toBe(largo)
+  })
+})
+
+function leerNivelHistorial() {
+  return (window.history.state as Record<string, unknown> | null)?.deligoPedidosInvitado
+}
+
+describe("acciones diferidas del panel y cambio de cuenta", () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("o1")]
+    cuentaServidor.B = []
+  })
+
+  test("Chat pedido con la cuenta A y la cuenta cambia antes de cerrar el panel: no se abre nada", async () => {
+    await montar(<BurbujaMisPedidos />)
+    await abrirPanel()
+    await act(async () => {
+      botonPorEtiqueta("Abrir el chat del pedido a Comercio o1")!.click()
+      useAuthStore.setState({ user: cliente("B") })
+    })
+    await tic(120)
+    expect(useChatStore.getState().isSheetOpen).toBe(false)
+    expect(useChatStore.getState().activePedidoId).toBeNull()
+    expect(panel()).toBeNull()
+    expect(leerNivelHistorial()).toBeUndefined()
+  })
+
+  test("Ver pedido con la cuenta A y logout antes de cerrar el panel: no navega", async () => {
+    await montar(<BurbujaMisPedidos />)
+    await abrirPanel()
+    await act(async () => {
+      botonPorEtiqueta("Ver el pedido a Comercio o1")!.click()
+      useAuthStore.setState({ user: null })
+    })
+    await tic(120)
+    expect(navegaciones).toEqual([])
+    expect(panel()).toBeNull()
+  })
+
+  test("cambio de cuenta con el panel abierto: el panel se cierra y no queda nivel en el historial", async () => {
+    await montar(<BurbujaMisPedidos />)
+    await abrirPanel()
+    await act(async () => useAuthStore.setState({ user: cliente("B") }))
+    await esperar(() => !panel())
+    await tic(60)
+    expect(leerNivelHistorial()).toBeUndefined()
+  })
+})
+
+describe("lista limitada por el servidor (20)", () => {
+  test("más de 20 activos: «20+» en la burbuja y el panel, y la etiqueta dice «o más»", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = Array.from({ length: 25 }, (_, i) => pedidoCuenta(`p${i}`))
+    await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "20+")
+    expect(burbuja()!.getAttribute("aria-label")).toBe("Mis pedidos: 20 o más pedidos activos, 0 mensajes sin leer")
+    await abrirPanel()
+    expect(panel()!.textContent).toContain("Pedidos activos (20+)")
+    expect(panel()!.textContent).toContain("y 17 o más en «Ver todos los pedidos».")
+  })
+
+  test("exactamente 20: total exacto; con un pedido invitado más, «21+» sólo si la cuenta está truncada", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = Array.from({ length: 20 }, (_, i) => pedidoCuenta(`p${i}`))
+    resumenServidor = { ...resumenServidor, hayPedidos: true, activos: 1 }
+    await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "21")
+    expect(burbuja()!.getAttribute("aria-label")).toBe("Mis pedidos: 21 pedidos activos, 0 mensajes sin leer")
+    await act(async () => root?.unmount())
+    cuentaServidor.A = Array.from({ length: 21 }, (_, i) => pedidoCuenta(`p${i}`))
+    await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "21+")
   })
 })

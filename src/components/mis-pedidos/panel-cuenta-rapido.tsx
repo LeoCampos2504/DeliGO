@@ -3,6 +3,7 @@
 import { ChevronRight, MessageCircle, Navigation } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { cantidadPedidos } from "@/hooks/use-pedidos-cuenta"
 import { puedeSeguirDeliveryCuenta } from "@/lib/pedido-cuenta-acciones"
 import { statusEmoji, statusLabel } from "@/lib/utils"
 
@@ -10,6 +11,7 @@ import { statusEmoji, statusLabel } from "@/lib/utils"
 // la consulta compartida `["cliente-pedidos","activos", idCliente]` (sin consultas propias) y delega las
 // acciones: «Ver» y «Seguir» llevan a la sección completa; «Chat» y «Conversaciones» abren el ChatSheet.
 // Sin contador de no leídos por pedido: no hay una fuente autorizada sin consultas N+1.
+// `truncado`: la lista del servidor está limitada y hay más pedidos; el total se muestra como «20+».
 
 export interface PedidoActivoCuentaResumen {
   id: string
@@ -21,8 +23,9 @@ export interface PedidoActivoCuentaResumen {
 
 const MAXIMO_VISIBLES = 3
 
-export function PanelCuentaRapido({ pedidos, cargando, noLeidos, onVer, onChat, onSeguir, onConversaciones }: {
+export function PanelCuentaRapido({ pedidos, truncado = false, cargando, noLeidos, onVer, onChat, onSeguir, onConversaciones }: {
   pedidos: PedidoActivoCuentaResumen[]
+  truncado?: boolean
   cargando: boolean
   noLeidos: number
   onVer: (id: string) => void
@@ -36,7 +39,7 @@ export function PanelCuentaRapido({ pedidos, cargando, noLeidos, onVer, onChat, 
     <div className="space-y-4">
       <section aria-labelledby="panel-cuenta-activos" className="space-y-2">
         <h3 id="panel-cuenta-activos" className="text-sm font-bold">
-          Pedidos activos{pedidos.length > 0 ? ` (${pedidos.length})` : ""}
+          Pedidos activos{pedidos.length > 0 ? ` (${cantidadPedidos(pedidos.length, truncado)})` : ""}
         </h3>
         {cargando ? (
           <Skeleton className="h-20 w-full rounded-xl" />
@@ -72,7 +75,11 @@ export function PanelCuentaRapido({ pedidos, cargando, noLeidos, onVer, onChat, 
             ))}
           </ul>
         )}
-        {restantes > 0 && <p className="text-xs text-muted-foreground">y {restantes} más en «Ver todos los pedidos».</p>}
+        {restantes > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {truncado ? `y ${restantes} o más` : `y ${restantes} más`} en «Ver todos los pedidos».
+          </p>
+        )}
       </section>
 
       <Button variant="outline" className="w-full justify-between" onClick={onConversaciones}>

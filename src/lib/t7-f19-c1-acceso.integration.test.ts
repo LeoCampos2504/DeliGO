@@ -227,7 +227,8 @@ test("la cuenta no accede por la ruta invitada y el permiso invitado no sirve en
   expect(await json(retiro)).toEqual({ trackable: false })
   const listaCuenta = await listarCuenta(request("/api/cliente/pedidos", [cuentaAjena]))
   expect(listaCuenta.status).toBe(200)
-  expect(await json(listaCuenta)).toEqual({ ok: true, pedidos: [] })
+  // T7-F19-C2 (correcciones): la respuesta informa además la identidad autenticada y si está limitada.
+  expect(await json(listaCuenta)).toEqual({ ok: true, clienteId: ajenoId, pedidos: [], truncado: false })
   expect((await listarCuenta(request("/api/cliente/pedidos", [A.cookie]))).status).toBe(401)
 })
 

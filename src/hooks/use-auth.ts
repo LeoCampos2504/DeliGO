@@ -2,7 +2,7 @@
 
 import { useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { activeSessionFamily, useAuthStore } from "@/store/auth-store"
+import { activeSessionFamily, useAuthStore, type ActiveSessionFamily } from "@/store/auth-store"
 import type { UserType } from "@/lib/auth"
 import { ROLE_CONFIGS, type DeliGORole } from "@/lib/role-config"
 
@@ -76,13 +76,17 @@ export function useAuth({ autoSync = true }: UseAuthOptions = {}) {
   const logout = useAuthStore((s) => s.logout)
   const hasValidated = useRef(false)
 
-  const syncSession = useCallback(async (): Promise<boolean> => {
+  const syncSession = useCallback(async (familiaConocida?: ActiveSessionFamily): Promise<boolean> => {
     try {
       // P2-T18-BLOCKER-AUTH2-R8 (Phase 2): en el bootstrap, el store de
       // ESTA pestaña todavía no tiene un user conocido — la única fuente
       // de familia disponible en este punto es el pathname de la propia
       // pestaña (nunca localStorage/query arbitrario).
-      const family = activeSessionFamily(window.location.pathname)
+      // T7-F19-C2 (correcciones): quien ya conoce la familia por el código
+      // (p. ej. los pedidos de la CUENTA cliente, que viven también en /n,
+      // sin familia en el pathname) la pasa como constante; nunca viene de
+      // almacenamiento ni de la URL. Sin argumento, comportamiento previo.
+      const family = familiaConocida ?? activeSessionFamily(window.location.pathname)
       const res = await fetch(withActorFamily("/api/auth/me", family), {
         cache: "no-store",
         credentials: "same-origin",

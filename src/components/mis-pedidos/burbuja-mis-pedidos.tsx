@@ -7,7 +7,9 @@ import { ArrowLeft, ClipboardList, MessageCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { useAvisosPedidosInvitado, useResumenInvitado, useSenalPedidosInvitado } from "@/hooks/use-pedidos-invitado"
-import { refrescarPedidosCuentaActivos, usePedidosCuentaActivos, useReinicioPedidosCuentaPorActor } from "@/hooks/use-pedidos-cuenta"
+import {
+  cantidadPedidos, refrescarPedidosCuentaActivos, usePedidosCuentaActivos, useReinicioPedidosCuentaPorActor,
+} from "@/hooks/use-pedidos-cuenta"
 import { abrirChatPedidoCuenta, abrirListaChatsCuenta } from "@/lib/pedido-cuenta-acciones"
 import { esRutaCatalogoNegocio } from "@/lib/cliente-catalog-navigation"
 import { registrarOrigenMisPedidos, RUTA_MIS_PEDIDOS } from "@/lib/mis-pedidos-navegacion"
@@ -46,6 +48,18 @@ import { PanelCuentaRapido, type PedidoActivoCuentaResumen } from "./panel-cuent
 // Acciones que salen del panel (chat, conversaciones, sección, seguimiento): primero se cierra el panel
 // con `history.go(-nivel)` y, cuando el historial vuelve al nivel 0, se ejecuta la acción. Nunca quedan
 // dos hojas modales abiertas ni una entrada del panel por debajo de la sección.
+//
+// T7-F19-C2 (correcciones):
+// - Aperturas externas del chat (deep link `?chat=` de una notificación, enlaces viejos, otra capa):
+//   si el ChatSheet se abre con el panel abierto y no lo abrió el panel, el panel cede en el mismo
+//   instante (suscripción síncrona al chat-store, antes de que se monte la hoja del chat). No toca la
+//   conversación de destino; retrocede sus propias entradas de historial (o las abandona si el deep
+//   link ya las reemplazó) sin ejecutar acciones diferidas, y no se reabre al cerrar el chat: el foco
+//   vuelve a la burbuja. Un solo retroceso a la vez (`retrocediendo`).
+// - Cambio de actor (logout, A → B, sincronización tras una identidad no confirmada): se descartan las
+//   acciones diferidas y se cierra el panel. Además cada acción diferida recuerda el actor que la pidió
+//   y no se ejecuta si al llegar al nivel 0 el actor ya es otro.
+// - El número de activos de la cuenta puede venir de una lista limitada (`truncado`): se muestra «20+».
 
 const ESTADO_HISTORIAL = "deligoPedidosInvitado"
 export { RUTA_MIS_PEDIDOS }
@@ -91,14 +105,21 @@ function abandonarHistorial() {
 
 const formatoCantidad = (n: number) => (n > 99 ? "99+" : String(n))
 
-/** Etiqueta accesible con cada indicador por separado. */
-export function etiquetaBurbujaMisPedidos({ activos, noLeidos, novedades, conCuenta }: {
-  activos: number; noLeidos: number; novedades: number; conCuenta: boolean
+/** Etiqueta accesible con cada indicador por separado. `activosTruncado`: el total es un mínimo. */
+export function etiquetaBurbujaMisPedidos({ activos, activosTruncado = false, noLeidos, novedades, conCuenta }: {
+  activos: number; activosTruncado?: boolean; noLeidos: number; novedades: number; conCuenta: boolean
 }) {
-  const partes = [`${activos} ${activos === 1 ? "pedido activo" : "pedidos activos"}`]
+  const partes = [activosTruncado
+    ? `${activos} o más pedidos activos`
+    : `${activos} ${activos === 1 ? "pedido activo" : "pedidos activos"}`]
   if (conCuenta) partes.push(`${noLeidos} ${noLeidos === 1 ? "mensaje sin leer" : "mensajes sin leer"}`)
   if (novedades > 0) partes.push(`${novedades} ${novedades === 1 ? "pedido como invitado con novedades" : "pedidos como invitado con novedades"}`)
   return `Mis pedidos: ${partes.join(", ")}`
+}
+
+function actorActual(): string | null {
+  const user = useAuthStore.getState().user
+  return user ? `${user.type}:${user.id}` : null
 }
 
 export function BurbujaMisPedidos() {
@@ -108,6 +129,7 @@ export function BurbujaMisPedidos() {
   const user = useAuthStore((s) => s.user)
   const conCuenta = user?.type === "cliente"
   const otroRol = !!user && !conCuenta
+  const actor = user ? `${user.type}:${user.id}` : null
 
   // Cuenta: autoridad única del sondeo de activos y aislamiento de caché por actor.
   useReinicioPedidosCuentaPorActor()
@@ -141,9 +163,17 @@ export function BurbujaMisPedidos() {
   const pendiente = useRef<(() => void) | null>(null)
   const focoCedido = useRef(false)
   const chatDesdeBurbuja = useRef(false)
+  // Hay un `history.go` del panel en curso (evita un segundo retroceso antes del `popstate`).
+  const retrocediendo = useRef(false)
+  // El propio panel está abriendo el chat (no es una apertura externa).
+  const abriendoChatPropio = useRef(false)
+  const nivelRef = useRef<Nivel>(nivel)
+  useEffect(() => { nivelRef.current = nivel }, [nivel])
 
   const sincronizar = useCallback(() => {
     const leido = leerHistorial()
+    if (leido.nivel === 0) retrocediendo.current = false
+    nivelRef.current = leido.nivel
     setNivel(leido.nivel)
     setDetalleId(leido.detalleId)
     if (leido.nivel === 0 && pendiente.current) {
@@ -157,6 +187,8 @@ export function BurbujaMisPedidos() {
   const abrirPanel = useCallback(() => {
     if (enSeccionRef.current) return
     if (leerHistorial().nivel !== 0) return
+    // En nivel 0 ningún retroceso del panel sigue pendiente.
+    retrocediendo.current = false
     // Entrada muerta (recarga o abandono): se limpia antes de empujar la del panel.
     if (entradaActual()) window.history.replaceState(estadoSinNivel(), "")
     empujarEntrada(1, null)
@@ -167,9 +199,14 @@ export function BurbujaMisPedidos() {
     empujarEntrada(2, id)
     sincronizar()
   }
+  const retroceder = useCallback((niveles: number) => {
+    if (retrocediendo.current) return
+    retrocediendo.current = true
+    window.history.go(-niveles)
+  }, [])
   const cerrarPanel = () => {
     const actual = leerHistorial().nivel
-    if (actual > 0) window.history.go(-actual)
+    if (actual > 0) retroceder(actual)
     else sincronizar()
   }
   const abandonar = useCallback(() => {
@@ -177,15 +214,30 @@ export function BurbujaMisPedidos() {
     sincronizar()
   }, [sincronizar])
 
-  /** Cierra el panel (sin dejar entradas) y después ejecuta la acción. */
+  /** Cierra el panel sin ejecutar ninguna acción diferida (apertura externa del chat, cambio de actor). */
+  const cerrarSinAccion = useCallback(() => {
+    pendiente.current = null
+    if (retrocediendo.current) return
+    const vivo = leerHistorial().nivel
+    if (vivo > 0) retroceder(vivo)
+    // Entradas ya reemplazadas (p. ej. por el deep link del chat) o panel abierto sin entrada viva.
+    else if (nivelRef.current > 0 || ENTRADAS_VIVAS.size > 0) abandonar()
+  }, [abandonar, retroceder])
+
+  /** Cierra el panel (sin dejar entradas) y después ejecuta la acción, sólo si el actor sigue siendo el mismo. */
   const cerrarYLuego = (accion: () => void) => {
     focoCedido.current = true
+    const actorPedido = actorActual()
+    const protegida = () => {
+      if (actorActual() !== actorPedido) return
+      accion()
+    }
     const actual = leerHistorial().nivel
     if (actual > 0) {
-      pendiente.current = accion
-      window.history.go(-actual)
+      pendiente.current = protegida
+      retroceder(actual)
     } else {
-      accion()
+      protegida()
     }
   }
   const irASeccion = (consulta: Record<string, string>) => {
@@ -197,9 +249,34 @@ export function BurbujaMisPedidos() {
   const abrirChat = (accion: () => void) => {
     cerrarYLuego(() => {
       chatDesdeBurbuja.current = true
-      accion()
+      abriendoChatPropio.current = true
+      try {
+        accion()
+      } finally {
+        abriendoChatPropio.current = false
+      }
     })
   }
+
+  // Apertura externa del ChatSheet con el panel abierto: el panel cede (ver encabezado). Suscripción
+  // síncrona: corre dentro del mismo `setSheetOpen(true)`, antes de que se monte la hoja del chat.
+  useEffect(() => useChatStore.subscribe((estado, previo) => {
+    if (!estado.isSheetOpen || previo.isSheetOpen || abriendoChatPropio.current) return
+    if (nivelRef.current === 0 && leerHistorial().nivel === 0) return
+    focoCedido.current = true
+    chatDesdeBurbuja.current = true
+    cerrarSinAccion()
+  }), [cerrarSinAccion])
+
+  // Cambio de actor real (logout, A → B): nada de la cuenta anterior sigue abierto ni pendiente.
+  const actorPrevio = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    const previo = actorPrevio.current
+    actorPrevio.current = actor
+    if (previo === undefined || previo === null || previo === actor) return
+    chatDesdeBurbuja.current = false
+    cerrarSinAccion()
+  }, [actor, cerrarSinAccion])
 
   // Atrás/Adelante.
   useEffect(() => {
@@ -231,12 +308,13 @@ export function BurbujaMisPedidos() {
 
   const datos = resumen.data
   const conInvitado = !!datos?.hayPedidos
-  const activosCuenta = conCuenta ? cuenta.data?.length ?? 0 : 0
-  const activos = activosCuenta + (datos?.activos ?? 0)
+  const pedidosCuenta = conCuenta ? cuenta.data?.pedidos ?? [] : []
+  const activosTruncado = conCuenta && cuenta.data?.truncado === true
+  const activos = pedidosCuenta.length + (datos?.activos ?? 0)
   const novedades = datos?.novedadesTotal ?? 0
   const disponible = conCuenta || (conInvitado && (!otroRol || esRutaCatalogoNegocio(pathname)))
   const visible = disponible && !enSeccion && !bloqueada
-  const etiqueta = etiquetaBurbujaMisPedidos({ activos, noLeidos, novedades, conCuenta })
+  const etiqueta = etiquetaBurbujaMisPedidos({ activos, activosTruncado, noLeidos, novedades, conCuenta })
 
   return (
     <>
@@ -258,7 +336,7 @@ export function BurbujaMisPedidos() {
           <span aria-hidden="true">Mis pedidos</span>
           {activos > 0 && (
             <span aria-hidden="true" data-indicador="activos" className="min-w-5 h-5 px-1.5 rounded-full bg-primary-foreground text-primary text-[11px] font-bold flex items-center justify-center">
-              {formatoCantidad(activos)}
+              {cantidadPedidos(activos, activosTruncado)}
             </span>
           )}
           {noLeidos > 0 && (
@@ -306,7 +384,8 @@ export function BurbujaMisPedidos() {
             ) : conCuenta ? (
               <div className="space-y-5 pb-2">
                 <PanelCuentaRapido
-                  pedidos={cuenta.data ?? []}
+                  pedidos={pedidosCuenta}
+                  truncado={activosTruncado}
                   cargando={cuenta.isPending}
                   noLeidos={noLeidos}
                   onVer={(id) => irASeccion({ pestana: "cuenta", pedidoId: id, focusPedido: "1" })}

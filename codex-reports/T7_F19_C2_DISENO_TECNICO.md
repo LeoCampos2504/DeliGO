@@ -1,6 +1,6 @@
 # T7-F19-C2 · Mis pedidos y burbuja persistente — diseño técnico
 
-**Estado:** `F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-10). Acceso unificado de §13 implementado (§14) en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar. TESTING sigue en `87402638` OFF/OFF (DeliGO Copy `f8395fe7`, CI 48459087347, M79 aplicada con postdeploy PASS). Antecedentes: diseño aprobado (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`), implementado (§11), corregido (§12), `F19_C2_FINAL_INDEPENDENT_REVIEW_PASS`, y diseño del acceso unificado `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS` (§13).
+**Estado:** `F19_C2_UNIFIED_ACCESS_CORRECTED — READY_FOR_FINAL_REVIEW` (2026-12-10). Acceso unificado de §13 implementado (§14, `b184a212`) y corregido según la revisión independiente de código (§15), en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar. TESTING sigue en `87402638` OFF/OFF (DeliGO Copy `f8395fe7`, CI 48459087347, M79 aplicada con postdeploy PASS). Antecedentes: diseño aprobado (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`), implementado (§11), corregido (§12), `F19_C2_FINAL_INDEPENDENT_REVIEW_PASS`, y diseño del acceso unificado `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS` (§13).
 **Base:** C1 certificada en TESTING OFF (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)).
 **Marco:** [diseño F19-C](T7_F19_C_DISENO_TECNICO.md) y [diseño F19](T7_F19_DISENO_PEDIDOS_INVITADO.md) §6 (D8, modificado por D-C2-6).
 
@@ -823,10 +823,109 @@ La decisión del operador **sustituye la corrección anterior de separar las dos
 
 - **R2:** con un bundle viejo de la PWA en caché pueden convivir dos burbujas hasta que se active el nuevo service worker.
 - **R3:** el chat y el mapa no agregan historial, así que el Atrás de Android sale de la página en lugar de cerrar la hoja, como hoy. El regreso visible está en cada nivel.
-- **R7:** un cambio de cuenta hecho en otra pestaña sin actualizar el store de autenticación de esta no reinicia la caché hasta el siguiente `/api/auth/me`. El servidor sigue filtrando por la cookie, así que no hay datos ajenos en las respuestas nuevas.
+- **R7:** un cambio de cuenta hecho en otra pestaña sin actualizar el store de autenticación de esta no reinicia la caché hasta el siguiente `/api/auth/me`. El servidor sigue filtrando por la cookie, así que no hay datos ajenos en las respuestas nuevas. **Corregido en §15:** esta evaluación era incorrecta. La respuesta de B (cookie nueva) se guardaba bajo la clave de A y se mostraba como de A, y el contador de no leídos también era el de B.
 - **R8 (teórico):** si el redirect del servidor no corriera, como con un bundle viejo, el respaldo del cliente conserva `chat`, pero `ChatProvider` podría haberlo leído antes. El caso con servidor nuevo no tiene carrera.
 - **Fuera de alcance:** el selector de dirección y el aviso de instalación de la PWA aparecen solos en `/cliente` para una cuenta sin direcciones. Mientras están abiertos, la burbuja se oculta como corresponde a una capa; es comportamiento previo y no cambió.
 
 ### 14.5 Matriz manual
 
 `F19-C2-MATRIZ-CERTIFICACION-TESTING.txt` (respaldos de TESTING): MC-10 a MC-15 quedan ejecutables al promover este commit, más la repetición de MC-01 a 03, 08 y el MC-04 cambiado; MC-06 sigue bloqueado.
+
+## 15. Correcciones de la revisión independiente de código (2026-12-10)
+
+**Estado:** `F19_C2_UNIFIED_ACCESS_CORRECTED — READY_FOR_FINAL_REVIEW`. Resuelve los hallazgos de la revisión de ChatGPT sobre `b184a212` (CI 48485613360, job 148943611252, 152/152). Un commit correctivo por fast-forward sobre `b184a212` en `codex/t7-f19-c-acceso-invitado`. Sin migraciones ni cambios en M79, sin promover `testing-codex`, sin despliegue, sin interruptores ni pedidos persistentes, `g37hvz` sin tocar y sin adelantar C3.
+
+### 15.1 Identidad autenticada por el servidor (hallazgo 1)
+
+**Problema:** la clave de caché usaba la identidad en memoria de la pestaña (`auth-store`), pero la petición viajaba con la cookie vigente. Con A en memoria y la cookie cambiada a B en otra pestaña, el sondeo guardaba los pedidos de B bajo la clave de A y la burbuja los mostraba como de A.
+
+**Contrato aditivo, sin consultas nuevas:**
+- `GET /api/cliente/pedidos` agrega `clienteId`, la identidad que el servidor autenticó con la cookie de esa petición. Los campos existentes y los códigos no cambian.
+- `GET /api/chat/no-leidos` agrega `actorId` y `actorType`, igual para cualquier rol.
+
+**Cliente** (`src/hooks/use-pedidos-cuenta.ts`):
+- La respuesta se guarda sólo si `clienteId` coincide con la identidad de la clave.
+- Una respuesta sin identidad es un error transitorio y no se guarda.
+- **Pérdida de acceso confirmada** (discrepancia o 401):
+  - La cuenta queda retenida en esta pestaña: sus consultas se deshabilitan y se cancelan y eliminan todas las `["cliente-pedidos"]`, así que no queda nada obsoleto visible y ninguna respuesta atrasada repuebla la caché.
+  - Se llama una vez la autoridad existente, `useAuth().syncSession`. Recibe ahora la familia como argumento opcional; acá se le pasa `"cliente"` como constante, porque `/n` no tiene familia en el pathname. Sin argumento se comporta como antes.
+  - `syncSession` sólo actualiza el store de esta pestaña: cliente B, o logout local ante 401. No llama `/api/auth/logout` ni toca cookies, así que no invalida sesiones de otras familias ni de otras pestañas.
+  - Si el servidor confirma la misma cuenta, se reintenta una sola vez. Una segunda discrepancia sin respuesta válida intermedia deja la cuenta retenida, sin sondeo ni bucles, hasta que cambie el actor o se recargue.
+  - La pérdida confirmada no se reintenta automáticamente (`retry` la excluye).
+- **Errores transitorios** (red, 5xx): conservan los datos válidos y no sincronizan. Los datos del invitado (`["invitado", …]`) nunca se tocan.
+
+**Lo que se cierra con el cambio de actor:**
+- Burbuja: panel abierto y acciones diferidas.
+- Chat: `useChatActorReset`, que ya existía, cierra el ChatSheet y limpia su estado.
+- Sección: `ClientOrdersPanel` se monta con `key` = identidad de la cuenta. Un cambio de actor lo remonta y cierra selección, detalle, mapa de seguimiento y diálogos de la cuenta anterior.
+
+**No leídos:** `ChatFab` sigue siendo el único dueño de `/api/chat/no-leidos`, sin cadencia nueva. Si `actorId`/`actorType` no coinciden con el actor en memoria, deja el contador en 0 en lugar de mostrar el total de otra identidad. Cuando la autoridad de sesión cambia el actor, `ChatFab` vuelve a consultar por el cambio de `user.id`, como ya hacía.
+
+### 15.2 Aperturas externas del chat (hallazgo 2)
+
+**Coordinación de la apertura:**
+- **Casos:** el deep link `?chat=` de una notificación (consumido por `useChatDeepLink` al montar, al enfocar o al volver visible), un enlace viejo u otra capa pueden abrir el ChatSheet con el panel rápido abierto.
+- **Momento del cierre:** la burbuja se suscribe al `chat-store` de forma síncrona. Si el ChatSheet pasa a abierto sin que lo haya abierto el propio panel, el panel cede en el mismo `setSheetOpen(true)`, antes de que se monte la hoja del chat. Nunca quedan dos hojas modales.
+- **Destino:** no se toca `activePedidoId`, así que se conserva el pedido de la notificación.
+
+**Historial:**
+- **Entradas vivas:** si las entradas del panel siguen vivas, se retroceden con `history.go(-nivel)`.
+- **Entrada ya reemplazada:** si el deep link ya reemplazó la entrada (`replaceState(null)`), se abandonan sin navegar.
+- **Sin efectos colaterales:** no se ejecuta ninguna acción diferida.
+- **Retroceso único:** hay un solo retroceso en curso a la vez (`retrocediendo`), así que un cierre de Radix simultáneo no produce un doble Atrás.
+
+**Después del chat:** al cerrarlo, el panel no se reabre y el foco vuelve a la burbuja.
+
+**Alcance:** otros roles no cambian. `ChatProvider` y `useChatDeepLink` no se modificaron.
+
+**Acciones diferidas:**
+- Cada acción que espera al cierre del panel (chat, conversaciones, Ver, Seguir, sección) recuerda el actor que la pidió y no se ejecuta si al llegar al nivel 0 el actor es otro.
+- Un cambio de actor con el panel abierto descarta la acción pendiente y cierra el panel.
+
+### 15.3 Total de activos de una lista limitada (hallazgo 3)
+
+`GET /api/cliente/pedidos` sigue devolviendo como máximo 20 pedidos por lista. Lee una fila más sólo para informar `truncado`, sin agrandar la respuesta. Con `truncado`:
+- la burbuja muestra «20+» (o «N+» sumando el invitado) y la etiqueta accesible dice «N o más pedidos activos»;
+- el panel rápido muestra «Pedidos activos (20+)» y «y N o más»;
+- las pestañas Activos e Historial de `ClientOrdersPanel` muestran «20+».
+
+Con exactamente 20 el total sigue siendo exacto. No se reutilizó `pedidosActivos` de `/api/chat/no-leidos`, porque cuenta otros estados (todo lo no entregado ni cancelado).
+
+### 15.4 Archivos
+
+- **Servidor (aditivo):**
+  - `src/app/api/cliente/pedidos/route.ts`
+  - `src/app/api/chat/no-leidos/route.ts`
+- **Cliente:**
+  - `src/hooks/use-pedidos-cuenta.ts`
+  - `src/hooks/use-auth.ts` (argumento opcional de `syncSession`)
+  - `src/components/mis-pedidos/burbuja-mis-pedidos.tsx`
+  - `src/components/mis-pedidos/panel-cuenta-rapido.tsx`
+  - `src/components/client/client-orders-panel.tsx`
+  - `src/components/pedidos-invitado/seccion-mis-pedidos.tsx`
+  - `src/components/chat/chat-fab.tsx`
+- **Pruebas:**
+  - `t7-f19-c2-acceso-unificado.test.tsx`: 14 casos nuevos sobre identidad, aperturas externas, acciones diferidas y 20+.
+  - `t7-f19-c2-acceso-unificado.contract.test.ts`: 4 casos nuevos. Además, el contrato de autoridad de sondeo se actualizó al literal equivalente, con la misma regla.
+  - `t7-f19-c2-ui.static-contract.test.ts`: el panel de la cuenta, ahora con `key`.
+  - `t7-f19-c1-acceso.integration.test.ts`: la igualdad exacta de la respuesta incluye ahora `clienteId` y `truncado`.
+
+### 15.5 Validación local
+
+- **Comportamiento** (happy-dom): 30/30.
+  - Contra el código de `b184a212` (con un stub de prueba) fallan las 14 nuevas.
+  - Algunas fallan sólo por la forma nueva de la respuesta. Los casos de identidad, apertura externa, acciones diferidas y 20+ son los que discriminan la corrección.
+- **Contratos:** acceso unificado 23/23. UI C2, `use-auth` y `chat-fab` estáticos sin fallos (48/48 los cuatro archivos).
+- **Pruebas que leen o montan los archivos tocados:** client-headers 19, chat-view 10, share-target 6, timeline 13, C2 invitado 9, ios-viewport-debug 14, catalog-navigation 4, f10-c1b 8, featured-stores 3, contratos iOS 10/20/31/13/20/17, proxy 94, deep-link 21 y route-boundary 17. Todos en verde.
+- **`chat-consumer-static-contract`:** 42/43. Falla sólo el caso V6, que falla en local por CRLF de un archivo no tocado; preexistente, y en CI pasa.
+- **Herramientas:** `bunx tsc --noEmit --incremental false --pretty false` exit 0, `bunx eslint` sobre lo tocado exit 0, `git diff --check` exit 0.
+- **No ejecutado localmente:**
+  - Las integraciones con PostgreSQL (`t7-f19-c1-acceso`, `review-moderation-final`); quedan en el CI.
+  - Navegador con dos pestañas y cuentas reales; queda para la matriz manual (MC-16 y MC-17).
+
+### 15.6 Riesgos residuales
+
+- **R7:** corregido.
+- **R2, R3 y R8:** sin cambios (§14.4).
+- **Retención:** una cuenta retenida tras una segunda discrepancia con la misma identidad confirmada se libera al cambiar el actor o al recargar. Es un caso de inconsistencia del servidor y no se espera en uso normal.
+- **Entrada residual de historial:** si un deep link reemplaza la entrada del panel antes de que la burbuja retroceda, queda una entrada de historial muerta con la misma URL. Un Atrás sobre ella no muestra cambios.

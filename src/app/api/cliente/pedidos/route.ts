@@ -7,6 +7,10 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 // Seguridad-6B: historial de pedidos del cliente — datos privados, nunca cacheables.
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const
 
+// T7-F19-C2 (correcciones): tamaño máximo de cada lista. Se lee una fila más sólo para informar
+// `truncado` (la lista devuelta sigue teniendo como máximo LIMITE_PEDIDOS_CLIENTE pedidos).
+const LIMITE_PEDIDOS_CLIENTE = 20
+
 // GET /api/cliente/pedidos - Get all orders for the authenticated client
 export async function GET(req: NextRequest) {
   try {
@@ -52,11 +56,12 @@ export async function GET(req: NextRequest) {
         },
       },
       orderBy: { fecha: "desc" },
-      take: 20,
+      take: LIMITE_PEDIDOS_CLIENTE + 1,
     })
+    const truncado = pedidos.length > LIMITE_PEDIDOS_CLIENTE
 
     // Flatten negocio data into each pedido for client consumption
-    const pedidosFlat = pedidos.map((p) => {
+    const pedidosFlat = pedidos.slice(0, LIMITE_PEDIDOS_CLIENTE).map((p) => {
       const { negocio, resena, ...rest } = p
       return {
         ...rest,
@@ -76,7 +81,11 @@ export async function GET(req: NextRequest) {
       }
     })
 
-    return NextResponse.json({ ok: true, pedidos: pedidosFlat }, { headers: NO_STORE_HEADERS })
+    // T7-F19-C2 (correcciones), contrato aditivo: `clienteId` es la identidad que el servidor autenticó
+    // con la cookie de ESTA petición. El cliente sólo guarda la respuesta si coincide con la identidad
+    // de la clave de caché (src/hooks/use-pedidos-cuenta.ts); `truncado` indica que hay más pedidos que
+    // los devueltos (la burbuja muestra «20+» en vez de un total exacto).
+    return NextResponse.json({ ok: true, clienteId: cliente.id, pedidos: pedidosFlat, truncado }, { headers: NO_STORE_HEADERS })
   } catch (error) {
     console.error("Cliente pedidos GET error:", safeErrorForLog(error))
     return NextResponse.json({ error: "Error interno del servidor" }, { status: 500, headers: NO_STORE_HEADERS })

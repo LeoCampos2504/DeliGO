@@ -1,5 +1,13 @@
 # FINDINGS REGISTRY — DeliGO
 
+## T7-F19-C2 — revisión independiente del acceso unificado (ChatGPT sobre b184a212, 2026-12-10)
+
+| Hallazgo | Estado |
+|---|---|
+| **1. Identidad.** La clave de caché usa la identidad en memoria y la petición, la cookie vigente. Con la cookie cambiada a B en otra pestaña, los pedidos de B se guardaban y mostraban como de A. El contador de no leídos también era el de B. R7 de §14.4 lo había evaluado mal. | Corregido (§15.1). `clienteId` y `actorId`/`actorType` aditivos en las respuestas existentes. Ante discrepancia o 401, retención y borrado de la caché de la cuenta y una sincronización con `syncSession("cliente")`, sin logout ni cookies; luego, cierre por actor de panel, acciones, chat y `ClientOrdersPanel`. Los errores transitorios conservan los datos. Pruebas de DOM. Pendiente MC-16 en TESTING. |
+| **2. Aperturas externas del chat.** Un deep link de notificación u otra capa podía abrir el ChatSheet con el panel rápido abierto: dos hojas modales. Además, una acción diferida podía ejecutarse sobre una cuenta que ya cambió. | Corregido (§15.2). El panel cede de forma síncrona antes de montar el ChatSheet, conserva el destino, no se reabre y el foco vuelve a la burbuja. Las acciones diferidas verifican el actor. Pruebas de DOM. Pendiente MC-17. |
+| **3. Total de activos.** La lista de la API está limitada a 20 y la burbuja la mostraba como un total exacto. | Corregido (§15.3). `truncado` y «20+». |
+
 ## T7-F19-C2 — certificación manual y acceso unificado (2026-12-10)
 
 | Hallazgo | Estado |

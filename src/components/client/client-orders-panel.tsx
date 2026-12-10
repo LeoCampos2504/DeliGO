@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { usePedidosCuentaActivos, usePedidosCuentaHistorial } from "@/hooks/use-pedidos-cuenta"
+import { cantidadPedidos, usePedidosCuentaActivos, usePedidosCuentaHistorial } from "@/hooks/use-pedidos-cuenta"
 import { abrirChatPedidoCuenta, chatDisponibleParaPedidoCuenta, puedeSeguirDeliveryCuenta } from "@/lib/pedido-cuenta-acciones"
 import { useCapaBloqueanteInvitado } from "@/store/capas-invitado-store"
 import { motion, AnimatePresence } from "framer-motion"
@@ -171,6 +171,8 @@ interface RepeatOrderResponse {
 // en este archivo hoy (la clasificación activa/historial la hace la API vía
 // ?estado=activos|historial), se mantiene sincronizado por si algo lo
 // consume en el futuro.
+const SIN_PEDIDOS: Pedido[] = []
+
 const ACTIVE_STATUSES = ["recibido", "confirmado", "aceptado", "preparando", "esperando_repartidor", "en_camino", "listo_para_retirar"]
 const HISTORY_STATUSES = ["entregado", "cancelado"]
 
@@ -280,8 +282,12 @@ export function ClientOrdersPanel() {
 
   // T7-F19-C2 (acceso unificado): misma consulta compartida con la burbuja «Mis pedidos», que es la
   // única autoridad del sondeo de activos (15 s con activos y página visible); acá sólo se observa.
-  const { data: pedidosActivos = [], isLoading: loadingActivos } = usePedidosCuentaActivos<Pedido>({ autoridad: false })
-  const { data: pedidosHistorial = [], isLoading: loadingHistorial } = usePedidosCuentaHistorial<Pedido>()
+  // T7-F19-C2 (correcciones): cada lista llega como `{ pedidos, truncado }` (el servidor limita a 20 y
+  // avisa si hay más) sólo si su identidad autenticada coincide con la cuenta de esta pestaña.
+  const { data: respuestaActivos, isLoading: loadingActivos } = usePedidosCuentaActivos<Pedido>({ autoridad: false })
+  const { data: respuestaHistorial, isLoading: loadingHistorial } = usePedidosCuentaHistorial<Pedido>()
+  const pedidosActivos = respuestaActivos?.pedidos ?? SIN_PEDIDOS
+  const pedidosHistorial = respuestaHistorial?.pedidos ?? SIN_PEDIDOS
 
   // Capas: el mapa de seguimiento y el diálogo de repetir ocultan la burbuja y posponen sus avisos.
   useCapaBloqueanteInvitado("cuenta-seguimiento", trackingOpen)
@@ -352,7 +358,7 @@ export function ClientOrdersPanel() {
             Activos
             {pedidosActivos.length > 0 && (
               <Badge variant="secondary" className="text-[10px] h-5 px-1.5 ml-0.5">
-                {pedidosActivos.length}
+                {cantidadPedidos(pedidosActivos.length, respuestaActivos?.truncado === true)}
               </Badge>
             )}
           </button>
@@ -369,7 +375,7 @@ export function ClientOrdersPanel() {
             Historial
             {pedidosHistorial.length > 0 && (
               <Badge variant="secondary" className="text-[10px] h-5 px-1.5 ml-0.5">
-                {pedidosHistorial.length}
+                {cantidadPedidos(pedidosHistorial.length, respuestaHistorial?.truncado === true)}
               </Badge>
             )}
           </button>

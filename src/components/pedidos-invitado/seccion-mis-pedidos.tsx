@@ -7,6 +7,7 @@ import { ArrowLeft, LogIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useResumenInvitado, useSenalPedidosInvitado } from "@/hooks/use-pedidos-invitado"
+import { useIdClienteCuenta } from "@/hooks/use-pedidos-cuenta"
 import { usePestanaMisPedidos, useSeccionMisPedidosVisible, type PestanaMisPedidos } from "@/store/capas-invitado-store"
 import { cn } from "@/lib/utils"
 import { DetallePedidoInvitadoVista } from "./detalle-pedido-invitado"
@@ -18,6 +19,9 @@ import { ListaPedidosInvitado } from "./lista-pedidos-invitado"
 // - Invitado: consultas `["invitado", …]`; sin mapa ni acciones.
 // No comparten consultas, claves de caché, selección ni permisos, y ninguna vincula pedidos.
 // Con cuenta y sin pedidos invitados se ve exactamente el panel de la cuenta, como antes.
+// T7-F19-C2 (correcciones): `ClientOrdersPanel` se monta con la identidad de la cuenta como `key`: un
+// cambio de actor (A → B, logout o sincronización tras una identidad no confirmada) lo remonta, así que
+// se cierran la selección, el detalle, el mapa de seguimiento y los diálogos de la cuenta anterior.
 
 const ClientOrdersPanel = dynamic(
   () => import("@/components/client/client-orders-panel").then((mod) => mod.ClientOrdersPanel),
@@ -65,6 +69,8 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
   useSeccionMisPedidosVisible("seccion-mis-pedidos", true)
   useSenalPedidosInvitado()
   const resumen = useResumenInvitado()
+  const idCliente = useIdClienteCuenta()
+  const claveCuenta = idCliente ?? "sin-cuenta"
   // Una pestaña pedida (parámetro `pestana` o enlace de pedido de /cliente/mis-pedidos, o «Ver» del aviso
   // con la sección visible) gana sobre la elegida y se consume.
   const [elegida, setElegida] = useState<PestanaMisPedidos | null>(() => usePestanaMisPedidos.getState().solicitada)
@@ -80,7 +86,7 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
   const conInvitado = !conCuenta || !!resumen.data?.hayPedidos
   const pestana: PestanaMisPedidos = !conCuenta ? (elegida ?? "invitado") : conInvitado ? (elegida ?? "cuenta") : "cuenta"
 
-  if (conCuenta && !conInvitado) return <ClientOrdersPanel />
+  if (conCuenta && !conInvitado) return <ClientOrdersPanel key={claveCuenta} />
 
   const opciones: Array<{ id: PestanaMisPedidos; etiqueta: string }> = [
     { id: "cuenta", etiqueta: "Cuenta" },
@@ -112,7 +118,7 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
         ))}
       </div>
       <div role="tabpanel" id={`panel-pedidos-${pestana}`} aria-labelledby={`pestana-pedidos-${pestana}`} className="flex-1 flex flex-col">
-        {pestana === "invitado" ? <MisPedidosInvitado /> : conCuenta ? <ClientOrdersPanel /> : <CuentaSinSesion />}
+        {pestana === "invitado" ? <MisPedidosInvitado /> : conCuenta ? <ClientOrdersPanel key={claveCuenta} /> : <CuentaSinSesion />}
       </div>
     </div>
   )

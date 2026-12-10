@@ -65,6 +65,15 @@ export function ChatFab() {
       if (controller.signal.aborted || !res.ok) return
       const data = await res.json()
       if (controller.signal.aborted) return
+      // T7-F19-C2 (correcciones): la cookie vigente pudo cambiar en otra pestaña (A → B) sin que el
+      // store de ESTA pestaña lo sepa todavía. El servidor informa a quién contó (`actorId`); un total
+      // de otra identidad nunca se muestra como de este actor: el contador queda en 0 hasta que la
+      // autoridad de sesión resincronice el actor (y ChatFab vuelva a consultar para el nuevo actor).
+      const actorVigente = useAuthStore.getState().user
+      if (!actorVigente || data.actorId !== actorVigente.id || data.actorType !== actorVigente.type) {
+        setUnreadCount(0)
+        return
+      }
       setUnreadCount(data.noLeidos || 0)
     } catch {
       // Silently fail — includes AbortError (actor/unmount cleanup), never

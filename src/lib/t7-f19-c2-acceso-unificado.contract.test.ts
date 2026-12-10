@@ -178,7 +178,12 @@ describe("chat: autoridad única y sin cambios para otros roles", () => {
 describe("pedidos activos de la cuenta: una sola autoridad de consulta", () => {
   test("el sondeo vive sólo en el hook y sólo la burbuja es autoridad; el panel observa", () => {
     const hook = codigo(leer("src/hooks/use-pedidos-cuenta.ts"))
-    expect(hook).toContain("refetchInterval: autoridad ? (query) => ((query.state.data?.length ?? 0) > 0 ? INTERVALO_PEDIDOS_CUENTA_MS : false) : false")
+    // T7-F19-C2 (correcciones): misma regla con la respuesta `{ pedidos, truncado }`: sólo la autoridad
+    // recibe intervalo, sólo con activos; el historial nunca sondea.
+    expect(hook).toContain('return usePedidosCuenta<T>("activos", autoridad ? INTERVALO_PEDIDOS_CUENTA_MS : false)')
+    expect(hook).toContain('return usePedidosCuenta<T>("historial", false)')
+    expect(hook).toMatch(/refetchInterval: intervalo === false\s*\? false\s*: \(query: \{ state: \{ data\?: RespuestaPedidosCuenta<T> \} \}\) => \(\(query\.state\.data\?\.pedidos\.length \?\? 0\) > 0 \? intervalo : false\),/)
+    expect(hook).toMatch(/\.\.\.\(lista === "activos"\s*\? \{\s*staleTime: 5_000,\s*refetchOnWindowFocus: true,\s*refetchInterval:/)
     expect(hook).toContain("export const INTERVALO_PEDIDOS_CUENTA_MS = 15_000")
     expect(hook).toContain('[RAIZ_PEDIDOS_CUENTA, lista, idCliente] as const')
     const panel = codigo(leer("src/components/client/client-orders-panel.tsx"))
@@ -211,5 +216,47 @@ describe("teclado iOS", () => {
     expect(regla).toContain("visibility: hidden !important")
     expect(regla).toContain("pointer-events: none !important")
     expect(regla).not.toMatch(/transform/)
+  })
+})
+
+describe("correcciones: identidad autenticada por el servidor (contrato aditivo, sin sondeos nuevos)", () => {
+  test("GET /api/cliente/pedidos informa la identidad autenticada y si la lista está limitada", () => {
+    const ruta = codigo(leer("src/app/api/cliente/pedidos/route.ts"))
+    expect(ruta).toContain("const LIMITE_PEDIDOS_CLIENTE = 20")
+    expect(ruta).toContain("take: LIMITE_PEDIDOS_CLIENTE + 1,")
+    expect(ruta).toContain("pedidos.slice(0, LIMITE_PEDIDOS_CLIENTE)")
+    expect(ruta).toContain("NextResponse.json({ ok: true, clienteId: cliente.id, pedidos: pedidosFlat, truncado }, { headers: NO_STORE_HEADERS })")
+  })
+
+  test("GET /api/chat/no-leidos informa a quién contó; ChatFab descarta totales de otra identidad", () => {
+    expect(codigo(leer("src/app/api/chat/no-leidos/route.ts"))).toContain("NextResponse.json({ noLeidos, pedidosActivos, actorId: userId, actorType: userType })")
+    const fab = codigo(leer("src/components/chat/chat-fab.tsx"))
+    expect(fab).toMatch(/const actorVigente = useAuthStore\.getState\(\)\.user\s*if \(!actorVigente \|\| data\.actorId !== actorVigente\.id \|\| data\.actorType !== actorVigente\.type\) \{\s*setUnreadCount\(0\)\s*return\s*\}\s*setUnreadCount\(data\.noLeidos \|\| 0\)/)
+    // Sigue siendo el único dueño del sondeo de no leídos.
+    expect(fab.match(/\/api\/chat\/no-leidos/g)).toHaveLength(2)
+  })
+
+  test("el hook sólo guarda respuestas de la identidad de la clave y usa la autoridad de sesión existente", () => {
+    const hook = codigo(leer("src/hooks/use-pedidos-cuenta.ts"))
+    expect(hook).toContain('if (res.status === 401) throw new AccesoCuentaNoConfirmado("sin-sesion")')
+    expect(hook).toContain('if (typeof data?.clienteId !== "string") throw new Error("Respuesta de pedidos sin identidad autenticada")')
+    expect(hook).toContain('if (data.clienteId !== idCliente) throw new AccesoCuentaNoConfirmado("otra-identidad")')
+    expect(hook).toContain("const { syncSession } = useAuth({ autoSync: false })")
+    expect(hook).toContain('sincronizacionEnCurso = sincronizar("cliente")')
+    expect(hook).toContain("enabled: idCliente !== null && !retenida,")
+    expect(hook).toContain("retry: (fallos, error) => !(error instanceof AccesoCuentaNoConfirmado) && fallos < 1,")
+    // Nunca cierra sesiones ni toca cookies, ni crea otra consulta periódica.
+    expect(hook).not.toMatch(/\/api\/auth\/logout|document\.cookie|setInterval/)
+    expect(hook.match(/refetchInterval/g)).toHaveLength(1)
+    // syncSession acepta la familia conocida por el código, con el comportamiento previo sin argumento.
+    const auth = leer("src/hooks/use-auth.ts")
+    expect(auth).toContain("const syncSession = useCallback(async (familiaConocida?: ActiveSessionFamily): Promise<boolean> => {")
+    expect(auth).toContain("const family = familiaConocida ?? activeSessionFamily(window.location.pathname)")
+  })
+
+  test("la sección remonta el panel de la cuenta por identidad", () => {
+    const seccion = codigo(leer("src/components/pedidos-invitado/seccion-mis-pedidos.tsx"))
+    expect(seccion.match(/<ClientOrdersPanel key=\{claveCuenta\} \/>/g)).toHaveLength(2)
+    expect(seccion).not.toContain("<ClientOrdersPanel />")
   })
 })

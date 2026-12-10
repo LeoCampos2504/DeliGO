@@ -1,4 +1,18 @@
-## LATEST UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-10)
+## LATEST UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_CORRECTED — READY_FOR_FINAL_REVIEW (2026-12-10)
+
+- **Revisión de `b184a212`:** ChatGPT la revisó de forma independiente (CI 48485613360, 152/152). Diseño conforme, con tres hallazgos.
+- **Corrección** (un commit sobre `b184a212` en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar, sin migraciones):
+  - **Identidad autenticada en la respuesta.** `clienteId` en `/api/cliente/pedidos` y `actorId`/`actorType` en `/api/chat/no-leidos`.
+    - Si la cookie vigente es otra cuenta o no hay sesión, la pestaña retiene y borra los datos de la cuenta.
+    - Llama una vez a `syncSession("cliente")`, sin logout ni cookies, y cierra panel, acciones diferidas, chat y `ClientOrdersPanel`.
+    - ChatFab no muestra totales ajenos.
+  - **Aperturas externas del chat** (deep link de notificación, otras capas) con el panel abierto: el panel cede antes de montar el ChatSheet, conserva el pedido destino y no se reabre.
+  - **«20+»** cuando la lista del servidor está limitada.
+- **Detalle:** `codex-reports/T7_F19_C2_DISENO_TECNICO.md` §15.
+- **TESTING:** sigue en `87402638` OFF/OFF. Production intacta.
+- **Próximo:** revisión final; luego autorización de promoción y matriz MC-10…17.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-10)
 
 - **TESTING:** C2 promovida el 2026-12-10 (`testing-codex` = `87402638`, DeliGO Copy `f8395fe7`, CI 48459087347, M79 aplicada y postdeploy PASS del operador). OFF/OFF. Production intacta (`35c3b2d8`).
 - **Certificación manual en pausa:** el operador aprobó el diseño visual y halló la superposición ChatFab/burbuja (H-CERT-1) y la falta de regreso manual (H-CERT-2). Decidió unificar pedidos, chat y navegación (§13, `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS`).

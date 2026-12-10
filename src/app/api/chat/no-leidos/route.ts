@@ -67,7 +67,9 @@ export async function GET(req: NextRequest) {
       pedidosActivos = 0
     }
 
-    return NextResponse.json({ noLeidos, pedidosActivos })
+    // T7-F19-C2 (correcciones), contrato aditivo: identidad que el servidor autenticó con la cookie de
+    // ESTA petición; ChatFab descarta el total si no coincide con el actor en memoria de la pestaña.
+    return NextResponse.json({ noLeidos, pedidosActivos, actorId: userId, actorType: userType })
   } catch (error) {
     console.error("[Chat NoLeidos] Error:", safeErrorForLog(error))
     return NextResponse.json({ error: "Error interno" }, { status: 500 })

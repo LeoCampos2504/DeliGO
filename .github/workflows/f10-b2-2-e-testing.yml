@@ -321,9 +321,12 @@ jobs:
       - run: bun --no-env-file test --timeout 20000 src/components/pedidos-invitado/t7-f19-c2-comportamiento.test.tsx
       # T7-F19-C2 (acceso unificado): enlaces antiguos y redirección, origen de regreso, BottomNav de 4 entradas,
       # autoridad única de no leídos (ChatFab) y de pedidos activos de la cuenta, chat por pedido, teclado iOS; más
-      # los contratos existentes de chat y del dock que tocó el cambio.
-      - run: bun --no-env-file test src/lib/t7-f19-c2-acceso-unificado.contract.test.ts src/lib/chat-consumer-static-contract.test.ts src/components/chat/chat-fab.test.tsx src/components/chat/chat-sheet.test.tsx src/lib/ios-chat-fab-dock-static-contract.test.ts src/lib/ios-nav-dock-static-contract.test.ts
-      # Burbuja única en DOM: modos, indicadores, identidad A/B y logout, consultas, chat, capas y regreso; proceso propio (happy-dom).
+      # los contratos existentes de chat y del dock que tocó el cambio. Correcciones: identidad autenticada en las
+      # respuestas (pedidos y no leídos) y el contrato de `syncSession`, que ahora acepta la familia conocida.
+      - run: bun --no-env-file test src/lib/t7-f19-c2-acceso-unificado.contract.test.ts src/lib/chat-consumer-static-contract.test.ts src/components/chat/chat-fab.test.tsx src/components/chat/chat-sheet.test.tsx src/lib/ios-chat-fab-dock-static-contract.test.ts src/lib/ios-nav-dock-static-contract.test.ts src/hooks/use-auth-static-contract.test.ts
+      # Burbuja única en DOM: modos, indicadores, identidad A/B y logout, consultas, chat, capas y regreso; correcciones:
+      # cookie cambiada en otra pestaña, 401, errores transitorios, aperturas externas del chat, acciones diferidas y
+      # «20+»; proceso propio (happy-dom).
       - run: bun --no-env-file test --timeout 20000 src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx
       - run: bun --no-env-file test src/app/api/invitado/pedidos/route.test.ts
       # T7-F19-C1 reutiliza la transformación de tracking en la ruta de cuenta: su contrato aislado.

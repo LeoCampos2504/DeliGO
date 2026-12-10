@@ -54,7 +54,9 @@ describe("familias de autorización separadas", () => {
   test("la pestaña Cuenta reutiliza ClientOrdersPanel sin cambios y nada vincula pedidos", () => {
     const seccion = leer("src/components/pedidos-invitado/seccion-mis-pedidos.tsx")
     expect(seccion).toContain('import("@/components/client/client-orders-panel").then((mod) => mod.ClientOrdersPanel)')
-    expect(seccion).toContain("if (conCuenta && !conInvitado) return <ClientOrdersPanel />")
+    // T7-F19-C2 (correcciones): mismo panel, remontado por identidad de la cuenta.
+    expect(seccion).toContain("if (conCuenta && !conInvitado) return <ClientOrdersPanel key={claveCuenta} />")
+    expect(seccion).toContain('const claveCuenta = idCliente ?? "sin-cuenta"')
     for (const [nombre, fuente] of todoInvitado) expect([nombre, /vincular|vinculacion|\/api\/cliente\//i.test(fuente)]).toEqual([nombre, false])
   })
 

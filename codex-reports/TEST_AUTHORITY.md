@@ -2,6 +2,35 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C2 — correcciones del acceso unificado (2026-12-10)
+
+- [Comportamiento del acceso unificado](../src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx) 30/30, con 14 casos nuevos (happy-dom). El servidor simulado distingue la cookie vigente de la identidad en memoria. Casos:
+  - cookie cambiada a B con A en memoria;
+  - 401 con invitado conservado;
+  - 500 y red sin sincronizar;
+  - respuesta atrasada de A tras el cambio a B;
+  - misma identidad confirmada: un reintento y luego retenida, sin bucles;
+  - no leídos con identidad ajena;
+  - apertura externa del ChatSheet y deep link `?chat=` con el panel abierto;
+  - chat propio;
+  - acciones diferidas (Chat y Ver) con cambio de cuenta o logout;
+  - cierre del panel por cambio de cuenta;
+  - «20+» y total exacto con 20.
+
+  Contra `b184a212`, las 14 nuevas fallan.
+- [Contrato del acceso unificado](../src/lib/t7-f19-c2-acceso-unificado.contract.test.ts) 23/23, con 4 casos nuevos:
+  - `clienteId`/`truncado` en la API de pedidos;
+  - `actorId`/`actorType` en no leídos y el descarte en ChatFab;
+  - el hook guarda sólo la identidad de la clave, usa `syncSession("cliente")`, sin logout, cookies ni intervalos nuevos;
+  - la sección con `key` por identidad.
+
+  La aserción de autoridad de sondeo se actualizó al literal equivalente, con la misma regla.
+- Actualizadas sin debilitar:
+  - [contrato UI C2](../src/components/pedidos-invitado/t7-f19-c2-ui.static-contract.test.ts): el panel de la cuenta con `key`;
+  - [integración C1](../src/lib/t7-f19-c1-acceso.integration.test.ts): la igualdad exacta de la lista de cuenta incluye `clienteId` y `truncado`. Corre en CI con PostgreSQL, no se ejecutó en local.
+- Sin cambios y en verde en local: `use-auth` estático, `chat-fab` estático, deep link y frontera de rutas de `ChatProvider`, chat-view, share-target, contratos iOS y proxy.
+- **Fallo local preexistente:** V6 de `chat-consumer-static-contract`, sólo con CRLF.
+
 ## T7-F19-C2 — acceso unificado (2026-12-10)
 
 - [Contrato del acceso unificado](../src/lib/t7-f19-c2-acceso-unificado.contract.test.ts) 19/19, nuevo:

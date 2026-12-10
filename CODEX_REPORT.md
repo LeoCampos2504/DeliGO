@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-10=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = C2 unified-access commit on top of 87402638, pushed, not promoted; testing-codex 87402638 (C2 deployed in TESTING OFF/OFF with M79, manual certification paused for the unified access); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-10=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = C2 unified-access commit b184a212 plus its review-fix commit on top of 87402638, pushed, not promoted; testing-codex 87402638 (C2 deployed in TESTING OFF/OFF with M79, manual certification paused for the unified access); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,7 +17,23 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C2 ACCESO UNIFICADO · F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-10)
+=== LATEST HANDOFF — T7-F19-C2 ACCESO UNIFICADO CORREGIDO · F19_C2_UNIFIED_ACCESS_CORRECTED — READY_FOR_FINAL_REVIEW (2026-12-10)
+
+AUTORIZACION=operador «T7-F19-C2 — Correcciones del acceso unificado» tras la revisión independiente de ChatGPT sobre b184a212 (CI 48485613360, job 148943611252, 152/152; diseño y arquitectura conformes) · un commit correctivo por fast-forward sobre b184a212 sólo en codex/t7-f19-c-acceso-invitado con CI completo · sin migraciones ni cambios en M79, sin promover testing-codex, sin despliegue, sin interruptores ni pedidos persistentes, g37hvz sin tocar, sin adelantar C3
+CORRECCIONES=detalle en codex-reports/T7_F19_C2_DISENO_TECNICO.md §15
+  - identidad: GET /api/cliente/pedidos agrega clienteId (identidad autenticada por la cookie de esa petición) · el cliente sólo guarda respuestas de la identidad de la clave · discrepancia o 401 = cuenta retenida en la pestaña (consultas deshabilitadas, caché ["cliente-pedidos"] cancelada y eliminada) + una llamada a useAuth().syncSession("cliente") (sólo actualiza el store de la pestaña: nunca /api/auth/logout ni cookies) · misma identidad confirmada: un reintento y luego retenida, sin bucles · errores transitorios conservan datos · invitado intacto · R7 de §14.4 era incorrecto y queda corregido
+  - no leídos: GET /api/chat/no-leidos agrega actorId/actorType · ChatFab (único dueño, sin cadencia nueva) deja 0 si no coinciden con el actor en memoria
+  - cierre por actor: ClientOrdersPanel con key = identidad (selección, detalle, mapa y diálogos) · burbuja cierra el panel y descarta acciones diferidas · cada acción diferida verifica el actor que la pidió
+  - aperturas externas del chat (deep link ?chat=, otras capas): la burbuja cede el panel de forma síncrona antes de montar el ChatSheet, conserva el pedido destino, retrocede o abandona sus entradas sin acciones, no se reabre y devuelve el foco a la burbuja · ChatProvider y otros roles sin cambios
+  - lista limitada a 20: la API informa truncado (lee una fila más) · burbuja, panel rápido y pestañas de ClientOrdersPanel muestran «20+»
+PRUEBAS_LOCALES=comportamiento 30/30 (14 nuevas; las 14 fallan contra b184a212) · contrato 23/23 · UI/use-auth/chat-fab estáticos 48/48 · lectores y montajes de los archivos tocados en verde · chat-consumer 42/43 (V6 sólo local por CRLF, preexistente) · bunx tsc exit 0 · bunx eslint exit 0 · git diff --check exit 0 · integraciones con PostgreSQL y navegador con dos pestañas no ejecutados localmente (CI y matriz MC-16/MC-17)
+GIT=commit hijo de b184a212 publicado sólo en origin/codex/t7-f19-c-acceso-invitado · SHA y CI en el cierre de la tarea · testing-codex 87402638 · main 35c3b2d8
+TESTING=DeliGO Copy f8395fe7 sobre 87402638, OFF/OFF, M79 aplicada · certificación manual de C2 en pausa hasta desplegar el acceso unificado corregido
+RIESGOS=R2 bundle viejo de la PWA · R3 Atrás de Android no cierra hojas (como hoy) · R8 teórico de chat con bundle viejo · cuenta retenida tras segunda discrepancia con identidad confirmada (se libera al cambiar actor o recargar) · entrada de historial muerta si el deep link reemplaza la del panel (§15.6)
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión final de ChatGPT del commit correctivo · después, autorización de promoción a TESTING (sin migraciones nuevas) y matriz F19-C2 (MC-01…03/08 repetidos, MC-04 cambiado, MC-10…17; MC-06 bloqueado por g37hvz)
+
+=== PRECEDING HANDOFF — T7-F19-C2 ACCESO UNIFICADO · F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-10)
 
 AUTORIZACION=operador «T7-F19-C2 — Implementación del acceso unificado» tras F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS de ChatGPT · un commit por fast-forward sólo en codex/t7-f19-c-acceso-invitado sobre 87402638 con CI completo · sin promover testing-codex ni main, sin despliegue, sin M79 ni migraciones, sin interruptores, g37hvz sin tocar, sin C3–C7
 ANTECEDENTE_TESTING=C2 promovida a TESTING el 2026-12-10 (respaldo previo PASS, 6496a2eb..87402638 fast-forward, CI 48459087347, DeliGO Copy f8395fe7 SUCCESS con M79 aplicada, M79 postdeploy PASS del operador; detalle en GIT_DEPLOY_HISTORY.md) · en la certificación manual el operador aprobó el diseño visual y halló H-CERT-1 (ChatFab y la burbuja de pedidos se superponen) y H-CERT-2 (falta regreso manual) · decidió unificar pedidos, chat y navegación (diseño §13)
@@ -28,7 +44,7 @@ IMPLEMENTACION=detalle en codex-reports/T7_F19_C2_DISENO_TECNICO.md §14
   - /cliente?tab=pedidos redirigido en el servidor (next.config.ts, 307, conserva la consulta) · / reenvía sólo parámetros conocidos (corrige /?tab=pedidos) · sw.js y push.ts sin cambios
   - capas: chat, mapa, diálogos (MutationObserver) ocultan la burbuja y posponen avisos · regla CSS efectiva para keyboard-hide-when-editing (H9)
 PRUEBAS_LOCALES=contrato nuevo 19/19 · comportamiento nuevo 16/16 · C2 invitado 19/19 · grupo CI existente 78/78 · lectores de client-orders-panel 46/46 · chat+iOS 119/120 (V6 sólo falla en local por CRLF) · bunx tsc exit 0 · bunx eslint exit 0 · git diff --check exit 0 · navegador local con PostgreSQL efímero y viewport móvil: recorridos de §14.3
-GIT=commit hijo de 87402638 publicado sólo en origin/codex/t7-f19-c-acceso-invitado · SHA y CI en el cierre de la tarea · testing-codex 87402638 · main 35c3b2d8
+GIT=b184a212 (hijo de 87402638) publicado sólo en origin/codex/t7-f19-c-acceso-invitado · CI 48485613360 job 148943611252 success 152/152 · testing-codex 87402638 · main 35c3b2d8
 TESTING=DeliGO Copy f8395fe7 sobre 87402638, OFF/OFF, M79 aplicada · la certificación manual de C2 queda en pausa hasta desplegar el acceso unificado
 RIESGOS=R2 bundle viejo de la PWA · R3 Atrás de Android no cierra hojas (como hoy) · R7 cambio de cuenta en otra pestaña sin actualizar el store · R8 teórico de chat con bundle viejo (detalle en §14.4)
 PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
