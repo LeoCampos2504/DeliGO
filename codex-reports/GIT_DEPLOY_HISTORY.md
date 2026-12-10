@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C2 unified access — TESTING deploy of DeliGO Copy, 2026-12-10 (Claude executor)
+
+```text
+AUTHORIZATION=operator «T7-F19-C2 — Promoción definitiva del acceso unificado» after ChatGPT F19_C2_UNIFIED_ACCESS_FINAL_REVIEW_PASS — READY_FOR_TESTING
+GIT=testing-codex 87402638 → 8d399e9608b3dd8bdaa612e9b1bbcace5e58be93 (fast-forward, no force, no new commits) 2026-12-10T18:06:30Z · main 35c3b2d8 unchanged
+CI=testing-codex run 48612258217, job validate 149387479752 success 152/152 (branch run 48579095947 / job 149267561150 also 152/152)
+RAILWAY_TESTING=DeliGO Copy 90ccc4b7-2dee-4c39-8d77-87d4ce220101 SUCCESS (commitHash 8d399e96; «79 migrations found» · «No pending migrations to apply.»; Ready 18:08:31Z) · chat en vivo 4da00e02 SUCCESS · Review Moderation Expiry 899c8c0b SUCCESS · Mesa Occupancy Cron 1eeb856b SKIPPED (watch patterns; 03a1d4c3 stays active)
+MIGRATIONS=none new (no prisma/ changes vs 87402638); M79 backup/verification not repeated (already PASS)
+SWITCHES=guest purchases OFF, commercial coverage OFF (read anonymously before and after)
+SMOKES=18:10Z anonymous GET only: / 307 · /cliente, /cliente/mis-pedidos, /n/<slug>, /cliente/n/<slug> 200 · /cliente?tab=pedidos 307 → /cliente/mis-pedidos · account orders, unread and /me 401 · guest list/summary 200 empty · fake detail/tracking 404 PEDIDO_NO_DISPONIBLE · GET revisado 405 · private, no-store, no Set-Cookie · served bundle contains the 8d399e96 code
+LOGS_HTTP=no application errors after boot · last hour 0 5xx
+PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched
+```
+
 ## T7-F19-C2 — TESTING deploy of DeliGO Copy with M79, 2026-12-10 (Claude executor)
 
 ```text

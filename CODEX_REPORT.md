@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-10=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = C2 unified-access commit b184a212, review fixes 0a6e3c9f and the final-fixes commit on top of 87402638, pushed, not promoted; testing-codex 87402638 (C2 deployed in TESTING OFF/OFF with M79, manual certification paused for the unified access); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-10=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 8d399e96 (C2 certified in TESTING OFF) plus the C2 closure docs commit and the client category-icons commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,7 +17,33 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C2 AJUSTES FINALES · F19_C2_UNIFIED_ACCESS_FINAL_FIXES_READY (2026-12-10)
+=== LATEST HANDOFF — T7-F19-C2 CERRADA Y ÍCONOS DE CATEGORÍAS · F19_C2_CLOSED — CATEGORY_ICONS_READY_FOR_REVIEW (2026-12-10)
+
+AUTORIZACION=operador «Cierre T7-F19-C2 y mejora visual de filtros» · cierre documental de C2 + reemplazo de los emojis de categorías del cliente por íconos de lucide-react · dos commits identificables por fast-forward en codex/t7-f19-c-acceso-invitado con CI completo · sin promover ni desplegar, OFF/OFF, Production intacta, sin C3
+C2=F19_C2_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (dictamen de ChatGPT) · SHA 8d399e9608b3dd8bdaa612e9b1bbcace5e58be93 · DeliGO Copy 90ccc4b7 · CI testing-codex 48612258217/149387479752 152/152 · detalle y conciliación MC-01…MC-17 en codex-reports/T7_F19_C2_CERTIFICACION_TESTING.md
+  - operador: burbuja única y BottomNav 4/4 · panel, historial y regreso aprobado · chat desde notificaciones aprobado · cierre de sesión entre pestañas 4/4 · cambio entre cuentas 4/4 · novedades y notificaciones con comprobación previa positiva · última ronda 5/5 (carrito, teclado, celular, permisos de tracking, notificación con panel abierto)
+  - Railway (ChatGPT, 18:08:30–18:48:00Z): 853 solicitudes, 0 5xx · push 400/403 = F-T7-27 (abierto) · tres 499 en delivery-precios (O-C2-1) · POST /api/pedidos 201 a las 18:34:52Z sin atribución confirmada (O-C2-2) · sin escrituras revisado de g37hvz
+  - residuales: cambios consecutivos de identidad pueden requerir recargar · Atrás de Android con chat o mapa (R3) · MC-06 bloqueado (g37hvz) y MC-07 parcial · F-T7-27 · sin relationJoins (C1)
+ICONOS=src/app/cliente/page.tsx: categories con LayoutGrid, Utensils, Shirt y Store (lucide-react), mismo trazo que el BottomNav; colores, tamaños, selección, etiquetas, distribución y filtrado sin cambios · commit hijo del commit documental · SHA y CI en el informe de la tarea
+GIT=testing-codex 8d399e96 · main 35c3b2d8 · la rama funcional avanza sólo con los dos commits de esta tarea
+TESTING=DeliGO Copy 90ccc4b7 sobre 8d399e96, OFF/OFF · los íconos no están desplegados
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión de ChatGPT de los íconos · después, decisión del operador sobre su promoción a TESTING y sobre la siguiente subfase (C3 no comenzada)
+
+=== PRECEDING HANDOFF — T7-F19-C2 ACCESO UNIFICADO EN TESTING OFF · F19_C2_UNIFIED_ACCESS_DEPLOYED_IN_TESTING_OFF — READY_FOR_MANUAL_CERTIFICATION (2026-12-10)
+
+AUTORIZACION=operador «T7-F19-C2 — Promoción definitiva del acceso unificado» tras F19_C2_UNIFIED_ACCESS_FINAL_REVIEW_PASS — READY_FOR_TESTING de ChatGPT (SHA 8d399e96, CI 48579095947/149267561150 152/152) · fast-forward de testing-codex al SHA aprobado · sin commits, migraciones, interruptores, pedidos nuevos, Production, g37hvz ni C3
+ESTADO_GIT=testing-codex = codex/t7-f19-c-acceso-invitado = 8d399e9608b3dd8bdaa612e9b1bbcace5e58be93 (87402638..8d399e96, 18:06:30Z) · origin/main = 35c3b2d8 · registro documental incluido en el commit de cierre de C2
+CI=testing-codex run 48612258217 / job validate 149387479752 success 152/152 (18:06:39Z–18:15:10Z)
+RAILWAY_TESTING=DeliGO Copy 90ccc4b7 SUCCESS sobre 8d399e96 (79 migraciones, ninguna pendiente; Ready 18:08:31Z) · chat en vivo 4da00e02 SUCCESS · Review Moderation Expiry 899c8c0b SUCCESS · Mesa Occupancy Cron 1eeb856b SKIPPED (watch patterns; 03a1d4c3 sigue activo, última ejecución OK) · Postgres con las 2 advertencias preexistentes
+SMOKES=18:10Z anónimos y sólo GET · / 307 → /cliente · /cliente, /cliente/mis-pedidos, /n/<slug>, /cliente/n/<slug> 200 · /cliente?tab=pedidos&… 307 → /cliente/mis-pedidos?…&pestana=cuenta · /api/cliente/pedidos, /api/chat/no-leidos y /api/auth/me 401 · listado y resumen invitado 200 vacíos · detalle y tracking ficticios 404 PEDIDO_NO_DISPONIBLE · GET /revisado 405 · private, no-store, sin Set-Cookie · interruptores OFF/OFF antes y después · bundle servido con el código de 8d399e96
+LOGS=sin errores de aplicación tras el arranque · última hora 0 respuestas 5xx (45 solicitudes: 34 2xx, 3 3xx, 8 4xx de los smokes)
+MATRIZ_MANUAL=C:\Leo Campos\Trabajo\deligo-testing-backups\F19-C2-MATRIZ-CERTIFICACION-TESTING.txt, sección «ACCESO UNIFICADO DESPLEGADO EN TESTING» · acreditado: M79 postdeploy, diseño visual, smokes y CI · a ejecutar: MC-01…05, MC-07…MC-17 y «20+» si hay datos · MC-06 bloqueado (g37hvz)
+RIESGO_RESIDUAL=no bloqueante en TESTING: cambios consecutivos de identidad con una sincronización pendiente pueden requerir recargar la página
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=ventana manual del operador con ChatGPT según la matriz · Claude revisa los logs de esa ventana · luego el cierre de la certificación de C2
+
+=== PRECEDING HANDOFF — T7-F19-C2 AJUSTES FINALES · F19_C2_UNIFIED_ACCESS_FINAL_FIXES_READY (2026-12-10)
 
 AUTORIZACION=operador «T7-F19-C2 — Ajustes finales de revisión» tras la revisión de ChatGPT sobre 0a6e3c9f (CI 152/152; correcciones principales y contador truncado conformes) · un commit correctivo por fast-forward sólo en codex/t7-f19-c-acceso-invitado con CI completo · sin migraciones, despliegues, promoción, interruptores ni pedidos persistentes
 AJUSTES=detalle en codex-reports/T7_F19_C2_DISENO_TECNICO.md §16

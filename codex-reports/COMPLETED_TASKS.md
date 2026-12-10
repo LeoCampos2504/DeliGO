@@ -1,5 +1,28 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C2 — burbuja «Mis pedidos», sección y acceso unificado certificados en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-10)
+
+- **Estado:** `F19_C2_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE`. Sin Production.
+- **Despliegue:** SHA `8d399e9608b3dd8bdaa612e9b1bbcace5e58be93` en DeliGO Copy `90ccc4b7-2dee-4c39-8d77-87d4ce220101`. M79 aplicada sobre `87402638`, con verificación posterior PASS; sin migraciones nuevas.
+- **CI:** `testing-codex` 152/152 (run 48612258217, job 149387479752).
+- **Interruptores:** compras invitadas OFF y cobertura OFF. **Production:** sin cambios en `35c3b2d8`.
+- **Operador:**
+  - burbuja única y BottomNav 4/4;
+  - panel, historial y regreso aprobados;
+  - chat desde notificaciones aprobado;
+  - cierre de sesión entre pestañas 4/4 y cambio entre cuentas 4/4;
+  - novedades con comprobación previa positiva;
+  - última ronda 5/5.
+- **Railway** (ChatGPT, 18:08:30Z–18:48:00Z): 853 solicitudes y 0 respuestas 5xx.
+  - Push 400/403: F-T7-27.
+  - Tres 499 en delivery-precios.
+  - Un `POST /api/pedidos` 201 sin atribución confirmada.
+- **Pendiente y residuales:**
+  - MC-06 sin ejecutar (`g37hvz`) y MC-07 parcial;
+  - cambios consecutivos de identidad pueden requerir recargar;
+  - Atrás de Android con chat o mapa (R3).
+- **Detalle:** [T7_F19_C2_CERTIFICACION_TESTING.md](T7_F19_C2_CERTIFICACION_TESTING.md).
+
 ## T7-F19-C1 — autoridad común de acceso y lectura invitada certificada en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-09)
 
 - **Estado:** `F19_C1_CERTIFIED_IN_TESTING_OFF`. Cierre documental local, sin commit.

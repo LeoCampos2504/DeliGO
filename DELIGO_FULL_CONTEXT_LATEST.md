@@ -1,4 +1,25 @@
-## LATEST UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_FINAL_FIXES_READY (2026-12-10)
+## LATEST UPDATE — T7-F19-C2 · F19_C2_CLOSED — CATEGORY_ICONS_READY_FOR_REVIEW (2026-12-10)
+
+- **C2 certificada** en TESTING OFF con evidencia mixta (`F19_C2_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE`).
+  - SHA `8d399e96`, DeliGO Copy `90ccc4b7`, CI 152/152.
+  - Operador: burbuja y BottomNav 4/4, panel y regreso, chat desde notificaciones, cierre de sesión y cambio de cuenta entre pestañas 4/4, y última ronda 5/5.
+  - Railway: 853 solicitudes y 0 respuestas 5xx.
+  - Conciliación MC-01…MC-17 y residuales en `codex-reports/T7_F19_C2_CERTIFICACION_TESTING.md`. MC-06 sigue bloqueado por `g37hvz`.
+- **Filtros del cliente:** los emojis de categorías pasan a íconos de lucide-react (LayoutGrid, Utensils, Shirt, Store), en un commit aparte. Están en la rama funcional, sin promover.
+- **Estado:** OFF/OFF y Production intacta (`35c3b2d8`). C3 no comenzó.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_DEPLOYED_IN_TESTING_OFF — READY_FOR_MANUAL_CERTIFICATION (2026-12-10)
+
+- **Promoción:** `testing-codex` por fast-forward a `8d399e96`, tras el PASS de ChatGPT.
+- **CI:** 48612258217, 152/152.
+- **Railway TESTING:** DeliGO Copy `90ccc4b7` SUCCESS, sin migraciones pendientes; servicios acompañantes en SUCCESS o SKIPPED.
+- **Verificaciones:** smokes anónimos en verde; OFF/OFF; 0 respuestas 5xx.
+- **Production:** intacta (`f918a582` sobre `35c3b2d8`).
+- **Matriz manual vigente:** archivo de respaldos de TESTING, `F19-C2-MATRIZ-CERTIFICACION-TESTING.txt`. MC-06 sigue bloqueado.
+- **Riesgo residual no bloqueante:** los cambios consecutivos de identidad con una sincronización pendiente pueden requerir recargar.
+- **Registro documental:** incluido en el commit de cierre de C2.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_FINAL_FIXES_READY (2026-12-10)
 
 - **Revisión de `0a6e3c9f`:** ChatGPT la revisó (CI 48572559791, 152/152). Las correcciones y el «20+» quedaron conformes, con dos puntos residuales.
 - **Ajustes** (un commit sobre `0a6e3c9f` en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar):

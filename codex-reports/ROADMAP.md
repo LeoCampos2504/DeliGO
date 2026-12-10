@@ -14,7 +14,7 @@
 
 ### T7 — FUNCIONALIDADES (operador, 2026-11-30)
 
-- **Prioridad vigente (operador, 2026-12-10).** F19-B y F19-C1 certificadas en TESTING OFF. Sigue F19-C2 (desplegada en TESTING OFF/OFF con M79 sobre `87402638`; la certificación manual quedó en pausa por la decisión de unificar pedidos, chat y navegación, implementada el 2026-12-10 y corregida tras la revisión independiente de `b184a212` y con los ajustes finales sobre `0a6e3c9f`; lista para la revisión final, sin promover) y el resto de F19-C, luego F19-D, según autorización expresa. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
+- **Prioridad vigente (operador, 2026-12-10).** F19-B y F19-C1 certificadas en TESTING OFF. F19-C2 certificada en TESTING OFF con evidencia mixta (`8d399e96`, 2026-12-10; [certificación](T7_F19_C2_CERTIFICACION_TESTING.md)); íconos de categorías del cliente listos para revisión, sin promover. Sigue el resto de F19-C (C3 no comenzada), luego F19-D, según autorización expresa. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
   establecido. GPS-01 requiere comprobación física antes de ENFORCE. La limpieza de negocios antiguos de TESTING
   queda diferida. La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
 
@@ -90,7 +90,7 @@
   y su certificación 31/31. Ver [registro de cierre](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md).
 - **T7-F19 Pedidos como invitado (CLIENTE-1) — F19-A certificada en TESTING OFF (`d058f253`) y F19-B certificada en TESTING
   OFF con evidencia mixta (`cd3dc50a`, 2026-12-09).** Sin Production: `main` sigue en `35c3b2d8`. F19-C con diseño técnico consolidado (P1–P6 aprobadas)
-  ([T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md)). C1 certificada en TESTING OFF (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)).
+  ([T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md)). C1 certificada en TESTING OFF (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)). C2 certificada en TESTING OFF con evidencia mixta (`8d399e96`, [certificación](T7_F19_C2_CERTIFICACION_TESTING.md)).
   C2 con diseño consolidado ([T7_F19_C2_DISENO_TECNICO.md](T7_F19_C2_DISENO_TECNICO.md), D-C2-1…7 aprobadas; D-C2-6: sin seguimiento geográfico del
   repartidor para invitados). C1 no se promueve a Production sin C2. F19-D pendiente.
   Alcance en el [diseño técnico](T7_F19_DISENO_PEDIDOS_INVITADO.md) y evidencia en la
