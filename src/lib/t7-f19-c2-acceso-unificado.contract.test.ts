@@ -242,7 +242,7 @@ describe("correcciones: identidad autenticada por el servidor (contrato aditivo,
     expect(hook).toContain('if (typeof data?.clienteId !== "string") throw new Error("Respuesta de pedidos sin identidad autenticada")')
     expect(hook).toContain('if (data.clienteId !== idCliente) throw new AccesoCuentaNoConfirmado("otra-identidad")')
     expect(hook).toContain("const { syncSession } = useAuth({ autoSync: false })")
-    expect(hook).toContain('sincronizacionEnCurso = sincronizar("cliente")')
+    expect(hook).toContain('sincronizacionEnCurso = sincronizar("cliente", { actorEsperado: `cliente:${idCliente}` })')
     expect(hook).toContain("enabled: idCliente !== null && !retenida,")
     expect(hook).toContain("retry: (fallos, error) => !(error instanceof AccesoCuentaNoConfirmado) && fallos < 1,")
     // Nunca cierra sesiones ni toca cookies, ni crea otra consulta periódica.
@@ -250,13 +250,38 @@ describe("correcciones: identidad autenticada por el servidor (contrato aditivo,
     expect(hook.match(/refetchInterval/g)).toHaveLength(1)
     // syncSession acepta la familia conocida por el código, con el comportamiento previo sin argumento.
     const auth = leer("src/hooks/use-auth.ts")
-    expect(auth).toContain("const syncSession = useCallback(async (familiaConocida?: ActiveSessionFamily): Promise<boolean> => {")
+    expect(auth).toContain("const syncSession = useCallback(async (familiaConocida?: ActiveSessionFamily, opciones?: OpcionesSincronizacion): Promise<boolean> => {")
     expect(auth).toContain("const family = familiaConocida ?? activeSessionFamily(window.location.pathname)")
   })
 
   test("la sección remonta el panel de la cuenta por identidad", () => {
     const seccion = codigo(leer("src/components/pedidos-invitado/seccion-mis-pedidos.tsx"))
-    expect(seccion.match(/<ClientOrdersPanel key=\{claveCuenta\} \/>/g)).toHaveLength(2)
+    expect(seccion.match(/retenida \? <VerificandoCuenta \/> : <ClientOrdersPanel key=\{claveCuenta\} \/>/g)).toHaveLength(2)
     expect(seccion).not.toContain("<ClientOrdersPanel />")
+  })
+})
+
+describe("ajustes finales: sincronización protegida, retención y exclusión de hojas", () => {
+  test("syncSession no aplica una respuesta atrasada cuando el actor cambió (sólo con actorEsperado)", () => {
+    const auth = codigo(leer("src/hooks/use-auth.ts"))
+    expect(auth).toContain("const syncSession = useCallback(async (familiaConocida?: ActiveSessionFamily, opciones?: OpcionesSincronizacion): Promise<boolean> => {")
+    expect(auth).toContain("const respuestaAtrasada = () => opciones !== undefined && claveActorActual() !== opciones.actorEsperado")
+    expect(auth).toMatch(/const data = await res\.json\(\)\s*if \(respuestaAtrasada\(\)\) return false\s*if \(data\.ok && data\.user\) \{/)
+    expect(auth).toMatch(/if \(res\.status === 401\) \{\s*if \(respuestaAtrasada\(\)\) return false\s*const store = useAuthStore\.getState\(\)/)
+  })
+
+  test("retención: cierra el chat de la cuenta al confirmarse; un cambio de actor la libera con su reintento", () => {
+    const hook = codigo(leer("src/hooks/use-pedidos-cuenta.ts"))
+    expect(hook).toMatch(/queryClient\.removeQueries\(\{ queryKey: \[RAIZ_PEDIDOS_CUENTA\] \}\)\s*useChatStore\.getState\(\)\.reset\(\)\s*if \(sincronizacionEnCurso\) return/)
+    expect(hook).toMatch(/queryClient\.removeQueries\(\{ queryKey: \[RAIZ_PEDIDOS_CUENTA\] \}\)\s*liberarRetencionPorCambioDeActor\(\)\s*\}, \[actor, queryClient\]\)/)
+    expect(hook).toMatch(/function liberarRetencionPorCambioDeActor\(\) \{\s*reintentoUsado\.clear\(\)/)
+  })
+
+  test("burbuja: el panel nunca abierto con el ChatSheet abierto ni mientras cede; acciones bloqueadas con la cuenta retenida", () => {
+    const burbuja = codigo(leer("src/components/mis-pedidos/burbuja-mis-pedidos.tsx"))
+    expect(burbuja).toContain("<Sheet open={nivel > 0 && !enSeccion && !chatAbierto && !cediendo}")
+    expect(burbuja).toContain("if (useChatStore.getState().isSheetOpen) return")
+    expect(burbuja).toContain("if (actorActual() !== actorPedido || cuentaRetenidaActual()) return")
+    expect(burbuja).toContain("const noLeidos = useChatStore((s) => (conCuenta && !retenida ? s.unreadCount : 0))")
   })
 })

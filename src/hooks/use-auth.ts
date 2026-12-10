@@ -15,6 +15,23 @@ function withActorFamily(path: string, family: string | null): string {
   return family ? `${path}?actorFamily=${family}` : path
 }
 
+/** Clave del actor en memoria de ESTA pestaña (`tipo:id`), o null sin sesión. */
+function claveActorActual(): string | null {
+  const user = useAuthStore.getState().user
+  return user ? `${user.type}:${user.id}` : null
+}
+
+/** Opciones de una sincronización iniciada por código que ya conoce el actor de la pestaña. */
+export interface OpcionesSincronizacion {
+  /**
+   * T7-F19-C2 (ajustes finales): actor (`tipo:id`, o null) que tenía la pestaña al iniciar la
+   * sincronización. Si al llegar la respuesta el actor ya es otro (login, logout o cambio de cuenta
+   * posteriores, de cualquier familia), la respuesta atrasada no se aplica: ni sobrescribe ni cierra
+   * esa sesión posterior.
+   */
+  actorEsperado: string | null
+}
+
 /**
  * Map UserType to DeliGORole for logout redirect
  */
@@ -76,7 +93,7 @@ export function useAuth({ autoSync = true }: UseAuthOptions = {}) {
   const logout = useAuthStore((s) => s.logout)
   const hasValidated = useRef(false)
 
-  const syncSession = useCallback(async (familiaConocida?: ActiveSessionFamily): Promise<boolean> => {
+  const syncSession = useCallback(async (familiaConocida?: ActiveSessionFamily, opciones?: OpcionesSincronizacion): Promise<boolean> => {
     try {
       // P2-T18-BLOCKER-AUTH2-R8 (Phase 2): en el bootstrap, el store de
       // ESTA pestaña todavía no tiene un user conocido — la única fuente
@@ -91,10 +108,12 @@ export function useAuth({ autoSync = true }: UseAuthOptions = {}) {
         cache: "no-store",
         credentials: "same-origin",
       })
+      const respuestaAtrasada = () => opciones !== undefined && claveActorActual() !== opciones.actorEsperado
 
       // Session is still valid — update store with latest server data
       if (res.ok) {
         const data = await res.json()
+        if (respuestaAtrasada()) return false
         if (data.ok && data.user) {
           const { user: serverUser } = data
 
@@ -136,6 +155,7 @@ export function useAuth({ autoSync = true }: UseAuthOptions = {}) {
 
       // 401 = session expired / no cookie — clear stale Zustand data
       if (res.status === 401) {
+        if (respuestaAtrasada()) return false
         const store = useAuthStore.getState()
         if (store.user) {
           store.logout()

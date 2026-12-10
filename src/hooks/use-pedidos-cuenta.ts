@@ -3,8 +3,9 @@
 import { useEffect, useRef } from "react"
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { create } from "zustand"
-import { useAuth } from "@/hooks/use-auth"
+import { useAuth, type OpcionesSincronizacion } from "@/hooks/use-auth"
 import { useAuthStore, type ActiveSessionFamily } from "@/store/auth-store"
+import { useChatStore } from "@/store/chat-store"
 
 // T7-F19-C2 (acceso unificado): consultas de pedidos de la CUENTA cliente, compartidas por la burbuja
 // «Mis pedidos» y `ClientOrdersPanel`.
@@ -40,6 +41,15 @@ import { useAuthStore, type ActiveSessionFamily } from "@/store/auth-store"
 // Errores transitorios (red, 5xx, respuesta sin identidad) no confirman pérdida de acceso: se conservan
 // los datos válidos y no se sincroniza. Los datos del invitado (`["invitado", …]`) nunca se tocan.
 // Sin consultas periódicas nuevas: la verificación viaja en la respuesta que ya se pedía.
+//
+// T7-F19-C2 (ajustes finales):
+// - Desde que se confirma la pérdida de acceso, sin esperar a `syncSession`: se cierra el ChatSheet y se
+//   limpia el estado del chat de esa cuenta (conversaciones, mensajes y contador de no leídos); la
+//   burbuja cierra el panel y descarta sus acciones diferidas (y no ejecuta ninguna mientras dure la
+//   retención); la sección deja de montar `ClientOrdersPanel` (detalle, mapa y diálogos se cierran).
+// - La sincronización pasa `actorEsperado`: si el actor de la pestaña cambió mientras esperaba, su
+//   respuesta atrasada no se aplica (no sobrescribe ni cierra una sesión posterior, de ninguna familia).
+// - Un cambio efectivo de actor limpia la retención y el presupuesto de reintento.
 
 export const RAIZ_PEDIDOS_CUENTA = "cliente-pedidos"
 export const INTERVALO_PEDIDOS_CUENTA_MS = 15_000
@@ -95,7 +105,7 @@ const useRetencionCuenta = create<{ retenida: string | null }>(() => ({ retenida
 const reintentoUsado = new Set<string>()
 let sincronizacionEnCurso: Promise<unknown> | null = null
 
-type Sincronizar = (familia: ActiveSessionFamily) => Promise<unknown>
+type Sincronizar = (familia: ActiveSessionFamily, opciones: OpcionesSincronizacion) => Promise<unknown>
 
 function manejarAccesoNoConfirmado(queryClient: QueryClient, idCliente: string, sincronizar: Sincronizar) {
   // Respuesta de una petición vieja: el actor de esta pestaña ya cambió y su reinicio ya limpió todo.
@@ -104,8 +114,10 @@ function manejarAccesoNoConfirmado(queryClient: QueryClient, idCliente: string, 
   useRetencionCuenta.setState({ retenida: idCliente })
   void queryClient.cancelQueries({ queryKey: [RAIZ_PEDIDOS_CUENTA] })
   queryClient.removeQueries({ queryKey: [RAIZ_PEDIDOS_CUENTA] })
+  // El chat abierto, sus datos y el contador pertenecen a la cuenta cuyo acceso se rechazó.
+  useChatStore.getState().reset()
   if (sincronizacionEnCurso) return
-  sincronizacionEnCurso = sincronizar("cliente")
+  sincronizacionEnCurso = sincronizar("cliente", { actorEsperado: `cliente:${idCliente}` })
     .catch(() => undefined)
     .finally(() => {
       sincronizacionEnCurso = null
@@ -123,6 +135,23 @@ function manejarAccesoNoConfirmado(queryClient: QueryClient, idCliente: string, 
     })
 }
 
+/** La cuenta cliente de esta pestaña está retenida (pérdida de acceso confirmada por el servidor). */
+export function useCuentaRetenida(): boolean {
+  const idCliente = useIdClienteCuenta()
+  return useRetencionCuenta((s) => idCliente !== null && s.retenida === idCliente)
+}
+
+export function cuentaRetenidaActual(): boolean {
+  const id = idClienteActual()
+  return id !== null && useRetencionCuenta.getState().retenida === id
+}
+
+/** Cambio efectivo de actor: la retención y el presupuesto de reintento de la cuenta anterior no siguen. */
+function liberarRetencionPorCambioDeActor() {
+  reintentoUsado.clear()
+  if (useRetencionCuenta.getState().retenida !== null) useRetencionCuenta.setState({ retenida: null })
+}
+
 /** Solo para pruebas: estado de retención limpio entre casos. */
 export function reiniciarRetencionCuentaParaPruebas() {
   reintentoUsado.clear()
@@ -136,7 +165,7 @@ function usePedidosCuenta<T>(lista: ListaPedidosCuenta, intervalo: number | fals
   const sincronizar = useRef<Sincronizar>(syncSession)
   useEffect(() => { sincronizar.current = syncSession }, [syncSession])
   const idCliente = useIdClienteCuenta()
-  const retenida = useRetencionCuenta((s) => idCliente !== null && s.retenida === idCliente)
+  const retenida = useCuentaRetenida()
   return useQuery<RespuestaPedidosCuenta<T>>({
     queryKey: clavePedidosCuenta(lista, idCliente),
     queryFn: async ({ signal }) => {
@@ -147,7 +176,7 @@ function usePedidosCuenta<T>(lista: ListaPedidosCuenta, intervalo: number | fals
         return respuesta
       } catch (error) {
         if (error instanceof AccesoCuentaNoConfirmado) {
-          manejarAccesoNoConfirmado(queryClient, id, (familia) => sincronizar.current(familia))
+          manejarAccesoNoConfirmado(queryClient, id, (familia, opciones) => sincronizar.current(familia, opciones))
         }
         throw error
       }
@@ -190,6 +219,7 @@ export function useReinicioPedidosCuentaPorActor() {
     if (previo === undefined || previo === null || previo === actor) return
     void queryClient.cancelQueries({ queryKey: [RAIZ_PEDIDOS_CUENTA] })
     queryClient.removeQueries({ queryKey: [RAIZ_PEDIDOS_CUENTA] })
+    liberarRetencionPorCambioDeActor()
   }, [actor, queryClient])
 }
 

@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { useAvisosPedidosInvitado, useResumenInvitado, useSenalPedidosInvitado } from "@/hooks/use-pedidos-invitado"
 import {
-  cantidadPedidos, refrescarPedidosCuentaActivos, usePedidosCuentaActivos, useReinicioPedidosCuentaPorActor,
+  cantidadPedidos, cuentaRetenidaActual, refrescarPedidosCuentaActivos, useCuentaRetenida, usePedidosCuentaActivos,
+  useReinicioPedidosCuentaPorActor,
 } from "@/hooks/use-pedidos-cuenta"
 import { abrirChatPedidoCuenta, abrirListaChatsCuenta } from "@/lib/pedido-cuenta-acciones"
 import { esRutaCatalogoNegocio } from "@/lib/cliente-catalog-navigation"
@@ -60,6 +61,14 @@ import { PanelCuentaRapido, type PedidoActivoCuentaResumen } from "./panel-cuent
 //   acciones diferidas y se cierra el panel. Además cada acción diferida recuerda el actor que la pidió
 //   y no se ejecuta si al llegar al nivel 0 el actor ya es otro.
 // - El número de activos de la cuenta puede venir de una lista limitada (`truncado`): se muestra «20+».
+//
+// T7-F19-C2 (ajustes finales):
+// - Exclusión de hojas: el panel nunca está abierto mientras el ChatSheet lo está, ni mientras cede
+//   (`cediendo`, desde el cierre sin acción hasta que el historial vuelve al nivel 0). No depende de
+//   cuándo emita `history.go()` su `popstate`; tampoco se abre si el chat está abierto.
+// - Cuenta retenida (pérdida de acceso confirmada, src/hooks/use-pedidos-cuenta.ts): el panel se cierra
+//   en ese instante, se descartan las acciones diferidas y ninguna se ejecuta mientras dure la retención;
+//   no se muestra contador de mensajes.
 
 const ESTADO_HISTORIAL = "deligoPedidosInvitado"
 export { RUTA_MIS_PEDIDOS }
@@ -134,7 +143,8 @@ export function BurbujaMisPedidos() {
   // Cuenta: autoridad única del sondeo de activos y aislamiento de caché por actor.
   useReinicioPedidosCuentaPorActor()
   const cuenta = usePedidosCuentaActivos<PedidoActivoCuentaResumen>({ autoridad: true })
-  const noLeidos = useChatStore((s) => (conCuenta ? s.unreadCount : 0))
+  const retenida = useCuentaRetenida()
+  const noLeidos = useChatStore((s) => (conCuenta && !retenida ? s.unreadCount : 0))
   const chatAbierto = useChatStore((s) => s.isSheetOpen)
 
   // Invitado (C2): resumen, señal entre pestañas y avisos.
@@ -169,10 +179,15 @@ export function BurbujaMisPedidos() {
   const abriendoChatPropio = useRef(false)
   const nivelRef = useRef<Nivel>(nivel)
   useEffect(() => { nivelRef.current = nivel }, [nivel])
+  // El panel cedió (chat externo, cambio de actor o retención) y espera volver al nivel 0: queda cerrado.
+  const [cediendo, setCediendo] = useState(false)
 
   const sincronizar = useCallback(() => {
     const leido = leerHistorial()
-    if (leido.nivel === 0) retrocediendo.current = false
+    if (leido.nivel === 0) {
+      retrocediendo.current = false
+      setCediendo(false)
+    }
     nivelRef.current = leido.nivel
     setNivel(leido.nivel)
     setDetalleId(leido.detalleId)
@@ -186,9 +201,11 @@ export function BurbujaMisPedidos() {
 
   const abrirPanel = useCallback(() => {
     if (enSeccionRef.current) return
+    if (useChatStore.getState().isSheetOpen) return
     if (leerHistorial().nivel !== 0) return
-    // En nivel 0 ningún retroceso del panel sigue pendiente.
+    // En nivel 0 ningún retroceso ni cesión del panel sigue pendiente.
     retrocediendo.current = false
+    setCediendo(false)
     // Entrada muerta (recarga o abandono): se limpia antes de empujar la del panel.
     if (entradaActual()) window.history.replaceState(estadoSinNivel(), "")
     empujarEntrada(1, null)
@@ -217,6 +234,7 @@ export function BurbujaMisPedidos() {
   /** Cierra el panel sin ejecutar ninguna acción diferida (apertura externa del chat, cambio de actor). */
   const cerrarSinAccion = useCallback(() => {
     pendiente.current = null
+    if (nivelRef.current > 0 || leerHistorial().nivel > 0) setCediendo(true)
     if (retrocediendo.current) return
     const vivo = leerHistorial().nivel
     if (vivo > 0) retroceder(vivo)
@@ -229,7 +247,7 @@ export function BurbujaMisPedidos() {
     focoCedido.current = true
     const actorPedido = actorActual()
     const protegida = () => {
-      if (actorActual() !== actorPedido) return
+      if (actorActual() !== actorPedido || cuentaRetenidaActual()) return
       accion()
     }
     const actual = leerHistorial().nivel
@@ -267,6 +285,13 @@ export function BurbujaMisPedidos() {
     chatDesdeBurbuja.current = true
     cerrarSinAccion()
   }), [cerrarSinAccion])
+
+  // Cuenta retenida: el panel y sus acciones de la cuenta se cierran sin esperar a la sincronización.
+  useEffect(() => {
+    if (!retenida) return
+    chatDesdeBurbuja.current = false
+    cerrarSinAccion()
+  }, [retenida, cerrarSinAccion])
 
   // Cambio de actor real (logout, A → B): nada de la cuenta anterior sigue abierto ni pendiente.
   const actorPrevio = useRef<string | null | undefined>(undefined)
@@ -351,7 +376,7 @@ export function BurbujaMisPedidos() {
         </button>
       )}
 
-      <Sheet open={nivel > 0 && !enSeccion} onOpenChange={(abierta) => { if (!abierta) cerrarPanel() }}>
+      <Sheet open={nivel > 0 && !enSeccion && !chatAbierto && !cediendo} onOpenChange={(abierta) => { if (!abierta) cerrarPanel() }}>
         <SheetContent
           side="bottom"
           {...{ [ATRIBUTO_CAPA_PROPIA]: "" }}

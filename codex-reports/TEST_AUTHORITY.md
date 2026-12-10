@@ -2,6 +2,23 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C2 — ajustes finales del acceso unificado (2026-12-10)
+
+- [Comportamiento del acceso unificado](../src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx) 36/36, con 6 casos nuevos:
+  - cambio a otra familia y 401 atrasado mientras `syncSession` está en vuelo;
+  - cierre inmediato del chat y del contador al confirmarse la discrepancia;
+  - panel y acción diferida con `history.go()` demorado durante la retención;
+  - limpieza de la retención al cambiar de actor;
+  - exclusión panel/ChatSheet con `popstate` demorado.
+
+  Contra `0a6e3c9f`, 4 fallan y 2 se cuelgan. El `/api/auth/me` simulado resuelve la identidad al pedir, como el servidor.
+- [Contrato del acceso unificado](../src/lib/t7-f19-c2-acceso-unificado.contract.test.ts) 26/26, con 3 casos nuevos:
+  - `actorEsperado` en `syncSession`;
+  - reinicio del chat y liberación de la retención;
+  - condición del Sheet y bloqueo de acciones.
+
+  La firma de `syncSession` del contrato previo se actualizó. El [contrato UI C2](../src/components/pedidos-invitado/t7-f19-c2-ui.static-contract.test.ts) se actualizó para la sección con la cuenta retenida.
+
 ## T7-F19-C2 — correcciones del acceso unificado (2026-12-10)
 
 - [Comportamiento del acceso unificado](../src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx) 30/30, con 14 casos nuevos (happy-dom). El servidor simulado distingue la cookie vigente de la identidad en memoria. Casos:

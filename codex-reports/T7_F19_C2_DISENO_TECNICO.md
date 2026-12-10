@@ -1,6 +1,6 @@
 # T7-F19-C2 · Mis pedidos y burbuja persistente — diseño técnico
 
-**Estado:** `F19_C2_UNIFIED_ACCESS_CORRECTED — READY_FOR_FINAL_REVIEW` (2026-12-10). Acceso unificado de §13 implementado (§14, `b184a212`) y corregido según la revisión independiente de código (§15), en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar. TESTING sigue en `87402638` OFF/OFF (DeliGO Copy `f8395fe7`, CI 48459087347, M79 aplicada con postdeploy PASS). Antecedentes: diseño aprobado (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`), implementado (§11), corregido (§12), `F19_C2_FINAL_INDEPENDENT_REVIEW_PASS`, y diseño del acceso unificado `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS` (§13).
+**Estado:** `F19_C2_UNIFIED_ACCESS_FINAL_FIXES_READY` (2026-12-10). Acceso unificado de §13 implementado (§14, `b184a212`), corregido según la revisión independiente de código (§15, `0a6e3c9f`) y con los ajustes finales de la revisión (§16), en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar. TESTING sigue en `87402638` OFF/OFF (DeliGO Copy `f8395fe7`, CI 48459087347, M79 aplicada con postdeploy PASS). Antecedentes: diseño aprobado (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`), implementado (§11), corregido (§12), `F19_C2_FINAL_INDEPENDENT_REVIEW_PASS`, y diseño del acceso unificado `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS` (§13).
 **Base:** C1 certificada en TESTING OFF (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)).
 **Marco:** [diseño F19-C](T7_F19_C_DISENO_TECNICO.md) y [diseño F19](T7_F19_DISENO_PEDIDOS_INVITADO.md) §6 (D8, modificado por D-C2-6).
 
@@ -929,3 +929,32 @@ Con exactamente 20 el total sigue siendo exacto. No se reutilizó `pedidosActivo
 - **R2, R3 y R8:** sin cambios (§14.4).
 - **Retención:** una cuenta retenida tras una segunda discrepancia con la misma identidad confirmada se libera al cambiar el actor o al recargar. Es un caso de inconsistencia del servidor y no se espera en uso normal.
 - **Entrada residual de historial:** si un deep link reemplaza la entrada del panel antes de que la burbuja retroceda, queda una entrada de historial muerta con la misma URL. Un Atrás sobre ella no muestra cambios.
+
+## 16. Ajustes finales de la revisión (2026-12-10)
+
+**Estado:** `F19_C2_UNIFIED_ACCESS_FINAL_FIXES_READY`. Resuelve los dos puntos residuales de la revisión de ChatGPT sobre `0a6e3c9f` (CI 152/152); el resto quedó conforme. Un commit correctivo por fast-forward sobre `0a6e3c9f` en `codex/t7-f19-c-acceso-invitado`, con las mismas restricciones que §15.
+
+### 16.1 Sincronización de identidad
+
+- **Respuestas atrasadas:** `syncSession` acepta `{ actorEsperado }` (`tipo:id` o null). Si al llegar la respuesta el actor de la pestaña ya es otro, no aplica nada: ni login (200) ni logout (401). Así una respuesta atrasada no sobrescribe ni cierra una sesión posterior, de ninguna familia. La sincronización de C2 lo pasa siempre; sin opciones, `syncSession` se comporta como antes.
+- **Cierre inmediato al confirmarse la discrepancia o el 401**, sin esperar a `syncSession`:
+  - se reinicia el chat de esa cuenta: se cierra el ChatSheet y se limpian conversación, mensajes y no leídos;
+  - la burbuja cierra el panel y descarta la acción diferida;
+  - la sección deja de montar `ClientOrdersPanel` (detalle, mapa y diálogos) y muestra «Verificando tu sesión…».
+- **Durante la retención:** ninguna acción diferida se ejecuta y la burbuja no muestra contador de mensajes.
+- **Cambio efectivo de actor:** limpia la retención y el presupuesto de reintento.
+- **Sin efecto en el invitado ni polling nuevo:** los pedidos invitados no se tocan y no se agrega ninguna consulta periódica.
+
+### 16.2 Exclusión de hojas
+
+- **Condición de apertura:** el Sheet del panel queda abierto sólo con `nivel > 0 && !enSeccion && !chatAbierto && !cediendo`.
+- **`cediendo`:** se activa cuando el panel cede (chat externo, cambio de actor o retención) y se apaga al volver el historial al nivel 0. Así el panel no queda abierto ni reaparece mientras el ChatSheet esté abierto, aunque `history.go()` tarde en emitir `popstate`.
+- **Apertura bloqueada:** `abrirPanel` no abre el panel con el chat abierto (por ejemplo, desde «Ver» de un aviso).
+- **Se conservan** el pedido destino, el historial y el regreso del foco. Otros roles no cambian.
+
+### 16.3 Validación local
+
+- **Comportamiento:** 36/36. De las 6 nuevas, con respuestas de `/api/auth/me` diferidas y `history.go()` demorado, contra `0a6e3c9f` 4 fallan y 2 se cuelgan. En la prueba del 401 atrasado, el `/api/auth/me` simulado resolvía la identidad al responder y no al pedir; se corrigió antes de esa verificación.
+- **Contrato:** 26/26, con 3 casos nuevos. La firma de `syncSession` del contrato anterior se actualizó.
+- **Otras pruebas en verde:** UI C2 10, `use-auth` 11, `chat-fab` 4, deep link 21, frontera de rutas 17, C2 invitado 9, chat-view 10 y cabeceras 19.
+- **Herramientas:** `bunx tsc` exit 0, `bunx eslint` sobre lo tocado exit 0, `git diff --check` exit 0.

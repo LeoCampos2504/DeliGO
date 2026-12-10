@@ -112,8 +112,9 @@ beforeEach(() => {
       return json({ ok: true, clienteId: id, pedidos: lista.slice(0, 20), truncado: lista.length > 20 })
     }
     if (url.pathname === "/api/auth/me") {
-      if (compuertaMe) await compuertaMe
+      // Identidad con la cookie del momento de la petición; la respuesta puede llegar después.
       const id = meServidor !== undefined ? meServidor : identidadServidor()
+      if (compuertaMe) await compuertaMe
       return id ? json({ ok: true, user: { id, type: "cliente", nombre: `Cliente ${id}`, email: "cliente@ejemplo.test" } }) : json({ error: "No autenticado" }, 401)
     }
     if (url.pathname === "/api/chat/no-leidos") {
@@ -681,5 +682,157 @@ describe("lista limitada por el servidor (20)", () => {
     cuentaServidor.A = Array.from({ length: 21 }, (_, i) => pedidoCuenta(`p${i}`))
     await montar(<BurbujaMisPedidos />)
     await esperar(() => indicador("activos") === "21+")
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------
+// T7-F19-C2 (ajustes finales): sincronización protegida, cierre inmediato por retención, acciones
+// bloqueadas y exclusión de hojas sin depender del `popstate`.
+// ---------------------------------------------------------------------------------------------------
+
+/** `history.go` que emite su `popstate` recién después de `ms` (navegador lento). */
+function demorarHistoryGo(ms: number) {
+  const historial = window.history
+  const original = historial.go.bind(historial)
+  Object.defineProperty(historial, "go", {
+    configurable: true,
+    writable: true,
+    value: (delta?: number) => { setTimeout(() => original(delta), ms) },
+  })
+  return () => { Object.defineProperty(historial, "go", { configurable: true, writable: true, value: original }) }
+}
+
+describe("sincronización de identidad con respuestas diferidas", () => {
+  test("cambio de actor (otra familia) mientras syncSession está en vuelo: la respuesta atrasada no lo sobrescribe", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "1")
+    cookieServidor = "B"
+    let liberarMe!: () => void
+    compuertaMe = new Promise((r) => { liberarMe = r })
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => consultasMe() === 1)
+    // Mientras tanto, en esta pestaña se inicia una sesión de otra familia.
+    await act(async () => useAuthStore.setState({ user: { id: "N1", type: "negocio", nombre: "Negocio" } }))
+    liberarMe()
+    await tic(80)
+    expect(useAuthStore.getState().user).toMatchObject({ id: "N1", type: "negocio" })
+  })
+
+  test("401 atrasado mientras la pestaña ya pasó a otra cuenta: no la cierra", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    cuentaServidor.C = [pedidoCuenta("c1"), pedidoCuenta("c2")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "1")
+    cookieServidor = null
+    let liberarMe!: () => void
+    compuertaMe = new Promise((r) => { liberarMe = r })
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => consultasMe() === 1)
+    cookieServidor = "C"
+    await act(async () => useAuthStore.setState({ user: cliente("C") }))
+    liberarMe()
+    await tic(80)
+    expect(useAuthStore.getState().user?.id).toBe("C")
+    await esperar(() => indicador("activos") === "2")
+  })
+
+  test("al confirmarse la discrepancia, antes de que responda syncSession: se cierran el chat de la cuenta y su contador", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "1")
+    await act(async () => {
+      const chat = useChatStore.getState()
+      chat.openConversation("a1")
+      chat.setSheetOpen(true)
+      chat.setUnreadCount(3)
+    })
+    cookieServidor = "B"
+    compuertaMe = new Promise(() => {})
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => consultasMe() === 1)
+    expect(useAuthStore.getState().user?.id).toBe("A")
+    expect(useChatStore.getState()).toMatchObject({ isSheetOpen: false, activePedidoId: null, unreadCount: 0 })
+    await esperar(() => !!burbuja())
+    expect(indicador("mensajes")).toBeNull()
+    expect(indicador("activos")).toBeNull()
+  })
+
+  test("al confirmarse la discrepancia con el panel abierto: se cierra sin esperar y la acción diferida no se ejecuta", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await abrirPanel()
+    const restaurar = demorarHistoryGo(250)
+    try {
+      cookieServidor = "B"
+      compuertaMe = new Promise(() => {})
+      // «Chat» queda diferido hasta el popstate (demorado); en ese lapso se confirma la discrepancia.
+      await clic(botonPorEtiqueta("Abrir el chat del pedido a Comercio a1"))
+      await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+      await esperar(() => consultasMe() === 1)
+      expect(panel()).toBeNull()
+      await tic(400)
+      expect(useChatStore.getState().isSheetOpen).toBe(false)
+      expect(useChatStore.getState().activePedidoId).toBeNull()
+      expect(navegaciones).toEqual([])
+      expect(panel()).toBeNull()
+    } finally {
+      restaurar()
+    }
+  })
+
+  test("un cambio efectivo de actor limpia la retención y el presupuesto de reintento", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("a1")]
+    cuentaServidor.B = [pedidoCuenta("b1"), pedidoCuenta("b2")]
+    const qc = await montar(<BurbujaMisPedidos />)
+    await esperar(() => indicador("activos") === "1")
+    // A queda retenida tras dos discrepancias con la misma identidad confirmada.
+    cookieServidor = "B"
+    meServidor = "A"
+    await act(async () => { await refrescarPedidosCuentaActivos(qc) })
+    await esperar(() => consultasMe() === 2)
+    await tic(80)
+    expect(indicador("activos")).toBeNull()
+    // Cambio efectivo a B y regreso a A con su cookie: A vuelve a consultar y mostrar sus datos.
+    meServidor = undefined
+    await act(async () => useAuthStore.setState({ user: cliente("B") }))
+    await esperar(() => indicador("activos") === "2")
+    cookieServidor = "A"
+    await act(async () => useAuthStore.setState({ user: cliente("A") }))
+    await esperar(() => indicador("activos") === "1")
+  })
+})
+
+describe("exclusión de hojas con popstate demorado", () => {
+  test("apertura externa del chat: el panel se cierra en el acto, no reaparece al cerrar el chat antes del popstate", async () => {
+    useAuthStore.setState({ user: cliente("A") })
+    cuentaServidor.A = [pedidoCuenta("o1")]
+    await montar(<BurbujaMisPedidos />)
+    await abrirPanel()
+    const restaurar = demorarHistoryGo(300)
+    try {
+      await act(async () => {
+        const chat = useChatStore.getState()
+        chat.openConversation("externo")
+        chat.setSheetOpen(true)
+      })
+      expect(panel()).toBeNull()
+      expect(leerNivelHistorial()).toBeDefined() // el popstate todavía no llegó
+      await act(async () => useChatStore.getState().setSheetOpen(false))
+      await tic(50)
+      expect(panel()).toBeNull()
+      await esperar(() => leerNivelHistorial() === undefined)
+      await esperar(() => !!burbuja() && document.activeElement === burbuja())
+      await tic(50)
+      expect(panel()).toBeNull()
+      expect(useChatStore.getState().activePedidoId).toBe("externo")
+    } finally {
+      restaurar()
+    }
   })
 })

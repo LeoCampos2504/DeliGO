@@ -5184,3 +5184,9 @@ T40_PUSH_ARCHITECTURE_COMPATIBILITY=PRESERVED_UNCHANGED_FOR_OTHER_4_OWNERS (stal
 - **Cambio de actor.** Cierra todo lo de la cuenta anterior: panel, acciones diferidas, chat y `ClientOrdersPanel` remontado por identidad.
 - **Capas sobre el panel.** Una apertura del ChatSheet que no hizo el panel lo cierra antes de montarse, sin perder el destino ni reabrirse.
 - **Listas limitadas.** Una lista limitada por el servidor informa si está truncada; la interfaz no la presenta como un total exacto.
+
+## 2026-12-10 — T7-F19-C2: ajustes finales de identidad y hojas
+
+- **Sincronización protegida.** Una sincronización de sesión iniciada por código que conoce el actor pasa `actorEsperado`. Su respuesta, de login o de logout, no se aplica si el actor de la pestaña cambió mientras esperaba.
+- **Pérdida de acceso confirmada.** Cierra de inmediato lo privado de esa cuenta (chat, panel, acciones diferidas y `ClientOrdersPanel`, con el contador de mensajes en 0) antes de que responda la sincronización. Ninguna acción de la cuenta retenida se ejecuta.
+- **Exclusión de hojas.** El panel rápido y el ChatSheet nunca están abiertos a la vez, sin depender del momento en que llegue `popstate`.

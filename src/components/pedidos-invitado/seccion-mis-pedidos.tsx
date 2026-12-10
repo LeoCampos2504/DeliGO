@@ -7,7 +7,7 @@ import { ArrowLeft, LogIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useResumenInvitado, useSenalPedidosInvitado } from "@/hooks/use-pedidos-invitado"
-import { useIdClienteCuenta } from "@/hooks/use-pedidos-cuenta"
+import { useCuentaRetenida, useIdClienteCuenta } from "@/hooks/use-pedidos-cuenta"
 import { usePestanaMisPedidos, useSeccionMisPedidosVisible, type PestanaMisPedidos } from "@/store/capas-invitado-store"
 import { cn } from "@/lib/utils"
 import { DetallePedidoInvitadoVista } from "./detalle-pedido-invitado"
@@ -22,6 +22,8 @@ import { ListaPedidosInvitado } from "./lista-pedidos-invitado"
 // T7-F19-C2 (correcciones): `ClientOrdersPanel` se monta con la identidad de la cuenta como `key`: un
 // cambio de actor (A → B, logout o sincronización tras una identidad no confirmada) lo remonta, así que
 // se cierran la selección, el detalle, el mapa de seguimiento y los diálogos de la cuenta anterior.
+// T7-F19-C2 (ajustes finales): con la cuenta retenida (el servidor rechazó su acceso) no se monta: se
+// cierran en ese instante su detalle, mapa y diálogos, sin esperar a la sincronización de sesión.
 
 const ClientOrdersPanel = dynamic(
   () => import("@/components/client/client-orders-panel").then((mod) => mod.ClientOrdersPanel),
@@ -54,6 +56,15 @@ function MisPedidosInvitado() {
   )
 }
 
+function VerificandoCuenta() {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center gap-2 px-6 pt-[calc(env(safe-area-inset-top,0px)+4rem)] text-center" role="status">
+      <Skeleton className="h-10 w-10 rounded-full" />
+      <p className="text-sm font-semibold">Verificando tu sesión…</p>
+    </div>
+  )
+}
+
 function CuentaSinSesion() {
   return (
     <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 pt-[calc(env(safe-area-inset-top,0px)+4rem)] text-center">
@@ -71,6 +82,7 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
   const resumen = useResumenInvitado()
   const idCliente = useIdClienteCuenta()
   const claveCuenta = idCliente ?? "sin-cuenta"
+  const retenida = useCuentaRetenida()
   // Una pestaña pedida (parámetro `pestana` o enlace de pedido de /cliente/mis-pedidos, o «Ver» del aviso
   // con la sección visible) gana sobre la elegida y se consume.
   const [elegida, setElegida] = useState<PestanaMisPedidos | null>(() => usePestanaMisPedidos.getState().solicitada)
@@ -86,7 +98,7 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
   const conInvitado = !conCuenta || !!resumen.data?.hayPedidos
   const pestana: PestanaMisPedidos = !conCuenta ? (elegida ?? "invitado") : conInvitado ? (elegida ?? "cuenta") : "cuenta"
 
-  if (conCuenta && !conInvitado) return <ClientOrdersPanel key={claveCuenta} />
+  if (conCuenta && !conInvitado) return retenida ? <VerificandoCuenta /> : <ClientOrdersPanel key={claveCuenta} />
 
   const opciones: Array<{ id: PestanaMisPedidos; etiqueta: string }> = [
     { id: "cuenta", etiqueta: "Cuenta" },
@@ -118,7 +130,7 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
         ))}
       </div>
       <div role="tabpanel" id={`panel-pedidos-${pestana}`} aria-labelledby={`pestana-pedidos-${pestana}`} className="flex-1 flex flex-col">
-        {pestana === "invitado" ? <MisPedidosInvitado /> : conCuenta ? <ClientOrdersPanel key={claveCuenta} /> : <CuentaSinSesion />}
+        {pestana === "invitado" ? <MisPedidosInvitado /> : !conCuenta ? <CuentaSinSesion /> : retenida ? <VerificandoCuenta /> : <ClientOrdersPanel key={claveCuenta} />}
       </div>
     </div>
   )

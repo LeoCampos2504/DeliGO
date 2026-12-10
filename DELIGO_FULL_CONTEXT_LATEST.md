@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_CORRECTED — READY_FOR_FINAL_REVIEW (2026-12-10)
+## LATEST UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_FINAL_FIXES_READY (2026-12-10)
+
+- **Revisión de `0a6e3c9f`:** ChatGPT la revisó (CI 48572559791, 152/152). Las correcciones y el «20+» quedaron conformes, con dos puntos residuales.
+- **Ajustes** (un commit sobre `0a6e3c9f` en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar):
+  - **`syncSession` con `actorEsperado`:** una respuesta atrasada no pisa ni cierra una sesión posterior.
+  - **Cierre inmediato** del chat, el panel, las acciones y `ClientOrdersPanel` de la cuenta retenida, sin contador de mensajes. La retención se limpia al cambiar de actor.
+  - **Exclusión de hojas:** el panel nunca queda abierto con el ChatSheet abierto, aunque `popstate` tarde.
+- **Detalle:** §16 del diseño técnico.
+- **Próximo:** revisión final; luego autorización de promoción y matriz MC-10…17.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_CORRECTED — READY_FOR_FINAL_REVIEW (2026-12-10)
 
 - **Revisión de `b184a212`:** ChatGPT la revisó de forma independiente (CI 48485613360, 152/152). Diseño conforme, con tres hallazgos.
 - **Corrección** (un commit sobre `b184a212` en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar, sin migraciones):
