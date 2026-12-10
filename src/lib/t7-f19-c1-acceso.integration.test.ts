@@ -288,24 +288,31 @@ test("compras de invitado OFF no cortan la lectura de pedidos existentes", async
   expect((await tracking(p["a-camino"], [A.cookie])).status).toBe(200)
 })
 
-test("tracking habilitado, deshabilitado y fuera del estado permitido", async () => {
-  const habilitado = await tracking(p["a-camino"], [A.cookie])
-  sinCache(habilitado)
-  expect(await json(habilitado)).toEqual({
-    trackable: true, repartidorLat: -34.62, repartidorLng: -58.42,
-    repartidorLastUpdate: (await db.pedido.findUniqueOrThrow({ where: { id: p["a-camino"] } })).repartidorLastUpdate!.toISOString(),
-    version: 7, destinoLat: -34.61, destinoLng: -58.41, destinoDireccion: "Calle Falsa 123", negocioLat: -34.7, negocioLng: -58.7,
-    negocioNombre: "Fixture C1", negocioLogoUrl: null, negocioColorPrincipal: "#FB8C00", estado: "en_camino",
-  })
-  expect(await json(await tracking(p["a-camino-sin-seg"], [A.cookie]))).toEqual({ trackable: false, trackingDisabled: true })
-  expect(await json(await tracking(p["a-activo"], [A.cookie]))).toEqual({ trackable: false })
-  expect(await json(await tracking(p["a-entregado"], [A.cookie]))).toEqual({ trackable: false })
+// T7-F19-C2 (D-C2-6): el seguimiento geográfico del repartidor es exclusivo de cuentas registradas.
+// La ruta invitada conserva la autorización de C1 (los 404 de las demás pruebas no cambian) y, para un
+// pedido invitado autorizado, responde siempre el mismo cuerpo, aun con un pedido elegible con
+// coordenadas reales del repartidor. El tracking de cuenta conserva coordenadas (prueba de la cuenta).
+test("D-C2-6: tracking invitado constante, sin datos del repartidor, del destino ni del seguimiento del local", async () => {
+  const casos = ["a-camino", "a-camino-sin-seg", "a-activo", "a-listo", "a-entregado", "a-cancelado"]
+  const comprobar = async () => {
+    for (const clave of casos) {
+      const response = await tracking(p[clave], [A.cookie])
+      sinCache(response)
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('{"trackable":false}')
+    }
+  }
+  await comprobar()
   await db.negocio.update({ where: { id: negocioId }, data: { seguimientoDeliveryActivo: false } })
   try {
-    expect(await json(await tracking(p["a-camino"], [A.cookie]))).toEqual({ trackable: false, trackingDisabled: true })
+    await comprobar()
   } finally {
     await db.negocio.update({ where: { id: negocioId }, data: { seguimientoDeliveryActivo: true } })
   }
+  // El pedido sintético sigue siendo elegible y con posición: la cuenta equivalente sí la recibe.
+  const fila = await db.pedido.findUniqueOrThrow({ where: { id: p["a-camino"] }, select: { repartidorLat: true, seguimientoDeliveryHabilitado: true } })
+  expect(fila).toEqual({ repartidorLat: -34.62, seguimientoDeliveryHabilitado: true })
+  expect(await json(await trackingCuenta(request("/t", [cuentaDueno]), params(p["cuenta-camino"])))).toMatchObject({ trackable: true })
 })
 
 test("proyección con lista explícita de campos: sin teléfono, notas, ids internos ni coordenadas del destino", async () => {
@@ -315,11 +322,12 @@ test("proyección con lista explícita de campos: sin teléfono, notas, ids inte
   const body = JSON.parse(texto)
   expect(Object.keys(body).sort()).toEqual(["accesoHasta", "activo", "alias", "canceladoFecha", "canceladoMotivo", "canceladoPor",
     "clienteConfirmaRecibido", "codigo", "colorPrincipal", "direccion", "entregadoFecha", "estado", "fecha", "id", "items", "logoUrl",
-    "metodoEntrega", "metodoPago", "negocioNombre", "negocioSlug", "precioDelivery", "referencia", "seguimientoDisponible",
-    "tarifaServicio", "total", "totalProductos", "ubicacionLocal"])
+    "metodoEntrega", "metodoPago", "negocioNombre", "negocioSlug", "precioDelivery", "referencia",
+    "tarifaServicio", "total", "totalProductos", "ubicacionLocal", "ambito", "cambioSinRevisar"].sort())
   expect(body).toMatchObject({ id: p["a-camino"], codigo: p["a-camino"].slice(-6), alias: "Alias a-camino", total: 150,
-    totalProductos: 120, precioDelivery: 20, tarifaServicio: 10, direccion: "Calle Falsa 123", seguimientoDisponible: true,
-    ubicacionLocal: null, accesoHasta: null })
+    totalProductos: 120, precioDelivery: 20, tarifaServicio: 10, direccion: "Calle Falsa 123",
+    ubicacionLocal: null, accesoHasta: null, cambioSinRevisar: true })
+  expect(body.ambito).toMatch(/^[A-Za-z0-9_-]{16}$/)
   expect(body.items).toHaveLength(1)
   for (const prohibido of [TELEFONO, NOTA, negocioId, "-34.61", "-58.41", "-34.62", "repartidor", "clienteId", "idempotency"]) {
     expect(texto).not.toContain(prohibido)
@@ -397,9 +405,10 @@ test("los cursores no autorizan: otro invitado sólo pagina lo propio y los curs
   }
   // Un cursor posicionado después de todo lo de B no revela nada ni falla de forma distinguible.
   const lejano = codificarCursorListado("activos", { fecha: new Date(0), id: `${prefijo}-inexistente` })
-  expect(await json(await lista([B.cookie], `?activos=${lejano}`))).toEqual({ activos: [], siguienteActivos: null })
-  expect(await json(await lista([], `?activos=${cursorActivos}`))).toEqual({ activos: [], siguienteActivos: null })
-  expect(await json(await lista([], `?recientes=${cursorRecientes}`))).toEqual({ recientes: [], siguienteRecientes: null })
+  expect(await json(await lista([B.cookie], `?activos=${lejano}`))).toEqual({ activos: [], siguienteActivos: null,
+    ambito: expect.stringMatching(/^[A-Za-z0-9_-]{16}$/) })
+  expect(await json(await lista([], `?activos=${cursorActivos}`))).toEqual({ activos: [], siguienteActivos: null, ambito: null })
+  expect(await json(await lista([], `?recientes=${cursorRecientes}`))).toEqual({ recientes: [], siguienteRecientes: null, ambito: null })
 
   for (const query of [`?activos=${cursorRecientes}`, `?recientes=${cursorActivos}`, `?activos=${cursorActivos}&recientes=${cursorRecientes}`,
     `?activos=${cursorActivos}&activos=${cursorActivos}`, "?activos=", "?recientes=no-es-un-cursor!"]) {
@@ -410,7 +419,7 @@ test("los cursores no autorizan: otro invitado sólo pagina lo propio y los curs
   }
   const sinCookie = await lista([])
   sinCache(sinCookie)
-  expect(await json(sinCookie)).toEqual({ activos: [], siguienteActivos: null, recientes: [], siguienteRecientes: null })
+  expect(await json(sinCookie)).toEqual({ activos: [], siguienteActivos: null, recientes: [], siguienteRecientes: null, ambito: null })
 })
 
 test("la primera página lee activos y recientes sobre una sola instantánea aunque el estado cambie en medio", async () => {

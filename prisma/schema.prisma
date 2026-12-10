@@ -2161,6 +2161,8 @@ model AccesoPedidoInvitado {
   sesionId     String
   concedidoEn  DateTime @default(now())
   revocadoEn   DateTime?
+  /// T7-F19-C2 (M79): estado del pedido ya revisado por esta sesión; NULL equivale a "recibido".
+  estadoRevisado String?
   invitado     PedidoInvitado @relation(fields: [pedidoId], references: [pedidoId], onDelete: Cascade)
   sesion       SesionInvitado @relation(fields: [sesionId], references: [id], onDelete: Cascade)
 

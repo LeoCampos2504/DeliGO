@@ -1,0 +1,116 @@
+"use client"
+
+import { useState } from "react"
+import dynamic from "next/dynamic"
+import Link from "next/link"
+import { ArrowLeft, LogIn } from "lucide-react"
+import { create } from "zustand"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useResumenInvitado, useSenalPedidosInvitado } from "@/hooks/use-pedidos-invitado"
+import { useSeccionMisPedidosVisible } from "@/store/capas-invitado-store"
+import { cn } from "@/lib/utils"
+import { DetallePedidoInvitadoVista } from "./detalle-pedido-invitado"
+import { ListaPedidosInvitado } from "./lista-pedidos-invitado"
+
+// T7-F19-C2 (D-C2-2, D-C2-7): sección unificada «Mis pedidos». Dos pestañas con familias de
+// autorización separadas:
+// - Cuenta: `ClientOrdersPanel` sin cambios (consultas `["cliente-pedidos", …]`, acciones, tracking).
+// - Invitado: consultas `["invitado", …]`; sin mapa ni acciones.
+// No comparten consultas, claves de caché, selección ni permisos, y ninguna vincula pedidos.
+// Con cuenta y sin pedidos invitados se ve exactamente el panel de la cuenta, como antes.
+
+const ClientOrdersPanel = dynamic(
+  () => import("@/components/client/client-orders-panel").then((mod) => mod.ClientOrdersPanel),
+  { ssr: false, loading: () => <Skeleton className="h-40 m-4 rounded-2xl" /> },
+)
+
+export type PestanaMisPedidos = "cuenta" | "invitado"
+
+/** Pestaña pedida por `/cliente/mis-pedidos?pestana=…` antes de redirigir a `/cliente`. */
+export const usePestanaMisPedidos = create<{ solicitada: PestanaMisPedidos | null; solicitar: (p: PestanaMisPedidos | null) => void }>((set) => ({
+  solicitada: null,
+  solicitar: (solicitada) => set({ solicitada }),
+}))
+
+function MisPedidosInvitado() {
+  const [abierto, setAbierto] = useState<string | null>(null)
+  return (
+    <div className="flex-1 flex flex-col">
+      <header className="bg-gradient-to-br from-primary via-primary/90 to-primary/70 px-4 pt-[calc(env(safe-area-inset-top,0px)+3.5rem)] pb-6 text-primary-foreground">
+        <h1 className="text-xl font-extrabold">Pedidos como invitado</h1>
+        <p className="text-xs opacity-80 mt-1">Hechos sin cuenta en este navegador</p>
+      </header>
+      <main className="flex-1 max-w-lg w-full mx-auto px-4 py-4 pb-28">
+        {abierto ? (
+          <div className="space-y-3">
+            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setAbierto(null)}>
+              <ArrowLeft className="h-4 w-4 mr-1" /> Volver
+            </Button>
+            <DetallePedidoInvitadoVista id={abierto} />
+          </div>
+        ) : (
+          <ListaPedidosInvitado onAbrir={setAbierto} />
+        )}
+      </main>
+    </div>
+  )
+}
+
+function CuentaSinSesion() {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 pt-[calc(env(safe-area-inset-top,0px)+4rem)] text-center">
+      <p className="text-sm font-semibold">Iniciá sesión para ver los pedidos de tu cuenta</p>
+      <Button asChild variant="outline">
+        <Link href="/cliente"><LogIn className="h-4 w-4 mr-1.5" /> Iniciar sesión</Link>
+      </Button>
+    </div>
+  )
+}
+
+export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
+  useSeccionMisPedidosVisible("seccion-mis-pedidos", true)
+  useSenalPedidosInvitado()
+  const resumen = useResumenInvitado()
+  const solicitada = usePestanaMisPedidos((s) => s.solicitada)
+  const [elegida, setElegida] = useState<PestanaMisPedidos | null>(null)
+  const conInvitado = !conCuenta || !!resumen.data?.hayPedidos
+  const pestana: PestanaMisPedidos = !conCuenta ? (elegida ?? "invitado") : conInvitado ? (elegida ?? solicitada ?? "cuenta") : "cuenta"
+
+  if (conCuenta && !conInvitado) return <ClientOrdersPanel />
+
+  const opciones: Array<{ id: PestanaMisPedidos; etiqueta: string }> = [
+    { id: "cuenta", etiqueta: "Cuenta" },
+    { id: "invitado", etiqueta: "Invitado" },
+  ]
+  return (
+    <div className="relative flex-1 flex flex-col">
+      <div
+        role="tablist"
+        aria-label="Origen de los pedidos"
+        className="absolute z-30 left-1/2 -translate-x-1/2 top-[calc(env(safe-area-inset-top,0px)+0.5rem)] flex rounded-full bg-background/90 backdrop-blur p-1 shadow-md border border-border"
+      >
+        {opciones.map((opcion) => (
+          <button
+            key={opcion.id}
+            type="button"
+            role="tab"
+            id={`pestana-pedidos-${opcion.id}`}
+            aria-selected={pestana === opcion.id}
+            aria-controls={`panel-pedidos-${opcion.id}`}
+            onClick={() => setElegida(opcion.id)}
+            className={cn(
+              "px-4 py-1.5 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              pestana === opcion.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {opcion.etiqueta}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`panel-pedidos-${pestana}`} aria-labelledby={`pestana-pedidos-${pestana}`} className="flex-1 flex flex-col">
+        {pestana === "invitado" ? <MisPedidosInvitado /> : conCuenta ? <ClientOrdersPanel /> : <CuentaSinSesion />}
+      </div>
+    </div>
+  )
+}

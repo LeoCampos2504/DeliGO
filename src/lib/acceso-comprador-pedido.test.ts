@@ -27,11 +27,9 @@ function fila(extra: Partial<FilaDetallePedidoInvitado> = {}): FilaDetallePedido
     estado: "preparando", fecha: new Date("2026-12-01T10:00:00.000Z"), totalProductos: 100, precioDelivery: 20,
     tarifaServicio: 5, total: 125, clienteNombre: "Alias", direccion: "Calle 1", referencia: "Portón verde",
     canceladoPor: null, canceladoMotivo: null, canceladoFecha: null, entregadoFecha: null, clienteConfirmaRecibido: false,
-    seguimientoDeliveryHabilitado: true,
     items: [{ nombre: "Producto", varianteNombre: null, precio: 50, cantidad: 2, agregados: "[]", secciones: "{}",
       ingredientesQuitados: "[]", talle: "", color: "" }],
-    negocio: { logoUrl: null, colorPrincipal: "#000000", lat: -34.6, lng: -58.4, aprobado: true, suspendido: false,
-      seguimientoDeliveryActivo: true },
+    negocio: { logoUrl: null, colorPrincipal: "#000000", lat: -34.6, lng: -58.4, aprobado: true, suspendido: false },
     ...extra,
   }
 }
@@ -40,7 +38,7 @@ const CLAVES_RESUMEN = ["activo", "codigo", "colorPrincipal", "estado", "fecha",
   "negocioNombre", "negocioSlug", "total"]
 const CLAVES_DETALLE = [...CLAVES_RESUMEN, "accesoHasta", "alias", "canceladoFecha", "canceladoMotivo", "canceladoPor",
   "clienteConfirmaRecibido", "direccion", "entregadoFecha", "items", "metodoPago", "precioDelivery", "referencia",
-  "seguimientoDisponible", "tarifaServicio", "totalProductos", "ubicacionLocal"].sort()
+  "tarifaServicio", "totalProductos", "ubicacionLocal"].sort()
 
 describe("familia explícita", () => {
   test("la familia invitada ignora la cookie de cuenta y exige una cookie invitada bien formada", async () => {
@@ -105,13 +103,15 @@ describe("proyección invitada", () => {
     expect(proyectarDetalleInvitado(fila({ canceladoMotivo: "residuo" })).canceladoMotivo).toBeNull()
   })
 
-  test("seguimientoDisponible usa la regla única de tracking", () => {
-    expect(proyectarDetalleInvitado(fila({ estado: "en_camino" })).seguimientoDisponible).toBe(true)
-    expect(proyectarDetalleInvitado(fila()).seguimientoDisponible).toBe(false)
-    expect(proyectarDetalleInvitado(fila({ estado: "en_camino", seguimientoDeliveryHabilitado: false })).seguimientoDisponible).toBe(false)
-    const base = fila()
-    expect(proyectarDetalleInvitado(fila({ estado: "en_camino", negocio: { ...base.negocio, seguimientoDeliveryActivo: false } }))
-      .seguimientoDisponible).toBe(false)
+  test("D-C2-6: el detalle invitado no expone seguimiento ni coordenadas fuera del local de retiro", () => {
+    for (const estado of ["recibido", "preparando", "esperando_repartidor", "en_camino", "entregado"]) {
+      const detalle = proyectarDetalleInvitado(fila({ estado }))
+      expect("seguimientoDisponible" in detalle).toBe(false)
+      expect(detalle.ubicacionLocal).toBeNull()
+      expect(JSON.stringify(detalle)).not.toMatch(/"repartidor|seguimiento|-34\.6|-58\.4/)
+    }
+    expect(proyectarDetalleInvitado(fila({ metodoEntrega: "retiro", estado: "listo_para_retirar" })).ubicacionLocal)
+      .toEqual({ lat: -34.6, lng: -58.4 })
   })
 })
 

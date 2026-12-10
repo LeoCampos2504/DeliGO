@@ -2,6 +2,14 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C2 — implementación (2026-12-09)
+
+- [Integración C2](../src/lib/t7-f19-c2-mis-pedidos.integration.test.ts), 8/8 en PostgreSQL 18 efímero: resumen vacío sin cookie y con cuenta sola; contadores con más de 200 novedades (`novedadesCompletas:false`); claves opacas; `cambioSinRevisar` y `ambito`; D-C2-6 en el detalle y el tracking; revisión con origen, 400, 404 antes de 409, idempotencia y nueva novedad tras otra transición; transición concurrente y revocación concurrente (ambas esperan el bloqueo y no marcan); sólo se escribe `estadoRevisado` del permiso propio.
+- [Integración C1](../src/lib/t7-f19-c1-acceso.integration.test.ts) 14/14, actualizada para D-C2-6 (pedido sintético elegible con coordenadas: invitado constante, la cuenta sí las recibe) y para los campos `ambito`/`cambioSinRevisar`; las aserciones de autorización y las regresiones de la cuenta se conservan.
+- [Contrato de rango y escrituras de `Pedido.estado`](../src/lib/t7-f19-c2-estado-revisado.contract.test.ts) 7/7 · [avisos y caché](../src/lib/t7-f19-c2-avisos-cache.test.ts) 16/16 · [contrato de interfaz](../src/components/pedidos-invitado/t7-f19-c2-ui.static-contract.test.ts) 9/9.
+- Afectadas: unitarias C1 10/10 (D-C2-6), proxy con el resumen y el POST de revisión, línea de tiempo T29B-R1, safe area y navegación de la cuenta, rutas invitadas y checkout del carrito, todas en verde.
+- Dos pasos nuevos en el workflow obligatorio. El resultado del CI de la rama se registra en el informe de publicación.
+
 ## T7-F19-C1 — candidata publicada (2026-12-09)
 
 - [Integración C1](../src/lib/t7-f19-c1-acceso.integration.test.ts), 14/14 en PostgreSQL 18 efímero:

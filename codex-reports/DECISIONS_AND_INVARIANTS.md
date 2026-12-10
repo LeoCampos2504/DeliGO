@@ -5150,3 +5150,10 @@ SUPERADMIN_PUSH_TAP_DESTINATION=/admin (fixed, EXACT_ENTITY_DEEP_LINK_REQUIRED=N
 SUPERADMIN_PUSH_UI_HOME=ConfiguracionTab_via_SuperadminPushSettings (single ON/OFF switch, no per-type preferences; reuses the existing shared usePushNotifications({actorFamily:"superadmin"}) hook — no new dedicated hook, since it was already generic enough)
 T40_PUSH_ARCHITECTURE_COMPATIBILITY=PRESERVED_UNCHANGED_FOR_OTHER_4_OWNERS (stale-owner handoff/reconciliation, manual opt-out M2, legacy dual-clear — none touched or extended to superadmin in this round; a future SuperAdmin-to-SuperAdmin handoff extension, if ever pursued, must be pure addition of a new supported family value, never a modification of already-certified T40 behavior)
 ```
+
+## 2026-12-09 — T7-F19-C2: revisión de novedades y avisos invitados (implementación)
+
+- **Estados sólo avanzan.** `estadoRevisado` (M79) guarda un único estado porque toda escritura de `Pedido.estado` avanza de rango (`esAvanceDeEstadoPedido`); la aceptación heredada `en_camino → en_camino` es la única escritura sin cambio. Una escritura nueva de estado debe pasar el contrato `t7-f19-c2-estado-revisado.contract.test.ts`.
+- **Revisión condicionada.** Sólo marca el estado mostrado si sigue vigente y el permiso y la credencial siguen activos, en una transacción con `FOR SHARE` de pedido y sesión; sin acceso responde 404 antes de distinguir 409. No es una autoridad de estado ni toca pedido, stock o finanzas.
+- **Avisos.** Como máximo un intento por clave por navegador: la reserva se escribe y verifica bajo el Web Lock antes del toast. Sin garantía de deduplicación, no hay toast; el indicador persistente del servidor cubre toda novedad. El almacenamiento local guarda sólo claves opacas, el ámbito y su instante.
+- **Caché invitada.** Separada de la cuenta; un cambio de `ambito` es un cambio de identidad (nueva generación); la señal entre pestañas sólo refresca; ninguna respuesta de una generación anterior repuebla datos.

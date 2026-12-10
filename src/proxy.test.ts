@@ -834,7 +834,9 @@ describe("T7-F19-C1 — /api/invitado/pedidos fuera de las familias de cuenta", 
   const INVITADO = "__Host-deligo_invitado"
   const tokenInvitado = "i".repeat(43)
 
-  for (const path of ["/api/invitado/pedidos", "/api/invitado/pedidos/ck123", "/api/invitado/pedidos/ck123/tracking"]) {
+  // T7-F19-C2 suma el resumen de la burbuja a las lecturas invitadas.
+  for (const path of ["/api/invitado/pedidos", "/api/invitado/pedidos/ck123", "/api/invitado/pedidos/ck123/tracking",
+    "/api/invitado/pedidos/resumen"]) {
     test(`${path}: sin sesión de cuenta no hay 401 del proxy ni Set-Cookie`, () => {
       const res = proxy(req(path, { [INVITADO]: tokenInvitado }))
       expect(res.status).not.toBe(401)
@@ -842,6 +844,14 @@ describe("T7-F19-C1 — /api/invitado/pedidos fuera de las familias de cuenta", 
       expect(hasResolvedSessionCookie(res)).toBe(false)
     })
   }
+
+  test("T7-F19-C2: POST same-origin de revisado sin sesión de cuenta llega al handler, sin Set-Cookie", () => {
+    const res = proxy(req("/api/invitado/pedidos/ck123/revisado", { [INVITADO]: tokenInvitado }, { method: "POST" }))
+    expect(res.status).not.toBe(401)
+    expect(res.status).not.toBe(403)
+    expect(res.headers.get("set-cookie")).toBeNull()
+    expect(hasResolvedSessionCookie(res)).toBe(false)
+  })
 
   test("con cookie de cliente y cookie invitada, el proxy deja pasar sin elegir por la ruta invitada", () => {
     const clienteToken = uuid()

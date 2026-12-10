@@ -32,6 +32,9 @@ import { cn, formatPrice } from "@/lib/utils"
 import { formatOptionalPriceDelta } from "@/lib/product-own-sections"
 import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-store"
 import { toast } from "sonner"
+import { useQueryClient } from "@tanstack/react-query"
+import { avisarCambioPedidosInvitado } from "@/lib/pedidos-invitado-cliente"
+import { useBarraInferiorInvitado, useCapaBloqueanteInvitado } from "@/store/capas-invitado-store"
 import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, puedeReintentarCompraInvitada, recuperarBorradorCompraInvitada, restablecerSesionInvitadaCaducada, ultimoCierreCompraInvitada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
 import { leerAliasInvitado, MAX_ALIAS_INVITADO, type ReciboInvitado } from "@/lib/compra-invitado-contrato"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
@@ -327,6 +330,10 @@ export function CartPanel({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showSuccess, setShowSuccess] = useState(false)
   const [isVisible, setIsVisible] = useState(false)
+  // T7-F19-C2: la barra informa su altura a la burbuja de pedidos invitados y la hoja del carrito
+  // (incluido el checkout) es una capa bloqueante: oculta la burbuja y pospone los avisos.
+  const queryClient = useQueryClient()
+  const barraCarritoRef = useRef<HTMLDivElement>(null)
 
   // Idempotency-Key del intento de checkout en curso (Seguridad-5C.2). Se genera
   // una sola vez por intento y se reutiliza en reintentos del mismo submit — nunca
@@ -436,6 +443,8 @@ export function CartPanel({
 
   // Only show when there are items for this negocio
   const hasItems = items.length > 0 && activeNegocioId === negocio.id
+  useBarraInferiorInvitado("carrito", barraCarritoRef, !sheetOpen && hasItems)
+  useCapaBloqueanteInvitado("carrito", sheetOpen || isVisible)
 
   // P2-T56-R3A-I4: carrito desactualizado (negocio genérico). Nunca se
   // modifica en silencio: se advierte, se identifica el producto y se bloquea
@@ -510,6 +519,9 @@ export function CartPanel({
 
   const mostrarReciboInvitado = (recibo: ReciboInvitado) => {
     setReciboInvitado(recibo)
+    // T7-F19-C2: compra confirmada o recibo recuperado: «Mis pedidos» aparece sin esperar el sondeo
+    // (la cookie ya es la nueva) y las demás pestañas se enteran por la señal sin datos.
+    avisarCambioPedidosInvitado(queryClient)
     if (useCartStore.getState().conciliarCompraInvitada(carritoInvitado)) {
       setAliasInvitado("")
       setReferenciaInvitada("")
@@ -830,7 +842,7 @@ export function CartPanel({
     <>
       {/* ===== COLLAPSED BAR - visible when drawer is closed ===== */}
       {!sheetOpen && (
-        <div className="ios-keyboard-hide keyboard-hide-when-editing fixed bottom-0 left-0 right-0 z-40">
+        <div ref={barraCarritoRef} className="ios-keyboard-hide keyboard-hide-when-editing fixed bottom-0 left-0 right-0 z-40">
           <div className="max-w-lg md:max-w-2xl mx-auto px-3 pb-3">
             <button
               onClick={() => handleOpenChange(true)}

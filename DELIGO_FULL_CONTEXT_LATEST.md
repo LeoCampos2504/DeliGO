@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F19-C2 · F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-09)
+## LATEST UPDATE — T7-F19-C2 · F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW (2026-12-09)
+
+- C2 implementada sobre `0ae3ede5` en un commit publicado sólo en `codex/t7-f19-c-acceso-invitado` (SHA y CI en el cierre de la tarea).
+- **D-C2-6:** tracking invitado constante `{"trackable":false}`, con la autorización de C1; la cuenta no cambia.
+- **M79:** `accesos_pedido_invitado.estadoRevisado TEXT NULL` (sólo en la rama; no aplicada en Railway).
+- Resumen, revisión atómica, avisos con reserva durable bajo Web Lock, caché por ámbito y generación, burbuja, panel y sección «Mis pedidos». Detalle en `codex-reports/T7_F19_C2_DISENO_TECNICO.md` §11.
+- `testing-codex` = `6496a2eb`; `main` `35c3b2d8` y Production intactos. Próximo paso: revisión de código de ChatGPT.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-09)
 
 - Ajustes finales de la revisión preliminar de ChatGPT incorporados al diseño C2:
   - Web Lock único;

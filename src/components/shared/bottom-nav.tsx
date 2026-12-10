@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Home, ClipboardList, Heart, Tag, User } from "lucide-react"
 import { motion } from "framer-motion"
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { isIosDebugFlagEnabled, isNavPaintProbeSolidEnabled } from "@/lib/ios-debug-snapshot"
 import { useAuthStore } from "@/store/auth-store"
 import { useNavStore, type ClientTab } from "@/store/nav-store"
+import { useBarraInferiorInvitado } from "@/store/capas-invitado-store"
 
 const tabs: { id: ClientTab; icon: typeof Home; label: string }[] = [
   { id: "inicio", icon: Home, label: "Inicio" },
@@ -62,6 +63,9 @@ export function BottomNav() {
   // `?navPaintProbe=solid` alone can never do anything.
   const [debugProbeEnabled, setDebugProbeEnabled] = useState(false)
   const [navPaintProbeSolid, setNavPaintProbeSolid] = useState(false)
+  // T7-F19-C2: informa su altura para que la burbuja de pedidos invitados quede por encima.
+  const navRef = useRef<HTMLElement>(null)
+  useBarraInferiorInvitado("bottom-nav", navRef, mounted && user?.type === "cliente")
 
   useEffect(() => {
     // setMounted runs inside a deferred callback (not as a direct effect-body
@@ -84,6 +88,7 @@ export function BottomNav() {
 
   const dock = (
     <nav
+      ref={navRef}
       className={cn(
         "ios-bottom-nav",
         "fixed z-40 left-3 right-3 mx-auto max-w-lg",

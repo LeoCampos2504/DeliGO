@@ -3,7 +3,6 @@ import { TERMINAL_ESTADOS } from "@/lib/order-transitions"
 import {
   getIngredientesQuitadosNombres, parsePedidoItemAgregados, parsePedidoItemSecciones, type PedidoItemSeccionSeleccion,
 } from "@/lib/pedido-item-personalizacion"
-import { isTrackingCoreEligible } from "@/lib/realtime-policy"
 import { VENTANA_ACCESO_INVITADO_MS } from "@/lib/sesion-invitado"
 
 // T7-F19-C1: proyecciones privadas del lado comprador.
@@ -11,8 +10,11 @@ import { VENTANA_ACCESO_INVITADO_MS } from "@/lib/sesion-invitado"
 // Las respuestas invitadas usan listas EXPLÍCITAS de campos (select de Prisma y objeto de salida
 // armado campo por campo). Nunca se esparce la fila del pedido: quedan fuera ids internos
 // (negocio, cliente, mesa, empleado, repartidor), claves de idempotencia, teléfono, coordenadas del
-// destino, notas, revisiones, deuda y cualquier dato contable del negocio. El tracking vive en
-// `tracking-comprador.ts`, compartido con la cuenta con la misma regla de elegibilidad.
+// destino, notas, revisiones, deuda y cualquier dato contable del negocio.
+//
+// T7-F19-C2 (D-C2-6): el invitado nunca recibe seguimiento geográfico del repartidor. El detalle no
+// lee ni expone datos de seguimiento; las únicas coordenadas que lee son la ubicación pública del
+// local, proyectada sólo para retiro listo y negocio público.
 
 /** Código público corto del pedido. Sirve para coordinar con el negocio; nunca autoriza nada. */
 export function codigoPublicoPedido(pedidoId: string): string {
@@ -140,10 +142,9 @@ export const DETALLE_PEDIDO_INVITADO_SELECT = {
   canceladoFecha: true,
   entregadoFecha: true,
   clienteConfirmaRecibido: true,
-  seguimientoDeliveryHabilitado: true,
   items: { select: ITEM_COMPRADOR_SELECT, orderBy: { id: "asc" } },
   negocio: {
-    select: { logoUrl: true, colorPrincipal: true, lat: true, lng: true, aprobado: true, suspendido: true, seguimientoDeliveryActivo: true },
+    select: { logoUrl: true, colorPrincipal: true, lat: true, lng: true, aprobado: true, suspendido: true },
   },
 } satisfies Prisma.PedidoSelect
 
@@ -178,8 +179,6 @@ export interface DetallePedidoInvitado extends ResumenPedidoInvitado {
   canceladoFecha: string | null
   entregadoFecha: string | null
   clienteConfirmaRecibido: boolean
-  /** Misma regla que la cuenta (`isTrackingCoreEligible`). */
-  seguimientoDisponible: boolean
   /**
    * Ubicación del local sólo para retiro listo para retirar y sólo mientras el negocio la publica:
    * misma compuerta que el perfil público (`aprobado` y no `suspendido`), con sus coordenadas
@@ -235,10 +234,6 @@ export function proyectarDetalleInvitado(fila: FilaDetallePedidoInvitado): Detal
     canceladoFecha: fila.estado === "cancelado" ? fila.canceladoFecha?.toISOString() ?? null : null,
     entregadoFecha: fila.estado === "entregado" ? fila.entregadoFecha?.toISOString() ?? null : null,
     clienteConfirmaRecibido: fila.clienteConfirmaRecibido,
-    seguimientoDisponible: isTrackingCoreEligible(
-      { estado: fila.estado, metodoEntrega: fila.metodoEntrega, seguimientoDeliveryHabilitado: fila.seguimientoDeliveryHabilitado },
-      { seguimientoDeliveryActivo: fila.negocio.seguimientoDeliveryActivo === true },
-    ),
     ubicacionLocal: retiroListo ? ubicacionPublicaLocal(fila.negocio) : null,
     accesoHasta: finDeVentana(fila),
   }

@@ -312,6 +312,11 @@ jobs:
       # T7-F19-C1: autoridad común de lectura del comprador (unitaria + PostgreSQL efímero).
       - run: bun --no-env-file test src/lib/acceso-comprador-pedido.test.ts
       - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-c1-acceso.integration.test.ts
+      # T7-F19-C2: resumen, revisión condicionada (transición y revocación concurrentes), M79 y D-C2-6 sobre el
+      # PostgreSQL efímero; contrato de rango y de escrituras de Pedido.estado; avisos y caché invitada; contrato
+      # estático de la interfaz; y los contratos de la cuenta que tocó la extracción de la línea de tiempo.
+      - run: bun --no-env-file test --timeout 20000 src/lib/t7-f19-c2-mis-pedidos.integration.test.ts
+      - run: bun --no-env-file test src/lib/t7-f19-c2-estado-revisado.contract.test.ts src/lib/t7-f19-c2-avisos-cache.test.ts src/components/pedidos-invitado/t7-f19-c2-ui.static-contract.test.ts src/components/client/client-timeline-t29b-r1.test.ts src/app/cliente/client-headers-safe-area-static-contract.test.ts src/lib/cliente-catalog-navigation.test.ts
       - run: bun --no-env-file test src/app/api/invitado/pedidos/route.test.ts
       # T7-F19-C1 reutiliza la transformación de tracking en la ruta de cuenta: su contrato aislado.
       - run: bun --no-env-file test "src/app/api/pedidos/[id]/tracking/route.test.ts"

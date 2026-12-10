@@ -14,17 +14,23 @@ import {
 //   las dos consultas ven la misma instantánea de PostgreSQL, por lo que un cambio de estado
 //   concurrente no duplica ni pierde un pedido dentro de la respuesta. Sin bloqueos explícitos
 //   (sólo los compartidos de cualquier lectura) ni efecto sobre el orden de locks de F19-A/B.
-// - Una página siguiente lee una sola sección con una sola consulta (atómica por sí misma). Entre
+// - Una página siguiente lee una sola sección (desde C2, también en una transacción de lectura). Entre
 //   páginas sí pueden verse cambios legítimos: un pedido que se cierra pasa de sección.
 
 type PaginaSeccion = { pedidos: ResumenPedidoInvitado[]; siguiente: string | null }
 
 export type SolicitudListadoInvitado = { seccion: "inicio" } | { seccion: SeccionListadoInvitado; cursor: CursorListadoInvitado }
 
+/** T7-F19-C2: cada resumen del listado indica si su estado vigente todavía no fue revisado por la sesión. */
+export type ResumenListadoInvitado = ResumenPedidoInvitado & { cambioSinRevisar: boolean }
+
 export type RespuestaListadoInvitado =
-  | { activos: ResumenPedidoInvitado[]; siguienteActivos: string | null; recientes: ResumenPedidoInvitado[]; siguienteRecientes: string | null }
-  | { activos: ResumenPedidoInvitado[]; siguienteActivos: string | null }
-  | { recientes: ResumenPedidoInvitado[]; siguienteRecientes: string | null }
+  | { activos: ResumenListadoInvitado[]; siguienteActivos: string | null; recientes: ResumenListadoInvitado[]; siguienteRecientes: string | null }
+  | { activos: ResumenListadoInvitado[]; siguienteActivos: string | null }
+  | { recientes: ResumenListadoInvitado[]; siguienteRecientes: string | null }
+
+/** Devuelve, dentro de la misma transacción, los ids con novedad pendiente. */
+export type MarcadorNovedades = (tx: Pick<Prisma.TransactionClient, "pedido">, ids: string[]) => Promise<Set<string>>
 
 type LectorPedidos = Pick<Prisma.TransactionClient, "pedido">
 
@@ -54,31 +60,42 @@ async function leerSeccion(
 
 export const LISTADO_INVITADO_VACIO = { activos: [], siguienteActivos: null, recientes: [], siguienteRecientes: null } as const
 
+// T7-F19-C2: también las páginas siguientes se leen dentro de una transacción `REPEATABLE READ` de
+// sólo lectura, para que la página y su marca de novedad salgan de la misma instantánea.
 export async function leerListadoInvitado(
   db: Pick<PrismaClient, "$transaction" | "pedido">,
   filtro: Prisma.PedidoWhereInput,
   solicitud: SolicitudListadoInvitado,
   /** Sólo para pruebas: se ejecuta entre las dos consultas de la primera página. */
   entreConsultas?: () => Promise<void>,
+  marcarNovedades?: MarcadorNovedades,
 ): Promise<RespuestaListadoInvitado> {
-  if (solicitud.seccion === "activos") {
-    const { pedidos, siguiente } = await leerSeccion(db, filtro, "activos", solicitud.cursor)
-    return { activos: pedidos, siguienteActivos: siguiente }
-  }
-  if (solicitud.seccion === "recientes") {
-    const { pedidos, siguiente } = await leerSeccion(db, filtro, "recientes", solicitud.cursor)
-    return { recientes: pedidos, siguienteRecientes: siguiente }
-  }
   return db.$transaction(
     async (tx) => {
       await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY")
+      const conMarca = async (...paginas: PaginaSeccion[]) => {
+        const ids = paginas.flatMap((pagina) => pagina.pedidos.map((pedido) => pedido.id))
+        const pendientes = marcarNovedades ? await marcarNovedades(tx, ids) : new Set<string>()
+        return paginas.map((pagina) => pagina.pedidos.map((pedido) => ({ ...pedido, cambioSinRevisar: pendientes.has(pedido.id) })))
+      }
+      if (solicitud.seccion === "activos") {
+        const pagina = await leerSeccion(tx, filtro, "activos", solicitud.cursor)
+        const [activos] = await conMarca(pagina)
+        return { activos, siguienteActivos: pagina.siguiente }
+      }
+      if (solicitud.seccion === "recientes") {
+        const pagina = await leerSeccion(tx, filtro, "recientes", solicitud.cursor)
+        const [recientes] = await conMarca(pagina)
+        return { recientes, siguienteRecientes: pagina.siguiente }
+      }
       const activos = await leerSeccion(tx, filtro, "activos", null)
       await entreConsultas?.()
       const recientes = await leerSeccion(tx, filtro, "recientes", null)
+      const [activosMarcados, recientesMarcados] = await conMarca(activos, recientes)
       return {
-        activos: activos.pedidos,
+        activos: activosMarcados,
         siguienteActivos: activos.siguiente,
-        recientes: recientes.pedidos,
+        recientes: recientesMarcados,
         siguienteRecientes: recientes.siguiente,
       }
     },

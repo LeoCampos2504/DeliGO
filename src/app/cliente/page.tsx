@@ -66,8 +66,10 @@ const ClientFavoritesPanel = dynamic(
   { ssr: false, loading: () => <FavoritesPanelSkeleton /> }
 )
 
-const ClientOrdersPanel = dynamic(
-  () => import("@/components/client/client-orders-panel").then((mod) => mod.ClientOrdersPanel),
+// T7-F19-C2: la pestaña «Pedidos» muestra la sección unificada; con cuenta y sin pedidos invitados
+// es exactamente `ClientOrdersPanel`, como antes.
+const SeccionMisPedidos = dynamic(
+  () => import("@/components/pedidos-invitado/seccion-mis-pedidos").then((mod) => mod.SeccionMisPedidos),
   { ssr: false, loading: () => <OrdersPanelSkeleton /> }
 )
 
@@ -604,7 +606,7 @@ function HomePageContent() {
     if (activeTab === "pedidos") {
       return (
         <div className="min-h-dvh flex flex-col bg-background">
-          <ClientOrdersPanel />
+          <SeccionMisPedidos conCuenta />
           <BottomNav />
         </div>
       )

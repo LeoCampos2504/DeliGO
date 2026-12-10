@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = testing-codex = 6496a2eb, C1 certified in TESTING OFF; main 35c3b2d8 unchanged; C1 closure and C2 design docs local, uncommitted); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-09=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = C2 implementation commit, child of 0ae3ede5, pushed, not promoted; testing-codex 6496a2eb (C1 certified in TESTING OFF); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,7 +17,22 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C2 DISEÑO PUBLICADO · F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-09)
+=== LATEST HANDOFF — T7-F19-C2 IMPLEMENTADA · F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW (2026-12-09)
+
+AUTORIZACION=operador «T7-F19-C2 — Implementación completa» tras F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS de ChatGPT · un commit acotado sobre 0ae3ede5 · fast-forward sólo de codex/t7-f19-c-acceso-invitado con su CI · sin testing-codex, main, despliegues, M79 en Railway, interruptores, secretos ni C3–C7
+IMPLEMENTACION=detalle en codex-reports/T7_F19_C2_DISENO_TECNICO.md §11
+  - D-C2-6: tracking invitado 200 {"trackable":false} con autorización de C1, seleccionando sólo id · detalle sin campos de seguimiento · cuenta sin cambios
+  - M79 20261210000000_t7_f19_c2_estado_revisado: accesos_pedido_invitado.estadoRevisado TEXT NULL
+  - resumen GET /api/invitado/pedidos/resumen · revisión POST …/[id]/revisado atómica (FOR SHARE pedido y sesión, 404 antes de 409, updateMany count === 1) · listado y detalle en REPEATABLE READ con ambito y cambioSinRevisar
+  - rango de estados y contrato estático de las escrituras reales de Pedido.estado (en_camino → en_camino heredado como única escritura sin cambio)
+  - avisos con reserva durable verificada bajo un único Web Lock antes del toast · caché por ámbito y generación · burbuja, panel rápido, sección unificada y /cliente/mis-pedidos · línea de tiempo e ítems compartidos con la cuenta
+PRUEBAS_LOCALES=integración C2 8/8 y C1 14/14 en PostgreSQL 18 efímero · contratos y unitarias 171/171 · rutas y carrito afectados 19/19 · bunx tsc exit 0 sin errores · bunx eslint de los archivos tocados exit 0 · git diff --check limpio · smoke visual local con datos ficticios
+GIT=commit de implementación publicado sólo en origin/codex/t7-f19-c-acceso-invitado · el SHA y el CI se informan en el cierre de la tarea · testing-codex 6496a2eb · main 35c3b2d8 · scripts QA F18 sin seguimiento fuera del commit
+RIESGO=C1 en TESTING (6496a2eb) todavía puede devolver coordenadas a un invitado en el caso elegible hasta desplegar C2 · no provocarlo · C1 no se promueve a Production sin C2
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión independiente del código por ChatGPT · después, autorización de promoción a TESTING con M79 (respaldo previo) y matriz manual MC-01…MC-08 · el cambio de estado de g37hvz sigue pendiente de autorización
+
+=== PRECEDING HANDOFF — T7-F19-C2 DISEÑO PUBLICADO · F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-09)
 
 AUTORIZACION=operador «T7-F19-C2 — Ajustes finales y publicación documental» · un único commit documental sobre 6496a2eb · fast-forward sólo de codex/t7-f19-c-acceso-invitado · sin código funcional, M79, testing-codex, despliegues, interruptores ni Production
 AJUSTES=en codex-reports/T7_F19_C2_DISENO_TECNICO.md

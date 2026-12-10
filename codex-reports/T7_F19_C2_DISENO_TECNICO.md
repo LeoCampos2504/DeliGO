@@ -1,6 +1,6 @@
 # T7-F19-C2 · Mis pedidos y burbuja persistente — diseño técnico
 
-**Estado:** `F19_C2_DESIGN_PUBLISHED — READY_FOR_IMPLEMENTATION_REVIEW` (2026-12-09). Incluye los ajustes finales de la revisión preliminar de ChatGPT. Sólo documentación: no hay código, migración ni despliegue.
+**Estado:** `F19_C2_IMPLEMENTED — READY_FOR_INDEPENDENT_CODE_REVIEW` (2026-12-09). Diseño aprobado por ChatGPT (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`) e implementado en la rama `codex/t7-f19-c-acceso-invitado`; ver §11. Sin despliegue ni M79 en Railway.
 **Base:** C1 certificada en TESTING OFF (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)).
 **Marco:** [diseño F19-C](T7_F19_C_DISENO_TECNICO.md) y [diseño F19](T7_F19_DISENO_PEDIDOS_INVITADO.md) §6 (D8, modificado por D-C2-6).
 
@@ -428,3 +428,47 @@ La aparición inmediata tras una compra queda acreditada por la prueba estática
 - **Lectura relacional de C1:** el detalle invitado lee ítems y negocio en sentencias posteriores. C2 las envuelve en la transacción de lectura del listado, sin cambio de contrato. El tracking invitado ya no tiene esa lectura (§1.2).
 - **Interpretación de «sin duplicar entradas»** (§3.3): queda abierta a la revisión de ChatGPT.
 - **Pendientes de C3 a C7:** siguen en el diseño F19-C §7.1. C4 suma la condición del §1.3.
+
+## 11. Implementación (2026-12-09)
+
+Implementado sobre `0ae3ede5` con las condiciones adicionales de la revisión de diseño. Donde difiere de los §4–§7, manda esta sección.
+
+**Tracking (D-C2-6).** `GET /api/invitado/pedidos/[id]/tracking` conserva la autorización de C1 (404 uniforme) y, con acceso, responde siempre `200 {"trackable":false}` seleccionando sólo `id`. El detalle ya no lee `seguimientoDeliveryHabilitado` ni `seguimientoDeliveryActivo`. El tracking de cuenta no cambia. La integración lo prueba con un pedido sintético elegible con coordenadas reales del repartidor (y el mismo caso en la cuenta sí las recibe).
+
+**M79** (`prisma/migrations/20261210000000_t7_f19_c2_estado_revisado`): `ALTER TABLE "accesos_pedido_invitado" ADD COLUMN "estadoRevisado" TEXT;` — una sola columna, nula, sin índice, CHECK ni backfill.
+
+**Revisión** (`POST /api/invitado/pedidos/[id]/revisado`, `marcarEstadoRevisadoInvitado`): mismo origen; cuerpo `{estado}` validado contra los estados conocidos (400). Una transacción READ COMMITTED:
+1. `SELECT … FROM "pedidos" … FOR SHARE` (una transición concurrente espera o se espera a que confirme);
+2. sesión de la credencial y `FOR SHARE` de la sesión (una revocación concurrente espera);
+3. autorización completa de C1 leída después de los bloqueos: sin acceso → 404 antes de mirar el estado;
+4. estado vigente distinto → 409 `ESTADO_DESACTUALIZADO`;
+5. `updateMany` del permiso vigente de esa sesión con la credencial; sólo `count === 1` → 204.
+Orden de bloqueo Pedido → sesión → permiso, compatible con el global; ninguna transición escribe permisos, así que no hay ciclo. No es una autoridad de estado nueva.
+
+**Rango de estados** (`RANGO_ESTADO_PEDIDO`, `esAvanceDeEstadoPedido` en `order-transitions.ts`): toda arista de los grafos y toda cancelación avanza; la única escritura sin cambio admitida es la aceptación heredada `en_camino → en_camino`. Un contrato estático inventaría las escrituras reales de `Pedido.estado` (Prisma y SQL crudo): una escritura nueva hace fallar la prueba hasta revisarla.
+
+**Resumen** (`GET /api/invitado/pedidos/resumen`): REPEATABLE READ de sólo lectura; `{ambito, hayPedidos, activos, novedadesTotal, novedades, novedadesCompletas}`. Contadores con `count` sobre todos los pedidos autorizados. Hasta 200 claves; `novedadesCompletas` indica si son el universo completo. El listado y el detalle suman `ambito` y `cambioSinRevisar` y se leen en REPEATABLE READ de sólo lectura (también las páginas siguientes).
+
+**Avisos** (`src/lib/avisos-invitado.ts`). El registro `deligo:invitado:avisos:v1` guarda `{v, ambito, reservas: [clave, instante][]}`, acotado a 256. Bajo el Web Lock `deligo-invitado-avisos` se relee, se decide, se escribe la **reserva** y se verifica leyéndola de vuelta; sólo entonces se muestra el toast (como máximo un intento por clave). Reglas:
+- conjunto incompleto: no depura, no siembra, no avisa;
+- primer resumen completo de cada carga del documento, registro ausente o de otro ámbito: siembra silenciosa;
+- depuración sólo con conjunto completo y sólo de reservas anteriores al inicio de la solicitud que produjo el resumen (una respuesta vieja no borra reservas más nuevas; una clave ausente de una instantánea posterior no vuelve, por el contrato de rango);
+- pestaña oculta, capa bloqueante o campo de texto con foco: la clave queda pendiente, sin reservar;
+- escritura fallida o no verificable: sin toasts el resto de la carga; el indicador persistente sigue.
+Límite real: borrar el almacenamiento del sitio, perfiles o particiones distintas, relojes que retroceden entre pestañas, un cierre abrupto entre la reserva y el toast o Web Locks defectuosos pueden perder avisos; ninguno puede duplicarlos salvo un navegador que viole Web Locks o localStorage.
+
+**Caché** (`src/lib/pedidos-invitado-cliente.ts`, `src/hooks/use-pedidos-invitado.ts`). Claves `["invitado", generacion, …]`. El primer `ambito` se adopta sin cambiar la generación. Un `ambito` distinto (otra sesión, cerrada o revocada) es un cambio efectivo de identidad: sube la generación, cancela y elimina la anterior y guarda la respuesta en la nueva (sin otra solicitud ni bucles). Una respuesta de otra generación se descarta. La señal entre pestañas y la compra sólo invalidan. Error de red: se conservan los datos; resumen `hayPedidos:false`: se eliminan listas y detalles; detalle 404: se quita ese pedido del detalle y de todas las páginas en caché, conservando los demás. La ausencia en una página no elimina nada. Sin `placeholderData`; detalle con `gcTime` de 30 s.
+
+**Interfaz.** `BurbujaPedidosInvitado` en `src/app/cliente/layout.tsx` y el nuevo `src/app/n/layout.tsx`; coordinador de capas `src/store/capas-invitado-store.ts` (alturas de carrito y BottomNav, capa bloqueante de la hoja del carrito, sección visible). Panel rápido en hoja con una entrada de historial por nivel. `SeccionMisPedidos` en la pestaña «Pedidos» de `/cliente` (con cuenta y sin pedidos invitados es exactamente `ClientOrdersPanel`) y en `/cliente/mis-pedidos` (sin autenticación; con cuenta redirige a la pestaña; otro rol ve `WrongRoleNotice`). La compra o el recibo confirmados invalidan y emiten la señal. Línea de tiempo e ítems extraídos a `src/components/pedidos/` (la cuenta reexporta los mapas de pasos).
+
+**Pruebas locales.** Integración C2 8/8 y C1 14/14 (PostgreSQL 18 efímero), contrato de rango 7/7, avisos y caché 16/16, contrato de interfaz 9/9, proxy y unitarias C1 104/104, contratos de la cuenta tocados por la extracción y suites de rutas y carrito afectadas en verde. Smoke visual local con datos ficticios sobre base efímera: burbuja, panel, detalle, revisión 204 registrada, Atrás por niveles, un único toast ante una transición, sin toast al recargar y `/cliente/mis-pedidos` sin cuenta.
+
+**Matriz manual propuesta para TESTING** (tras autorización de despliegue y de M79):
+- MC-01 compra invitada → burbuja inmediata, sin esperar el sondeo; con carrito, la burbuja queda sobre la barra y se oculta con la hoja abierta.
+- MC-02 transición de un pedido invitado → un toast en una sola pestaña visible con dos pestañas abiertas; indicador hasta abrir el detalle.
+- MC-03 recarga y navegación entre `/cliente`, `/cliente/n/[slug]` y `/n/[slug]` → sin toasts repetidos.
+- MC-04 detalle invitado en `en_camino`/`esperando_repartidor` → sin mapa ni posición; tracking invitado `{"trackable":false}`.
+- MC-05 cuenta cliente con y sin pedidos invitados → pestaña «Pedidos» idéntica sin invitado; con invitado, pestañas Cuenta/Invitado y burbuja oculta.
+- MC-06 `/cliente/mis-pedidos` sin cuenta, con cuenta y con otro rol.
+- MC-07 móvil: teclado, safe area, Atrás (detalle → panel → página) y lector de pantalla (etiquetas y anuncio del toast).
+- MC-08 compras OFF: burbuja, panel, sección y revisión funcionan sin ofrecer compra.

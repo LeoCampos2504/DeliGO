@@ -209,3 +209,35 @@ export function isAvailableForDriverAcceptance(estado: string, metodoEntrega: Me
   if (metodoEntrega !== "domicilio") return false
   return estado === CANONICAL_WAITING_DRIVER_STATE || estado === LEGACY_AVAILABLE_DELIVERY_STATE
 }
+
+// T7-F19-C2: rango de avance del estado de un pedido. Toda escritura de `Pedido.estado` avanza de
+// rango (o, en un único caso heredado, conserva el mismo estado): un pedido nunca vuelve a un estado
+// anterior y, por lo tanto, nunca repite un estado. La revisión de novedades del invitado
+// (`accesos_pedido_invitado.estadoRevisado`) depende de esta propiedad; la protegen una prueba pura
+// sobre los grafos y un contrato estático sobre las escrituras reales.
+export const RANGO_ESTADO_PEDIDO: Readonly<Record<string, number>> = {
+  recibido: 0,
+  confirmado: 1, // heredado: ningún flujo activo lo emite
+  [CANONICAL_ACCEPTED_STATE]: 1,
+  preparando: 2,
+  [CANONICAL_WAITING_DRIVER_STATE]: 3,
+  en_camino: 4,
+  listo_para_retirar: 4,
+  entregado: 5,
+  cancelado: 5,
+}
+
+/** Estados conocidos del pedido, en orden de rango. */
+export const ESTADOS_PEDIDO = Object.keys(RANGO_ESTADO_PEDIDO)
+
+/**
+ * ¿La escritura `origen → destino` respeta el avance? Sube de rango, o es la asignación heredada de
+ * repartidor `en_camino → en_camino` (P2-T29C), que no cambia el estado. Nunca un retroceso ni un
+ * salto entre estados del mismo rango.
+ */
+export function esAvanceDeEstadoPedido(origen: string, destino: string): boolean {
+  if (origen === LEGACY_AVAILABLE_DELIVERY_STATE && destino === LEGACY_AVAILABLE_DELIVERY_STATE) return true
+  const desde = RANGO_ESTADO_PEDIDO[origen]
+  const hasta = RANGO_ESTADO_PEDIDO[destino]
+  return desde !== undefined && hasta !== undefined && hasta > desde
+}

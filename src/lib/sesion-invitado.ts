@@ -2,7 +2,7 @@ import { randomBytes } from "crypto"
 import type { Prisma, PrismaClient } from "@prisma/client"
 import type { NextRequest, NextResponse } from "next/server"
 import { hashSessionToken } from "@/lib/auth"
-import { TERMINAL_ESTADOS } from "@/lib/order-transitions"
+import { ESTADOS_PEDIDO, TERMINAL_ESTADOS } from "@/lib/order-transitions"
 
 export const INVITADO_COOKIE = "__Host-deligo_invitado"
 const TOKEN_VALIDO = /^[A-Za-z0-9_-]{43}$/
@@ -123,6 +123,71 @@ export function pedidoAccesibleInvitado(req: NextRequest, ahora: Date): Prisma.P
       { pedidoInvitado: { accesos: { some: { revocadoEn: null, sesion: credencial(tokenHash) } } } },
     ],
   }
+}
+
+// T7-F19-C2: sesión de la credencial de la cookie, sin revocar. Sólo sirve para derivar valores
+// opacos (ámbito y claves de novedad); nunca autoriza por sí misma una lectura.
+export async function sesionDeCredencialInvitado(db: LectorSesion, req: NextRequest): Promise<{ id: string } | null> {
+  const tokenHash = hashCookie(req)
+  if (!tokenHash) return null
+  return db.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
+}
+
+// T7-F19-C2: novedad pendiente = el permiso vigente de ESTA credencial no revisó el estado actual
+// del pedido (`COALESCE(estadoRevisado, 'recibido') <> pedido.estado`). Prisma no compara columnas de
+// tablas distintas, así que se expresa como disyunción finita sobre los estados conocidos. Se combina
+// SIEMPRE con `pedidoAccesibleInvitado` (que aporta ventana y familia); el índice parcial de la
+// migración 76 admite un solo permiso activo por pedido, así que el permiso es el mismo.
+export function pedidoConNovedadInvitado(req: NextRequest): Prisma.PedidoWhereInput | null {
+  const tokenHash = hashCookie(req)
+  if (!tokenHash) return null
+  return {
+    OR: ESTADOS_PEDIDO.map((estado) => ({
+      estado,
+      pedidoInvitado: { accesos: { some: {
+        revocadoEn: null,
+        sesion: credencial(tokenHash),
+        OR: estado === "recibido"
+          ? [{ estadoRevisado: { not: "recibido" } }]
+          : [{ estadoRevisado: null }, { estadoRevisado: { not: estado } }],
+      } } },
+    })),
+  }
+}
+
+export type ResultadoRevisionInvitado = "revisado" | "no_disponible" | "desactualizado"
+
+// T7-F19-C2 (D-C2-3): marca como revisado el estado que el invitado efectivamente vio. Una sola
+// transacción (READ COMMITTED), con el orden global de bloqueo Pedido → sesión → permiso:
+//   1. `FOR SHARE` del pedido: una transición concurrente espera, o esta marca espera a que la
+//      transición confirme; ninguna transición se registra en `accesos_pedido_invitado`, así que no
+//      hay ciclo de espera.
+//   2. `FOR SHARE` de la sesión de la credencial: una revocación concurrente espera hasta el final.
+//   3. Autorización completa de C1 (`pedidoAccesibleInvitado`) leída DESPUÉS de los bloqueos. Sin
+//      acceso → no_disponible, antes de mirar el estado (no revela si el pedido avanzó).
+//   4. Estado vigente distinto del mostrado → desactualizado: nunca se marca un estado posterior.
+//   5. `updateMany` del permiso vigente de esa sesión; sólo `count === 1` es éxito.
+// No toca `Pedido`, `SesionInvitado`, stock ni finanzas. No crea una autoridad de estado nueva.
+export async function marcarEstadoRevisadoInvitado(
+  db: Transacciones, req: NextRequest, pedidoId: string, estado: string, ahora = new Date(),
+): Promise<ResultadoRevisionInvitado> {
+  const tokenHash = hashCookie(req)
+  const filtro = pedidoAccesibleInvitado(req, ahora)
+  if (!tokenHash || !filtro) return "no_disponible"
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${pedidoId} FOR SHARE`
+    const sesion = await tx.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
+    if (!sesion) return "no_disponible"
+    await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR SHARE`
+    const pedido = await tx.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { estado: true } })
+    if (!pedido) return "no_disponible"
+    if (pedido.estado !== estado) return "desactualizado"
+    const marcado = await tx.accesoPedidoInvitado.updateMany({
+      where: { pedidoId, sesionId: sesion.id, revocadoEn: null, sesion: credencial(tokenHash) },
+      data: { estadoRevisado: estado },
+    })
+    return marcado.count === 1 ? "revisado" : "no_disponible"
+  })
 }
 
 export async function renovarSesionInvitado(db: LectorSesion, req: NextRequest, ahora = new Date()) {
