@@ -5164,3 +5164,11 @@ T40_PUSH_ARCHITECTURE_COMPATIBILITY=PRESERVED_UNCHANGED_FOR_OTHER_4_OWNERS (stal
 - **Revisión.** Se informa sólo desde un detalle renderizado, en una pestaña visible, con una obtención exitosa tras montar de la identidad vigente; nunca desde datos conservados tras un error.
 - **Identidad del listado.** El ámbito se lee en la misma transacción REPEATABLE READ que los pedidos y sus marcas, incluidas las páginas siguientes.
 - **Caché invitada.** Un rechazo confirmado (detalle 404 o resumen vacío) no se revierte con respuestas de solicitudes iniciadas antes. Los datos privados del detalle 404 se reemplazan. La ausencia en una página no es revocación.
+
+## 2026-12-10 — T7-F19-C2: acceso unificado a pedidos, chat y navegación
+
+- **Navegación del cliente.** BottomNav con Inicio, Favoritos, Promos y Perfil. «Mis pedidos» es una única burbuja: con cuenta siempre visible, como invitado sólo con pedidos vigentes. La sección completa es `/cliente/mis-pedidos`. `deligo-nav` normaliza cualquier valor desconocido o `pedidos` a `inicio`.
+- **Enlaces.** `/cliente?tab=pedidos` se resuelve en el servidor (307 a la sección, consulta conservada); `pedidoId`, `focusPedido`, `review` y `chat` siguen siendo el contrato y `sw.js` y `push.ts` no cambian. Un enlace de pedido de cuenta selecciona Cuenta.
+- **Una autoridad por dato.** Activos de la cuenta: una consulta (`cliente-pedidos`, por identidad) con sondeo de 15 s sólo desde la burbuja, sólo con activos y página visible. No leídos del chat: sigue siendo ChatFab (montado, sin botón para el cliente). Novedades invitadas: resumen C2 sin cambios. No se suman mensajes a activos ni se persiste novedad nueva.
+- **Regreso.** El origen de «Volver» vive en memoria, sólo rutas internas, una vez y por 10 s; sin origen se vuelve a `/cliente`. Ningún regreso reabre el panel.
+- **Capas.** Toda hoja o diálogo abierto que no sea el propio panel oculta la burbuja y pospone avisos; el teclado iOS la oculta con la clase de la autoridad existente.

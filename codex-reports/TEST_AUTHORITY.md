@@ -2,6 +2,25 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C2 — acceso unificado (2026-12-10)
+
+- [Contrato del acceso unificado](../src/lib/t7-f19-c2-acceso-unificado.contract.test.ts) 19/19, nuevo:
+  - enlaces antiguos y redirect del servidor; `/` con parámetros conocidos;
+  - origen de «Volver»; BottomNav de 4 entradas y migración de `deligo-nav`;
+  - ChatFab como único dueño de no leídos; «Volver» de ChatSheet;
+  - ventana de chat de 10 días igual a `/api/chat/conversaciones`; condición de seguimiento;
+  - consumo de enlaces del panel al montar (hallado en el navegador);
+  - autoridad única de sondeo; invalidación tras compra; reinicio por actor; regla CSS del teclado.
+- [Comportamiento del acceso unificado](../src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx) 16/16, nuevo (happy-dom):
+  - cuenta sin pedidos, con pedidos, con mensajes y con ambas familias; invitado con y sin pedidos;
+  - cierre de sesión y A→B sin datos previos; refresco tras compra sin consultas duplicadas;
+  - chat por pedido y lista con archivadas; transiciones panel → chat y panel → sección (el mapa se verificó en el navegador local);
+  - ocultamiento por diálogos y chat; «Volver» con y sin origen.
+- Actualizadas sin debilitar: [contrato UI C2](../src/components/pedidos-invitado/t7-f19-c2-ui.static-contract.test.ts) (D-C2-6 y almacenamiento incluyen la burbuja unificada), [comportamiento C2](../src/components/pedidos-invitado/t7-f19-c2-comportamiento.test.tsx) 9/9, [cabeceras y área segura](../src/app/cliente/client-headers-safe-area-static-contract.test.ts).
+- El contrato iOS nav-dock D, roto desde `308bf9a1` por el orden de atributos, vuelve a pasar.
+- Workflow: se agregan los dos archivos nuevos y los contratos de chat (`chat-consumer`, `chat-fab`, `chat-sheet`) e iOS (`ios-chat-fab-dock`, `ios-nav-dock`).
+- **Fallos locales preexistentes, fuera de CI, en archivos no tocados:** V6 de resync (sólo con CRLF), R2 Business Preview y tutorial B del catálogo.
+
 ## T7-F19-C2 — correcciones de revisión (2026-12-09)
 
 - [Avisos y caché](../src/lib/t7-f19-c2-avisos-cache.test.ts) 25/25. Agrega:

@@ -9,6 +9,7 @@ import { useChatStore } from "@/store/chat-store"
 import { useAuthStore } from "@/store/auth-store"
 import { esRutaCatalogoNegocio } from "@/lib/cliente-catalog-navigation"
 import { isChatEligibleUser } from "@/lib/chat-eligibility"
+import { tieneAccesoUnificadoPedidos } from "@/lib/mis-pedidos-navegacion"
 import { useRealtime } from "@/hooks/use-realtime"
 import {
   applyForegroundEpisodeEvent,
@@ -164,7 +165,14 @@ export function ChatFab() {
     })
   }, [canChat, client, fetchUnread])
 
-  if (!canChat || isHidden) {
+  // T7-F19-C2 (acceso unificado): para el cliente, en las rutas donde está la burbuja «Mis pedidos»
+  // (/cliente y /n), el acceso visual al chat es esa burbuja (insignia de no leídos, chat por pedido y
+  // lista de conversaciones). Sólo se omite ESTE botón: todos los hooks de arriba siguen corriendo, así
+  // que ChatFab sigue siendo el único dueño de GET /api/chat/no-leidos y de `unreadCount`. Otros roles
+  // y otras rutas del cliente, sin cambios.
+  const accesoUnificado = user?.type === "cliente" && tieneAccesoUnificadoPedidos(pathname)
+
+  if (!canChat || isHidden || accesoUnificado) {
     return null
   }
 

@@ -37,13 +37,14 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Logo } from "@/components/shared/logo"
 import { BottomNav } from "@/components/shared/bottom-nav"
+import { rutaSeccionDesdeEnlaceAntiguo } from "@/lib/mis-pedidos-navegacion"
 import { AuthModal } from "@/components/auth/auth-modal"
 import { WrongRoleNotice } from "@/components/shared/wrong-role-notice"
 import { PromotedBusinessesSection } from "@/components/home/promoted-businesses-section"
 import { cn, formatPrice } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
 import { useAuthStore } from "@/store/auth-store"
-import { useNavStore } from "@/store/nav-store"
+import { normalizarPestanaCliente, PESTANAS_CLIENTE, useNavStore } from "@/store/nav-store"
 import { useCartStore } from "@/store/cart-store"
 import { getClienteCatalogoPath } from "@/lib/cliente-catalog-navigation"
 import type { UserType } from "@/lib/auth"
@@ -64,13 +65,6 @@ const ClientPromosPanel = dynamic(
 const ClientFavoritesPanel = dynamic(
   () => import("@/components/client/client-favorites-panel").then((mod) => mod.ClientFavoritesPanel),
   { ssr: false, loading: () => <FavoritesPanelSkeleton /> }
-)
-
-// T7-F19-C2: la pestaña «Pedidos» muestra la sección unificada; con cuenta y sin pedidos invitados
-// es exactamente `ClientOrdersPanel`, como antes.
-const SeccionMisPedidos = dynamic(
-  () => import("@/components/pedidos-invitado/seccion-mis-pedidos").then((mod) => mod.SeccionMisPedidos),
-  { ssr: false, loading: () => <OrdersPanelSkeleton /> }
 )
 
 const LocationPickerModal = dynamic(
@@ -246,16 +240,24 @@ function HomePageContent() {
   // worker puede navegar una PWA ya abierta — `client.navigate()` no
   // garantiza un remount de React, así que un efecto que solo corre una vez
   // al montar no vería el nuevo `tab` de esa segunda navegación.
-  const knownTabs = ["inicio", "pedidos", "favoritos", "promos", "perfil"] as const
+  //
+  // T7-F19-C2 (acceso unificado): «Pedidos» ya no es una pestaña. `?tab=pedidos` llega normalmente
+  // ya redirigido en el servidor (next.config.ts) a /cliente/mis-pedidos. Si igual llega acá (p. ej.,
+  // una navegación sin pasar por el servidor), se hace la misma redirección como navegación completa:
+  // antes se quitan de esta URL todos sus parámetros, para que ni el ChatProvider ni ningún otro
+  // consumidor de este documento los procese; el documento de destino los consume una sola vez.
   useEffect(() => {
     function consumeTabParam() {
       const params = new URLSearchParams(window.location.search)
       const tabParam = params.get("tab")
       if (!tabParam) return
-      const target = (knownTabs as readonly string[]).includes(tabParam)
-        ? (tabParam as (typeof knownTabs)[number])
-        : null
-      if (target) setActiveTab(target)
+      if (tabParam === "pedidos") {
+        const destino = rutaSeccionDesdeEnlaceAntiguo(params)
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.hash}`)
+        window.location.replace(destino)
+        return
+      }
+      if ((PESTANAS_CLIENTE as readonly string[]).includes(tabParam)) setActiveTab(normalizarPestanaCliente(tabParam))
 
       params.delete("tab")
       const newSearch = params.toString()
@@ -598,15 +600,6 @@ function HomePageContent() {
       return (
         <div className="min-h-dvh flex flex-col bg-background">
           <ClientFavoritesPanel />
-          <BottomNav />
-        </div>
-      )
-    }
-
-    if (activeTab === "pedidos") {
-      return (
-        <div className="min-h-dvh flex flex-col bg-background">
-          <SeccionMisPedidos conCuenta />
           <BottomNav />
         </div>
       )
@@ -1380,54 +1373,6 @@ function PromosPanelSkeleton() {
             </div>
           ))}
         </div>
-      </div>
-    </div>
-  )
-}
-
-function OrdersPanelSkeleton() {
-  return (
-    <div className="flex-1 bg-background animate-pulse">
-      <div className="bg-primary/20 px-4 pt-[calc(env(safe-area-inset-top,0px)+3rem)] pb-8">
-        <div className="flex flex-col items-center">
-          <div className="h-10 w-10 rounded-full bg-white/10 mb-2" />
-          <div className="h-5 w-28 rounded bg-white/10" />
-          <div className="mt-1 h-3 w-40 rounded bg-white/5" />
-        </div>
-      </div>
-      <div className="max-w-2xl mx-auto px-4 pb-24">
-        <div className="flex gap-1 bg-muted rounded-xl p-1 mb-4">
-          <div className="flex-1 h-9 rounded-lg bg-background/50" />
-          <div className="flex-1 h-9 rounded-lg" />
-        </div>
-        {[1, 2, 3].map((i) => (
-          <div key={i} className="rounded-xl bg-card border border-border/50 p-4 mb-3">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Skeleton className="h-8 w-8 rounded-lg" />
-                <Skeleton className="h-4 w-28" />
-              </div>
-              <Skeleton className="h-5 w-20" />
-            </div>
-            <div className="flex gap-3 mb-3">
-              <Skeleton className="h-3 w-16" />
-              <Skeleton className="h-3 w-20" />
-            </div>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              {[1, 2, 3, 4, 5].map((j) => (
-                <div key={j} className="flex flex-col items-center gap-1">
-                  <Skeleton className="h-8 w-8 rounded-full" />
-                  <Skeleton className="h-2 w-10" />
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-between mb-2">
-              <Skeleton className="h-3 w-16" />
-              <Skeleton className="h-4 w-20" />
-            </div>
-            <Skeleton className="h-7 w-full rounded-lg" />
-          </div>
-        ))}
       </div>
     </div>
   )

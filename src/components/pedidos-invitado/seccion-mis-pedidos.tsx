@@ -65,8 +65,8 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
   useSeccionMisPedidosVisible("seccion-mis-pedidos", true)
   useSenalPedidosInvitado()
   const resumen = useResumenInvitado()
-  // Una pestaña pedida (redirección de /cliente/mis-pedidos antes de montar, o «Ver» del aviso con la
-  // sección visible) gana sobre la elegida y se consume.
+  // Una pestaña pedida (parámetro `pestana` o enlace de pedido de /cliente/mis-pedidos, o «Ver» del aviso
+  // con la sección visible) gana sobre la elegida y se consume.
   const [elegida, setElegida] = useState<PestanaMisPedidos | null>(() => usePestanaMisPedidos.getState().solicitada)
   useEffect(() => {
     const desuscribir = usePestanaMisPedidos.subscribe((estado) => {

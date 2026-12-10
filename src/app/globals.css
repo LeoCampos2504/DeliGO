@@ -381,6 +381,22 @@ body.ios-device.ios-keyboard-open .ios-chat-fab {
   pointer-events: none !important;
 }
 
+/* ─── T7-F19-C2: keyboard-hide-when-editing now has an effective rule ───
+   The «Mis pedidos» bubble and the cart bars (cart-sticky-bar.tsx and the
+   cart-panel.tsx bottom bar) carried ios-keyboard-hide /
+   keyboard-hide-when-editing, which — like ChatFab before R1 — had no CSS
+   rule, so they never hid while typing on iOS. Same iOS/PWA authority and
+   same policy as BottomNav and ChatFab above: `.ios-keyboard-open` (set by
+   ios-keyboard-fix.tsx), visibility + pointer-events, never transform.
+   Non-iOS behavior is unchanged. ─── */
+html.ios-device.ios-keyboard-open .keyboard-hide-when-editing,
+body.ios-device.ios-keyboard-open .keyboard-hide-when-editing,
+html.ios-device.ios-keyboard-open .ios-keyboard-hide,
+body.ios-device.ios-keyboard-open .ios-keyboard-hide {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 /* ─── F10-C1b: chat FAB and PWA install notice step aside while a cash outflow is being entered ───
    Operaciones → Caja sets body[data-caja-salida-activa] only while the cash
    outflow form, its confirmation or its receipt is open, so neither the

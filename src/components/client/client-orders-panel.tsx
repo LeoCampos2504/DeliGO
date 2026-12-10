@@ -3,6 +3,9 @@
 import { useState, useCallback, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { usePedidosCuentaActivos, usePedidosCuentaHistorial } from "@/hooks/use-pedidos-cuenta"
+import { abrirChatPedidoCuenta, chatDisponibleParaPedidoCuenta, puedeSeguirDeliveryCuenta } from "@/lib/pedido-cuenta-acciones"
+import { useCapaBloqueanteInvitado } from "@/store/capas-invitado-store"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import {
@@ -27,6 +30,7 @@ import {
   ArrowRight,
   Navigation,
   ExternalLink,
+  MessageCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -203,6 +207,11 @@ export function ClientOrdersPanel() {
   const [focusReview, setFocusReview] = useState<boolean>(() =>
     typeof window === "undefined" ? false : new URLSearchParams(window.location.search).get("review") === "1"
   )
+  // T7-F19-C2 (acceso unificado): «Seguir» desde la burbuja llega como `?pedidoId=<id>&seguimiento=1`;
+  // el mapa sólo se abre si el pedido resuelto es activo y cumple la misma condición del botón.
+  const [focusSeguimiento, setFocusSeguimiento] = useState<boolean>(() =>
+    typeof window === "undefined" ? false : new URLSearchParams(window.location.search).get("seguimiento") === "1"
+  )
   const [focusResolved, setFocusResolved] = useState(false)
 
   // Limpiar la URL es un efecto secundario real (API del navegador), no un
@@ -214,6 +223,7 @@ export function ClientOrdersPanel() {
     params.delete("pedidoId")
     params.delete("review")
     params.delete("focusPedido")
+    params.delete("seguimiento")
     const newSearch = params.toString()
     window.history.replaceState(
       null,
@@ -236,11 +246,13 @@ export function ClientOrdersPanel() {
 
       setFocusPedidoId(pid)
       setFocusReview(params.get("review") === "1")
+      setFocusSeguimiento(params.get("seguimiento") === "1")
       setFocusResolved(false)
 
       params.delete("pedidoId")
       params.delete("review")
       params.delete("focusPedido")
+      params.delete("seguimiento")
       const newSearch = params.toString()
       window.history.replaceState(
         null,
@@ -248,6 +260,12 @@ export function ClientOrdersPanel() {
         `${window.location.pathname}${newSearch ? `?${newSearch}` : ""}${window.location.hash}`
       )
     }
+
+    // T7-F19-C2 (acceso unificado): al llegar por navegación del cliente (burbuja «Mis pedidos» →
+    // /cliente/mis-pedidos?pedidoId=…) con este módulo ya cargado, el inicializador perezoso puede correr
+    // antes de que Next actualice la URL y no ver los parámetros. Los efectos corren después, con la URL
+    // nueva: si el inicializador ya los consumió, el efecto de limpieza de arriba los quitó y esto no hace nada.
+    consumeDeepLinkParams()
 
     function onVisible() {
       if (document.visibilityState === "visible") consumeDeepLinkParams()
@@ -260,26 +278,14 @@ export function ClientOrdersPanel() {
     }
   }, [])
 
-  const { data: pedidosActivos = [], isLoading: loadingActivos } = useQuery<Pedido[]>({
-    queryKey: ["cliente-pedidos", "activos"],
-    queryFn: async () => {
-      const res = await fetch("/api/cliente/pedidos?estado=activos")
-      if (!res.ok) throw new Error("Error al cargar pedidos activos")
-      const data = await res.json()
-      return data.pedidos ?? []
-    },
-    refetchInterval: 15_000, // Refresh every 15s for active orders
-  })
+  // T7-F19-C2 (acceso unificado): misma consulta compartida con la burbuja «Mis pedidos», que es la
+  // única autoridad del sondeo de activos (15 s con activos y página visible); acá sólo se observa.
+  const { data: pedidosActivos = [], isLoading: loadingActivos } = usePedidosCuentaActivos<Pedido>({ autoridad: false })
+  const { data: pedidosHistorial = [], isLoading: loadingHistorial } = usePedidosCuentaHistorial<Pedido>()
 
-  const { data: pedidosHistorial = [], isLoading: loadingHistorial } = useQuery<Pedido[]>({
-    queryKey: ["cliente-pedidos", "historial"],
-    queryFn: async () => {
-      const res = await fetch("/api/cliente/pedidos?estado=historial")
-      if (!res.ok) throw new Error("Error al cargar historial")
-      const data = await res.json()
-      return data.pedidos ?? []
-    },
-  })
+  // Capas: el mapa de seguimiento y el diálogo de repetir ocultan la burbuja y posponen sus avisos.
+  useCapaBloqueanteInvitado("cuenta-seguimiento", trackingOpen)
+  useCapaBloqueanteInvitado("cuenta-repetir", repeatDialogOpen)
 
   const isLoading = loadingActivos && loadingHistorial
 
@@ -293,11 +299,17 @@ export function ClientOrdersPanel() {
   // efecto) en vez de en un useEffect, guardado por `focusResolved` para que
   // solo corra una vez.
   if (focusPedidoId && !focusResolved && !loadingActivos && !loadingHistorial) {
-    if (pedidosActivos.some((p) => p.id === focusPedidoId)) {
+    const activo = pedidosActivos.find((p) => p.id === focusPedidoId)
+    if (activo) {
       setActiveTab("activos")
+      if (focusSeguimiento && puedeSeguirDeliveryCuenta(activo)) {
+        setTrackingPedido(activo)
+        setTrackingOpen(true)
+      }
     } else if (pedidosHistorial.some((p) => p.id === focusPedidoId)) {
       setActiveTab("historial")
     }
+    setFocusSeguimiento(false)
     setFocusResolved(true)
   }
 
@@ -1115,7 +1127,7 @@ function ActiveOrderCard({
       </AnimatePresence>
 
       {/* Track delivery button */}
-      {isDelivery && pedido.estado === "en_camino" && pedido.seguimientoDeliveryActivo !== false && (
+      {puedeSeguirDeliveryCuenta(pedido) && (
         <>
           <Separator className="opacity-50 my-2" />
           <Button
@@ -1150,6 +1162,19 @@ function ActiveOrderCard({
           </a>
         </>
       )}
+
+      {/* T7-F19-C2 (acceso unificado): conversación existente del pedido, en el ChatSheet global. */}
+      <Separator className="opacity-50 my-2" />
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 gap-1.5 text-xs w-full"
+        onClick={() => abrirChatPedidoCuenta(pedido.id)}
+        aria-label={`Abrir el chat del pedido a ${pedido.negocioNombre}`}
+      >
+        <MessageCircle className="h-3.5 w-3.5" />
+        Chat con el negocio
+      </Button>
 
       {/* Action buttons */}
       {(canCancel || canConfirm) && (
@@ -1363,6 +1388,23 @@ function HistoryOrderCard({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* T7-F19-C2 (acceso unificado): chat archivado sólo dentro de la ventana vigente (10 días). */}
+      {chatDisponibleParaPedidoCuenta(pedido) && (
+        <>
+          <Separator className="opacity-50 my-2" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1.5 text-xs w-full"
+            onClick={() => abrirChatPedidoCuenta(pedido.id)}
+            aria-label={`Ver el chat del pedido a ${pedido.negocioNombre}`}
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            Ver chat del pedido
+          </Button>
+        </>
+      )}
 
       {/* Action buttons */}
       {!isCancelled && (

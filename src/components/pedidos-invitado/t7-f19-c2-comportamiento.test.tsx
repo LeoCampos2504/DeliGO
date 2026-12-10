@@ -26,7 +26,7 @@ Object.defineProperty(document, "visibilityState", { configurable: true, get: ()
 let ruta = "/n/demo"
 const enlaces: string[] = []
 const toasts: Array<{ mensaje: string; ver: () => void }> = []
-mock.module("next/navigation", () => ({ usePathname: () => ruta, useRouter: () => ({ push() {}, replace() {} }) }))
+mock.module("next/navigation", () => ({ usePathname: () => ruta, useRouter: () => ({ push(href: string) { enlaces.push(href) }, replace() {}, back() {} }) }))
 mock.module("next/link", () => ({
   default: ({ href, onClick, children, ...resto }: { href: string; onClick?: (e: unknown) => void; children: ReactNode }) => (
     <a href={href} {...resto} onClick={(e) => { e.preventDefault(); onClick?.(e); enlaces.push(href) }}>{children}</a>
@@ -40,7 +40,8 @@ const { act } = await import("react")
 const { createRoot } = await import("react-dom/client")
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query")
 const { DetallePedidoInvitadoVista } = await import("./detalle-pedido-invitado")
-const { BurbujaPedidosInvitado } = await import("./burbuja-pedidos-invitado")
+// T7-F19-C2 (acceso unificado): la burbuja invitada es ahora el modo invitado de la burbuja única.
+const { BurbujaMisPedidos } = await import("@/components/mis-pedidos/burbuja-mis-pedidos")
 const { claveInvitado, useIdentidadInvitado } = await import("@/lib/pedidos-invitado-cliente")
 const { useCapasInvitado, usePestanaMisPedidos } = await import("@/store/capas-invitado-store")
 
@@ -116,7 +117,7 @@ async function esperar(condicion: () => boolean, ms = 3000) {
   }
 }
 const dialogo = () => document.querySelector("[role=dialog]")
-const burbuja = () => document.querySelector<HTMLButtonElement>("button[aria-label^='Mis pedidos como invitado']")
+const burbuja = () => document.querySelector<HTMLButtonElement>("button[aria-label^='Mis pedidos']")
 const nivelHistorial = () => (window.history.state as { deligoPedidosInvitado?: { nivel: number } } | null)?.deligoPedidosInvitado?.nivel ?? 0
 async function navegar(accion: () => void) {
   await act(async () => {
@@ -130,7 +131,7 @@ describe("avisos: pendientes reevaluados al liberarse", () => {
   test("teclado, pestaña oculta y capa bloqueante; «Ver» con la sección visible", async () => {
     const clave = (n: number) => `clave${String(n).padStart(17, "0")}`
     resumenServidor = { ...resumenServidor, novedadesTotal: 1, novedades: [clave(1)] }
-    const qc = await montar(<BurbujaPedidosInvitado />)
+    const qc = await montar(<BurbujaMisPedidos />)
     const refrescar = async (novedades: string[]) => {
       resumenServidor = { ...resumenServidor, novedadesTotal: novedades.length, novedades }
       await act(async () => { await qc.invalidateQueries({ queryKey: ["invitado"] }) })
@@ -242,7 +243,7 @@ describe("detalle: revisión sólo tras mostrarlo", () => {
 describe("burbuja: historial y capas", () => {
   test("recarga con panel o detalle abierto: la entrada vieja no impide abrir ni abre un panel invisible", async () => {
     window.history.replaceState({ deligoPedidosInvitado: { nivel: 2, entrada: "de-otra-carga" } }, "")
-    await montar(<BurbujaPedidosInvitado />)
+    await montar(<BurbujaMisPedidos />)
     await esperar(() => !!burbuja())
     expect(dialogo()).toBeNull()
     await navegar(() => burbuja()!.click())
@@ -258,7 +259,7 @@ describe("burbuja: historial y capas", () => {
 
   test("Atrás y Adelante: detalle, lista y cierre; Adelante restaura el detalle", async () => {
     detalles.o1 = { status: 200, body: detalle("o1") }
-    await montar(<BurbujaPedidosInvitado />)
+    await montar(<BurbujaMisPedidos />)
     await esperar(() => !!burbuja())
     await navegar(() => burbuja()!.click())
     await esperar(() => !!document.querySelector("[role=dialog] button") && document.body.textContent!.includes("O1"))
@@ -276,12 +277,14 @@ describe("burbuja: historial y capas", () => {
   })
 
   test("Ver todos los pedidos y regreso al catálogo: sin panel abierto al volver y la burbuja se reabre", async () => {
-    await montar(<BurbujaPedidosInvitado />)
+    await montar(<BurbujaMisPedidos />)
     await esperar(() => !!burbuja())
     await navegar(() => burbuja()!.click())
     await esperar(() => !!dialogo())
-    const verTodos = [...document.querySelectorAll("a")].find((a) => a.textContent === "Ver todos los pedidos")!
+    const verTodos = [...document.querySelectorAll("button")].find((a) => a.textContent === "Ver todos los pedidos")!
     await navegar(() => verTodos.click())
+    // Primero se cierra el panel (sin dejar su entrada) y después se navega a la sección.
+    await esperar(() => enlaces.length > 0)
     expect(enlaces).toEqual(["/cliente/mis-pedidos?pestana=invitado"])
     expect(window.history.state?.deligoPedidosInvitado).toBeUndefined()
     // Navegación a la sección (nueva entrada) y regreso al catálogo con Atrás.
@@ -295,7 +298,7 @@ describe("burbuja: historial y capas", () => {
   })
 
   test("sección completa visible con el panel abierto: se abandona sin quedar abierto debajo", async () => {
-    await montar(<BurbujaPedidosInvitado />)
+    await montar(<BurbujaMisPedidos />)
     await esperar(() => !!burbuja())
     await navegar(() => burbuja()!.click())
     await esperar(() => !!dialogo())

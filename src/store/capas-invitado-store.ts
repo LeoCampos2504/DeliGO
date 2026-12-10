@@ -3,10 +3,12 @@
 import { useEffect, type RefObject } from "react"
 import { create } from "zustand"
 
-// T7-F19-C2: coordinador de capas para la burbuja «Mis pedidos» invitada.
+// T7-F19-C2: coordinador de capas para la burbuja «Mis pedidos» (cuenta e invitado).
 // - Barras inferiores (carrito, BottomNav) informan su altura: la burbuja queda por encima de la más alta.
-// - Capas bloqueantes (hojas, diálogos, checkout) ocultan la burbuja y posponen los avisos.
-// - Secciones completas visibles (/cliente/mis-pedidos o la pestaña «Pedidos») ocultan la burbuja.
+// - Capas bloqueantes (hojas, diálogos, checkout, chat, mapa) ocultan la burbuja y posponen los avisos.
+//   Además de los registros explícitos, `useDialogosAbiertosComoCapa` cuenta cualquier diálogo Radix
+//   abierto (reseña, repetir, confirmaciones, acceso, dirección, ChatSheet) sin modificar esos componentes.
+// - La sección completa visible (/cliente/mis-pedidos) oculta la burbuja.
 // Sin datos de pedidos: sólo alturas e identificadores de capas.
 
 interface CapasInvitado {
@@ -76,6 +78,38 @@ export function useCapaBloqueanteInvitado(id: string, abierta: boolean) {
   }, [id, abierta])
 }
 
+/** Marca del contenido propio de la burbuja: su panel no se cuenta como capa bloqueante. */
+export const ATRIBUTO_CAPA_PROPIA = "data-capa-propia"
+const SELECTOR_DIALOGO_ABIERTO =
+  `[role="dialog"][data-state="open"]:not([${ATRIBUTO_CAPA_PROPIA}]), [role="alertdialog"][data-state="open"]`
+
+/**
+ * Registra como capa bloqueante cualquier diálogo abierto del documento (Radix marca `role` y
+ * `data-state`). Observa sólo altas/bajas y cambios de `data-state`, agrupados por cuadro.
+ */
+export function useDialogosAbiertosComoCapa(id = "dialogo-abierto") {
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined" || typeof document === "undefined") return
+    const { fijarBloqueo } = useCapasInvitado.getState()
+    let cuadro = 0
+    const evaluar = () => {
+      cuadro = 0
+      fijarBloqueo(id, document.querySelector(SELECTOR_DIALOGO_ABIERTO) !== null)
+    }
+    const programar = () => {
+      if (!cuadro) cuadro = window.requestAnimationFrame(evaluar)
+    }
+    evaluar()
+    const observador = new MutationObserver(programar)
+    observador.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] })
+    return () => {
+      observador.disconnect()
+      if (cuadro) window.cancelAnimationFrame(cuadro)
+      fijarBloqueo(id, false)
+    }
+  }, [id])
+}
+
 /** Registra una sección completa «Mis pedidos» visible: la burbuja se oculta. */
 export function useSeccionMisPedidosVisible(id: string, visible: boolean) {
   useEffect(() => {
@@ -87,7 +121,7 @@ export function useSeccionMisPedidosVisible(id: string, visible: boolean) {
 
 export type PestanaMisPedidos = "cuenta" | "invitado"
 
-/** Pestaña pedida a la sección «Mis pedidos» (redirección de `/cliente/mis-pedidos` o «Ver» del aviso). */
+/** Pestaña pedida a la sección «Mis pedidos» (parámetro `pestana`, enlace de pedido o «Ver» del aviso). */
 export const usePestanaMisPedidos = create<{ solicitada: PestanaMisPedidos | null; solicitar: (p: PestanaMisPedidos | null) => void }>((set) => ({
   solicitada: null,
   solicitar: (solicitada) => set({ solicitada }),

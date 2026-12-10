@@ -1,5 +1,16 @@
 # FINDINGS REGISTRY — DeliGO
 
+## T7-F19-C2 — certificación manual y acceso unificado (2026-12-10)
+
+| Hallazgo | Estado |
+|---|---|
+| **H-CERT-1** (operador, TESTING `87402638`): ChatFab y la burbuja «Mis pedidos» se superponen en el borde derecho. | Resuelto en el acceso unificado (§14): una sola burbuja; ChatFab omite su botón para el cliente. Pendiente MC-11 en TESTING. |
+| **H-CERT-2** (operador): falta un regreso manual en la sección, el detalle y el chat. | Resuelto: «Volver» en la sección (origen interno o `/cliente`) y en la lista del chat; la conversación conserva su flecha. Pendiente MC-13. |
+| **H9** (revisión técnica): `keyboard-hide-when-editing` e `ios-keyboard-hide` no tenían regla CSS, así que la burbuja no se ocultaba con el teclado en iOS. | Regla agregada sobre la autoridad `ios-keyboard-open`. Pendiente en un teléfono real (MC-08). |
+| Contrato iOS nav-dock D roto desde `308bf9a1` (orden de atributos del `<nav>`), fuera del workflow de CI. | Corregido en `bottom-nav.tsx` y agregado al workflow. |
+| Navegador local: con `ClientOrdersPanel` ya cargado, «Seguir» desde la burbuja no abría el mapa (el inicializador leía la URL anterior). | Corregido: el panel consume los parámetros también al montar. Prueba estática. |
+| `/?tab=pedidos` (respuesta a reseña) perdía la consulta. | Corregido: `/` reenvía los parámetros conocidos. |
+
 ## Revisión independiente de T7-F18-B/C/D (269dd257, 2026-12-03)
 
 | Hallazgo confirmado en el código de la candidata original | Consecuencia y verificación en la candidata corregida |

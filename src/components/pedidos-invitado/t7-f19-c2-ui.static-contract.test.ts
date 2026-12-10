@@ -19,20 +19,36 @@ const clienteInvitado = [
   ["avisos-invitado.ts", codigo(leer("src/lib/avisos-invitado.ts"))],
 ] as const
 const todoInvitado = [...invitadoUi, ...clienteInvitado]
+// T7-F19-C2 (acceso unificado): la burbuja única vive fuera del directorio invitado porque combina las
+// dos familias (cada una por sus propios hooks). Se le aplican D-C2-6 y las reglas de almacenamiento.
+const unificadoUi = readdirSync(join(raiz, "src/components/mis-pedidos"))
+  .filter((nombre) => nombre.endsWith(".tsx") && !nombre.includes(".test."))
+  .map((nombre) => [nombre, codigo(leer("src/components/mis-pedidos", nombre))] as const)
+const burbujaUnificada = codigo(leer("src/components/mis-pedidos/burbuja-mis-pedidos.tsx"))
 
 describe("D-C2-6: sin mapa ni seguimiento geográfico para invitados", () => {
-  test("ningún componente o hook invitado usa el mapa, el tracking ni la posición del repartidor", () => {
-    for (const [nombre, fuente] of todoInvitado) {
+  test("ningún componente o hook invitado (ni la burbuja unificada) usa el mapa, el tracking ni la posición del repartidor", () => {
+    for (const [nombre, fuente] of [...todoInvitado, ...unificadoUi]) {
       expect([nombre, /DeliveryTrackingMap|delivery-tracking-map|use-repartidor-tracking|\/tracking|repartidorLat/.test(fuente)]).toEqual([nombre, false])
     }
   })
 })
 
 describe("familias de autorización separadas", () => {
-  test("el código invitado no toca consultas de la cuenta y la cuenta no toca las invitadas", () => {
+  test("el código invitado no toca consultas de la cuenta ni el chat, y la cuenta no toca las invitadas", () => {
+    // El chat invitado queda para C3: nada invitado abre ni lee el chat de la cuenta.
+    for (const [nombre, fuente] of todoInvitado) expect([nombre, /chat-store|pedido-cuenta-acciones|abrirChat/.test(fuente)]).toEqual([nombre, false])
     for (const [nombre, fuente] of todoInvitado) expect([nombre, fuente.includes("cliente-pedidos")]).toEqual([nombre, false])
     const panelCuenta = codigo(leer("src/components/client/client-orders-panel.tsx"))
     expect(panelCuenta).not.toMatch(/["']invitado["']|pedidos-invitado/)
+  })
+
+  test("la burbuja unificada usa cada familia sólo por sus propios hooks, sin rutas ni claves directas", () => {
+    for (const [nombre, fuente] of unificadoUi) {
+      expect([nombre, /fetch\(|\/api\/|["']cliente-pedidos["']|claveInvitado\(|vincular/i.test(fuente)]).toEqual([nombre, false])
+    }
+    expect(burbujaUnificada).toContain("usePedidosCuentaActivos<PedidoActivoCuentaResumen>({ autoridad: true })")
+    expect(burbujaUnificada).toContain("const resumen = useResumenInvitado()")
   })
 
   test("la pestaña Cuenta reutiliza ClientOrdersPanel sin cambios y nada vincula pedidos", () => {
@@ -51,22 +67,26 @@ describe("familias de autorización separadas", () => {
 })
 
 describe("montaje y ocultamiento de la burbuja", () => {
-  test("se monta en los layouts de /cliente y /n, no en la página", () => {
-    expect(leer("src/app/cliente/layout.tsx")).toContain("<BurbujaPedidosInvitado />")
-    expect(leer("src/app/n/layout.tsx")).toContain("<BurbujaPedidosInvitado />")
-    expect(leer("src/app/cliente/page.tsx")).not.toContain("BurbujaPedidosInvitado")
+  test("se monta en los layouts de /cliente y /n, no en la página; ya no existe la burbuja sólo invitada", () => {
+    expect(leer("src/app/cliente/layout.tsx")).toContain("<BurbujaMisPedidos />")
+    expect(leer("src/app/n/layout.tsx")).toContain("<BurbujaMisPedidos />")
+    expect(leer("src/app/cliente/page.tsx")).not.toMatch(/BurbujaMisPedidos|BurbujaPedidosInvitado/)
+    for (const [nombre, fuente] of invitadoUi) expect([nombre, fuente.includes("BurbujaPedidosInvitado")]).toEqual([nombre, false])
   })
 
-  test("se oculta con la sección completa visible (ruta o pestaña «Pedidos»), capas bloqueantes y teclado", () => {
-    const burbuja = codigo(leer("src/components/pedidos-invitado/burbuja-pedidos-invitado.tsx"))
-    expect(burbuja).toContain('export const RUTA_MIS_PEDIDOS = "/cliente/mis-pedidos"')
-    expect(burbuja).toContain("const enSeccion = pathname === RUTA_MIS_PEDIDOS || seccionVisible")
-    expect(burbuja).toContain("const visible = !!datos?.hayPedidos && !enSeccion && !bloqueada")
-    expect(burbuja).toContain("ios-keyboard-hide keyboard-hide-when-editing fixed right-4 z-40")
-    expect(burbuja).not.toMatch(/z-50/)
+  test("se oculta con la sección completa visible, capas bloqueantes (chat y diálogos) y teclado", () => {
+    expect(leer("src/lib/mis-pedidos-navegacion.ts")).toContain('export const RUTA_MIS_PEDIDOS = "/cliente/mis-pedidos"')
+    expect(burbujaUnificada).toContain("const enSeccion = pathname === RUTA_MIS_PEDIDOS || seccionVisible")
+    expect(burbujaUnificada).toContain("const visible = disponible && !enSeccion && !bloqueada")
+    expect(burbujaUnificada).toContain("const disponible = conCuenta || (conInvitado && (!otroRol || esRutaCatalogoNegocio(pathname)))")
+    expect(burbujaUnificada).toContain('useCapaBloqueanteInvitado("chat", chatAbierto)')
+    expect(burbujaUnificada).toContain("useDialogosAbiertosComoCapa()")
+    expect(burbujaUnificada).toContain('"keyboard-hide-when-editing fixed right-4 z-40')
+    expect(burbujaUnificada).not.toMatch(/z-50/)
     expect(leer("src/components/pedidos-invitado/seccion-mis-pedidos.tsx")).toContain('useSeccionMisPedidosVisible("seccion-mis-pedidos", true)')
-    const pagina = leer("src/app/cliente/page.tsx")
-    expect(pagina).toMatch(/activeTab === "pedidos"\) \{\s*return \(\s*<div className="min-h-dvh flex flex-col bg-background">\s*<SeccionMisPedidos conCuenta \/>/)
+    // La sección completa es una ruta (sin pestaña «Pedidos» en /cliente).
+    expect(leer("src/app/cliente/page.tsx")).not.toMatch(/activeTab === "pedidos"|SeccionMisPedidos/)
+    expect(leer("src/app/cliente/mis-pedidos/page.tsx")).toMatch(/<VolverMisPedidos \/>\s*<SeccionMisPedidos conCuenta=\{user\?\.type === "cliente"\} \/>/)
   })
 
   test("carrito y BottomNav informan su altura; la hoja del carrito bloquea; la compra refresca al instante", () => {
@@ -77,15 +97,15 @@ describe("montaje y ocultamiento de la burbuja", () => {
     expect(leer("src/components/shared/bottom-nav.tsx")).toContain('useBarraInferiorInvitado("bottom-nav", navRef, mounted && user?.type === "cliente")')
   })
 
-  test("los avisos se montan una sola vez por árbol (en la burbuja)", () => {
-    const usos = todoInvitado.filter(([, fuente]) => fuente.includes("useAvisosPedidosInvitado(")).map(([nombre]) => nombre)
-    expect(usos.sort()).toEqual(["burbuja-pedidos-invitado.tsx", "use-pedidos-invitado.ts"])
+  test("los avisos se montan una sola vez por árbol (en la burbuja unificada)", () => {
+    const usos = [...todoInvitado, ...unificadoUi].filter(([, fuente]) => fuente.includes("useAvisosPedidosInvitado(")).map(([nombre]) => nombre)
+    expect(usos.sort()).toEqual(["burbuja-mis-pedidos.tsx", "use-pedidos-invitado.ts"])
   })
 })
 
 describe("almacenamiento local acotado y sin datos privados", () => {
   test("sólo se escriben el registro de avisos y la señal aleatoria", () => {
-    const escrituras = todoInvitado.flatMap(([nombre, fuente]) => [...fuente.matchAll(/(?:localStorage|sessionStorage)\.setItem\(([^,]+),/g)].map((m) => `${nombre}:${m[1].trim()}`))
+    const escrituras = [...todoInvitado, ...unificadoUi].flatMap(([nombre, fuente]) => [...fuente.matchAll(/(?:localStorage|sessionStorage)\.setItem\(([^,]+),/g)].map((m) => `${nombre}:${m[1].trim()}`))
     expect(escrituras.sort()).toEqual([
       "avisos-invitado.ts:CLAVE_REGISTRO_AVISOS",
       "avisos-invitado.ts:prueba",

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Home, ClipboardList, Heart, Tag, User } from "lucide-react"
+import { Home, Heart, Tag, User } from "lucide-react"
 import { motion } from "framer-motion"
 import { cn } from "@/lib/utils"
 import { isIosDebugFlagEnabled, isNavPaintProbeSolidEnabled } from "@/lib/ios-debug-snapshot"
@@ -10,9 +10,10 @@ import { useAuthStore } from "@/store/auth-store"
 import { useNavStore, type ClientTab } from "@/store/nav-store"
 import { useBarraInferiorInvitado } from "@/store/capas-invitado-store"
 
+// T7-F19-C2 (acceso unificado): sin «Pedidos». Los pedidos, el chat y el historial se abren desde la
+// burbuja «Mis pedidos» (src/components/mis-pedidos/burbuja-mis-pedidos.tsx).
 const tabs: { id: ClientTab; icon: typeof Home; label: string }[] = [
   { id: "inicio", icon: Home, label: "Inicio" },
-  { id: "pedidos", icon: ClipboardList, label: "Pedidos" },
   { id: "favoritos", icon: Heart, label: "Favoritos" },
   { id: "promos", icon: Tag, label: "Promos" },
   { id: "perfil", icon: User, label: "Perfil" },
@@ -63,7 +64,7 @@ export function BottomNav() {
   // `?navPaintProbe=solid` alone can never do anything.
   const [debugProbeEnabled, setDebugProbeEnabled] = useState(false)
   const [navPaintProbeSolid, setNavPaintProbeSolid] = useState(false)
-  // T7-F19-C2: informa su altura para que la burbuja de pedidos invitados quede por encima.
+  // T7-F19-C2: informa su altura para que la burbuja «Mis pedidos» quede por encima.
   const navRef = useRef<HTMLElement>(null)
   useBarraInferiorInvitado("bottom-nav", navRef, mounted && user?.type === "cliente")
 
@@ -88,7 +89,6 @@ export function BottomNav() {
 
   const dock = (
     <nav
-      ref={navRef}
       className={cn(
         "ios-bottom-nav",
         "fixed z-40 left-3 right-3 mx-auto max-w-lg",
@@ -102,6 +102,7 @@ export function BottomNav() {
         navPaintProbeSolid && "ios-nav-paint-probe-solid"
       )}
       data-ios-debug-role="bottom-nav"
+      ref={navRef}
     >
       {debugProbeEnabled && (
         <>

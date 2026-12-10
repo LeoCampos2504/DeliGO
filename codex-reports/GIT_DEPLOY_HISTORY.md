@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C2 — TESTING deploy of DeliGO Copy with M79, 2026-12-10 (Claude executor)
+
+```text
+AUTHORIZATION=operator «T7-F19-C2 — Respaldo y promoción controlada a TESTING» after ChatGPT F19_C2_FINAL_INDEPENDENT_REVIEW_PASS — READY_FOR_TESTING
+BACKUP=pre-M79 dump 2026-12-10T02:43:14Z–02:44:34Z (deligo-testing-backups, 1706280 bytes, sha256 re-verified without reading contents) · 78 migrations, 0 failed/pending · switches OFF/OFF · M79 absent · inventory and table fingerprints PASS
+GIT=testing-codex 6496a2eb → 87402638a6ee60ff066b5f058338b285796ca545 (fast-forward, no force, no new commits) 2026-12-10T02:45:43Z · main 35c3b2d8 unchanged
+CI=testing-codex run 48459087347 (F10-B2.2-E TESTING validation) success 02:45:53Z–02:49:59Z
+RAILWAY_TESTING=DeliGO Copy f8395fe7-2b6b-4e14-be59-c92f48a01b26 SUCCESS (commitHash 87402638; M79 20261210000000_t7_f19_c2_estado_revisado applied 02:47:20Z; Ready 02:47:34Z) · chat en vivo c762d8db SUCCESS · Review Moderation Expiry e75893c9 SUCCESS · Mesa Occupancy Cron 03a1d4c3 SUCCESS
+SMOKES=anonymous: resumen and listado 200 empty with ambito null · detalle, tracking and odd id 404 PEDIDO_NO_DISPONIBLE · revisado GET 405
+POSTDEPLOY=operator ran respaldar-y-verificar-m79-f19-c2-testing.ps1 -Fase Postdeploy: PASS
+ROLLBACK_NOTE=previous DeliGO Copy 4146d702 (6496a2eb) would re-enable guest geographic tracking (pre D-C2-6); keep OFF/OFF
+PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched (metadata only)
+```
+
 ## T7-F19-C1 — TESTING deploy of DeliGO Copy, 2026-12-09 (Claude executor)
 
 ```text

@@ -7,7 +7,7 @@ import { useChatStore } from "@/store/chat-store"
 import { useAuthStore } from "@/store/auth-store"
 import { ConversationList } from "./conversation-list"
 import { ChatView } from "./chat-view"
-import { MessageCircle, Loader2, WifiOff, RefreshCw } from "lucide-react"
+import { MessageCircle, Loader2, WifiOff, RefreshCw, ArrowLeft } from "lucide-react"
 import { SheetDescription } from "@/components/ui/sheet"
 import { useRealtime } from "@/hooks/use-realtime"
 import {
@@ -433,6 +433,20 @@ export function ChatSheet() {
             <div className="px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-4 border-b border-border/50">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
+                  {/* T7-F19-C2 (acceso unificado): sólo para el cliente, regreso visible al flujo de
+                      pedidos (cierra la hoja; la burbuja «Mis pedidos» vuelve a verse y recibe el
+                      foco si el chat se abrió desde ella). Otros roles conservan este encabezado. */}
+                  {user?.type === "cliente" && (
+                    <button
+                      type="button"
+                      onClick={() => setSheetOpen(false)}
+                      className="-ml-1 flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Volver a mis pedidos"
+                    >
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      Volver
+                    </button>
+                  )}
                   <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center">
                     <MessageCircle className="h-5 w-5 text-primary" />
                   </div>

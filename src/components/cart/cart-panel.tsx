@@ -34,6 +34,7 @@ import { useCartStore, type CartItem, type DeliveryAddress } from "@/store/cart-
 import { toast } from "sonner"
 import { useQueryClient } from "@tanstack/react-query"
 import { avisarCambioPedidosInvitado } from "@/lib/pedidos-invitado-cliente"
+import { RAIZ_PEDIDOS_CUENTA } from "@/hooks/use-pedidos-cuenta"
 import { useBarraInferiorInvitado, useCapaBloqueanteInvitado } from "@/store/capas-invitado-store"
 import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, puedeReintentarCompraInvitada, recuperarBorradorCompraInvitada, restablecerSesionInvitadaCaducada, ultimoCierreCompraInvitada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
 import { leerAliasInvitado, MAX_ALIAS_INVITADO, type ReciboInvitado } from "@/lib/compra-invitado-contrato"
@@ -777,6 +778,9 @@ export function CartPanel({
         return
       }
       setShowSuccess(true)
+      // T7-F19-C2 (acceso unificado): compra de cuenta registrada: la burbuja «Mis pedidos» y el panel
+      // actualizan los activos al instante (una sola consulta compartida), sin esperar foco ni sondeo.
+      void queryClient.invalidateQueries({ queryKey: [RAIZ_PEDIDOS_CUENTA] })
       const cerrarCompra = () => {
         clearCart()
         handleOpenChange(false)

@@ -1,4 +1,18 @@
-## LATEST UPDATE — T7-F19-C2 · F19_C2_CORRECTED — READY_FOR_FINAL_INDEPENDENT_REVIEW (2026-12-09)
+## LATEST UPDATE — T7-F19-C2 · F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-10)
+
+- **TESTING:** C2 promovida el 2026-12-10 (`testing-codex` = `87402638`, DeliGO Copy `f8395fe7`, CI 48459087347, M79 aplicada y postdeploy PASS del operador). OFF/OFF. Production intacta (`35c3b2d8`).
+- **Certificación manual en pausa:** el operador aprobó el diseño visual y halló la superposición ChatFab/burbuja (H-CERT-1) y la falta de regreso manual (H-CERT-2). Decidió unificar pedidos, chat y navegación (§13, `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS`).
+- **Implementado** en `codex/t7-f19-c-acceso-invitado` (un commit sobre `87402638`, sin promover ni desplegar):
+  - BottomNav de 4 entradas;
+  - una sola burbuja «Mis pedidos» con sondeo de 15 s como única autoridad;
+  - chat por pedido conservando la autoridad de ChatFab;
+  - `/cliente?tab=pedidos` redirigido en el servidor;
+  - «Volver» visible;
+  - capas y teclado.
+- **Detalle:** `codex-reports/T7_F19_C2_DISENO_TECNICO.md` §14.
+- **Próximo:** revisión independiente; luego autorización de promoción y matriz F19-C2 (MC-10…15).
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_CORRECTED — READY_FOR_FINAL_INDEPENDENT_REVIEW (2026-12-09)
 
 - La revisión de código de ChatGPT sobre `46cdf1d2` pidió 4 correcciones; están en un commit hijo de `46cdf1d2`, publicado sólo en `codex/t7-f19-c-acceso-invitado` (SHA y CI en el cierre de la tarea).
 - **H1 avisos:** registro v2 con marcas y horizonte; sin reanuncios por respuestas atrasadas.

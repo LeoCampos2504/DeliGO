@@ -44,15 +44,23 @@ describe("Cliente Home (src/app/cliente/page.tsx) — every top-anchored header 
     expect(usages.length).toBe(3)
   })
 
-  test("the 4 dynamic-import loading skeletons (Profile/Favorites/Promos/Orders) declared in this file are also hardened", () => {
+  // T7-F19-C2 (acceso unificado): «Pedidos» dejó de ser una pestaña de esta página — la sección completa
+  // es /cliente/mis-pedidos — así que su skeleton de carga (Orders) se eliminó junto con la pestaña.
+  // Los 3 skeletons restantes conservan exactamente el mismo endurecimiento.
+  test("the 3 dynamic-import loading skeletons (Profile/Favorites/Promos) declared in this file are also hardened", () => {
     expect(CLIENTE_HOME).toContain('bg-primary/20 px-4 pt-[calc(env(safe-area-inset-top,0px)+3rem)] pb-16')
     expect(CLIENTE_HOME).toContain('bg-rose-500/10 px-4 pt-[calc(env(safe-area-inset-top,0px)+2.5rem)] pb-8')
     expect(CLIENTE_HOME).toContain('bg-primary/20 px-4 pt-[calc(env(safe-area-inset-top,0px)+2.5rem)] pb-8')
-    expect(CLIENTE_HOME).toContain('bg-primary/20 px-4 pt-[calc(env(safe-area-inset-top,0px)+3rem)] pb-8')
   })
 
-  test("exactly 7 safe-area calc() usages total (3 real headers + 4 loading skeletons) — no unaccounted-for 8th header slipped through", () => {
-    expect(calcUsages(CLIENTE_HOME).length).toBe(7)
+  test("exactly 6 safe-area calc() usages total (3 real headers + 3 loading skeletons) — no unaccounted-for 7th header slipped through", () => {
+    expect(calcUsages(CLIENTE_HOME).length).toBe(6)
+  })
+
+  test("T7-F19-C2: no Orders tab, panel or skeleton remains in this page; the section route keeps a safe-area-aware «Volver»", () => {
+    expect(CLIENTE_HOME).not.toMatch(/OrdersPanelSkeleton|SeccionMisPedidos|activeTab === "pedidos"/)
+    const volver = read("src", "components", "mis-pedidos", "volver-mis-pedidos.tsx")
+    expect(volver).toContain("top-[calc(env(safe-area-inset-top,0px)+0.5rem)]")
   })
 
   test("the flat py-3 header padding this replaced is gone", () => {

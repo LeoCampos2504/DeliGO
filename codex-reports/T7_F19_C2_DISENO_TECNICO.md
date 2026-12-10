@@ -1,6 +1,6 @@
 # T7-F19-C2 · Mis pedidos y burbuja persistente — diseño técnico
 
-**Estado:** `F19_C2_CORRECTED — READY_FOR_FINAL_INDEPENDENT_REVIEW` (2026-12-09). Diseño aprobado por ChatGPT (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`), implementado (§11) y corregido tras la revisión de código `F19_C2_INDEPENDENT_REVIEW — FIXES_REQUIRED_BEFORE_TESTING` sobre `46cdf1d2` (§12). Sin despliegue ni M79 en Railway.
+**Estado:** `F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-10). Acceso unificado de §13 implementado (§14) en `codex/t7-f19-c-acceso-invitado`, sin promover ni desplegar. TESTING sigue en `87402638` OFF/OFF (DeliGO Copy `f8395fe7`, CI 48459087347, M79 aplicada con postdeploy PASS). Antecedentes: diseño aprobado (`F19_C2_INDEPENDENT_DESIGN_REVIEW_PASS`), implementado (§11), corregido (§12), `F19_C2_FINAL_INDEPENDENT_REVIEW_PASS`, y diseño del acceso unificado `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS` (§13).
 **Base:** C1 certificada en TESTING OFF (`6496a2eb`, [certificación](T7_F19_C1_CERTIFICACION_TESTING.md)).
 **Marco:** [diseño F19-C](T7_F19_C_DISENO_TECNICO.md) y [diseño F19](T7_F19_DISENO_PEDIDOS_INVITADO.md) §6 (D8, modificado por D-C2-6).
 
@@ -535,3 +535,298 @@ Se informa una vez por generación, ámbito, pedido y estado; un error de red ad
 - un descarte por capacidad bloquea los avisos de respuestas en vuelo hasta la siguiente solicitud;
 - tras un cambio de identidad, la revisión espera una obtención propia de la identidad nueva (sondeo o foco);
 - la ruta `/cliente/mis-pedidos` con otro rol no abandona el panel, que queda oculto mientras esté en esa ruta.
+
+## 13. Acceso unificado: pedidos, chat y navegación (diseño, 2026-12-10)
+
+**Estado:** diseño aprobado (`F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS`); implementación en §14. TESTING sigue en `87402638` OFF/OFF, con M79 postdeploy PASS.
+
+**Origen.** En la certificación manual el operador aprobó el diseño visual de C2, pero detectó dos problemas:
+- la burbuja del chat (`ChatFab`, `right-4`, z-50) se superpone con la burbuja de pedidos (`right-4`, z-40);
+- falta un botón manual de regreso.
+
+La decisión del operador **sustituye la corrección anterior de separar las dos burbujas.**
+
+### 13.1 Decisiones aprobadas (operador)
+
+| ID | Decisión |
+|---|---|
+| U1 | El BottomNav del cliente pierde «Pedidos»: quedan Inicio, Favoritos, Promos y Perfil. |
+| U2 | Sólo para el rol cliente se elimina la burbuja independiente del chat. Negocio, empleados y otros roles no cambian. |
+| U3 | Una sola burbuja «Mis pedidos», con ícono y texto. |
+| U4 | Para la cuenta cliente la burbuja está siempre visible, aun sin pedidos activos. Para el invitado sólo aparece con pedidos vigentes, como hoy. |
+| U5 | Desde la burbuja se llega a activos, novedades, historial, detalle, chat de cuenta y seguimiento autorizado. |
+| U6 | Cuenta e Invitado siguen siendo familias separadas, sin vinculación. |
+| U7 | Hay regreso manual en cada nivel. |
+| U8 | El chat invitado sigue en C3. |
+| U9 | El seguimiento geográfico sigue siendo exclusivo de cuentas autorizadas (D-C2-6). |
+
+### 13.2 Hallazgos de la revisión de dependencias
+
+| # | Dependencia | Hallazgo | Consecuencia |
+|---|---|---|---|
+| H1 | `ChatFab` | Es el **único dueño** de `GET /api/chat/no-leidos`: sondeo de 15 s con la pestaña visible, vuelta al primer plano y resync. Contratos A, B, F, I, J y K de `chat-consumer-static-contract.test.ts`. Todos sus hooks corren antes del `return null`, que ya se usa en las rutas de catálogo. | Ocultar sólo el botón para el cliente conserva la autoridad de no leídos y los contratos. No hay que mover el sondeo. |
+| H2 | `chat-store` | `unreadCount`, `isSheetOpen`, `openConversation` y `setSheetOpen` son globales (`ChatProvider` en el layout raíz). | La burbuja lee `unreadCount` y abre el chat sin consultas nuevas. |
+| H3 | `ChatSheet` | Lista de conversaciones con volver dentro de `ChatView`. En la lista sólo está la X de cerrar. No registra una capa bloqueante en `capas-invitado-store`. | Falta un regreso visible en la lista. La burbuja debe tratar el chat abierto como capa bloqueante. |
+| H4 | `/api/chat/conversaciones` | Política vigente: activos más archivados (entregado o cancelado) de los últimos 10 días. | Se reutiliza tal cual. El servidor sigue siendo la autoridad. |
+| H5 | `ClientOrdersPanel` | No ofrece chat por pedido. Lee `?pedidoId`, `review` y `focusPedido` desde `window.location` al montar y en foco/visibilidad. Sondea `["cliente-pedidos","activos"]` cada 15 s. | Hay que agregar «Chat» por pedido. Los deep links funcionan en cualquier ruta que monte el panel. |
+| H6 | `nav-store` | `activeTab` persiste en `localStorage` (`deligo-nav`) e incluye `"pedidos"`. `/cliente` acepta `?tab=pedidos` (Bugfix-4D). `/cliente/mis-pedidos` con cuenta hace `setActiveTab("pedidos")` y redirige. | Hace falta migrar el valor persistido y redirigir `?tab=pedidos`, sin romper los enlaces. |
+| H7 | `public/sw.js` | Las notificaciones de cliente generan `/cliente?tab=pedidos[&pedidoId=…&focusPedido=1 \| &review=1]` y `/cliente?chat=<id>`. `share-target-flow` usa `/<rol>?chat=<id>`. | Hay que conservar los cuatro formatos. |
+| H8 | `reviewReplyNotification` (`push.ts`) | Usa `url:"/?tab=pedidos"`. `/` redirige a `/cliente/` **sin conservar la consulta**: verificado en TESTING, `307` a `/cliente/`. | Hallazgo lateral previo a C2: la pestaña se pierde hoy. Se propone corregirlo dentro de este cambio (§13.4). |
+| H9 | Teclado | La burbuja invitada, `cart-sticky-bar` y `cart-panel` usan `ios-keyboard-hide keyboard-hide-when-editing`, que **no tienen regla CSS** (documentado en `globals.css` para ChatFab). La única política real es `.ios-keyboard-open` sobre `.ios-bottom-nav` y `.ios-chat-fab`. | La burbuja unificada adopta la política real. Hay que comprobar en el móvil real MC-02 «oculta con teclado», que en iOS probablemente no se cumplía. |
+| H10 | Capas | Sólo el carrito registra barra y bloqueo. `ChatSheet`, el mapa de seguimiento, la reseña, repetir pedido, la dirección y el modal de acceso no lo hacen. Esto ya pasaba en C2: quedan por debajo de z-50, pero un aviso podría aparecer encima. | La burbuja deriva su bloqueo también de `isSheetOpen` del chat (§13.5). |
+
+### 13.3 Componentes
+
+**Reutilizados sin cambios funcionales:**
+- motor de chat: `ChatSheet`/`ChatView`/`ConversationList`, sockets, permisos, adjuntos, sondeo de conversaciones, `useChatDeepLink`, `useChatActorReset`;
+- `/api/chat/*`, `/api/cliente/pedidos`, todas las rutas invitadas de C1 y C2, M79;
+- `ListaPedidosInvitado`, `DetallePedidoInvitadoVista`, avisos y registro v2, `useResumenInvitado`;
+- `DeliveryTrackingMap` (sólo cuenta);
+- el coordinador de capas.
+
+**Afectados:**
+
+| Archivo | Cambio |
+|---|---|
+| `src/components/chat/chat-fab.tsx` | Con `user.type === "cliente"`, el botón no se renderiza; los hooks y el sondeo siguen. Otros roles, sin cambios. |
+| `src/components/chat/chat-sheet.tsx` | Sólo para el rol cliente, botón visible «Volver» en el encabezado de la lista, que cierra la hoja (`setSheetOpen(false)`). Negocio no cambia. |
+| `src/components/shared/bottom-nav.tsx` | Se quita la entrada «Pedidos» de `tabs`. Sigue informando su altura a la capa. |
+| `src/store/nav-store.ts` | `version: 1` con `migrate`: un `activeTab` persistido `"pedidos"` o desconocido pasa a `"inicio"`. `partialize` nunca guarda `"pedidos"`. El tipo `ClientTab` conserva `"pedidos"` sólo como alias de compatibilidad (§13.4). |
+| `src/app/cliente/page.tsx` | `consumeTabParam`: `tab=pedidos` hace `router.replace("/cliente/mis-pedidos?…")` conservando `pedidoId`, `review` y `focusPedido`. Se elimina la rama de render `activeTab === "pedidos"`; si llegara ese valor, se trata como Inicio. |
+| `src/app/cliente/mis-pedidos/page.tsx` | Con cuenta cliente deja de redirigir a la pestaña: muestra `SeccionMisPedidos conCuenta` con un encabezado «Volver». Sin cuenta, igual que hoy. Con otro rol, el aviso actual. |
+| `src/components/pedidos-invitado/seccion-mis-pedidos.tsx` | Prop `onVolver`/encabezado con botón «Volver» (§13.4). Las pestañas Cuenta e Invitado no cambian. |
+| `src/components/client/client-orders-panel.tsx` | Botón «Chat» por pedido de cuenta: `openConversation(id)` y `setSheetOpen(true)`, visible para activos y para terminados dentro de los 10 días de H4. Consulta de activos extraída a un módulo compartido, sin cambiar clave, frecuencia ni respuesta. |
+| `src/components/pedidos-invitado/burbuja-pedidos-invitado.tsx` → `burbuja-mis-pedidos.tsx` | Burbuja y panel unificados (§13.5 y §13.6). Se conserva el historial por entradas vivas de §12. |
+| `src/lib/pedidos-cuenta-cliente.ts` (nuevo) | `CLAVE_PEDIDOS_CUENTA_ACTIVOS = ["cliente-pedidos","activos"]` y `consultarPedidosCuentaActivos()`, usados por el panel y por la burbuja. |
+| `src/store/capas-invitado-store.ts` | Orígenes de navegación de la sección (`origenSeccion`), sólo en memoria, sin datos de pedidos. |
+| `src/app/page.tsx` | Reenvía a `/cliente/` sólo los parámetros conocidos (`tab`, `pedidoId`, `review`, `focusPedido`, `chat`), lo que corrige H8. Los valores se validan como ahora en destino. |
+| `src/app/globals.css` | `.ios-pedidos-fab`: misma autoridad que `.ios-chat-fab` para la safe area y la regla `.ios-keyboard-open` (visibility y pointer-events). También en `body[data-caja-salida-activa]`. |
+
+**No se tocan:** chat de negocio, empleados, repartidor, mozo y operaciones; `shouldMountGlobalChat`; las rutas de API; el CSS de `.ios-chat-fab`, que sigue vigente para otros roles; el push y el service worker.
+
+### 13.4 Navegación y compatibilidad de enlaces
+
+1. **La sección completa es una ruta.** `/cliente/mis-pedidos` es el único lugar de la sección para todos los actores. La pestaña «Pedidos» de `/cliente` desaparece como vista. Así la sección ocupa una entrada real del historial y el botón Atrás del sistema regresa al origen.
+2. **Origen y regreso.** Al navegar a la sección desde la burbuja, «Ver todos», un aviso o el detalle, se registra en memoria `origenSeccion = { ruta, entrada }`, sin `localStorage`.
+   - «Volver» usa `router.back()` si el origen sigue vivo en esta carga del documento (mismo patrón que `ENTRADAS_VIVAS` de §12).
+   - Sin origen vivo (enlace directo, notificación, recarga, PWA abierta en frío) usa `router.replace("/cliente")`, el fallback seguro.
+   - Volver nunca reabre el panel rápido: la entrada del panel se abandona al salir hacia la sección (§12).
+3. **Enlaces antiguos:**
+
+   | Formato | Resultado |
+   |---|---|
+   | `/cliente?tab=pedidos&pedidoId=…&focusPedido=1` | `replace` a `/cliente/mis-pedidos?pestana=cuenta&pedidoId=…&focusPedido=1`. `ClientOrdersPanel` lo consume como hoy. |
+   | `/cliente?tab=pedidos&pedidoId=…&review=1` | Lo mismo, con `review=1`: se abre la reseña. |
+   | `/cliente?chat=<id>` | Sin cambios: `useChatDeepLink` abre la conversación sobre la página actual. |
+   | `/?tab=pedidos` | `/` conserva la consulta y redirige al caso anterior (H8). |
+   | `/cliente/mis-pedidos?pestana=…` | Sin cambios. |
+   | `tab=inicio\|favoritos\|promos\|perfil` | Sin cambios. |
+
+   Todos usan `replace`, así que el Atrás del sistema no vuelve a la URL con parámetros. «Volver» aplica el fallback.
+4. **`activeTab` persistido.** La migración `"pedidos"` → `"inicio"` corre al rehidratar. Un `setActiveTab("pedidos")` heredado (llamada antigua o bundle cacheado de la PWA) se convierte en navegación a la sección y deja `"inicio"`.
+5. **Niveles con regreso visible:**
+
+   | Nivel | Regreso |
+   |---|---|
+   | Panel rápido | Cerrar o Atrás (§12) |
+   | Detalle en el panel | Flecha «Volver a la lista», ya existe |
+   | Sección completa | «Volver», nuevo |
+   | Detalle invitado en la sección | «Volver», ya existe |
+   | Tarjeta expandida de cuenta | Colapsar, ya existe |
+   | Lista de chats | «Volver», nuevo y sólo para el cliente |
+   | Conversación | Flecha, ya existe (`ChatView`) |
+   | Mapa de seguimiento | Cerrar, ya existe |
+
+   El chat y el mapa no agregan entradas de historial: no se cambia el motor compartido con otros roles. Ver §13.9, R3.
+
+### 13.5 Burbuja unificada: autoridad y presentación de contadores
+
+**Una sola instancia** por documento, en los layouts de `/cliente` y `/n`. No se renderiza en el servidor.
+
+**Modos:**
+- **Cuenta cliente** (`user.type === "cliente"`): siempre visible, salvo con la sección visible, una capa bloqueante o el teclado abierto.
+- **Invitado** (sin sesión): visible sólo con `resumen.hayPedidos`, como hoy.
+- **Otro rol:** sólo en las rutas de catálogo, donde `ChatFab` ya está oculto. Así se evita la superposición con el chat de ese rol.
+
+**Contadores**, cada uno con su autoridad, sin duplicados:
+
+| Señal | Autoridad | Presentación |
+|---|---|---|
+| Pedidos activos | Cuenta: `["cliente-pedidos","activos"]`, la misma clave y función que el panel. Invitado: `resumen.activos` (C2). | Número neutro: suma de las dos familias, que nunca comparten pedidos. El desglose va en el panel y en `aria-label`. |
+| Mensajes sin leer (cuenta) | `chat-store.unreadCount` (dueño único `ChatFab`, H1) | Insignia roja con ícono de mensaje y número. |
+| Novedades de estado (invitado) | `resumen.novedadesTotal` (M79) | Punto, como hoy. La cuenta no tiene marcas de revisión: no se inventan novedades de cuenta. |
+
+**Etiqueta accesible**, por ejemplo: «Mis pedidos: 2 activos, 3 mensajes sin leer, 1 pedido invitado con novedades». Muestra el texto visible «Mis pedidos» junto al ícono.
+
+**Consultas:**
+- No hay consultas periódicas nuevas. La burbuja observa la clave de activos de cuenta sin `refetchInterval` propio (`staleTime` de 15 s; foco, visibilidad y apertura del panel).
+- El sondeo de 15 s sigue sólo donde estaba: el panel de cuenta montado.
+- El invitado usa su resumen de C2.
+- Los no leídos ya se sondean (H1).
+
+**Caché y permisos:**
+- Claves separadas: `["cliente-pedidos", …]` frente a `["invitado", generación, …]`.
+- Ante un cambio de actor (logout o `tipo:id` distinto) se ejecuta `removeQueries(["cliente-pedidos"])`, el mismo criterio que `useChatActorReset`.
+
+**Almacenamiento:**
+- La burbuja no persiste nada.
+- `deligo-nav` sólo guarda la pestaña.
+- El registro de avisos invitados sigue siendo el de §12 (claves y horizonte, sin datos de pedidos).
+
+**Posición:**
+- Se usa el coordinador de capas actual: por encima de la barra más alta (BottomNav o carrito), z-40, nunca sobre las hojas z-50.
+- En iOS, `.ios-pedidos-fab` comparte la safe area estática y la regla del teclado (H9).
+- Capas bloqueantes:
+  - las actuales;
+  - `chat-store.isSheetOpen`, leído por la burbuja sin cambiar `ChatSheet`;
+  - el panel de seguimiento, la reseña y repetir pedido, que se registran en `ClientOrdersPanel` con `useCapaBloqueanteInvitado`, sin cambiar su lógica.
+
+### 13.6 Panel rápido
+
+**Con cuenta:**
+1. «Pedidos activos» de la cuenta (máximo 3): estado, negocio y acciones.
+   - «Ver» lleva a la sección con `pedidoId`.
+   - «Chat» cierra el panel y luego abre la conversación.
+   - «Seguimiento», sólo `en_camino` y si la cuenta lo tiene autorizado: lleva a la sección enfocada, donde vive el mapa actual.
+2. «Mensajes»: abre la lista de conversaciones (activas y archivadas de 10 días), con su número de no leídos.
+3. «Pedidos como invitado», sólo si `resumen.hayPedidos`: la lista invitada de C2, sin chat ni mapa, con su propio detalle.
+4. «Ver todos los pedidos e historial»: la sección. Siempre disponible, aun sin activos.
+
+**Sin cuenta:** el panel invitado actual. «Ver todos» va a la sección con la pestaña Invitado.
+
+**Sin hojas superpuestas:**
+- Abrir el chat o el seguimiento desde el panel primero cierra el panel (`history.go(-nivel)`) y, en el `popstate`, abre la hoja.
+- Nunca hay dos diálogos Radix modales a la vez. El foco vuelve a la burbuja al cerrar.
+
+### 13.7 Comportamiento por sesión
+
+| Actor | BottomNav | Burbuja | Chat | Seguimiento |
+|---|---|---|---|---|
+| Sin sesión, sin pedidos invitados | — | Oculta | — | — |
+| Sin sesión, con pedidos invitados | — | Visible (invitado) | No (C3) | No |
+| Cliente sin pedidos | 4 entradas | Visible, 0 activos | Lista de conversaciones (si hay) | — |
+| Cliente con pedidos (y/o invitados) | 4 entradas | Visible con desglose por familia | Por pedido y en la lista | Sólo cuenta autorizada |
+| Otro rol en `/cliente` | — | Oculta (aviso de rol); en catálogos, sólo invitado | Su `ChatFab` sin cambios | — |
+| Logout o cambio de actor | — | Se recalcula; caché de cuenta y chat reiniciados | `useChatActorReset` | — |
+
+### 13.8 Convivencia con C3 y C4
+
+**C3 (chat invitado):**
+- El panel reserva el bloque Invitado para «Mensajes» del invitado, con su propia autoridad y su contador.
+- No entra en `chat-store.unreadCount` (cuenta) ni en `/api/chat/no-leidos`.
+- Cuando exista, la insignia de no leídos sumará las dos familias y el desglose se verá en el panel.
+- Las autorías (`autorInvitado`) y los adjuntos siguen el diseño F19-C §3 sin cambios.
+
+**C4 (realtime invitado):**
+- La burbuja no abre sockets ni salas.
+- La revocación y la expulsión de C4 llegan por invalidación de las claves `["invitado", …]`, que la burbuja ya observa.
+- D-C2-6 se mantiene: ningún componente unificado recibe ni muestra la ubicación del repartidor para el invitado.
+
+### 13.9 Riesgos
+
+- **R1:** la cuenta de activos en el catálogo puede atrasarse hasta el siguiente foco o apertura del panel, porque no hay sondeo nuevo. Mitigación: el push de estado abre la sección enfocada, y el panel abierto sondea cada 15 s. Si el operador quiere frescura permanente, la alternativa es reutilizar el intervalo de 15 s con la pestaña visible (decisión de revisión).
+- **R2:** con un bundle viejo de la PWA en caché pueden convivir dos burbujas hasta que se active el nuevo service worker. Esto ya ocurre con cualquier cambio de UI.
+- **R3:** el chat y el mapa no agregan historial. El botón Atrás de Android sale de la página en lugar de cerrar la hoja, como hoy. El regreso visible cubre U7.
+- **R4:** el botón «Chat» para un pedido terminado fuera de la ventana de 10 días no se ofrece. Si el servidor rechaza una conversación por carrera de vencimiento, `ChatView` muestra su error actual.
+- **R5:** los contratos estáticos que fijan el BottomNav de 5 pestañas o `activeTab === "pedidos"` deben actualizarse sin debilitarse: se reemplazan por las aserciones de la nueva regla.
+- **R6:** la verificación de H9 en iOS real es manual (MC-08).
+
+### 13.10 Pruebas focalizadas (al implementar)
+
+**Comportamiento (happy-dom):**
+- La burbuja de cuenta se ve sin activos. La de invitado se ve sólo con pedidos.
+- Contadores separados y `aria-label` con el desglose.
+- «Chat» desde el panel cierra el panel antes de abrir la hoja.
+- «Volver» de la sección hace `back` con origen vivo y `replace("/cliente")` sin él.
+- Volver no reabre el panel.
+- El chat abierto oculta la burbuja y pospone los avisos.
+
+**Navegación:**
+- Migración de `deligo-nav` (`"pedidos"` → `"inicio"`, valor desconocido → `"inicio"`).
+- `?tab=pedidos` con `pedidoId`, `focusPedido` y `review` llega a la sección con los parámetros. `?chat=` sigue abriendo la conversación.
+- `/?tab=pedidos` conserva la consulta.
+
+**Contratos:**
+- `ChatFab` sigue siendo el único dueño de `/api/chat/no-leidos` (sin cambios en A–O). Para el cliente no renderiza el botón; para el negocio sí.
+- El BottomNav tiene 4 entradas y no tiene «Pedidos».
+- `.ios-pedidos-fab` respeta la regla del teclado.
+- Ninguna escritura de datos de pedidos en `localStorage` o `sessionStorage`.
+
+**Regresión en CI:** chat (`chat-*`, `chat-provider-*`), iOS nav/dock/keyboard, C1, C2 y `ClientOrdersPanel` deep links.
+
+**Manual:** matriz C2 actualizada (MC-10 a MC-15) en TESTING con OFF/OFF, más un teléfono real.
+
+## 14. Acceso unificado: implementación (2026-12-10)
+
+**Estado:** `F19_C2_UNIFIED_ACCESS_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW`. Implementa §13 con las condiciones de la revisión `F19_C2_UNIFIED_ACCESS_DESIGN_REVIEW_PASS`. Un commit en `codex/t7-f19-c-acceso-invitado` sobre `87402638`; `testing-codex` y `main` sin cambios, sin despliegue, sin M79 ni migraciones, `g37hvz` sin tocar.
+
+### 14.1 Qué cambió respecto de §13
+
+- **R1 resuelto (condición de la revisión).** La consulta de activos de la cuenta (`["cliente-pedidos", "activos", idCliente]`, misma de `ClientOrdersPanel`) vive en `src/hooks/use-pedidos-cuenta.ts`. Sondea cada 15 s sólo mientras hay activos y la página está visible, y **sólo la burbuja es autoridad** (`autoridad: true`); el panel completo y el panel rápido observan la misma caché. Refresco inmediato al abrir el panel, al recuperar el foco y tras una compra registrada (`invalidateQueries` en `cart-panel.tsx`). Las frecuencias del invitado aprobadas en C2 no cambian.
+- **Enlaces antiguos sin carrera.** `/cliente?tab=pedidos…` se redirige **en el servidor** (`next.config.ts`, `redirects`, 307) a `/cliente/mis-pedidos?…&pestana=cuenta`; Next conserva la consulta original. La sección quita `tab` y selecciona Cuenta si hay `pedidoId`, aunque estuviera elegido Invitado. Respaldo en el cliente (`/cliente/page.tsx`): navegación completa con `location.replace`, sin dejar parámetros. `/` reenvía sólo los parámetros conocidos (`tab`, `pedidoId`, `review`, `focusPedido`, `chat`), lo que corrige `/?tab=pedidos` de la respuesta a reseña. `public/sw.js` y `src/lib/push.ts` no cambian.
+- **Origen de «Volver».** Se registra en memoria al navegar desde la burbuja (sólo rutas internas, no la propia sección, una sola vez, vigencia 10 s), sin depender de `history.state`. Con origen: `router.back()`; sin origen o con enlace directo: `router.replace("/cliente")` («Volver al inicio»).
+- **Chat.** `ChatFab` sigue montado con todos sus hooks y es el único dueño de `/api/chat/no-leidos`; para el cliente en rutas con burbuja sólo omite su botón. `ChatSheet` agrega «Volver» en la lista, sólo para el cliente. El chat por pedido usa `ChatProvider` (activos siempre; terminados sólo dentro de los 10 días de `/api/chat/conversaciones`). Sin contadores por pedido ni consultas nuevas.
+- **Capas.** La burbuja registra el chat y, con un `MutationObserver`, cualquier `role=dialog`/`alertdialog` abierto que no sea su propio panel (`data-capa-propia`); el panel completo registra el mapa y el diálogo de repetir. La regla CSS nueva da efecto a `.keyboard-hide-when-editing` con `ios-keyboard-open` (autoridad iOS/PWA existente).
+- **Corrección hallada en el navegador local.** Con `ClientOrdersPanel` ya cargado, «Seguir»/«Ver» desde la burbuja podía no abrir el mapa: el inicializador perezoso corría antes de que Next actualizara la URL. Ahora el efecto de enlaces profundos consume los parámetros también al montar. Prueba estática agregada.
+- **Contrato iOS nav-dock D.** Estaba roto desde `308bf9a1` por el orden de atributos del `<nav>` en `bottom-nav.tsx`; quedó corregido al reordenarlos.
+
+### 14.2 Archivos
+
+- **Nuevos:**
+  - `src/lib/mis-pedidos-navegacion.ts`, `src/lib/pedido-cuenta-acciones.ts`, `src/hooks/use-pedidos-cuenta.ts`.
+  - `src/components/mis-pedidos/panel-cuenta-rapido.tsx`, `src/components/mis-pedidos/volver-mis-pedidos.tsx`.
+  - `src/components/mis-pedidos/burbuja-mis-pedidos.tsx` (renombrado desde `pedidos-invitado/burbuja-pedidos-invitado.tsx` y reescrito).
+- **Modificados:**
+  - Navegación: `nav-store.ts` (versión 1, migra `pedidos` → `inicio`), `bottom-nav.tsx` (4 entradas), `src/app/page.tsx`, `next.config.ts`, `src/app/cliente/page.tsx`, `src/app/cliente/mis-pedidos/page.tsx`.
+  - Montaje: `src/app/cliente/layout.tsx`, `src/app/n/layout.tsx`.
+  - Pedidos y chat: `client-orders-panel.tsx`, `cart-panel.tsx`, `chat-fab.tsx`, `chat-sheet.tsx`.
+  - Capas y estilos: `capas-invitado-store.ts`, `globals.css`.
+- **Pruebas:**
+  - Nuevas: `src/lib/t7-f19-c2-acceso-unificado.contract.test.ts` (19) y `src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx` (16, happy-dom).
+  - Actualizadas sin debilitarse: `t7-f19-c2-ui.static-contract.test.ts`, `t7-f19-c2-comportamiento.test.tsx`, `client-headers-safe-area-static-contract.test.ts` (sin pestaña ni esqueleto de Pedidos; «Volver» respeta el área segura).
+  - CI: `.github/workflows/f10-b2-2-e-testing.yml` agrega los dos archivos nuevos y los contratos de chat (`chat-consumer`, `chat-fab`, `chat-sheet`) e iOS (`ios-chat-fab-dock`, `ios-nav-dock`).
+
+### 14.3 Validación local (2026-12-10)
+
+- **Pruebas focalizadas:** contrato 19/19, comportamiento 16/16, C2 invitado 19/19, grupo de CI existente 78/78, pruebas que leen `client-orders-panel.tsx` 46/46.
+- **Grupo nuevo de chat + iOS:** 119/120. El único fallo es el caso V6 de resync en `chat-consumer-static-contract`, que sólo falla en local por finales CRLF de un archivo no tocado (con LF pasa).
+- **Herramientas:** `bunx tsc --noEmit --incremental false --pretty false` exit 0, `bunx eslint` sobre lo tocado exit 0, `git diff --check` exit 0.
+- **Fallos locales preexistentes, fuera de CI y en archivos no tocados:** V6 (CRLF), R2 Business Preview y tutorial B del catálogo.
+- **Navegador local** (PostgreSQL efímero en loopback con las 79 migraciones, datos ficticios, `next dev --webpack`, viewport móvil 375×812):
+  - Navegación y burbuja:
+    - `deligo-nav` con `pedidos` abre Inicio.
+    - BottomNav con 4 entradas y una sola burbuja, sin `ChatFab`.
+    - La burbuja muestra 2 activos y 1 mensaje sin leer.
+  - Panel y chat:
+    - El panel tiene Ver, Chat y Seguir; Seguir aparece sólo si el pedido es elegible.
+    - Escape devuelve el foco a la burbuja sin dejar entradas de historial.
+    - «Chat» cierra el panel y abre la conversación existente.
+    - Flecha → lista; «Volver» de la lista → foco a la burbuja.
+  - Sección:
+    - Muestra el pedido resaltado.
+    - «Volver» regresa al catálogo o al negocio de origen (`/n/smoke-c2`) sin reabrir el panel.
+    - «Seguir» abre el mapa, también con el módulo ya cargado, tras la corrección.
+  - Redirecciones:
+    - `/cliente?tab=pedidos…` → 307 a la sección con la consulta.
+    - `/?tab=pedidos&pedidoId&review=1` llega a la sección con `tab` quitado, el historial elegido y la reseña abierta.
+    - «Ver chat del pedido» aparece en el terminado de hace 2 días y no en el de hace 15.
+    - Sin origen, «Volver al inicio» → `/cliente`.
+    - `/cliente?chat=` abre la conversación por `ChatProvider`.
+  - Sesiones:
+    - Cerrar sesión hace desaparecer la burbuja.
+    - Invitado con un pedido: burbuja «como invitado» con novedad.
+    - Cuenta + invitado: 3 activos y novedad.
+  - Consultas en 40 s: 2 de activos de la cuenta, 2 de no leídos (autoridad existente), 1 de resumen invitado, 0 de historial y 0 de conversaciones.
+- **No verificado localmente** (queda para la matriz manual): A→B entre cuentas reales, PWA abierta recibiendo otra notificación, teclado iOS real y Atrás de Android.
+
+### 14.4 Riesgos residuales
+
+- **R2:** con un bundle viejo de la PWA en caché pueden convivir dos burbujas hasta que se active el nuevo service worker.
+- **R3:** el chat y el mapa no agregan historial, así que el Atrás de Android sale de la página en lugar de cerrar la hoja, como hoy. El regreso visible está en cada nivel.
+- **R7:** un cambio de cuenta hecho en otra pestaña sin actualizar el store de autenticación de esta no reinicia la caché hasta el siguiente `/api/auth/me`. El servidor sigue filtrando por la cookie, así que no hay datos ajenos en las respuestas nuevas.
+- **R8 (teórico):** si el redirect del servidor no corriera, como con un bundle viejo, el respaldo del cliente conserva `chat`, pero `ChatProvider` podría haberlo leído antes. El caso con servidor nuevo no tiene carrera.
+- **Fuera de alcance:** el selector de dirección y el aviso de instalación de la PWA aparecen solos en `/cliente` para una cuenta sin direcciones. Mientras están abiertos, la burbuja se oculta como corresponde a una capa; es comportamiento previo y no cambió.
+
+### 14.5 Matriz manual
+
+`F19-C2-MATRIZ-CERTIFICACION-TESTING.txt` (respaldos de TESTING): MC-10 a MC-15 quedan ejecutables al promover este commit, más la repetición de MC-01 a 03, 08 y el MC-04 cambiado; MC-06 sigue bloqueado.

@@ -1,39 +1,67 @@
 "use client"
 
 import { Suspense, useEffect } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
 import { Skeleton } from "@/components/ui/skeleton"
 import { WrongRoleNotice } from "@/components/shared/wrong-role-notice"
 import { SeccionMisPedidos, usePestanaMisPedidos } from "@/components/pedidos-invitado/seccion-mis-pedidos"
+import { VolverMisPedidos } from "@/components/mis-pedidos/volver-mis-pedidos"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useAuthStore } from "@/store/auth-store"
-import { useNavStore } from "@/store/nav-store"
 
-// T7-F19-C2 (D-C2-2): sección completa «Mis pedidos» sin autenticación obligatoria.
-// - Cuenta cliente: la sección vive en la pestaña «Pedidos» de `/cliente` (un solo lugar). Se fija esa
-//   pestaña y la sub-pestaña pedida, y se reemplaza la URL por `/cliente`.
-// - Sin cuenta: la sección completa con la pestaña Invitado.
+// T7-F19-C2 (D-C2-2 y acceso unificado §13): la sección completa «Mis pedidos» es esta ruta para todos.
+// - Cuenta cliente: pestañas Cuenta/Invitado (sólo Cuenta si no hay pedidos invitados). Ya no hay
+//   pestaña «Pedidos» en /cliente; `?tab=pedidos` se redirige acá (next.config.ts).
+// - Sin cuenta: pestaña Invitado (Cuenta invita a iniciar sesión).
 // - Sesión de otro rol: el mismo aviso que `/cliente`.
+// - Un enlace de pedido de la cuenta (`pedidoId`) siempre selecciona Cuenta, aunque estuviera elegida
+//   Invitado; también si llega con la sección ya abierta (foco/visibilidad). Los parámetros del pedido
+//   los consume `ClientOrdersPanel`; `chat` lo consume el ChatProvider global.
+// - Botón «Volver» visible: al origen registrado por la burbuja o, sin origen, a /cliente.
+
+function pestanaPedida(params: URLSearchParams) {
+  if (params.get("pedidoId")) return "cuenta" as const
+  const pestana = params.get("pestana")
+  return pestana === "invitado" ? "invitado" as const : pestana === "cuenta" ? "cuenta" as const : null
+}
 
 function MisPedidos() {
   const hydrated = useHydrated()
   const user = useAuthStore((s) => s.user)
-  const router = useRouter()
-  const pestana = useSearchParams().get("pestana")
-  const esCliente = user?.type === "cliente"
 
   useEffect(() => {
-    if (!hydrated || !esCliente) return
-    usePestanaMisPedidos.getState().solicitar(pestana === "invitado" ? "invitado" : pestana === "cuenta" ? "cuenta" : null)
-    useNavStore.getState().setActiveTab("pedidos")
-    router.replace("/cliente")
-  }, [hydrated, esCliente, pestana, router])
+    if (!hydrated) return
+    // Al montar: `tab` (sólo llega por la redirección de un enlace antiguo) se quita sin navegar, y se
+    // aplica la pestaña pedida por `pestana` o por un enlace de pedido.
+    const params = new URLSearchParams(window.location.search)
+    if (params.has("tab")) {
+      params.delete("tab")
+      const resto = params.toString()
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${resto ? `?${resto}` : ""}${window.location.hash}`)
+    }
+    const pestana = pestanaPedida(params)
+    if (pestana) usePestanaMisPedidos.getState().solicitar(pestana)
+    // Con la sección ya abierta, sólo un enlace de pedido nuevo cambia la pestaña (nunca se repite
+    // `pestana`, para no pisar la elección del cliente al volver a la aplicación).
+    function enlaceDePedido() {
+      if (new URLSearchParams(window.location.search).get("pedidoId")) usePestanaMisPedidos.getState().solicitar("cuenta")
+    }
+    function alVolverVisible() {
+      if (document.visibilityState === "visible") enlaceDePedido()
+    }
+    window.addEventListener("focus", enlaceDePedido)
+    document.addEventListener("visibilitychange", alVolverVisible)
+    return () => {
+      window.removeEventListener("focus", enlaceDePedido)
+      document.removeEventListener("visibilitychange", alVolverVisible)
+    }
+  }, [hydrated])
 
-  if (!hydrated || esCliente) return <Skeleton className="h-40 m-4 rounded-2xl" />
-  if (user) return <WrongRoleNotice expectedRole="cliente" currentType={user.type} />
+  if (!hydrated) return <Skeleton className="h-40 m-4 rounded-2xl" />
+  if (user && user.type !== "cliente") return <WrongRoleNotice expectedRole="cliente" currentType={user.type} />
   return (
     <div className="min-h-dvh flex flex-col bg-background">
-      <SeccionMisPedidos conCuenta={false} />
+      <VolverMisPedidos />
+      <SeccionMisPedidos conCuenta={user?.type === "cliente"} />
     </div>
   )
 }
