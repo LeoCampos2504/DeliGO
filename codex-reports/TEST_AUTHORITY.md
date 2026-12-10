@@ -8,6 +8,7 @@
 - [Integración C1](../src/lib/t7-f19-c1-acceso.integration.test.ts) 14/14, actualizada para D-C2-6 (pedido sintético elegible con coordenadas: invitado constante, la cuenta sí las recibe) y para los campos `ambito`/`cambioSinRevisar`; las aserciones de autorización y las regresiones de la cuenta se conservan.
 - [Contrato de rango y escrituras de `Pedido.estado`](../src/lib/t7-f19-c2-estado-revisado.contract.test.ts) 7/7 · [avisos y caché](../src/lib/t7-f19-c2-avisos-cache.test.ts) 16/16 · [contrato de interfaz](../src/components/pedidos-invitado/t7-f19-c2-ui.static-contract.test.ts) 9/9.
 - Afectadas: unitarias C1 10/10 (D-C2-6), proxy con el resumen y el POST de revisión, línea de tiempo T29B-R1, safe area y navegación de la cuenta, rutas invitadas y checkout del carrito, todas en verde.
+- Los contratos de inventario de migraciones T7-F1, T7-F2 y T7-F4 incorporan M79 (orden completo y total 79), igual que con M78.
 - Dos pasos nuevos en el workflow obligatorio. El resultado del CI de la rama se registra en el informe de publicación.
 
 ## T7-F19-C1 — candidata publicada (2026-12-09)
