@@ -29,6 +29,9 @@ import {
   MapPin,
   Heart,
   Store,
+  LayoutGrid,
+  Utensils,
+  Shirt,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -120,10 +123,10 @@ interface NegocioHome {
 // Category pill data
 // ============================================
 const categories = [
-  { id: "todos", label: "Todos", icon: "📋" },
-  { id: "restaurante", label: "Restaurantes", icon: "🍔" },
-  { id: "ropa", label: "Ropa", icon: "👕" },
-  { id: "negocio", label: "Negocios", icon: "🏪" },
+  { id: "todos", label: "Todos", icon: LayoutGrid },
+  { id: "restaurante", label: "Restaurantes", icon: Utensils },
+  { id: "ropa", label: "Ropa", icon: Shirt },
+  { id: "negocio", label: "Negocios", icon: Store },
 ]
 
 const sortOptions = [
@@ -770,7 +773,9 @@ function HomePageContent() {
         {/* Category Pills */}
         <div className="px-4 py-3">
           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {categories.map((cat) => (
+            {categories.map((cat) => {
+              const Icon = cat.icon
+              return (
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
@@ -781,10 +786,16 @@ function HomePageContent() {
                     : "bg-muted/60 text-muted-foreground hover:bg-muted"
                 )}
               >
-                <span>{cat.icon}</span>
+                {/* Mismo grosor de trazo que el BottomNav del cliente. */}
+                <Icon
+                  className="h-4 w-4 shrink-0"
+                  strokeWidth={activeCategory === cat.id ? 2.5 : 2}
+                  aria-hidden="true"
+                />
                 {cat.label}
               </button>
-            ))}
+              )
+            })}
           </div>
         </div>
 
