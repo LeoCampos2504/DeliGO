@@ -5206,3 +5206,22 @@ T40_PUSH_ARCHITECTURE_COMPATIBILITY=PRESERVED_UNCHANGED_FOR_OTHER_4_OWNERS (stal
   mensajes ni datos guardados.
 - **Alcance aplicado:** interfaz del cliente (`4ec0f100`). Los demás roles quedan para una mejora UI futura
   (inventario en `ROADMAP.md`).
+
+## 2026-12-11 — T7-F19-C3: decisiones del operador DP-1…DP-4 (diseño)
+
+Detalle en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`. No reabren D1–D8, P1–P6 ni D-C2-1…7.
+
+| ID | Decisión |
+|---|---|
+| DP-1 | PDF: validación estructural real y reconstrucción por lista de permitidos en un proceso aislado; ausencia de contenido activo verificada sobre el resultado. La biblioteca se evalúa (mantenimiento, licencia, límites de recursos) y no se instala sin autorización. Buscar cadenas en los bytes no es validación |
+| DP-2 | Retención por pedido en una tabla genérica (`retenciones_pedido`) creada en M80 y reutilizada por C7 |
+| DP-3 | Ante reclamos vigentes se conservan sólo las evidencias necesarias, también al eliminar una cuenta. Acceso restringido a SuperAdmin, auditado y con vencimiento |
+| DP-4 | No se interrumpen los adjuntos en Production: A0 y A1 se desarrollan por separado y se publican juntos |
+
+**Invariantes de C3 (diseño; se implementan en C3-A…C).**
+- **Adjuntos de chat:** desde el SHA A0+A1 ningún código publicado crea adjuntos públicos; ninguna ruta de chat acepta una URL como adjunto; ese SHA es el piso de rollback.
+- **Proyecciones:** toda respuesta y evento de chat se construye con campos permitidos explícitamente; nunca URL de almacenamiento, `storageKey` ni identificadores internos del autor.
+- **Retención:** impide el borrado y nunca concede ni prolonga acceso; vence en 90 días como máximo y se renueva sólo por acción auditada.
+- **Destino de evidencias:** una única regla decide conservar o borrar en el cleanup, el borrado de cuenta y la sanitización de C7; ningún camino borra lo cubierto por una retención vigente o en gracia.
+- **Plazos:** ningún adjunto privado sin retención vive más de 30 días desde su vinculación (pedido abierto) ni más de 10 días desde el cierre del pedido.
+- **Acciones del comprador:** cuenta e invitado usan los mismos núcleos de cancelación y confirmación; sin lógica financiera ni de stock duplicada.

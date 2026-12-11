@@ -14,7 +14,7 @@
 
 ### T7 — FUNCIONALIDADES (operador, 2026-11-30)
 
-- **Prioridad vigente (operador, 2026-12-10).** F19-B y F19-C1 certificadas en TESTING OFF. F19-C2 certificada en TESTING OFF con evidencia mixta (`8d399e96`, 2026-12-10; [certificación](T7_F19_C2_CERTIFICACION_TESTING.md)); iconografía del cliente con Lucide certificada visualmente 6/6 en TESTING y F-ICO-1 cerrado (`100a1e63`, 2026-12-11). Sigue el resto de F19-C (C3 no comenzada), luego F19-D, según autorización expresa. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
+- **Prioridad vigente (operador, 2026-12-10).** F19-B y F19-C1 certificadas en TESTING OFF. F19-C2 certificada en TESTING OFF con evidencia mixta (`8d399e96`, 2026-12-10; [certificación](T7_F19_C2_CERTIFICACION_TESTING.md)); iconografía del cliente con Lucide certificada visualmente 6/6 en TESTING y F-ICO-1 cerrado (`100a1e63`, 2026-12-11). Sigue el resto de F19-C (C3: diseño técnico consolidado el 2026-12-11, [T7_F19_C3_DISENO_TECNICO.md](T7_F19_C3_DISENO_TECNICO.md), pendiente de revisión independiente; implementación no comenzada), luego F19-D, según autorización expresa. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
   establecido. GPS-01 requiere comprobación física antes de ENFORCE. La limpieza de negocios antiguos de TESTING
   queda diferida. La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
 

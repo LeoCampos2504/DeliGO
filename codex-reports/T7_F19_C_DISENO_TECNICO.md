@@ -9,6 +9,8 @@ Estado: `F19_C_DESIGN_CONSOLIDATED` (2026-12-09). **C1** `F19_C1_CERTIFIED_IN_TE
 - Decisiones D1–D8 y §3–§8 de [T7_F19_DISENO_PEDIDOS_INVITADO.md](T7_F19_DISENO_PEDIDOS_INVITADO.md).
 - Certificaciones F19-A y F19-B en [T7_F19_B_CERTIFICACION_TESTING.md](T7_F19_B_CERTIFICACION_TESTING.md) y en `TEST_AUTHORITY.md`.
 
+**C3 (2026-12-11):** detalle en [T7_F19_C3_DISENO_TECNICO.md](T7_F19_C3_DISENO_TECNICO.md). Por P1 y DP-2, la migración 80 de §6 se divide en M80 (adjuntos privados y retención genérica `retenciones_pedido`, que reemplaza las columnas `retencion*` de `pedidos_invitado` de §5.3) y M81 (autoría invitada); las de C5–C7 pasan a 82–84. DP-3 hace obligatorio el vencimiento de la retención.
+
 Este documento no repite esas autoridades. Modifica sólo el orden del canje de §3.2, por la razón explicada en §2.5.
 
 ## 0. Decisiones del operador aprobadas el 2026-12-09

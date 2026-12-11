@@ -1,4 +1,12 @@
-## LATEST UPDATE — F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED — READY_FOR_C3 (2026-12-11)
+## LATEST UPDATE — T7-F19-C3 · F19_C3_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-11)
+
+- **Diseño técnico de C3** consolidado en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`, tras la revisión preliminar de ChatGPT (`F19_C3_DESIGN_REFINEMENTS_REQUIRED`) y las decisiones del operador DP-1…DP-4.
+- **Orden:** A0 (compatibilidad y proyecciones) → A1 (autoridad privada de adjuntos) → B (cancelar y confirmar del invitado) → C (chat invitado) → D (certificación). A0 y A1 se desarrollan por separado y se publican juntos: sin interrupción de adjuntos (DP-4).
+- **Migraciones:** M80 adjuntos privados y retención (`adjuntos_chat`, `retenciones_pedido`, `retenciones_elementos`); M81 autoría invitada e idempotencia de mensajes. C5–C7 pasan a 82–84.
+- **Claves:** rechazo 410 de URLs en el chat para clientes viejos, `/api/upload` intacto salvo la categoría `chat`, piso de rollback en el SHA A0+A1, proyecciones con campos permitidos, retención con vencimiento separada del acceso (SuperAdmin auditado), regla única de destino para cleanup, borrado de cuenta y C7, PDF reconstruido en proceso aislado (sin firma digital, legible), presupuestos de CPU/RAM como estimaciones a medir.
+- **Estado:** sólo documentación, un commit en la rama funcional sin promover. TESTING `100a1e63` OFF/OFF y Production (`f918a582` sobre `35c3b2d8`) intactos. **Próximo:** revisión de ChatGPT y autorización de C3-A0/A1.
+
+## PRECEDING UPDATE — F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED — READY_FOR_C3 (2026-12-11)
 
 - **Promoción:** `testing-codex` por fast-forward 4ec0f100 → `100a1e63` (corrección F-ICO-1 y documentación de iconografía), tras la aprobación de ChatGPT.
 - **CI:** 48718768895, 153/153. **Railway TESTING:** DeliGO Copy `81afdf3e` SUCCESS, sin migraciones nuevas; OFF/OFF; 0 respuestas 5xx; smokes anónimos sólo GET en verde.

@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-11=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 4ec0f100 (client iconography, promoted to testing-codex) = 100a1e63 (F-ICO-1 fix) promoted to testing-codex, plus the F-ICO-1/iconography closure docs commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-11=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 63caa546 (F-ICO-1/iconography closure docs) + the F19-C3 consolidated technical design docs commit, pushed, not promoted; testing-codex 100a1e63 (F-ICO-1 fix, CI 153/153, DeliGO Copy 81afdf3e, OFF/OFF); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -12,12 +12,24 @@ WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root 
 PRIMARY=CODEX_REPORT.md (root, this file) · SECONDARY_CROSS_CHAT=DELIGO_FULL_CONTEXT_LATEST.md (root, Git-tracked)
 METHODOLOGY=DEVELOPMENT_WORKFLOW.md + CLAUDE.md
 REGISTRIES=codex-reports/ROADMAP.md · T7_ROADMAP_CONSOLIDADO.md · FINDINGS.md · TEST_AUTHORITY.md · DECISIONS_AND_INVARIANTS.md · COMPLETED_TASKS.md · GIT_DEPLOY_HISTORY.md
-SPECIALIZED_CURRENT=codex-reports/T7_F19_DISENO_PEDIDOS_INVITADO.md (F19 design) · T7_F19_C1_CERTIFICACION_TESTING.md (C1 certification) · T7_F19_C2_DISENO_TECNICO.md (C2 design) · T7_F19_C_DISENO_TECNICO.md (F19-C consolidated technical design, P1–P6 approved) · T7_F19_B_CERTIFICACION_TESTING.md (F19-B certification) · T7_F18_BCD_DISENO_TECNICO.md (F18)
+SPECIALIZED_CURRENT=codex-reports/T7_F19_C3_DISENO_TECNICO.md (F19-C3 consolidated technical design, DP-1…DP-4 approved) · T7_F19_DISENO_PEDIDOS_INVITADO.md (F19 design) · T7_F19_C1_CERTIFICACION_TESTING.md (C1 certification) · T7_F19_C2_DISENO_TECNICO.md (C2 design) · T7_F19_C_DISENO_TECNICO.md (F19-C consolidated technical design, P1–P6 approved) · T7_F19_B_CERTIFICACION_TESTING.md (F19-B certification) · T7_F18_BCD_DISENO_TECNICO.md (F18)
 HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era delta; superseded by the root file) · codex-reports/CURRENT_TASK.md (2026-08-30; superseded by the LATEST HANDOFF below) · codex-reports/archive/* (immutable) · every PRECEDING HANDOFF below · stage-specific P2_*/F10_*/CERTIFICACION_* reports
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — F-ICO-1 CERRADO E ICONOGRAFÍA CERTIFICADA · F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED — READY_FOR_C3 (2026-12-11)
+=== LATEST HANDOFF — T7-F19-C3 DISEÑO TÉCNICO CONSOLIDADO · F19_C3_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-11)
+
+AUTORIZACION=operador «T7-F19-C3 — Diseño técnico detallado» y luego «F19-C3 — Consolidación del diseño técnico» (revisión preliminar de ChatGPT: F19_C3_DESIGN_REFINEMENTS_REQUIRED) · sólo diseño y un commit documental por fast-forward sobre 63caa546 en la rama funcional, con CI completo
+DECISIONES=DP-1 PDF con validación estructural y reconstrucción en proceso aislado (biblioteca a evaluar, no instalada) · DP-2 tabla genérica retenciones_pedido en M80 · DP-3 conservar sólo evidencias necesarias ante reclamos vigentes, también al borrar una cuenta, con acceso de SuperAdmin restringido, auditado y con vencimiento · DP-4 sin interrupción de adjuntos: A0 y A1 se desarrollan por separado y se publican juntos
+DISENO=codex-reports/T7_F19_C3_DISENO_TECNICO.md · orden A0 → A1 → B → C → D · M80 (adjuntos privados + retención) y M81 (autoría invitada + idempotencia de mensajes); C5–C7 pasan a 82–84 · cutover con rechazo 410 de URLs en el chat y de la categoría chat de /api/upload (otras categorías intactas) · piso de rollback = SHA A0+A1 · proyecciones con campos permitidos · regla única de destino de evidencias (cleanup, borrado de cuenta, C7) · plazos: cierre + 10 días, pedido abierto + 30 días, retención ≤ 90 días renovable · presupuestos de CPU/RAM marcados como estimaciones a medir
+HALLAZGOS_DE_DISENO=el paso 4 del cleanup borraría mensajes de adjuntos privados (R-01) · el realtime del chat de cuenta publica …mensaje con URLs (F-T7-07) · el borrado de cuenta sobrescribe texto y adjuntos sin consultar reclamos · el outbox de borrado reintenta sin tope y con el cliente público · sharp no se importa en src ni está verificado bajo Bun en Railway
+SIN=código funcional, migraciones ejecutables, dependencias, despliegues, interruptores ni cambios en TESTING o Production
+GIT=rama funcional 63caa546 + commit documental C3 (fast-forward) · testing-codex 100a1e63 · main 35c3b2d8
+TESTING=DeliGO Copy 81afdf3e sobre 100a1e63, OFF/OFF, sin modificar
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión independiente de ChatGPT del diseño consolidado en GitHub · después, autorización para implementar C3-A0 y C3-A1 (publicación conjunta)
+
+=== PRECEDING HANDOFF — F-ICO-1 CERRADO E ICONOGRAFÍA CERTIFICADA · F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED — READY_FOR_C3 (2026-12-11)
 
 AUTORIZACION=operador «Promoción F-ICO-1 y cierre de iconografía» tras la revisión APROBADA de ChatGPT (SHA 100a1e63, CI de rama 48714005924/149743943526 153/153) · el operador aprobó visualmente la iconografía del cliente 6/6
 GIT=testing-codex 4ec0f100 → 100a1e6375f2d7fa7c749f80b89fbfba54429874 (fast-forward, sin force, 05:11:16Z) · main 35c3b2d8 · la rama funcional suma después sólo el commit documental de cierre (sin promover)
