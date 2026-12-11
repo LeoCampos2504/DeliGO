@@ -1,5 +1,17 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Iconografía del cliente en TESTING (2026-12-11)
+
+- **F-ICO-1 — CI de `testing-codex` en rojo sobre `4ec0f100` (ABIERTO).** Run 48704794600 / job 149713125996 falló en
+  el paso 52, `src/lib/t7-f1-retiros-personales.integration.test.ts`. El commit no toca esa prueba ni su código, y el
+  mismo SHA pasó 152/152 en la rama (run 48632039067). La corrida empezó a las 00:18 de Argentina, cerca del cambio de
+  día: posible dependencia horaria o intermitencia, sin confirmar. Sin token de GitHub no se leyó el log. Acción:
+  relanzar el job; si vuelve a fallar, leer el log y diagnosticar aparte.
+- **O-ICO-2 — Error de consola previo en el cliente (ABIERTO, no bloqueante).** Cuando el registro del service worker
+  falla (pasa en el navegador integrado de Claude), el `catch` llama a `safeErrorForLog`, que hace `instanceof` contra
+  clases de `Prisma` que no existen en el bundle del cliente y lanza `TypeError: Function has non-object prototype`.
+  Código anterior a esta tarea (`log-safe-error.ts`, registro del SW). Sin efecto visible en la página.
+
 ## T7-F19-C2 — revisión independiente del acceso unificado (ChatGPT sobre b184a212, 2026-12-10)
 
 | Hallazgo | Estado |

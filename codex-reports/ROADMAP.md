@@ -113,6 +113,25 @@
 6. Funcionalidades restantes del roadmap.
 7. Investigación del seguimiento GPS de repartidores (P2-T23/T24 excluidos de Production; historial conservado).
 
+### MEJORA UI FUTURA — iconografía de los otros roles (operador, 2026-12-11)
+
+Aplicar el estándar Lucide (`DECISIONS_AND_INVARIANTS.md`, 2026-12-11) fuera de la interfaz del cliente. Sólo visual,
+reutilizando `EstadoPedidoIcono` y `RubroIcono`. Inventario relevado el 2026-12-10 (emojis usados como íconos):
+
+- **Negocio:** `orders-tab` (estados vacíos 📭/📋, motivos de denuncia, entrega 🛵/🪑, pago 💵/💳, mesa;
+  `statusEmoji` de `utils.ts`) · `dashboard-tab` (📦, 🔥 ACTIVO, 💰) · `products-tab` (🥬, ✅/❌ de stock, 📦) ·
+  `reviews-tab` (⭐ y 💬/✅/📝) · `sales-tab` (📊) · `salon-config` (✕) · `delivery-zones-section` (✓) ·
+  `location-picker-inline` (🏪 en el marcador) · `/negocio` (🏪 del encabezado) · `/registro/negocio` y
+  `auth-modal` (etiquetas de rubro 🍔/👕/🏪).
+- **Repartidor:** `deliveries-tab` (🔍/🛵 vacíos, 👤, 📍, 🛵 Mi entrega, ✅ Entregado) · `history-tab` (📋, 👤) ·
+  `negocios-tab` (🏪) · `profile-tab` (🛵) · `repartidor-panel` (🛵/📦/✅) · `/repartidor` (🛵 del encabezado).
+- **Superadmin:** `activos-tab`, `promocionados-tab` y `pendientes-tab` (rubros 🍔/👕/🏪, ⭐ Destacado, ⚠️ Vencido) ·
+  `alertas-tab` (🎉, 🚫) · `denuncias-tab` (📋, 🚫) · `deudas-tab` (💰, 🚫) · `solicitudes-destacado-tab` (📭, 🔥).
+- **Compartidos:** `status-badge` (operaciones y negocio) · `maps/polygon-map-editor` (🏪 en el marcador) ·
+  `shared/image-upload` (←/→).
+- **Se conservan:** flechas y signos de texto (→, ×, ✓ de listas) en descripciones; `statusEmoji` hasta migrar a sus
+  consumidores (`orders-tab` y la prueba `order-status-t29b-safe-render`); contenido de push y correos.
+
 ### MEJORA FUTURA DE PROCESO (operador, 2026-11-28)
 
 Usar un turno CERRADO como referencia de integridad de los respaldos de TESTING. El turno abierto actual

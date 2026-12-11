@@ -5190,3 +5190,19 @@ T40_PUSH_ARCHITECTURE_COMPATIBILITY=PRESERVED_UNCHANGED_FOR_OTHER_4_OWNERS (stal
 - **Sincronización protegida.** Una sincronización de sesión iniciada por código que conoce el actor pasa `actorEsperado`. Su respuesta, de login o de logout, no se aplica si el actor de la pestaña cambió mientras esperaba.
 - **Pérdida de acceso confirmada.** Cierra de inmediato lo privado de esa cuenta (chat, panel, acciones diferidas y `ClientOrdersPanel`, con el contador de mensajes en 0) antes de que responda la sincronización. Ninguna acción de la cuenta retenida se ejecuta.
 - **Exclusión de hojas.** El panel rápido y el ChatSheet nunca están abiertos a la vez, sin depender del momento en que llegue `popstate`.
+
+## 2026-12-11 — Estándar de iconografía de interfaz: Lucide (operador)
+
+- **Íconos de interfaz con Lucide** (`lucide-react`): navegación, filtros, estados, botones, marcadores, ilustraciones
+  de estados vacíos y reemplazos de imágenes faltantes. No se usan emojis como íconos.
+- **Convenciones:** trazo 2 (2.5 en el elemento activo, como el BottomNav); 1.5 en los íconos grandes de estados
+  vacíos y reemplazos; color heredado (`currentColor`) con los colores semánticos existentes; `aria-hidden` en los
+  decorativos y una etiqueta accesible cuando el ícono es la única información.
+- **Componentes compartidos:** `EstadoPedidoIcono` (estado del pedido) y `RubroIcono` (rubro del negocio), en
+  `src/components/shared/`. Mapas de Leaflet: SVG generado a partir de los trazos de Lucide, porque el HTML del
+  marcador no monta React.
+- **Los emojis se conservan en contenido comunicativo:** toasts, textos para compartir, mensajes y previsualizaciones
+  del chat, notificaciones push y correos, nombres y contenido comercial cargados por los negocios. Nunca se modifican
+  mensajes ni datos guardados.
+- **Alcance aplicado:** interfaz del cliente (`4ec0f100`). Los demás roles quedan para una mejora UI futura
+  (inventario en `ROADMAP.md`).

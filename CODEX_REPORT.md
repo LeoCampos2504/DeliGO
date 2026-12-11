@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-10=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 8d399e96 (C2 certified in TESTING OFF) plus the C2 closure docs commit and the client category-icons commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-11=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 4ec0f100 (client iconography, promoted to testing-codex) plus the iconography docs commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,13 +17,28 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C2 CERRADA Y ÍCONOS DE CATEGORÍAS · F19_C2_CLOSED — CATEGORY_ICONS_READY_FOR_REVIEW (2026-12-10)
+=== LATEST HANDOFF — ICONOGRAFÍA DEL CLIENTE EN TESTING · CLIENT_ICONOGRAPHY_UNIFIED — DEPLOYED_IN_TESTING — CI_RERUN_REQUIRED (2026-12-11)
+
+AUTORIZACION=operador «Promoción de iconografía unificada a TESTING» tras la revisión APROBADA de ChatGPT (SHA 4ec0f100, CI de rama 48632039067/149458254345 152/152) · fast-forward de testing-codex, CI, autodeploy, validación focalizada sin escrituras y documentación
+GIT=testing-codex 8d399e96 → 4ec0f100008f00e8db3fb9a0ea77733e5837a232 (fast-forward, sin force, 03:18:28Z) · main 35c3b2d8 · la rama funcional suma después sólo el commit documental de esta tarea (sin promover)
+CAMBIO=4ec0f100: emojis usados como íconos de la interfaz del cliente → Lucide; componentes compartidos EstadoPedidoIcono y RubroIcono; sólo visual (sin lógica, permisos, consultas, navegación, estados, contratos, dependencias ni migraciones)
+CI_TESTING_CODEX=run 48704794600 / job 149713125996 FAILURE: falló sólo el paso 52 (src/lib/t7-f1-retiros-personales.integration.test.ts, retiros personales de Caja, sin cambios en este commit); los pasos 53-152 no corrieron · el mismo SHA pasó 152/152 en la rama · sin token de GitHub no se leyó el log ni se relanzó · F-ICO-1
+RAILWAY_TESTING=DeliGO Copy 96d29bb0 SUCCESS sobre 4ec0f100 (79 migraciones, ninguna pendiente; Ready 03:20:29Z; el autodeploy no espera al CI) · chat en vivo 897086b2 SUCCESS · Review Moderation Expiry 00b0b7d4 SUCCESS · Mesa Occupancy Cron e185ee00 SKIPPED
+INTERRUPTORES=compras invitadas OFF y cobertura OFF, leídos anónimamente antes y después
+VALIDACION=03:22–03:25Z, anónima y sólo GET: filtros con datos reales Todos 117 · Restaurantes 114 · Ropa 0 (estado vacío; TESTING no tiene negocios de ropa) · Negocios 3, iguales a /api/negocios, con LayoutGrid/Utensils/Shirt/Store · catálogo, página de local, promociones del local y «Mis pedidos» invitado renderizan · bundle nuevo servido · Railway 108 solicitudes y 0 5xx · sin errores de aplicación
+NO_VERIFICADO=pestaña Promos, pedidos de cuenta, chat y perfil (requieren sesión de cliente: revisión visual del operador) · marcadores del seguimiento sólo en el flujo autorizado existente (no se crearon pedidos ni se cambiaron estados)
+CONSOLA=error previo, no atribuible al cambio: el registro del service worker falla en el navegador integrado y safeErrorForLog hace instanceof sobre clases de Prisma inexistentes en el cliente (O-ICO-2)
+DOCS=estándar Lucide en DECISIONS_AND_INVARIANTS (2026-12-11) · inventario de los otros roles en ROADMAP («MEJORA UI FUTURA») · MC-06 corregido: autorizado por el operador, no se volvió a ejecutar
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=relanzar el job del CI de testing-codex (operador, «Re-run failed jobs» en GitHub) y confirmar 152/152 · luego revisión visual del operador con sesión de cliente · C3 no comenzada
+
+=== PRECEDING HANDOFF — T7-F19-C2 CERRADA Y ÍCONOS DE CATEGORÍAS · F19_C2_CLOSED — CATEGORY_ICONS_READY_FOR_REVIEW (2026-12-10)
 
 AUTORIZACION=operador «Cierre T7-F19-C2 y mejora visual de filtros» · cierre documental de C2 + reemplazo de los emojis de categorías del cliente por íconos de lucide-react · dos commits identificables por fast-forward en codex/t7-f19-c-acceso-invitado con CI completo · sin promover ni desplegar, OFF/OFF, Production intacta, sin C3
 C2=F19_C2_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE (dictamen de ChatGPT) · SHA 8d399e9608b3dd8bdaa612e9b1bbcace5e58be93 · DeliGO Copy 90ccc4b7 · CI testing-codex 48612258217/149387479752 152/152 · detalle y conciliación MC-01…MC-17 en codex-reports/T7_F19_C2_CERTIFICACION_TESTING.md
   - operador: burbuja única y BottomNav 4/4 · panel, historial y regreso aprobado · chat desde notificaciones aprobado · cierre de sesión entre pestañas 4/4 · cambio entre cuentas 4/4 · novedades y notificaciones con comprobación previa positiva · última ronda 5/5 (carrito, teclado, celular, permisos de tracking, notificación con panel abierto)
   - Railway (ChatGPT, 18:08:30–18:48:00Z): 853 solicitudes, 0 5xx · push 400/403 = F-T7-27 (abierto) · tres 499 en delivery-precios (O-C2-1) · POST /api/pedidos 201 a las 18:34:52Z sin atribución confirmada (O-C2-2) · sin escrituras revisado de g37hvz
-  - residuales: cambios consecutivos de identidad pueden requerir recargar · Atrás de Android con chat o mapa (R3) · MC-06 bloqueado (g37hvz) y MC-07 parcial · F-T7-27 · sin relationJoins (C1)
+  - residuales: cambios consecutivos de identidad pueden requerir recargar · Atrás de Android con chat o mapa (R3) · MC-06 autorizado por el operador (g37hvz) pero no se volvió a ejecutar (corregido 2026-12-11) y MC-07 parcial · F-T7-27 · sin relationJoins (C1)
 ICONOS=src/app/cliente/page.tsx: categories con LayoutGrid, Utensils, Shirt y Store (lucide-react), mismo trazo que el BottomNav; colores, tamaños, selección, etiquetas, distribución y filtrado sin cambios · commit hijo del commit documental · SHA y CI en el informe de la tarea
 GIT=testing-codex 8d399e96 · main 35c3b2d8 · la rama funcional avanza sólo con los dos commits de esta tarea
 TESTING=DeliGO Copy 90ccc4b7 sobre 8d399e96, OFF/OFF · los íconos no están desplegados

@@ -52,7 +52,7 @@ A ninguna prueba manual se le atribuyen comprobaciones que el operador no confir
 | MC-17 Notificación de chat con el panel abierto | Última ronda | MANUAL | `popstate` demorado: CI (§16.2) |
 | MC-08 Prueba móvil | Última ronda: celular y teclado | MANUAL | Modelo y sistema del teléfono no registrados aquí. Zoom del sistema y lector de pantalla no informados por separado |
 | «20+» | — | AUTOMÁTICA | Sin datos suficientes; CI |
-| MC-06 Aviso único entre pestañas | — | NO EJECUTADO | Bloqueado: requiere autorización expresa para cambiar el estado de `g37hvz` |
+| MC-06 Aviso único entre pestañas | — | NO EJECUTADO | El operador autorizó el cambio de estado de `g37hvz`, pero el caso no se volvió a ejecutar (corrección del 2026-12-11) |
 
 ## Revisión independiente de Railway (ChatGPT)
 
@@ -69,13 +69,13 @@ A ninguna prueba manual se le atribuyen comprobaciones que el operador no confir
   - Claude no hizo escrituras: sus smokes de las 18:10Z fueron GET anónimos.
   - Las compras invitadas siguieron OFF; la ruta de cuenta no depende de ese interruptor.
   - No se consulta ni se modifica el pedido para completar evidencia (O-C2-2).
-- **Sin escrituras de `revisado` para `g37hvz` en el intervalo:** coherente con MC-06 bloqueado y con MC-07 parcial.
+- **Sin escrituras de `revisado` para `g37hvz` en el intervalo:** coherente con MC-06 sin ejecutar y con MC-07 parcial.
 
 ## Limitaciones residuales
 
 - **Cambios consecutivos de identidad** con una sincronización pendiente pueden dejar la pestaña en «Verificando tu sesión…» o con datos sin refrescar hasta recargar. No es bloqueante en TESTING (§16).
 - **Atrás de Android** con el chat o el mapa abiertos sale de la página en lugar de cerrar la hoja (R3, anterior a C2).
-- **MC-06** sin ejecutar, a la espera de autorizar el cambio de estado de `g37hvz`. MC-07 sólo parcial.
+- **MC-06** sin ejecutar: el operador autorizó el cambio de estado de `g37hvz`, pero no se volvió a ejecutar. MC-07 sólo parcial.
 - **Lecturas posteriores sin el permiso:** sin `relationJoins`, detalle y tracking leen ítems y negocio en sentencias posteriores sin volver a aplicar el permiso (C1).
 - **F-T7-27** (push 400/403) sigue abierto.
 - **El invitado** sigue sin chat (C3) ni mapa (D-C2-6).

@@ -18,7 +18,7 @@
   - Tres 499 en delivery-precios.
   - Un `POST /api/pedidos` 201 sin atribución confirmada.
 - **Pendiente y residuales:**
-  - MC-06 sin ejecutar (`g37hvz`) y MC-07 parcial;
+  - MC-06 autorizado por el operador (`g37hvz`) pero no se volvió a ejecutar, y MC-07 parcial;
   - cambios consecutivos de identidad pueden requerir recargar;
   - Atrás de Android con chat o mapa (R3).
 - **Detalle:** [T7_F19_C2_CERTIFICACION_TESTING.md](T7_F19_C2_CERTIFICACION_TESTING.md).

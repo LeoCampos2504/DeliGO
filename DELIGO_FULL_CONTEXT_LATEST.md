@@ -1,10 +1,19 @@
-## LATEST UPDATE — T7-F19-C2 · F19_C2_CLOSED — CATEGORY_ICONS_READY_FOR_REVIEW (2026-12-10)
+## LATEST UPDATE — Iconografía del cliente · CLIENT_ICONOGRAPHY_UNIFIED — DEPLOYED_IN_TESTING — CI_RERUN_REQUIRED (2026-12-11)
+
+- **Promoción:** `testing-codex` por fast-forward 8d399e96 → `4ec0f100` (iconografía Lucide del cliente, sólo visual), tras la aprobación de ChatGPT.
+- **Railway TESTING:** DeliGO Copy `96d29bb0` SUCCESS, sin migraciones nuevas. OFF/OFF antes y después.
+- **CI de `testing-codex`:** run 48704794600 FALLÓ en el paso 52 (`t7-f1-retiros-personales.integration.test.ts`, sin relación con el cambio). El mismo SHA pasó 152/152 en la rama. Falta relanzarlo (F-ICO-1).
+- **Validación sin escrituras:** los cuatro filtros coinciden con la API (117/114/0/3); catálogo, local y «Mis pedidos» invitado renderizan; 0 respuestas 5xx. Promos, pedidos de cuenta, chat y perfil requieren sesión: los revisa el operador.
+- **Documentación:** estándar Lucide (`DECISIONS_AND_INVARIANTS.md`), inventario de los otros roles (`ROADMAP.md`) y corrección de MC-06.
+- **Production:** intacta (`f918a582` sobre `35c3b2d8`). C3 no comenzó.
+
+## PRECEDING UPDATE — T7-F19-C2 · F19_C2_CLOSED — CATEGORY_ICONS_READY_FOR_REVIEW (2026-12-10)
 
 - **C2 certificada** en TESTING OFF con evidencia mixta (`F19_C2_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE`).
   - SHA `8d399e96`, DeliGO Copy `90ccc4b7`, CI 152/152.
   - Operador: burbuja y BottomNav 4/4, panel y regreso, chat desde notificaciones, cierre de sesión y cambio de cuenta entre pestañas 4/4, y última ronda 5/5.
   - Railway: 853 solicitudes y 0 respuestas 5xx.
-  - Conciliación MC-01…MC-17 y residuales en `codex-reports/T7_F19_C2_CERTIFICACION_TESTING.md`. MC-06 sigue bloqueado por `g37hvz`.
+  - Conciliación MC-01…MC-17 y residuales en `codex-reports/T7_F19_C2_CERTIFICACION_TESTING.md`. MC-06: autorizado por el operador (`g37hvz`), no se volvió a ejecutar (corregido el 2026-12-11).
 - **Filtros del cliente:** los emojis de categorías pasan a íconos de lucide-react (LayoutGrid, Utensils, Shirt, Store), en un commit aparte. Están en la rama funcional, sin promover.
 - **Estado:** OFF/OFF y Production intacta (`35c3b2d8`). C3 no comenzó.
 
@@ -15,7 +24,7 @@
 - **Railway TESTING:** DeliGO Copy `90ccc4b7` SUCCESS, sin migraciones pendientes; servicios acompañantes en SUCCESS o SKIPPED.
 - **Verificaciones:** smokes anónimos en verde; OFF/OFF; 0 respuestas 5xx.
 - **Production:** intacta (`f918a582` sobre `35c3b2d8`).
-- **Matriz manual vigente:** archivo de respaldos de TESTING, `F19-C2-MATRIZ-CERTIFICACION-TESTING.txt`. MC-06 sigue bloqueado.
+- **Matriz manual vigente:** archivo de respaldos de TESTING, `F19-C2-MATRIZ-CERTIFICACION-TESTING.txt`. MC-06 quedó sin ejecutar (ver corrección del 2026-12-11).
 - **Riesgo residual no bloqueante:** los cambios consecutivos de identidad con una sincronización pendiente pueden requerir recargar.
 - **Registro documental:** incluido en el commit de cierre de C2.
 

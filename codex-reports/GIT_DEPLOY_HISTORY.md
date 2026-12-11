@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## Client iconography (Lucide) — TESTING deploy of DeliGO Copy, 2026-12-11 (Claude executor)
+
+```text
+AUTHORIZATION=operator «Promoción de iconografía unificada a TESTING» after ChatGPT review APPROVED (SHA 4ec0f100, branch CI 48632039067/149458254345 152/152)
+GIT=testing-codex 8d399e96 → 4ec0f100008f00e8db3fb9a0ea77733e5837a232 (fast-forward, no force, no new commits) 2026-12-11T03:18:28Z · main 35c3b2d8 unchanged
+CI=testing-codex run 48704794600, job validate 149713125996 FAILURE at step 52 (t7-f1-retiros-personales.integration.test.ts; steps 53-152 not run) · same SHA 152/152 on the branch · rerun pending (F-ICO-1)
+RAILWAY_TESTING=DeliGO Copy 96d29bb0-a305-4d05-bec3-71fdf168d6c1 SUCCESS (commitHash 4ec0f100; «79 migrations found» · «No pending migrations to apply.»; Ready 03:20:29Z) · chat en vivo 897086b2 SUCCESS · Review Moderation Expiry 00b0b7d4 SUCCESS · Mesa Occupancy Cron e185ee00 SKIPPED
+MIGRATIONS=none
+SWITCHES=guest purchases OFF, commercial coverage OFF (read anonymously before and after)
+SMOKES=03:22–03:25Z anonymous GET only: / 307 → /cliente · /cliente, /cliente/mis-pedidos, /login, /n/burgerking 200 · account orders, unread 401 · guest summary 200 · filters Todos 117 / Restaurantes 114 / Ropa 0 / Negocios 3 = /api/negocios
+LOGS_HTTP=no application errors after boot · last hour 108 requests, 0 5xx
+PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched
+```
+
 ## T7-F19-C2 unified access — TESTING deploy of DeliGO Copy, 2026-12-10 (Claude executor)
 
 ```text
