@@ -1,4 +1,11 @@
-## LATEST UPDATE — Iconografía del cliente · CLIENT_ICONOGRAPHY_UNIFIED — DEPLOYED_IN_TESTING — CI_RERUN_REQUIRED (2026-12-11)
+## LATEST UPDATE — F-ICO-1 · F_ICO_1_FIXED — READY_FOR_REVIEW (2026-12-11)
+
+- **Causa confirmada:** `errorHttp()` de retiros personales traducía primero con `mapStockLifecycleError`, que convierte los conflictos de serialización agotados en `STOCK_SERIALIZATION_CONFLICT`. El contrato de retiros espera `RETIRO_CONFLICTO_CONCURRENTE` (fallo intermitente del test de integración :265).
+- **Corrección:** sólo el orden de esas dos comprobaciones; sin cambios en reintentos, transacción, idempotencia, stock, permisos ni aserciones.
+- **Evidencia:** prueba determinista nueva 6/6 (2 fallan contra `e280400f`), sumada al CI; integración 18/18 y 30/30 repeticiones de concurrencia en PostgreSQL efímero local. Detalle en F-ICO-1 (`FINDINGS.md`).
+- **Estado:** commit en la rama funcional, sin promover. TESTING sigue en `4ec0f100` OFF/OFF; Production intacta. C3 no comenzó.
+
+## PRECEDING UPDATE — Iconografía del cliente · CLIENT_ICONOGRAPHY_UNIFIED — DEPLOYED_IN_TESTING — CI_RERUN_REQUIRED (2026-12-11)
 
 - **Promoción:** `testing-codex` por fast-forward 8d399e96 → `4ec0f100` (iconografía Lucide del cliente, sólo visual), tras la aprobación de ChatGPT.
 - **Railway TESTING:** DeliGO Copy `96d29bb0` SUCCESS, sin migraciones nuevas. OFF/OFF antes y después.

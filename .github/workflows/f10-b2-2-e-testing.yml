@@ -167,6 +167,8 @@ jobs:
       # El contrato R3A-I2 (callers exactos de runStockSerializable) se suma al CI con el nuevo caller registrado.
       - run: bun --no-env-file test src/lib/t7-f1-retiros-personales.integration.test.ts
       - run: bun --no-env-file test src/lib/t7-f1-retiros-personales-static-contract.test.ts src/lib/p2-t56-r3a-i2-wiring-static-contract.test.ts
+      # F-ICO-1: precedencia de errores de la capa HTTP de retiros (conflicto concurrente → RETIRO_CONFLICTO_CONCURRENTE).
+      - run: bun --no-env-file test src/lib/t7-f1-retiros-personales-errores.test.ts
       - run: bun --no-env-file test src/components/business/caja-retiro-personal.test.tsx
       - run: bun --no-env-file test src/components/business/caja-tab.retiro-intento.test.tsx
       - run: bun --no-env-file test src/components/business/owner-retiros-personales.test.tsx

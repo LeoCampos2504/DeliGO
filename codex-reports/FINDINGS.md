@@ -2,11 +2,26 @@
 
 ## Iconografía del cliente en TESTING (2026-12-11)
 
-- **F-ICO-1 — CI de `testing-codex` en rojo sobre `4ec0f100` (ABIERTO).** Run 48704794600 / job 149713125996 falló en
-  el paso 52, `src/lib/t7-f1-retiros-personales.integration.test.ts`. El commit no toca esa prueba ni su código, y el
-  mismo SHA pasó 152/152 en la rama (run 48632039067). La corrida empezó a las 00:18 de Argentina, cerca del cambio de
-  día: posible dependencia horaria o intermitencia, sin confirmar. Sin token de GitHub no se leyó el log. Acción:
-  relanzar el job; si vuelve a fallar, leer el log y diagnosticar aparte.
+- **F-ICO-1 — CI de `testing-codex` en rojo sobre `4ec0f100` (CORREGIDO, pendiente de revisión).** Run 48704794600 /
+  job 149713125996 falló en el paso 52, `t7-f1-retiros-personales.integration.test.ts:265` (17 PASS / 1 FAIL; log
+  leído por ChatGPT): cinco envíos concurrentes con la misma Idempotency-Key, conflictos de escritura en
+  `retiroPersonal.create()`. Sin relación con la iconografía ni con el cambio de día.
+  - **Causa confirmada:** en `retiros-personales-http.ts`, `errorHttp()` llamaba a `mapStockLifecycleError` antes de
+    comprobar el conflicto concurrente. Esa función también traduce P2034 y P2010/40001, así que cuando
+    `runStockSerializable` agotaba sus reintentos la respuesta era 409 `STOCK_SERIALIZATION_CONFLICT` y no
+    `RETIRO_CONFLICTO_CONCURRENTE`, el código del contrato de retiros. La rama propia de retiros sólo se alcanzaba con
+    el deadlock 40P01.
+  - **Prueba determinista** `src/lib/t7-f1-retiros-personales-errores.test.ts` (sin base): contra el código anterior
+    fallan P2034 y 40001 (recibido `STOCK_SERIALIZATION_CONFLICT`); con la corrección pasan los 6 casos. También fija
+    que `StockLifecycleError`, P2002, la devolución excedida, otros P2010 y los errores desconocidos conservan su
+    respuesta. Sumada al CI.
+  - **Corrección:** sólo el orden dentro de `errorHttp()` de retiros. No cambian los reintentos (sigue el límite de
+    `runStockSerializable`), ni la transacción, la idempotencia, el stock, los permisos, las aserciones ni
+    `mapStockLifecycleError` (Caja y productos siguen con `STOCK_SERIALIZATION_CONFLICT`). La interfaz de retiros no
+    distingue esos códigos (sólo trata `PRECIOS_CAMBIARON`).
+  - **PostgreSQL efímero local (18, migraciones 79/79):** suite de integración 18/18; las pruebas de idempotencia,
+    concurrencia y carrera, 30/30 repeticiones. El código anterior también dio 30/30 en esta máquina: la carrera local
+    no agota los reintentos, así que la repetición no discrimina y la prueba determinista es la evidencia de la causa.
 - **O-ICO-2 — Error de consola previo en el cliente (ABIERTO, no bloqueante).** Cuando el registro del service worker
   falla (pasa en el navegador integrado de Claude), el `catch` llama a `safeErrorForLog`, que hace `instanceof` contra
   clases de `Prisma` que no existen en el bundle del cliente y lanza `TypeError: Function has non-object prototype`.

@@ -2,6 +2,12 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## F-ICO-1 — precedencia de errores de retiros personales (2026-12-11)
+
+- [Errores HTTP de retiros](../src/lib/t7-f1-retiros-personales-errores.test.ts) 6/6, nueva y sumada al CI (sin base). Contra `e280400f` fallan los casos P2034 y P2010/40001 (`STOCK_SERIALIZATION_CONFLICT` en vez de `RETIRO_CONFLICTO_CONCURRENTE`).
+- [Integración de retiros](../src/lib/t7-f1-retiros-personales.integration.test.ts) 18/18 sobre PostgreSQL 18 efímero local; idempotencia, concurrencia y carrera 30/30 repeticiones (el código anterior también 30/30 en local: la repetición no discrimina).
+- Sin cambios: `t7-f1-retiros-personales-static-contract`, `p2-t56-r3a-i2-wiring-static-contract` y `stock-lifecycle` (95/95 junto con la nueva).
+
 ## T7-F19-C2 — ajustes finales del acceso unificado (2026-12-10)
 
 - [Comportamiento del acceso unificado](../src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx) 36/36, con 6 casos nuevos:

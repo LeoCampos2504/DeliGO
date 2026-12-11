@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-11=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 4ec0f100 (client iconography, promoted to testing-codex) plus the iconography docs commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-11=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 4ec0f100 (client iconography, promoted to testing-codex) plus the iconography docs commit and the F-ICO-1 fix commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,7 +17,18 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — ICONOGRAFÍA DEL CLIENTE EN TESTING · CLIENT_ICONOGRAPHY_UNIFIED — DEPLOYED_IN_TESTING — CI_RERUN_REQUIRED (2026-12-11)
+=== LATEST HANDOFF — F-ICO-1 CORREGIDO · F_ICO_1_FIXED — READY_FOR_REVIEW (2026-12-11)
+
+AUTORIZACION=operador «F-ICO-1 — Diagnóstico y corrección focalizada» (log del job 149713125996 leído por ChatGPT: test de integración de retiros :265, 17 PASS / 1 FAIL) · commit separado sobre e280400f en la rama funcional, CI completo, sin promover
+CAUSA=retiros-personales-http.ts errorHttp(): mapStockLifecycleError (que también traduce P2034/40001 a STOCK_SERIALIZATION_CONFLICT) corría antes de la comprobación del conflicto concurrente de retiros → con los reintentos de runStockSerializable agotados se respondía el código genérico en vez de RETIRO_CONFLICTO_CONCURRENTE · confirmada con prueba determinista
+CORRECCION=sólo el orden dentro de errorHttp() de retiros (exportada para su prueba) · sin cambios en reintentos, transacción, idempotencia, stock, permisos, aserciones ni mapStockLifecycleError (Caja/productos intactos)
+PRUEBAS=nueva t7-f1-retiros-personales-errores.test.ts 6/6 (2 fallan contra e280400f) y sumada al CI · integración de retiros 18/18 en PostgreSQL 18 efímero local · idempotencia/concurrencia/carrera 30/30 repeticiones (el código anterior también 30/30 en local) · contratos y stock-lifecycle 95/95 · tsc 0 · eslint 0 · diff check 0
+GIT=testing-codex 4ec0f100 (sin cambios) · main 35c3b2d8 · la rama funcional suma el commit de la corrección
+TESTING=DeliGO Copy 96d29bb0 sobre 4ec0f100, OFF/OFF, sin modificar · la corrección no está desplegada
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=revisión de ChatGPT de la corrección · después, decisión del operador sobre su promoción a TESTING · C3 no comenzada
+
+=== PRECEDING HANDOFF — ICONOGRAFÍA DEL CLIENTE EN TESTING · CLIENT_ICONOGRAPHY_UNIFIED — DEPLOYED_IN_TESTING — CI_RERUN_REQUIRED (2026-12-11)
 
 AUTORIZACION=operador «Promoción de iconografía unificada a TESTING» tras la revisión APROBADA de ChatGPT (SHA 4ec0f100, CI de rama 48632039067/149458254345 152/152) · fast-forward de testing-codex, CI, autodeploy, validación focalizada sin escrituras y documentación
 GIT=testing-codex 8d399e96 → 4ec0f100008f00e8db3fb9a0ea77733e5837a232 (fast-forward, sin force, 03:18:28Z) · main 35c3b2d8 · la rama funcional suma después sólo el commit documental de esta tarea (sin promover)

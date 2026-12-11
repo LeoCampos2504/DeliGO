@@ -39,13 +39,15 @@ const fail = (r: { status: number; error: string; code?: string; familiar?: { id
 
 export const RETIRO_CONFLICTO_CODE = "RETIRO_CONFLICTO_CONCURRENTE"
 
-/** Errores esperables → respuesta controlada; el resto es 500 sin detalles internos. */
-function errorHttp(error: unknown, contexto: string) {
-  const stock = mapStockLifecycleError(error)
-  if (stock) return json({ ok: false, ...stock.body }, stock.status)
+/** Errores esperables → respuesta controlada; el resto es 500 sin detalles internos. Exportada para sus pruebas. */
+export function errorHttp(error: unknown, contexto: string) {
+  // F-ICO-1: el conflicto concurrente se resuelve ANTES que mapStockLifecycleError, que también traduce P2034/40001
+  // (al código genérico STOCK_SERIALIZATION_CONFLICT). El contrato de retiros responde RETIRO_CONFLICTO_CONCURRENTE.
   if (isStockSerializationConflict(error) || (error instanceof Prisma.PrismaClientUnknownRequestError && String(error).includes("40P01"))) {
     return json({ ok: false, error: "La operación coincidió con otra al mismo tiempo. No se registró nada: volvé a intentarlo.", code: RETIRO_CONFLICTO_CODE }, 409)
   }
+  const stock = mapStockLifecycleError(error)
+  if (stock) return json({ ok: false, ...stock.body }, stock.status)
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
     return json({ ok: false, error: "Alguno de los retiros ya tiene una decisión vigente. Actualizá la pantalla.", code: "RETIRO_YA_DECIDIDO" }, 409)
   }
