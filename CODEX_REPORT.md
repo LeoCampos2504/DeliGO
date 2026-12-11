@@ -3,7 +3,7 @@ REPORT_MODEL=SPLIT_HANDOFF_PLUS_REGISTRIES
 MASTER_HANDOFF=CODEX_REPORT.md
 
 REPORT_DIR_CANONICAL=<repo>/codex-reports (repo-relative; the authority is the Git-tracked content of the active worktree, not a fixed path)
-ACTIVE_WORKTREE_2026-12-11=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 4ec0f100 (client iconography, promoted to testing-codex) plus the iconography docs commit and the F-ICO-1 fix commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
+ACTIVE_WORKTREE_2026-12-11=C:\Leo Campos\Trabajo\deligo-estabilizacion (branch codex/t7-f19-c-acceso-invitado = 4ec0f100 (client iconography, promoted to testing-codex) = 100a1e63 (F-ICO-1 fix) promoted to testing-codex, plus the F-ICO-1/iconography closure docs commit, pushed, not promoted; testing-codex 8d399e96 (C2 certified in TESTING OFF/OFF, DeliGO Copy 90ccc4b7); main 35c3b2d8 unchanged); C:\Leo Campos\Trabajo\deligo-main-limpio is an older worktree on another branch and also holds the untracked local skills in .claude/skills
 REPORT_LOCATION_POLICY=ROOT_CODEX_REPORT.md_IS_PRIMARY_HANDOFF; SPECIALIZED_TECHNICAL_REPORTS_LIVE_IN_codex-reports; DO_NOT_CREATE_DUPLICATE_MASTER
 WORKTREE_REPORT_DIR_IS_NOT_CANONICAL=NO (Git-tracked master handoff is the root CODEX_REPORT.md; codex-reports/CODEX_REPORT.md is absent)
 
@@ -17,7 +17,19 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — F-ICO-1 CORREGIDO · F_ICO_1_FIXED — READY_FOR_REVIEW (2026-12-11)
+=== LATEST HANDOFF — F-ICO-1 CERRADO E ICONOGRAFÍA CERTIFICADA · F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED — READY_FOR_C3 (2026-12-11)
+
+AUTORIZACION=operador «Promoción F-ICO-1 y cierre de iconografía» tras la revisión APROBADA de ChatGPT (SHA 100a1e63, CI de rama 48714005924/149743943526 153/153) · el operador aprobó visualmente la iconografía del cliente 6/6
+GIT=testing-codex 4ec0f100 → 100a1e6375f2d7fa7c749f80b89fbfba54429874 (fast-forward, sin force, 05:11:16Z) · main 35c3b2d8 · la rama funcional suma después sólo el commit documental de cierre (sin promover)
+CI_TESTING_CODEX=run 48718768895 / job 149759720530 success 153/153 (integración de retiros 18/18 y prueba determinista F-ICO-1 en verde)
+RAILWAY_TESTING=DeliGO Copy 81afdf3e SUCCESS sobre 100a1e63 (79 migraciones, ninguna pendiente; Ready 05:12:51Z) · chat en vivo 61c04834 SUCCESS · Review Moderation Expiry 95a4af9f SUCCESS · Mesa Occupancy Cron 1a8b2e5f SKIPPED
+INTERRUPTORES=compras invitadas OFF y cobertura OFF, leídos anónimamente antes y después
+SMOKES=05:18Z anónimos y sólo GET: rutas del cliente 200/307, catálogo 200, pedidos de cuenta, chat y retiros personales 401 · sin pedidos ni operaciones financieras · logs sin errores de aplicación · última hora 120 solicitudes, 0 5xx
+CIERRE=F-ICO-1 CERRADO · iconografía del cliente certificada visualmente 6/6 (operador) · O-ICO-2 (consola al fallar el SW) y O-ICO-3 (diferencia de esquema en PostgreSQL local, causa no confirmada) abiertos, no bloqueantes
+PRODUCCION=DeliGO f918a582 sobre 35c3b2d8, intacta
+PROXIMO=C3 de F19-C, sólo con autorización expresa del operador (no comenzada)
+
+=== PRECEDING HANDOFF — F-ICO-1 CORREGIDO · F_ICO_1_FIXED — READY_FOR_REVIEW (2026-12-11)
 
 AUTORIZACION=operador «F-ICO-1 — Diagnóstico y corrección focalizada» (log del job 149713125996 leído por ChatGPT: test de integración de retiros :265, 17 PASS / 1 FAIL) · commit separado sobre e280400f en la rama funcional, CI completo, sin promover
 CAUSA=retiros-personales-http.ts errorHttp(): mapStockLifecycleError (que también traduce P2034/40001 a STOCK_SERIALIZATION_CONFLICT) corría antes de la comprobación del conflicto concurrente de retiros → con los reintentos de runStockSerializable agotados se respondía el código genérico en vez de RETIRO_CONFLICTO_CONCURRENTE · confirmada con prueba determinista

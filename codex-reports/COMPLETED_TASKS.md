@@ -1,5 +1,22 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## Iconografía del cliente con Lucide certificada visualmente y F-ICO-1 cerrado (operador y ChatGPT, consolidado por Claude el 2026-12-11)
+
+- **Estado:** `F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED`. Sin Production.
+- **Iconografía:** `4ec0f100` (emojis usados como íconos de la interfaz del cliente → Lucide; `EstadoPedidoIcono` y
+  `RubroIcono`). Revisión de ChatGPT aprobada; **certificación visual del operador 6/6** en TESTING. Filtros con datos
+  reales 117/114/0/3 iguales a la API (Claude, sólo lectura).
+- **F-ICO-1:** precedencia de errores en `errorHttp()` de retiros personales corregida en `100a1e63` (prueba
+  determinista 6/6, integración 18/18). Revisión de ChatGPT aprobada.
+- **Despliegue:** `testing-codex` = `100a1e6375f2d7fa7c749f80b89fbfba54429874`, DeliGO Copy
+  `81afdf3e-13e5-47f5-9cea-1720641f4058` SUCCESS, sin migraciones nuevas. CI 153/153 (run 48718768895, job
+  149759720530).
+- **Interruptores:** OFF/OFF. **Production:** sin cambios en `35c3b2d8`.
+- **Estándar:** Lucide como iconografía de interfaz (`DECISIONS_AND_INVARIANTS.md`, 2026-12-11); otros roles en
+  `ROADMAP.md`.
+- **Abiertos no bloqueantes:** O-ICO-2 (error de consola al fallar el service worker) y O-ICO-3 (diferencia de esquema
+  en PostgreSQL local).
+
 ## T7-F19-C2 — burbuja «Mis pedidos», sección y acceso unificado certificados en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-10)
 
 - **Estado:** `F19_C2_CERTIFIED_IN_TESTING_OFF — MIXED_EVIDENCE`. Sin Production.

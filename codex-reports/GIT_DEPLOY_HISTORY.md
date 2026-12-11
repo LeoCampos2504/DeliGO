@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## F-ICO-1 withdrawals error precedence — TESTING deploy of DeliGO Copy, 2026-12-11 (Claude executor)
+
+```text
+AUTHORIZATION=operator «Promoción F-ICO-1 y cierre de iconografía» after ChatGPT review APPROVED (SHA 100a1e63, branch CI 48714005924/149743943526 153/153)
+GIT=testing-codex 4ec0f100 → 100a1e6375f2d7fa7c749f80b89fbfba54429874 (fast-forward, no force; includes docs commit e280400f) 2026-12-11T05:11:16Z · main 35c3b2d8 unchanged
+CI=testing-codex run 48718768895, job validate 149759720530 success 153/153 (05:11:21Z–05:16:55Z) · closes the red run 48704794600 on 4ec0f100
+RAILWAY_TESTING=DeliGO Copy 81afdf3e-13e5-47f5-9cea-1720641f4058 SUCCESS (commitHash 100a1e63; «79 migrations found» · «No pending migrations to apply.»; Ready 05:12:51Z) · chat en vivo 61c04834 SUCCESS · Review Moderation Expiry 95a4af9f SUCCESS · Mesa Occupancy Cron 1a8b2e5f SKIPPED
+MIGRATIONS=none
+SWITCHES=guest purchases OFF, commercial coverage OFF (read anonymously before and after)
+SMOKES=05:18Z anonymous GET only: / 307 → /cliente · /cliente, /cliente/mis-pedidos, /login, /n/burgerking 200 · catalog, promoted and guest summary 200 · account orders, unread and personal withdrawals (list, summary) 401 · no financial operations or orders
+LOGS_HTTP=no application errors after boot · last hour 120 requests, 0 5xx
+PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched
+```
+
 ## Client iconography (Lucide) — TESTING deploy of DeliGO Copy, 2026-12-11 (Claude executor)
 
 ```text

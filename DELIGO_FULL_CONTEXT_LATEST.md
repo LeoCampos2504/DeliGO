@@ -1,4 +1,11 @@
-## LATEST UPDATE — F-ICO-1 · F_ICO_1_FIXED — READY_FOR_REVIEW (2026-12-11)
+## LATEST UPDATE — F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED — READY_FOR_C3 (2026-12-11)
+
+- **Promoción:** `testing-codex` por fast-forward 4ec0f100 → `100a1e63` (corrección F-ICO-1 y documentación de iconografía), tras la aprobación de ChatGPT.
+- **CI:** 48718768895, 153/153. **Railway TESTING:** DeliGO Copy `81afdf3e` SUCCESS, sin migraciones nuevas; OFF/OFF; 0 respuestas 5xx; smokes anónimos sólo GET en verde.
+- **Cierre:** F-ICO-1 CERRADO. Iconografía del cliente con Lucide certificada visualmente 6/6 por el operador. Observaciones abiertas no bloqueantes: O-ICO-2 y O-ICO-3 (diferencia de esquema en PostgreSQL local, causa no confirmada).
+- **Production:** intacta (`f918a582` sobre `35c3b2d8`). **Próximo:** C3, sólo con autorización expresa (no comenzada).
+
+## PRECEDING UPDATE — F-ICO-1 · F_ICO_1_FIXED — READY_FOR_REVIEW (2026-12-11)
 
 - **Causa confirmada:** `errorHttp()` de retiros personales traducía primero con `mapStockLifecycleError`, que convierte los conflictos de serialización agotados en `STOCK_SERIALIZATION_CONFLICT`. El contrato de retiros espera `RETIRO_CONFLICTO_CONCURRENTE` (fallo intermitente del test de integración :265).
 - **Corrección:** sólo el orden de esas dos comprobaciones; sin cambios en reintentos, transacción, idempotencia, stock, permisos ni aserciones.

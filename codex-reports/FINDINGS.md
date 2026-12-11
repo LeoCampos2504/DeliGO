@@ -2,7 +2,7 @@
 
 ## Iconografía del cliente en TESTING (2026-12-11)
 
-- **F-ICO-1 — CI de `testing-codex` en rojo sobre `4ec0f100` (CORREGIDO, pendiente de revisión).** Run 48704794600 /
+- **F-ICO-1 — CI de `testing-codex` en rojo sobre `4ec0f100` (CERRADO 2026-12-11).** Run 48704794600 /
   job 149713125996 falló en el paso 52, `t7-f1-retiros-personales.integration.test.ts:265` (17 PASS / 1 FAIL; log
   leído por ChatGPT): cinco envíos concurrentes con la misma Idempotency-Key, conflictos de escritura en
   `retiroPersonal.create()`. Sin relación con la iconografía ni con el cambio de día.
@@ -22,10 +22,18 @@
   - **PostgreSQL efímero local (18, migraciones 79/79):** suite de integración 18/18; las pruebas de idempotencia,
     concurrencia y carrera, 30/30 repeticiones. El código anterior también dio 30/30 en esta máquina: la carrera local
     no agota los reintentos, así que la repetición no discrimina y la prueba determinista es la evidencia de la causa.
+  - **Cierre:** revisión de ChatGPT APROBADA sobre `100a1e63` (rama: CI 48714005924/149743943526 153/153).
+    `testing-codex` por fast-forward a `100a1e63`; CI 48718768895/149759720530 153/153 (integración de retiros y prueba
+    determinista en verde); DeliGO Copy `81afdf3e` SUCCESS sin migraciones nuevas; 0 respuestas 5xx.
 - **O-ICO-2 — Error de consola previo en el cliente (ABIERTO, no bloqueante).** Cuando el registro del service worker
   falla (pasa en el navegador integrado de Claude), el `catch` llama a `safeErrorForLog`, que hace `instanceof` contra
   clases de `Prisma` que no existen en el bundle del cliente y lanza `TypeError: Function has non-object prototype`.
   Código anterior a esta tarea (`log-safe-error.ts`, registro del SW). Sin efecto visible en la página.
+- **O-ICO-3 — Diferencia entre esquema y migraciones en PostgreSQL local (ABIERTO, observación).** En el PostgreSQL 18
+  efímero local usado para F-ICO-1, después de `prisma migrate deploy` (79 migraciones), `prisma migrate diff
+  --from-url … --to-schema-datamodel prisma/schema.prisma --exit-code` devolvió 2 (hay diferencias). La salida lista
+  sobre todo nombres de índices y de claves foráneas. Causa no confirmada: no se investigó ni se comparó con el CI ni
+  con TESTING. F-ICO-1 no tocó el esquema.
 
 ## T7-F19-C2 — revisión independiente del acceso unificado (ChatGPT sobre b184a212, 2026-12-10)
 
