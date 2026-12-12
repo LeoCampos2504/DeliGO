@@ -5225,3 +5225,13 @@ Detalle en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`. No reabren D1–D8, P1�
 - **Destino de evidencias:** una única regla decide conservar o borrar en el cleanup, el borrado de cuenta y la sanitización de C7; ningún camino borra lo cubierto por una retención vigente o en gracia.
 - **Plazos:** ningún adjunto privado sin retención vive más de 30 días desde su vinculación (pedido abierto) ni más de 10 días desde el cierre del pedido.
 - **Acciones del comprador:** cuenta e invitado usan los mismos núcleos de cancelación y confirmación; sin lógica financiera ni de stock duplicada.
+
+**Invariantes agregados por la revisión independiente (H1–H6, 2026-12-11).**
+- **Admisión:** ningún archivo se lee ni se procesa antes de pasar la admisión en memoria (solicitudes, bytes en vuelo, cola) y la cuota durable del actor; la lectura tiene un tope real de bytes.
+- **Serialización por actor:** las cuotas globales se serializan en una fila por actor, tomada como último bloqueo; nunca se eleva un bloqueo compartido sobre la sesión invitada.
+- **Idempotencia:** la clave se liga a una huella canónica del contenido, del actor y del pedido; todo replay revalida la autorización.
+- **Revocación:** las escrituras de chat bloquean `FOR SHARE` las filas de autoridad del actor; toda revocación escribe esas filas.
+- **PDF:** el resultado contiene sólo claves de una lista positiva por tipo de objeto; sin enlaces ni anotaciones; el aislamiento por proceso es de fallos, no una garantía de seguridad.
+- **Retención primero:** ninguna regla de plazo supera una retención vigente o en gracia; el borrado tiene un punto irreversible explícito (reclamo del worker) y nunca pierde evidencias en silencio; la base protege las evidencias retenidas también frente a código anterior.
+- **Enmascarado:** explícito (`enmascaradoEn`); la autoría invitada es histórica e inmutable.
+- **Tolerancia:** se evalúa con `clock_timestamp()` después de obtener el bloqueo del pedido.

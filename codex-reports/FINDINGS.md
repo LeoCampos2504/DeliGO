@@ -1,5 +1,16 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Diseño técnico final de F19-C3 (2026-12-11)
+
+- **F-C3-01 — Interbloqueo posible entre la confirmación de recepción y la ubicación del repartidor (ABIERTO,
+  preexistente, encontrado en la revisión del diseño; no reproducido).** `PUT /api/cliente/pedidos/[id]`
+  (`confirmar`) toma la fila del pedido con su CAS y luego actualiza `negocios.deudaTarifa`; `POST
+  /api/repartidor/ubicacion` toma `negocios FOR SHARE` y luego actualiza el mismo pedido `en_camino`, que es
+  confirmable. Con ambas en curso, PostgreSQL aborta una con `40P01`: sin efectos parciales, pero la confirmación
+  de la cuenta responde 500. Resolución diseñada para C3-B: reintento acotado del núcleo de confirmación ante
+  `40P01`/`40001` y prueba de integración con entrelazado forzado (`T7_F19_C3_DISENO_TECNICO.md` §4.2). Cambiar el
+  orden de la ruta de ubicación queda como endurecimiento futuro. NO IMPLEMENTADO.
+
 ## Iconografía del cliente en TESTING (2026-12-11)
 
 - **F-ICO-1 — CI de `testing-codex` en rojo sobre `4ec0f100` (CERRADO 2026-12-11).** Run 48704794600 /

@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F19-C3 · F19_C3_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-11)
+## LATEST UPDATE — T7-F19-C3 · F19_C3_DESIGN_FINAL — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-11)
+
+- **Revisión independiente** de ChatGPT sobre `adf832c2`: arquitectura, subdivisión y DP-1…DP-4 conformes; hallazgos H1–H6 resueltos en `codex-reports/T7_F19_C3_DISENO_TECNICO.md` (§0.1).
+- **Claves:** un procesamiento por réplica con admisión y cuota por actor antes de leer el cuerpo; huella canónica, lease y reconciliación contra el proveedor; PDF por lista positiva con aislamiento de seguridad declarado como limitado; plazo único `min(vinculación + 30 d, cierre + 10 d)` con la retención primero; triggers que protegen evidencias retenidas frente a código viejo; `enmascaradoEn` explícito; bloqueos `FOR SHARE` sobre filas de autoridad.
+- **Hallazgo nuevo F-C3-01 (preexistente):** la confirmación de recepción en `en_camino` puede interbloquearse con `repartidor/ubicacion`; se resuelve en B con reintento acotado.
+- **Estado:** sólo documentación, sin promover. TESTING `100a1e63` OFF/OFF y Production (`f918a582` sobre `35c3b2d8`) intactos. **Próximo:** revisión de implementación y autorización de C3-A0/A1.
+
+## PRECEDING UPDATE — T7-F19-C3 · F19_C3_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW (2026-12-11)
 
 - **Diseño técnico de C3** consolidado en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`, tras la revisión preliminar de ChatGPT (`F19_C3_DESIGN_REFINEMENTS_REQUIRED`) y las decisiones del operador DP-1…DP-4.
 - **Orden:** A0 (compatibilidad y proyecciones) → A1 (autoridad privada de adjuntos) → B (cancelar y confirmar del invitado) → C (chat invitado) → D (certificación). A0 y A1 se desarrollan por separado y se publican juntos: sin interrupción de adjuntos (DP-4).

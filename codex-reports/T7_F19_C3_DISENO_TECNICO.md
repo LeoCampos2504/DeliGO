@@ -1,12 +1,14 @@
 # T7-F19-C3 · Diseño técnico detallado: acciones, chat y adjuntos privados
 
-Estado: `F19_C3_DESIGN_CONSOLIDATED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-11). Diseño documental: sin código
+Estado: `F19_C3_DESIGN_FINAL — READY_FOR_IMPLEMENTATION_REVIEW` (2026-12-11). Diseño documental: sin código
 funcional, migraciones ejecutables, dependencias, despliegues ni cambios de interruptores, pedidos o entornos.
 
 **Historial del documento.**
 - 2026-12-11, versión preliminar (`F19_C3_DESIGN_READY_FOR_REVIEW`).
 - Revisión preliminar de ChatGPT: `F19_C3_DESIGN_REFINEMENTS_REQUIRED`.
-- 2026-12-11, esta consolidación: decisiones del operador DP-1…DP-4 y los nueve ajustes pedidos (§0).
+- 2026-12-11, consolidación (`adf832c2`, CI 153/153): decisiones del operador DP-1…DP-4 y nueve ajustes (§0).
+- Revisión independiente de ChatGPT sobre `adf832c2`: arquitectura, subdivisión y DP-1…DP-4 conformes; hallazgos H1–H6.
+- 2026-12-11, esta versión final: H1–H6 resueltos (§0.1).
 
 **Baseline.** Rama funcional `codex/t7-f19-c-acceso-invitado` = `63caa546`. TESTING = `100a1e63` (CI 153/153, 79
 migraciones, OFF/OFF). Production = `35c3b2d8`, intacta. C1, C2, iconografía y F-ICO-1 cerrados.
@@ -42,6 +44,17 @@ ubicación de la retención) quedaron aprobadas por el operador en DP-2 o se der
 | Ajuste 7 | Pérdida de firmas digitales y legibilidad de los PDF reconstruidos; sin prometer seguridad absoluta | §3.4 |
 | Ajuste 8 | Pruebas de compatibilidad y presupuestos medibles de CPU, RAM y concurrencia; estimaciones separadas de mediciones | §3.6, §8.3 |
 | Ajuste 9 | Se mantiene A0 → A1 → B → C → D y las migraciones agrupadas por dependencia real | §2 |
+
+### 0.1 Hallazgos de la revisión independiente (H1–H6)
+
+| Hallazgo | Resolución | Dónde |
+|---|---|---|
+| H1 · Recursos y cuotas | Un procesamiento simultáneo por réplica; admisión en memoria (solicitudes, bytes en vuelo y cola) y en la base (cuota por actor) **antes** de leer el cuerpo; lectura con tope real de bytes; fila de límites por actor serializada; sin elevar bloqueos de sesión; intentos fallidos contados; límites de texto invitado | §3.2, §3.5, §3.6, §3.9.2, §5.3 |
+| H2 · Idempotencia y huérfanos | Huella canónica (original + texto saneado + actor + pedido); integridad SHA-256 del objeto recuperado; replays revalidan la autorización; lease de subida; objetos tardíos y jobs completados con verificación diferida y reconciliación contra el proveedor; límites de almacenamiento separados de las cuotas de intentos | §3.9, §3.10 |
+| H3 · PDF y aislamiento | Reconstrucción por lista positiva de claves por tipo de objeto; sin enlaces ni anotaciones; límites aplicados durante el análisis; aislamiento de fallos distinguido del de seguridad, con evaluación de filesystem, `/proc`, red y límites; `qpdf` no es sanitizador | §3.4, §3.5 |
+| H4 · Retención | Fórmula única de plazo con prioridad explícita de la retención; elementos ligados al pedido por restricciones de base; estado `eliminando` con reclamo serializado; migración durable de heredados; heredados siempre `attachment`; cierre de F-T7-07 con verificación en el proveedor | §3.8, §3.10, §3.11, §3.13, §6.1 |
+| H5 · Cutover y rollback | Instancias y crons viejos contemplados; triggers de base que protegen evidencias retenidas también frente a código viejo; sin garantía de ausencia de pérdida por debajo del piso, con salvaguardas y procedimiento de recuperación; campos de adjunto nulos aceptados; verificador basado en invariantes, no en tablas vacías | §2.2, §6.3 |
+| H6 · Autoría, acciones y permisos | `enmascaradoEn` explícito; idempotencia de texto por tipo de actor, identidad y contenido; revalidación con bloqueos compartidos sobre las filas de autoridad; inversión con `repartidor/ubicacion` analizada y resuelta con reintento acotado; tolerancia con `clock_timestamp()` después del bloqueo | §3.9.1, §4.1, §4.2, §5.1–§5.3 |
 
 ---
 
@@ -196,56 +209,99 @@ cierre por el negocio. `repartidor/ubicacion` toma `negocios FOR SHARE` antes de
 | Production | Recibe por fast-forward exactamente ese SHA certificado (A0+A1), como exige `DEVELOPMENT_WORKFLOW.md` |
 | Por qué no publicar A0 solo | A0 solo sin subidas sería una interrupción. A0 solo **conservando** la subida pública evitaría la interrupción, pero dejaría una versión publicada capaz de volver a crear adjuntos públicos, y un rollback de A1 caería en ella. La publicación conjunta elimina las dos cosas |
 
-### 2.2 Protocolo de cutover y rollback (ajustes 1 y 2)
+### 2.2 Protocolo de cutover y rollback (ajustes 1 y 2, H5)
 
 **Invariante del cutover.** Desde el SHA A0+A1, ningún código publicado puede crear adjuntos de chat públicos, y
 ningún adjunto privado deja de ser accesible para quien tiene permiso.
 
-**Antes del despliegue** (en cada entorno, sólo lectura):
+**Antes del despliegue** (en cada entorno):
 1. Comprobar **por nombre** que existen los tres nombres `PRIVATE_EVIDENCE_CLOUDINARY_*`. Nunca se leen sus valores.
    Si falta alguno, el despliegue no se hace.
 2. Respaldo con el procedimiento de M79 y verificación de su suma, sin leer el contenido.
-3. Conteo de `chat_mensajes` con `imagenUrl` o `archivoUrl` no nulos (línea base de heredados).
+3. Conteos de sólo lectura: mensajes con `imagenUrl` o `archivoUrl` no nulos (línea base de heredados) y jobs del
+   outbox pendientes.
+4. **Pausa del disparador del cleanup de chat** durante la ventana de despliegue (acción del operador sobre el cron
+   que llama a `/api/chat/cleanup`, autorizada junto con el despliegue). Se reanuda sólo cuando la versión nueva
+   atiende todas las solicitudes (§2.2, «Superposición»).
 
 **Despliegue:**
 1. M80 se aplica con el mecanismo vigente del despliegue (el mismo que aplicó M79), antes de que la versión nueva
    atienda solicitudes. Es aditiva: la versión anterior sigue funcionando sobre el esquema nuevo mientras convivan.
-2. **Superposición de versiones.** Durante el reemplazo de instancias, la versión anterior puede atender unos
-   instantes y crear algún adjunto público más. Se trata como heredado (§3.10). Se registra la hora del fin del
-   despliegue (`T_cutover`).
+2. **Superposición de versiones e instancias viejas.** Durante el reemplazo, una instancia vieja puede atender
+   solicitudes. Efectos posibles y su tratamiento:
+   - crear algún adjunto público más: se trata como heredado (§3.10) y se cuenta después;
+   - ejecutar su cleanup o su borrado de cuenta: el cleanup está pausado; el borrado de cuenta y cualquier
+     escritura vieja sobre evidencias retenidas los bloquean los triggers de M80 (§6.1, «Protección de evidencias»),
+     que la versión vieja no puede eludir porque no conoce la variable de sesión que los habilita;
+   - procesar jobs del outbox: los jobs `cloudinary_privado` le resultan desconocidos y los marca fallidos sin
+     borrarlos (`destroyTarget` devuelve `failed` para proveedores desconocidos), así que la versión nueva los
+     completa después.
+   - Se registra la hora en que la versión nueva atiende todo (`T_cutover`), confirmada con el despliegue de Railway
+     en SUCCESS y la versión anterior detenida.
 3. **Clientes desactualizados** (PWA con el bundle anterior en caché), con respuesta uniforme `410`
    `ADJUNTO_CHAT_ACTUALIZAR_APP` y el texto «Actualizá la app para enviar archivos»:
    - `POST /api/upload` con categoría `chat` → `410`; **las demás categorías no cambian** (fotos de productos,
      logos, comprobantes de otros módulos y cualquier uso legítimo existente);
-   - `POST /api/chat/mensajes/[pedidoId]` con `imagenUrl`, `archivoUrl`, `archivoNombre` o `archivoTipo` en el
-     cuerpo → `410`, sin crear el mensaje, aunque traiga texto. El cliente nuevo nunca manda esos campos;
-   - el mismo rechazo en cualquier otra ruta de escritura de chat que hoy acepte URLs;
-   - el texto sin esos campos sigue funcionando en los clientes viejos.
+   - `POST /api/chat/mensajes/[pedidoId]` con un valor **no vacío** en `imagenUrl`, `archivoUrl`, `archivoNombre`
+     o `archivoTipo` → `410`, sin crear el mensaje, aunque traiga texto;
+   - esos mismos campos **ausentes, `null` o `""` se aceptan y se ignoran**: un cliente viejo que manda texto con
+     campos de adjunto nulos sigue funcionando (el `chat-view` actual sólo los agrega cuando hay archivo, pero otros
+     clientes o versiones podrían mandarlos nulos);
+   - el mismo rechazo en cualquier otra ruta de escritura de chat que hoy acepte URLs.
 4. Ninguna ruta acepta una URL como adjunto desde el cutover: el único camino de entrada es el archivo
    (`multipart/form-data`) hacia la autoridad privada.
 
 **Verificación posterior** (sólo lectura):
-- Conteo de mensajes con `imagenUrl`/`archivoUrl` creados después de `T_cutover` + 5 min: debe ser **0**.
+- Conteo de mensajes con `imagenUrl`/`archivoUrl` creados después de `T_cutover`: debe ser **0**. Los creados durante
+  la superposición se informan como heredados.
 - Ninguna respuesta ni evento con URL de almacenamiento (inspección de red del navegador en la matriz manual).
-- Logs sin errores nuevos y conteo de rechazos `410` (clientes viejos), sin datos personales.
+- Logs sin errores nuevos; conteo de rechazos `410` y de bloqueos de los triggers de protección, sin datos
+  personales.
+- Reanudación del cleanup y primera ejecución revisada.
 
 **Rollback.**
 
 | Situación | Acción |
 |---|---|
-| Falla el almacenamiento privado o el procesador | Sin rollback: el diseño **falla cerrado**. Las subidas responden `503` y el texto sigue funcionando. No existe ningún camino de respaldo público en el código. Se corrige hacia adelante |
+| Falla el almacenamiento privado o el procesador | Sin rollback: el diseño **falla cerrado**. Las subidas responden `503` y el texto sigue funcionando. No existe ningún camino de respaldo público. Se corrige hacia adelante |
 | Defecto en A0+A1 | Corrección hacia adelante sobre la rama funcional, con el ciclo normal |
-| Rollback a un SHA anterior al cutover | **Prohibido** en TESTING y Production una vez publicado A0+A1, porque volvería a crear adjuntos públicos. El SHA A0+A1 queda registrado como **piso de rollback** en `GIT_DEPLOY_HISTORY.md` y `CODEX_REPORT.md`. El botón de rollback de Railway no se usa por debajo del piso |
-| Si igualmente ocurriera (error humano o catástrofe) | Los datos no se pierden: la versión vieja no ve `adjuntos_chat`, así que los adjuntos privados quedan invisibles pero intactos; su cleanup intentaría borrar mensajes sin texto ni URL y la FK `RESTRICT` de `adjuntos_chat.mensajeId` hace fallar ese paso. Se vuelve al piso de inmediato con autorización del operador y se cuentan los públicos creados en la ventana |
+| Rollback a un SHA anterior al cutover | **Prohibido** en TESTING y Production una vez publicado A0+A1. El SHA A0+A1 queda registrado como **piso de rollback** en `GIT_DEPLOY_HISTORY.md` y `CODEX_REPORT.md`. El botón de rollback de Railway no se usa por debajo del piso |
+
+**Si igualmente se volviera por debajo del piso** (error humano o catástrofe), **no se garantiza la ausencia de
+pérdida ni de exposición**. Efectos conocidos (lista no exhaustiva):
+- la versión vieja vuelve a crear adjuntos **públicos** (exposición de privacidad);
+- no ve `adjuntos_chat`: los adjuntos privados quedan invisibles; los objetos siguen en el proveedor;
+- su cleanup intenta borrar mensajes sin texto ni URL; la FK `RESTRICT` de `adjuntos_chat.mensajeId` hace fallar ese
+  paso y, con él, el resto de esa ejecución del cleanup (purgas incluidas);
+- la FK **no** protege textos: lo que protege los textos y adjuntos retenidos son los triggers de M80, que siguen
+  activos porque la migración no se revierte; sin retención, el borrado de cuenta viejo sobrescribe textos como hoy
+  y deja huérfanos los adjuntos privados de esa cuenta (sin exposición, porque son privados);
+- los jobs `cloudinary_privado` fallan y se acumulan; si llegan a 200 pueden demorar el procesamiento de los jobs
+  públicos del outbox viejo, que lee los 200 más antiguos.
+
+**Salvaguardas:**
+- triggers de protección de evidencias en la base (§6.1), independientes del código;
+- pausa del cron de cleanup en cada despliegue de C3;
+- respaldo previo al despliegue;
+- piso de rollback registrado y visible en los traspasos.
+
+**Procedimiento de recuperación** (con autorización del operador):
+1. Pausar el cron de cleanup.
+2. Redesplegar el SHA del piso (o uno posterior certificado).
+3. Conteos de sólo lectura: adjuntos públicos creados en la ventana, mensajes que perdieron referencias, jobs
+   fallidos y bloqueos de los triggers.
+4. Ejecutar la reconciliación contra el proveedor (§3.10) y la regla única de destino (§3.13) para cuentas
+   eliminadas en la ventana.
+5. Los adjuntos públicos creados en la ventana siguen la regla de heredados; el cierre de F-T7-07 se posterga.
+6. Restaurar desde el respaldo sólo como último recurso y con autorización expresa.
+7. Registrar el incidente en `FINDINGS.md`.
 
 **Pisos de las subfases siguientes:**
 - **B:** sin piso propio. Volver a A deja sin acciones invitadas y no pierde datos.
 - **C:** se entrega en dos commits, **C-lectura** (M81, máscara de §5.2, proyección con `autorInvitado`) y
   **C-escritura** (rutas invitadas de envío). Pueden promoverse juntos. Volver por debajo de C dejaría los mensajes
-  invitados enmascarados para el negocio (sólo visual, reversible al redesplegar, sin pérdida de datos). Por eso
-  requiere autorización del operador como emergencia; la vía normal es corregir hacia adelante.
-
----
+  invitados enmascarados para el negocio (sólo visual, reversible al redesplegar). Requiere autorización del
+  operador como emergencia; la vía normal es corregir hacia adelante.
 
 ## 3. C3-A · Autoridad privada única de adjuntos
 
@@ -273,16 +329,34 @@ ningún adjunto privado deja de ser accesible para quien tiene permiso.
 **`/api/upload`:** sólo la categoría `chat` responde `410` desde A0 (§2.2). Las demás categorías, sus validaciones y
 su almacenamiento no cambian, con una prueba de regresión por categoría.
 
-### 3.2 Solicitud única y tamaños
+### 3.2 Admisión, solicitud única y tamaños (H1)
 
 - **Formato.** Un solo `multipart/form-data` por adjunto con `file`, `texto` opcional (máximo 2000 caracteres, mismo
-  saneado y filtro de teléfonos) y `idempotencyKey` (UUID v4). El navegador ya no sube a una URL y luego la envía.
-- **Antes de leer el cuerpo:**
-  - `Content-Length` obligatorio y menor o igual a 10,5 MB; si no, 413 sin leer el cuerpo;
-  - autorización preliminar (barata) para no procesar archivos de quien no tiene acceso.
-- **Tamaños de entrada:** imagen hasta 10 MB y PDF hasta 5 MB, como hoy.
+  saneado y filtro de teléfonos) y `idempotencyKey` (UUID v4, en cabecera `Idempotency-Key` para conocerla antes de
+  leer el cuerpo). El navegador ya no sube a una URL y luego la envía.
+- **Tamaños de entrada:** imagen hasta 10 MB y PDF hasta 5 MB, como hoy. Tope del cuerpo completo: 10,5 MB.
+
+**Orden de admisión, todo antes de leer el cuerpo:**
+
+| Paso | Control | Rechazo |
+|---|---|---|
+| 1 | Autorización preliminar barata (sesión o cookie y pertenencia del pedido) | La uniforme de la familia |
+| 2 | `Content-Length` declarado mayor que 10,5 MB | `413` sin leer |
+| 3 | **Admisión en memoria por réplica:** como máximo 3 subidas en vuelo (1 procesando y 2 en cola) y 24 MB de bytes reservados en vuelo. Se reserva el `Content-Length` declarado, o el tope de 10,5 MB si no viene | `503 ADJUNTO_OCUPADO` con `Retry-After: 5` |
+| 4 | **Admisión durable (T0, §3.9):** revalidación bajo bloqueo, idempotencia por clave y cuota del actor (§3.9.2), con registro del intento | `429 CUOTA_ADJUNTOS` / respuesta de replay |
+| 5 | **Lectura con tope real:** se lee `req.body` como flujo contando bytes y se corta al pasar 10,5 MB, haya o no `Content-Length` y aunque mienta | `413` y el intento queda `rechazado` |
+| 6 | Interpretación del multipart sobre el buffer ya acotado (`new Response(buffer, { headers }).formData()`); nunca `req.formData()` sobre el flujo sin tope | `400` |
+
+- **Compatibilidad con navegadores y PWA.** `fetch` y `XMLHttpRequest` con `FormData` envían `Content-Length`, y el
+  envío desde el share-target de la PWA también arma un `FormData` en la página. Aun así, la ausencia de
+  `Content-Length` no se rechaza: el tope real del paso 5 es el control. Pruebas con y sin la cabecera, con valor
+  falso menor que el cuerpo y con transferencia por bloques.
+- **Proxy de Railway.** El límite de cuerpo del proxy de Railway, si existe, se confirma en la prueba técnica inicial;
+  el tope propio no depende de él.
 - **Tipo real.** Por bytes y por decodificación o análisis; el MIME y la extensión declarados nunca deciden.
 - **Rechazados:** SVG, GIF, HEIC/HEIF, AVIF, TIFF, imágenes animadas o multipágina, y cualquier otro formato.
+- La reserva en memoria se libera al terminar la solicitud por cualquier camino (incluida la desconexión del
+  cliente).
 
 ### 3.3 Imágenes
 
@@ -303,39 +377,56 @@ su almacenamiento no cambian, con una prueba de regresión por categoría.
 **Legibilidad:** 2560 px en el lado mayor y calidad 82 conservan legible un comprobante fotografiado o una captura
 de pantalla. La matriz manual lo verifica con comprobantes reales de prueba.
 
-### 3.4 PDF: validación estructural y reconstrucción (DP-1, ajuste 7)
+### 3.4 PDF: validación estructural y reconstrucción (DP-1, ajuste 7, H3)
 
-**Rechazado por diseño:** buscar cadenas como `/JavaScript` en los bytes. No ve los flujos comprimidos, los objetos
-en `ObjStm` ni los nombres ofuscados (`/J#61vaScript`) (§7.1 de F19-C).
+**Principio.** La ausencia de contenido activo se obtiene **por construcción**: el resultado sólo contiene lo que una
+lista positiva permite copiar. La búsqueda de nombres prohibidos (denylist) se conserva como rechazo temprano y como
+comprobación adicional, pero **no acredita** nada por sí sola. Buscar cadenas en los bytes queda descartado (§7.1 de
+F19-C).
 
-**Diseño: analizar, decidir sobre el modelo de objetos y reconstruir por lista de permitidos.**
+**Límites aplicados durante el análisis, no después:**
 
-1. **Análisis completo** con un analizador de PDF real (biblioteca según §3.4.1).
-   - Se rechaza si el archivo no se puede analizar, está cifrado (`/Encrypt`) o tiene más de 20 páginas o más de
-     20 000 objetos indirectos.
-   - Se rechaza si el anidamiento de diccionarios o arreglos pasa de 64 niveles o el xref no es coherente.
-2. **Recorrido de todos los objetos indirectos**, incluidos los de `ObjStm`, con los nombres normalizados (escapes
-   `#xx` resueltos).
-   - Se decodifica cada flujo con filtros `FlateDecode`, `ASCIIHexDecode`, `ASCII85Decode`, `LZWDecode` y
-     `RunLengthDecode`, con un **presupuesto acumulado de 50 MB descomprimidos** (anti-bomba).
-   - Pasar el presupuesto o encontrar un filtro desconocido en un flujo que no sea imagen es rechazo.
-   - Las imágenes (`DCTDecode`, `JPXDecode`, `CCITTFaxDecode`, `JBIG2Decode`) no se decodifican, pero cuentan su
-     tamaño.
-3. **Rechazo** si aparece en cualquier diccionario:
-   - `/JS` o `/JavaScript`;
-   - `/Launch`, `/SubmitForm`, `/ImportData`, `/GoToE` o `/GoToR`;
-   - `/RichMedia`, `/EmbeddedFile`, `/EmbeddedFiles`, `/FileAttachment` o `/XFA`;
-   - `/OpenAction` o `/AA` con una acción distinta de `/GoTo` interna.
-4. **Reconstrucción.** Documento nuevo con **sólo las páginas copiadas**.
-   - Se copian intactos los flujos de contenido y los recursos de cada página (fuentes, imágenes, `XObject`,
-     espacios de color), que son los que dan la legibilidad.
-   - Sin catálogo heredado: se descartan `OpenAction`, `AA`, `Names`, `AcroForm`, `Outlines` y `Metadata`.
-   - En cada página se eliminan `/AA` y toda anotación que no sea `Link` con acción `/URI` http(s) o `/GoTo`
-     interna. Los formularios y widgets se pierden; un comprobante no los necesita.
-   - Se guarda el resultado reconstruido; el original no se conserva.
-5. **Confirmación.** Se vuelve a analizar el resultado con los pasos 1–3 y se exige que no quede ningún elemento de
-   la lista del paso 3 (ausencia de contenido activo verificada sobre el resultado, no supuesta). Si falla, se
-   rechaza.
+| Recurso | Límite | Cómo se aplica mientras se procesa |
+|---|---|---|
+| Entrada | 5 MB | Antes de empezar (§3.2) |
+| Objetos indirectos | 20 000 | Se cuentan al enumerar la tabla xref, antes de resolver objetos |
+| Páginas | 20 | Al recorrer el árbol de páginas |
+| Profundidad de diccionarios, arreglos y árbol de páginas | 64 | Recorrido iterativo con pila explícita y contador (sin recursión del lenguaje) |
+| Descompresión acumulada | 50 MB | Cada flujo se decodifica con un tope de salida (por ejemplo `zlib` con `maxOutputLength`) y un contador acumulado; se corta al pasarlo |
+| Filtros por flujo | Como máximo 2 encadenados, de la lista `FlateDecode`, `ASCIIHexDecode`, `ASCII85Decode`, `LZWDecode`, `RunLengthDecode`; las imágenes `DCTDecode`, `JPXDecode`, `CCITTFaxDecode`, `JBIG2Decode` se copian sin decodificar | Al leer cada flujo |
+| Salida | 10 MB | Contador durante la escritura |
+| Tiempo y memoria | §3.5 | Límites del proceso hijo |
+
+Si la biblioteca elegida materializa estructuras sin permitir estos cortes, los límites del proceso (§3.5) son la
+contención efectiva, y eso se declara en la evaluación (§3.4.1).
+
+**Pasos:**
+
+1. **Análisis** con un analizador de PDF real. Rechazo si no se puede analizar, está cifrado (`/Encrypt`), pasa un
+   límite o el xref no es coherente.
+2. **Rechazo temprano** si aparece en cualquier objeto, con nombres normalizados (escapes `#xx` resueltos) e
+   incluidos los de `ObjStm`: `/JS`, `/JavaScript`, `/Launch`, `/SubmitForm`, `/ImportData`, `/GoToE`, `/GoToR`,
+   `/RichMedia`, `/EmbeddedFile`, `/EmbeddedFiles`, `/FileAttachment`, `/XFA`, `/OpenAction` o `/AA`. Es un filtro
+   barato, no la garantía.
+3. **Reconstrucción por lista positiva.** Se crea un documento nuevo y, por cada objeto que se copia, se construye un
+   diccionario nuevo sólo con las claves permitidas para su tipo; toda otra clave se descarta:
+
+   | Tipo | Claves copiadas |
+   |---|---|
+   | Catálogo | `/Type /Pages` (nuevo, sin nada heredado) |
+   | Página | `/Type /Parent /MediaBox /CropBox /Rotate /Resources /Contents` |
+   | Recursos | `/Font /XObject /ExtGState /ColorSpace /Pattern /Shading /ProcSet` |
+   | `XObject` imagen | Claves de imagen (`/Width /Height /BitsPerComponent /ColorSpace /Filter /DecodeParms /Decode /Mask /SMask /Interpolate`) |
+   | `XObject` de formulario | `/BBox /Matrix /Resources` y su flujo, con la misma lista aplicada a sus recursos (profundidad máxima 8) |
+   | Fuentes y descriptores | Claves tipográficas y flujos `FontFile*` |
+   | `ExtGState`, patrones y sombreados | Claves gráficas de su tipo |
+
+   - **No se copia nada más:** ni anotaciones (incluidos los enlaces `Link`, `/URI` y `/GoTo` internos, que se
+     eliminan todos), ni formularios, ni marcadores, ni metadatos, ni acciones, ni nombres, ni estructura lógica.
+   - Los flujos de contenido de las páginas se copian como bytes: describen el dibujo y no pueden ejecutar acciones
+     por sí mismos; son los que dan la legibilidad.
+4. **Comprobación del resultado.** Se analiza el documento reconstruido con los mismos límites y se exige que no
+   contenga ninguna clave fuera de la lista positiva ni ningún nombre del paso 2. Si falla, se rechaza.
 
 **Rechazo para el usuario:** «No pudimos procesar este PDF. Enviá una captura de pantalla del comprobante.»
 
@@ -343,85 +434,103 @@ en `ObjStm` ni los nombres ofuscados (`/J#61vaScript`) (§7.1 de F19-C).
 - Una firma PDF cubre rangos de bytes del archivo original. Cualquier reconstrucción la invalida, y además se
   descartan los campos `/Sig` del `AcroForm`.
 - **Consecuencia aceptada y comunicada:** el PDF que recibe la otra parte conserva el contenido visible, pero **no
-  la validez de la firma**. En el chat se informa «Copia del comprobante, sin firma digital».
+  la validez de la firma**. El chat lo muestra como «Copia del comprobante, sin firma digital».
 - Si un reclamo necesitara el original firmado, se pide fuera del chat por soporte. DeliGO no conserva el original
   porque contiene precisamente el contenido no neutralizado.
 
 **Lo que la reconstrucción no garantiza** (sin promesa de seguridad absoluta):
-- Reduce la superficie de ataque al quitar acciones, scripts, adjuntos embebidos, formularios y anotaciones
-  activas.
-- **No** elimina vulnerabilidades del visor del usuario en el procesamiento de fuentes, imágenes o flujos de
-  contenido, que se copian tal cual para conservar la legibilidad.
-- Mitigaciones adicionales:
-  - el PDF se entrega siempre como `attachment` con `nosniff` y `CSP sandbox`;
-  - DeliGO nunca lo muestra dentro de su origen;
-  - el visor es el del dispositivo del destinatario.
-- La validación no es antivirus ni análisis de contenido engañoso (por ejemplo, un comprobante falso). La veracidad
-  del comprobante la evalúa el negocio, como hoy.
+- Reduce la superficie de ataque al quitar acciones, scripts, adjuntos embebidos, formularios, enlaces y
+  anotaciones.
+- **No** elimina vulnerabilidades del visor del destinatario en fuentes, imágenes o flujos de contenido, que se copian
+  tal cual para conservar la legibilidad.
+- Mitigaciones: entrega siempre como `attachment` con `nosniff` y `CSP sandbox`; DeliGO nunca lo muestra dentro de su
+  origen.
+- No es antivirus ni detecta comprobantes falsos; la veracidad la evalúa el negocio, como hoy.
 
 #### 3.4.1 Evaluación de biblioteca (DP-1, sin instalar)
 
 **Criterios** (todos obligatorios):
 1. Mantenimiento activo (versiones recientes y correcciones de seguridad atendidas).
 2. Licencia compatible con un producto comercial cerrado (MIT, Apache-2.0, BSD).
-3. Acceso al modelo de objetos completo (objetos indirectos, `ObjStm`, decodificación de flujos con límite) y
-   escritura de un documento nuevo con páginas copiadas.
-4. Comportamiento ante archivos malformados: error controlado, sin cuelgues ni consumo desbocado, comprobado con un
-   corpus de fuzzing.
-5. Funciona bajo Bun en el proceso aislado y en la imagen de Railway.
-6. Tamaño y dependencias transitivas acotados (revisión de `bun.lock`).
+3. Acceso al modelo de objetos completo (xref, objetos indirectos, `ObjStm`) y **decodificación de flujos bajo
+   control del llamador**, para aplicar los límites durante el análisis.
+4. Escritura de un documento nuevo a partir de diccionarios construidos (lista positiva).
+5. Lenguaje con memoria segura para el análisis (JavaScript puro), por lo explicado en §3.5.
+6. Comportamiento ante archivos malformados: error controlado, sin cuelgues ni consumo desbocado, con un corpus de
+   fuzzing.
+7. Funciona bajo Bun en el proceso hijo y en la imagen de Railway.
+8. Tamaño y dependencias transitivas acotados (revisión de `bun.lock`).
 
-**Candidatas a evaluar** (el estado de mantenimiento y licencia se verifica en la evaluación, no se da por sabido):
+**Candidatas a evaluar** (estado de mantenimiento y licencia a verificar, no se da por sabido):
 
 | Candidata | Tipo | A verificar |
 |---|---|---|
-| `pdf-lib` | JavaScript puro, análisis y escritura | Su última versión publicada es antigua; si no tiene mantenimiento activo, no cumple el criterio 1 |
-| Forks mantenidos de `pdf-lib` (por ejemplo `@cantoo/pdf-lib`) | Ídem | Actividad, licencia y cobertura de `ObjStm` |
-| `pdfjs-dist` (Mozilla) | Analizador sin escritura | Útil para el nuevo análisis del resultado y las pruebas de legibilidad (extracción de texto); no reconstruye |
-| `qpdf` | Binario nativo | Validación estructural fuerte, pero exige cambiar la construcción de la imagen de Railway |
+| `pdf-lib` | JavaScript puro, análisis y escritura | Su última versión publicada es antigua; sin mantenimiento activo no cumple el criterio 1 |
+| Forks mantenidos de `pdf-lib` (por ejemplo `@cantoo/pdf-lib`) | Ídem | Actividad, licencia, `ObjStm` y control de la decodificación |
+| `pdfjs-dist` (Mozilla) | Analizador sin escritura | Útil para la comprobación del resultado y la extracción de texto de las pruebas de legibilidad; no reconstruye |
+| `qpdf` | Binario nativo | Validación y normalización estructural fuerte, pero **no es un sanitizador**: conserva acciones y scripts si no se los quita. Sólo serviría como paso previo de normalización, siempre seguido de la reconstrucción por lista positiva, y exige cambiar la construcción de la imagen de Railway |
 | MuPDF (WASM) | Nativo compilado | Licencia AGPL o comercial: en principio no cumple el criterio 2 |
 
-**Regla de decisión:**
-- Si una biblioteca JavaScript cumple los seis criterios en la prueba técnica inicial de A1, se propone al operador
-  para instalarla, con su versión exacta.
-- Si ninguna cumple, se presentan dos opciones con su costo: `qpdf` (cambio en la construcción de Railway) o sólo
-  imágenes en C3, con PDF diferido. Las dos requieren una decisión nueva del operador.
+**Regla de decisión:** si una biblioteca JavaScript cumple los ocho criterios en la prueba técnica inicial de A1, se
+propone al operador con su versión exacta (DC-2). Si ninguna cumple, se presenta DC-1.
 
-### 3.5 Proceso aislado de procesamiento (DP-1)
+### 3.5 Proceso aislado de procesamiento (DP-1, H1, H3)
 
-- **Aislamiento:** imágenes y PDF se procesan en **procesos hijos** (no en hilos del servidor), así un fallo nativo
-  de `libvips` o del analizador termina el hijo y no el servidor.
-- **Pool:** 2 procesos por réplica, de larga vida, reciclados cada 200 trabajos o al superar el límite de memoria.
-  Cola de 4. Con la cola llena: 503 `ADJUNTO_OCUPADO` con `Retry-After: 5`.
-- **Límites por trabajo:**
-  - tiempo de 15 s para imagen y 10 s para PDF; al vencer, `SIGKILL` del hijo y se recrea;
-  - memoria: el padre vigila el RSS del hijo (`/proc/<pid>/status` en Linux) y lo termina si supera el presupuesto
-    de §3.6.
-- **Sin acceso a secretos:** el hijo se crea con un entorno **vacío** salvo `PATH` (ninguna variable del servidor) y
-  sólo recibe los bytes por `stdin`; devuelve el resultado y metadatos por `stdout`. No tiene credenciales del
-  almacenamiento: sube el padre.
-- **Red:** el código del hijo no hace llamadas de red. Railway no ofrece aislamiento de red por proceso, así que es
-  una propiedad del código, verificada por prueba estática, no un bloqueo del sistema operativo. Se declara.
-- **`sharp`** dentro del hijo: `sharp.cache(false)` y `sharp.concurrency(1)`.
+**Qué aísla y qué no.**
 
-### 3.6 Presupuestos de recursos (ajuste 8)
+| Tipo de aislamiento | ¿Lo da el proceso hijo? | Detalle |
+|---|---|---|
+| **De fallos** | Sí | Un fallo nativo de `libvips`, un cuelgue o un consumo excesivo terminan el hijo, no el servidor |
+| **De recursos** | Sí, con límites | Tiempo por trabajo con `SIGKILL`; memoria vigilada por el padre (RSS en `/proc/<pid>/status`) y, si la imagen lo permite, `RLIMIT_AS` al crear el hijo |
+| **De seguridad** | **Limitado** | Un atacante que lograra ejecutar código en el hijo tendría el mismo usuario, el mismo filesystem y la misma red que el servidor |
+
+**Evaluación de la superficie de seguridad del hijo** (a verificar en la imagen de Railway, prueba técnica de A1):
+
+| Superficie | Situación esperada | Medida |
+|---|---|---|
+| Entorno propio | El hijo arranca con entorno vacío salvo `PATH` | Sin secretos en su propio entorno |
+| Entorno de otros procesos | Con el mismo usuario, `/proc/<pid-del-padre>/environ` es legible y contiene los secretos del servidor | Evaluar: (a) ejecutar el hijo con otro usuario sin privilegios, si el contenedor lo permite; (b) marcar el padre como no volcable (`PR_SET_DUMPABLE = 0`), que restringe esos archivos de `/proc`. Si ninguna funciona en Railway, es un residual (DC-4) |
+| Filesystem | Lectura del directorio de la aplicación y escritura donde el usuario pueda | El hijo recibe los bytes por `stdin` y responde por `stdout`; no abre archivos. Prueba estática de que su código no importa módulos de filesystem ni de red |
+| Red | Sin aislamiento por proceso en Railway | Propiedad del código (sin llamadas de red), no un bloqueo del sistema operativo. Se declara |
+| Límites del sistema | `RLIMIT_AS`, `RLIMIT_CPU` y `RLIMIT_NOFILE` al crear el hijo, si Bun y la imagen lo permiten | Verificar en la prueba técnica; si no, quedan el tiempo con `SIGKILL` y la vigilancia de memoria |
+
+**Consecuencia de diseño.** Como el aislamiento de seguridad es limitado, se reduce la probabilidad de ejecución de
+código en el hijo:
+- el análisis de PDF usa una biblioteca de **JavaScript puro** (criterio 5 de §3.4.1), sin código nativo;
+- las imágenes usan `sharp`/`libvips` (nativo), con: sólo JPEG, PNG y WebP; versión mantenida al día; límites de
+  píxeles y tamaño; y, si la versión de `sharp` lo ofrece, bloqueo de los cargadores y operaciones no usados
+  (a verificar).
+
+**Pool y límites (H1):**
+- **1 proceso de procesamiento por réplica** al empezar, de larga vida, reciclado cada 200 trabajos o al superar el
+  límite de memoria. La cola de espera es la de la admisión en memoria (§3.2: 2 en cola).
+- Se escala a 2 **sólo** si las mediciones de §8.3 muestran memoria disponible y latencia que lo justifiquen, con
+  autorización informada.
+- Tiempo por trabajo: 15 s imagen y 10 s PDF; al vencer, `SIGKILL` y se recrea el hijo.
+- Memoria: el padre termina el hijo si el RSS supera el presupuesto de §3.6.
+- `sharp` dentro del hijo: `sharp.cache(false)` y `sharp.concurrency(1)`.
+- No tiene credenciales del almacenamiento: sube el padre.
+
+### 3.6 Presupuestos de recursos (ajuste 8, H1)
 
 **Ningún valor de esta tabla está medido.** Son estimaciones y objetivos a verificar con el protocolo de §8.3; la
 columna «Estado» cambia a «medido» sólo con evidencia registrada.
 
 | Métrica | Presupuesto objetivo | Base de la estimación | Estado |
 |---|---|---|---|
-| RSS máximo de un hijo procesando una imagen de 12 MP | ≤ 300 MB | Decodificación con reducción al cargar de `libvips` | Estimación, a medir |
-| RSS máximo de un hijo procesando un PDF de 5 MB | ≤ 300 MB, con el presupuesto de descompresión de 50 MB | Tamaño de entrada más objetos en memoria | Estimación, a medir |
-| RSS adicional por réplica con el pool lleno | ≤ 650 MB (2 hijos más su base) | Suma de los anteriores | Estimación, a medir |
+| RSS máximo del hijo procesando una imagen de 12 MP | ≤ 300 MB | Decodificación con reducción al cargar de `libvips` | Estimación, a medir |
+| RSS máximo del hijo procesando un PDF de 5 MB | ≤ 300 MB, con el presupuesto de descompresión de 50 MB | Tamaño de entrada más objetos en memoria | Estimación, a medir |
+| Bytes de cuerpos en memoria por réplica | ≤ 24 MB reservados (§3.2) más el trabajo en curso | Admisión en memoria | Valor de diseño |
+| RSS adicional por réplica | ≤ 350 MB (1 hijo más los buffers admitidos) | Suma de los anteriores | Estimación, a medir |
 | CPU por imagen de 12 MP (p95) | ≤ 1,5 s | Recodificación JPEG de 2560 px | Estimación, a medir |
 | CPU por PDF de 5 MB (p95) | ≤ 2 s | Análisis y reescritura | Estimación, a medir |
-| Latencia total de una subida (p95, sin la red del usuario) | ≤ 5 s | Procesamiento + `put` + transacciones | Estimación, a medir |
-| Concurrencia | 2 en proceso y 4 en cola por réplica | Proteger el servidor de chat y pedidos | Valor de diseño |
+| Latencia total de una subida (p95, sin la red del usuario) | ≤ 5 s | Admisión + procesamiento + `put` + transacciones | Estimación, a medir |
+| Concurrencia | 1 en proceso y 2 en cola por réplica | Inicio conservador (H1) | Valor de diseño |
 | Memoria base del servicio sin adjuntos | Línea base | Métricas de Railway antes de A1 | A medir |
 
-**Regla de ajuste:** si la medición supera un presupuesto, se baja el pool a 1 o se reducen los límites de entrada
-antes de certificar. Nunca se suben sin evidencia y sin informarlo.
+**Regla de ajuste:** si una medición supera un presupuesto, se reducen los límites de entrada o la cola antes de
+certificar. La concurrencia sólo sube con mediciones que dejen margen de memoria, informándolo (DC-3 si hacen falta
+más recursos).
 
 ### 3.7 Proyecciones con campos permitidos (ajuste 3)
 
@@ -478,7 +587,8 @@ existente.
      proveedor (allowlist fija, hoy `res.cloudinary.com`) y la ruta empieza por `/<cloudName>/`;
    - cualquier otra redirección, código o error: 503 genérico;
    - se lee con un tope igual a `bytes` del registro.
-4. Verificar que `sha256(bytes) = sha256` registrado. Si no coincide, 503 genérico y aviso sin datos.
+4. Verificar la integridad criptográfica: `sha256(bytes) = sha256` registrado (no sólo el tamaño). Si no coincide,
+   503 genérico y aviso sin datos.
 5. Responder con:
    - `Content-Type` del tipo validado;
    - `Content-Disposition: inline` para imágenes recodificadas y `attachment` para PDF, con el nombre saneado;
@@ -494,12 +604,12 @@ deja de seguir redirecciones abiertas.
 
 **Heredados** (URL pública guardada):
 - La ruta los obtiene en el servidor con `chat-adjunto-stream` (`redirect: "error"`).
-- Pasan a entregarse con `attachment` para PDF.
+- Se entregan **siempre** como `attachment`, también las imágenes, porque no fueron neutralizados (§3.10).
 - Desde A0, **los navegadores dejan de recibir la URL**.
 - El objeto **sigue siendo público** para quien ya tenga la URL, hasta que el cleanup lo borre o se migre a privado
   por una retención (§3.10).
 
-### 3.9 Registro, idempotencia, cuotas y vinculación
+### 3.9 Registro, idempotencia, cuotas y vinculación (H1, H2)
 
 **Identidad del autor.** Se guarda como `autorTipo` ∈ {`cliente`, `invitado`, `negocio`, `pyr_terminal`,
 `pyr_personal`, `heredado`} y `autorRef`:
@@ -513,126 +623,226 @@ deja de seguir redirecciones abiertas.
 | `pyr_personal` | id del empleado o cuenta operativa |
 | `heredado` | id del mensaje de origen (sólo migración por retención, §3.10) |
 
-**Idempotencia atada al actor, al pedido y al contenido.**
+**Huella canónica (H2).**
+`huella = SHA-256("deligo:adjunto:v1" ‖ autorTipo ‖ autorRef ‖ pedidoId ‖ SHA-256(bytes originales) ‖
+SHA-256(texto saneado en NFC))`, con separadores de longitud fija.
 - Clave única: `(pedidoId, autorTipo, autorRef, idempotencyKey)`.
-- La fila guarda `sha256Origen` (de los bytes recibidos) y `sha256` (del resultado).
-- **Misma clave con el mismo `sha256Origen`:** es el mismo envío y se reanuda (ver abajo).
-- **Misma clave con otro contenido:** 409 `IDEMPOTENCIA_CONFLICTO`, sin efectos.
-- Una clave de otro actor u otro pedido nunca coincide.
+- **Misma clave y misma huella:** es el mismo envío; se reanuda o se devuelve el mismo mensaje.
+- **Misma clave y otra huella** (otro archivo u otro texto): `409 IDEMPOTENCIA_CONFLICTO`, sin efectos.
+- La fila guarda también `sha256` (del resultado neutralizado), que es el que se verifica al recuperar el objeto.
 
-**Flujo** (cada transacción vuelve a leer después de bloquear):
+**Estados de `adjuntos_chat`:**
+
+| Estado | Significado | Cuenta para |
+|---|---|---|
+| `admitido` | Intento registrado en T0, antes de leer el cuerpo | Cuotas de intentos |
+| `rechazado` | Cuerpo excedido, formato inválido, procesamiento fallido o abandono; nunca hubo objeto | Cuotas de intentos |
+| `pendiente` | Procesado; objeto aún no confirmado (`subidoEn` nulo) o confirmado | Intentos y almacenamiento |
+| `vinculado` | Mensaje creado | Intentos, almacenamiento e histórico |
+| `descartado` | No se vinculará; borrado encolado | Intentos |
+| `eliminando` | Borrado decidido y reclamado por el worker (§3.13) | Intentos |
+| `eliminado` | Objeto borrado y verificado | Intentos e histórico |
+
+**Flujo** (cada transacción vuelve a leer después de bloquear; orden de bloqueo de §3.9.1):
 
 | Paso | Dónde | Acción |
 |---|---|---|
-| 1 | Proceso aislado | Validar y neutralizar (§3.3–§3.5). Nada se guarda todavía |
-| 2 | **T1** | Bloquear `pedidos` del pedido `FOR UPDATE`. Revalidar el actor (§3.9.1). Buscar la clave: si existe, reanudar según su estado. Si no, comprobar las cuotas (§3.9.2) e insertar la fila en `pendiente`, con `storageKey = chat-adjuntos/<id>` |
-| 3 | Proveedor | `put` privado con `overwrite: false`. Si el objeto ya existe con esa clave (reintento), se acepta sólo si `bytes` coincide |
-| 4 | **T2** | Bloquear `pedidos` del pedido `FOR UPDATE`. Revalidar el actor y el chat abierto. CAS `pendiente → vinculado` con `subidoEn` no nulo. Insertar `ChatMensaje` y `mensajeId`. `chatRevision + 1` |
-| 5 | Después del commit | Evento realtime con la proyección (§3.7), push existente y respuesta con el mensaje |
+| 1 | Memoria | Admisión por réplica (§3.2, pasos 1–3) |
+| 2 | **T0** | Bloqueos y revalidación (§3.9.1). Si la clave existe → **replay** (abajo). Si no: cuota del actor (§3.9.2) e inserción en `admitido` |
+| 3 | Memoria | Lectura con tope real y multipart (§3.2, pasos 5–6). Si falla → `rechazado` (transacción corta) |
+| 4 | Proceso hijo | Validar y neutralizar (§3.3–§3.5). Si falla → `rechazado` con el motivo tipificado, sin contenido |
+| 5 | **T1** | Bloqueos y revalidación. CAS `admitido → pendiente` con `huella`, `sha256`, metadatos, `storageKey = chat-adjuntos/<id>` y **lease de subida** (`subidaLeaseHasta = clock_timestamp() + 90 s`) |
+| 6 | Proveedor | `put` privado con `overwrite: false` (fuera de toda transacción) |
+| 7 | **T2** | Bloqueos y revalidación. CAS `pendiente → vinculado` (exige `subidoEn`, lo fija si el `put` respondió bien). Inserta `ChatMensaje`, `mensajeId`, `chatRevision + 1` |
+| 8 | Después del commit | Evento realtime con la proyección (§3.7), push existente y respuesta |
 
-**Reanudación por estado de la clave:**
-- `vinculado`: devuelve el mismo mensaje (200).
-- `pendiente` sin `subidoEn`: repite el paso 3 y luego el 4.
-- `pendiente` con `subidoEn`: repite el paso 4.
-- `descartado` o `eliminado`: 410 `ADJUNTO_VENCIDO`. El cliente genera una clave nueva.
+**Replay con la misma clave (H2):**
+- **Siempre** pasa por los bloqueos y la revalidación de autorización de T0. Si el actor perdió el acceso, recibe la
+  respuesta uniforme de su familia aunque el mensaje exista.
+- La huella se recalcula con el cuerpo recibido (se lee con el mismo tope; se cuenta como intento); otra huella →
+  `409`.
+- Según el estado: `vinculado` → el mismo mensaje (200); `pendiente` con lease vigente de otra solicitud → `409
+  ADJUNTO_EN_CURSO` con `Retry-After: 2`; `pendiente` con lease vencido → toma el lease y sigue en el paso 6 o 7;
+  `admitido` de una solicitud que no terminó → sigue desde el paso 3; `rechazado`, `descartado`, `eliminando` o
+  `eliminado` → `410 ADJUNTO_VENCIDO` (el cliente usa una clave nueva).
 
 Nunca se crean dos mensajes (resuelve **F-T7-05**).
 
-**Fallos:**
-- **`put` fallido:** la fila sigue `pendiente`; 503 `ADJUNTO_NO_DISPONIBLE`. El reintento con la misma clave es
-  seguro.
-- **T2 con permiso perdido o chat cerrado:** en la misma T2, la fila pasa a `descartado` y se encola su borrado. La
-  respuesta es la uniforme de la familia (404 invitado o 403 cuenta). Nunca queda un objeto sin fila ni una fila sin
-  borrado (resuelve **F-T7-06**).
-- **Proceso caído entre los pasos 3 y 4:** la fila `pendiente` la recoge el barrido de huérfanos.
+**Casos del proveedor (H2):**
 
-**Barrido de huérfanos** (dentro del cron de cleanup existente):
-- Una transacción con `SELECT … WHERE estado = 'pendiente' AND creadoEn < now() - interval '1 hour'
-  ORDER BY creadoEn LIMIT 256 FOR UPDATE SKIP LOCKED`.
-- Pasa las filas a `descartado` y encola sus jobs (`provider = cloudinary_privado`, `resourceType = raw`,
-  `identifier = storageKey`) en la misma transacción.
+| Caso | Resolución |
+|---|---|
+| Dos `put` simultáneos de la misma fila | Sólo el poseedor del lease sube; el otro recibe `409 ADJUNTO_EN_CURSO` |
+| Resultado perdido (el `put` terminó, la respuesta no llegó) | El reintento con la misma clave toma el lease vencido; el `put` con `overwrite: false` informa que el objeto existe (comportamiento a confirmar en la prueba técnica); se **descarga y se verifica su SHA-256** contra `sha256`; si coincide, se fija `subidoEn` y se sigue a T2 |
+| Objeto existente con otro contenido | Incidente de integridad: no se vincula, la fila pasa a `descartado`, se encola el borrado y se registra un aviso sin datos |
+| Cancelar la solicitud local | **No** cancela la operación remota: el proveedor puede terminar el `put` después. Lo cubren el lease, la verificación diferida y la reconciliación |
+| Proveedor que confirma tarde (el objeto aparece después de un timeout o de un borrado) | Ver «Objetos tardíos» en §3.10 |
+| Proceso caído entre los pasos 5 y 7 | El barrido de huérfanos |
+
+**Fallos de la revalidación en T1 o T2:** permiso perdido o chat cerrado → la fila pasa a `descartado` en la misma
+transacción y se encola su borrado. Respuesta uniforme de la familia. Nunca queda un objeto sin fila ni una fila sin
+borrado (resuelve **F-T7-06**).
+
+**Barrido de huérfanos** (dentro del cron de cleanup):
+- Una transacción con `FOR UPDATE SKIP LOCKED` sobre filas `admitido` o `pendiente` con `creadoEn` anterior a 1 hora
+  y lease vencido, en lotes de 256 ordenados por `creadoEn`.
+- `admitido` → `rechazado` (abandono, sin objeto). `pendiente` → `descartado` y job de borrado en la misma
+  transacción.
+- Las filas de origen `heredado` con retención vigente no se descartan: se reintentan (§3.10).
 
 **Carreras resueltas:**
 
 | Carrera | Resolución |
 |---|---|
-| Vinculación (T2) frente al barrido | Ambos bloquean la fila del adjunto: el barrido con `SKIP LOCKED` y T2 con el CAS que exige `pendiente`. Si gana el barrido, T2 no vincula y responde 410. Si gana T2, el barrido ya no la ve `pendiente` |
-| `put` tardío después del borrado | El barrido sólo toma filas de más de 1 h y una solicitud dura como máximo 60 s. El job de borrado repite `destroy` si el objeto reaparece (idempotente) |
-| Dos reintentos simultáneos con la misma clave | La clave única y el bloqueo del pedido en T1 y T2 serializan; el segundo ve la fila del primero y reanuda o devuelve el mismo mensaje |
-| Revocación entre T1 y T2 | T2 revalida bajo bloqueo; el adjunto se descarta (no se repite el patrón F-T7-11) |
-| Borrado de cuenta o retención durante el envío | El borrado de cuenta y la retención bloquean el mismo pedido (orden de §2.6); T2 los ve después del bloqueo |
+| T2 frente al barrido | Ambos bloquean la fila: el barrido con `SKIP LOCKED` y exigiendo lease vencido; T2 con el CAS que exige `pendiente`. Gana uno; el otro no hace nada. Si gana el barrido, T2 responde `410` |
+| Dos reintentos simultáneos | Clave única, bloqueos y lease serializan; el segundo ve el estado del primero |
+| Revocación entre pasos | Cada transacción revalida bajo bloqueos compartidos que la revocación debe esperar (§3.9.1) |
+| Borrado de cuenta o retención durante el envío | Bloquean el mismo pedido (orden de §2.6); T2 los ve después del bloqueo |
 
-#### 3.9.1 Revalidación transaccional del actor
+#### 3.9.1 Revalidación transaccional del actor (H6)
 
-Dentro de T1, T2 y cualquier otra escritura, siempre después de bloquear `pedidos` del pedido:
+**Garantía.** La revalidación no es sólo una relectura: dentro de T0, T1, T2 y cualquier escritura de chat se toman
+bloqueos `FOR SHARE` sobre las **filas de autoridad** del actor. Toda revocación escribe esas filas (`UPDATE` toma `FOR
+NO KEY UPDATE` y `DELETE` toma `FOR UPDATE`, ambos incompatibles con `FOR SHARE` en PostgreSQL). Por eso una
+revocación concurrente o se confirma antes (y la escritura la ve y se rechaza) o espera a que la escritura termine
+(y la escritura quedó ordenada antes de la revocación). No hay ventana intermedia.
 
-| Actor | Revalidación bajo bloqueo |
-|---|---|
-| Cuenta cliente | `pedido.clienteId = cliente`, cuenta no eliminada ni bloqueada, no mesa |
-| Dueño | `pedido.negocioId = negocio`, no mesa |
-| Terminal PyR | Terminal activa con el scope y del negocio del pedido (lectura en la misma transacción) |
-| Personal PyR | Empleado o cuenta activa con el área `pyr` en el negocio (lectura en la misma transacción; cierra F-T7-11 para adjuntos) |
-| Invitado | `sesiones_invitado FOR SHARE` → `accesos_pedido_invitado` sin revocar, de esa sesión, dentro de la ventana (§2.6) |
+**Orden de bloqueo** (compatible con §2.6 de F19-C):
+1. `pedidos` del pedido `FOR UPDATE`;
+2. `negocios` del pedido `FOR SHARE` (sólo para actores del negocio);
+3. filas de autoridad del actor `FOR SHARE`;
+4. fila de límites del actor `FOR UPDATE` (§3.9.2), siempre la última;
+5. filas de `adjuntos_chat`.
+
+| Actor | Filas de autoridad bloqueadas `FOR SHARE` | Revocaciones que esperan |
+|---|---|---|
+| Cuenta cliente | Sesión de la cookie y fila `clientes` | Cierre de sesión, bloqueo y borrado de cuenta |
+| Dueño | Sesión de la cookie (y `negocios` del paso 2) | Cierre de sesión, suspensión del negocio |
+| Terminal PyR | Fila de la terminal y su configuración de scopes | Revocación de la terminal o de su scope |
+| Personal PyR | Sesión, fila del empleado o cuenta operativa y su asignación al área `pyr` | Baja, cambio de área, cierre de sesión |
+| Invitado | `sesiones_invitado` y `accesos_pedido_invitado` de esa sesión y pedido | Cierre de la sesión invitada, revocación del permiso |
+
+- **Comprobación previa a la implementación:** inventariar cada camino de revocación y confirmar que escribe la fila
+  bloqueada; un camino que no la escriba se adapta para que lo haga (sin cambiar su comportamiento visible). Esto
+  cierra F-T7-11 para adjuntos y texto.
+- **Inversión con `repartidor/ubicacion`:** ese camino toma `negocios FOR SHARE` y luego actualiza `pedidos`. Las
+  escrituras de chat toman `pedidos` y luego `negocios FOR SHARE`: dos bloqueos compartidos son compatibles, así que no
+  hay interbloqueo. La confirmación sí puede interbloquearse (§4.2).
 
 **Chat abierto para escribir:** el estado no es terminal (`entregado`/`cancelado`); para PyR, los estados activos
 vigentes.
 
-#### 3.9.2 Cuotas durables y atómicas
+#### 3.9.2 Cuotas durables, atómicas y serializadas por actor (H1)
 
-Se cuentan sobre las filas de `adjuntos_chat` (pendientes incluidos) **bajo el bloqueo del pedido** en T1. Las
-filas son la fuente, así que el conteo es atómico entre réplicas.
+**Autoridad serializada por actor.** Tabla `limites_actor` (M80) con una fila por `(actorTipo, actorRef)`, creada con
+`INSERT … ON CONFLICT DO NOTHING` y bloqueada `FOR UPDATE` como **último** bloqueo de T0 (§3.9.1). Todas las
+solicitudes de un mismo actor, sobre cualquier pedido, se serializan en esa fila; actores distintos no compiten.
+- **Sin elevar bloqueos de sesión:** la sesión invitada sólo se bloquea `FOR SHARE` (autoridad); la cuota global de la
+  sesión vive en `limites_actor`, nunca en un `FOR UPDATE` sobre `sesiones_invitado`. Así no hay dos transacciones con
+  `FOR SHARE` sobre la sesión intentando pasar a `FOR UPDATE` (interbloqueo clásico de elevación).
+- Con la fila bloqueada, los conteos se hacen sobre `adjuntos_chat` (y sobre `chat_mensajes` para el texto, §5.3) con
+  índices por actor y fecha; son exactos entre réplicas.
+
+**Qué se cuenta (H1):**
+- **Cuotas de intentos:** todas las filas del actor creadas en la ventana, en cualquier estado (`admitido`,
+  `rechazado`, `descartado`, …). Los intentos costosos que fallan cuentan igual que los aceptados.
+- **Almacenamiento del pedido:** suma de `bytes` de las filas `pendiente` y `vinculado` (objetos que existen o pueden
+  existir). Las eliminadas no ocupan almacenamiento.
+- **Histórico del pedido:** filas `vinculado` + `eliminando` + `eliminado`, para que borrar no habilite cargas
+  ilimitadas.
 
 | Ámbito | Invitado | Cuenta cliente | Negocio, Terminal y personal |
 |---|---|---|---|
-| Por autor y pedido | 5 por minuto, 20 por día | 5 por minuto, 30 por día | 10 por minuto, 60 por día |
-| Por sesión o cuenta, todos los pedidos | 40 por día (bloqueo de `sesiones_invitado FOR UPDATE` después de `pedidos`, orden de §2.6) | 60 por día (conteo bajo el bloqueo del pedido) | — |
-| Total del pedido | 50 MB y 60 adjuntos | ídem | ídem |
+| Intentos por actor y pedido | 5 por minuto, 20 por día | 5 por minuto, 30 por día | 10 por minuto, 60 por día |
+| Intentos por actor, todos los pedidos | 40 por día | 60 por día | 200 por día por negocio |
+| Almacenamiento por pedido | 50 MB | ídem | ídem |
+| Histórico por pedido | 60 adjuntos | ídem | ídem |
 
-Los valores son pilotos y F19-D los calibra. El limitador en memoria por IP se conserva como capa blanda, nunca
-como identidad (F-T7-22).
+- Los valores son pilotos y F19-D los calibra. El limitador en memoria por IP se conserva como capa blanda, nunca como
+  identidad (F-T7-22).
+- **Retención de filas para las cuotas:** las filas `rechazado` y `descartado` se purgan a los 30 días (las ventanas
+  más largas son de un día); las demás viven mientras exista su mensaje o su evidencia.
 
-### 3.10 Fallos del proveedor, configuración ausente y adjuntos heredados
+### 3.10 Proveedor, objetos tardíos, reconciliación y adjuntos heredados (H2, H4)
 
 - **Sin configuración privada** (`PrivateEvidenceStorageNotConfiguredError`): subidas y descargas responden 503
   `ADJUNTO_NO_DISPONIBLE`; el texto sigue funcionando y el arranque no falla. Nunca hay respaldo público.
 - **`get` fallido:** 503 sin URL alternativa.
-- **`delete` fallido:** el job reintenta.
-  - **[ajuste]** Tope de 20 intentos con espera creciente (`lastAttemptAt`). Al alcanzarlo, el job queda marcado y
-    se cuenta en la respuesta del cron (observable, sin datos). Hoy reintenta sin tope.
-  - Los jobs `cloudinary_privado` se ejecutan con el `delete` del almacén privado, nunca con el cliente público.
+- **Outbox de borrado** (`chat_attachment_deletion_jobs`):
+  - los jobs `cloudinary_privado` se ejecutan con el `delete` del almacén privado, nunca con el cliente público;
+  - **[ajuste]** tope de 20 intentos con espera creciente; al alcanzarlo, el job queda marcado y se cuenta en la
+    respuesta del cron (sin datos);
+  - el worker reclama los jobs con `FOR UPDATE SKIP LOCKED` en lotes.
+
+**Objetos tardíos y jobs ya completados (H2).** Un `put` cancelado localmente o que respondió con timeout puede
+materializarse en el proveedor después, incluso después de un borrado exitoso.
+- **Verificación diferida:** un job exitoso no se elimina; se marca `completadoEn` y `verificarDespuesDe =
+  completadoEn + 24 h`. Pasado ese plazo, se repite el `delete` (idempotente; acepta `not found`) y recién entonces
+  se marca `verificadoEn`. Las filas verificadas se purgan a los 30 días.
+- **Reconciliación contra el proveedor** (job semanal, en lotes y respetando los límites de la API administrativa del
+  proveedor, a verificar):
+  1. lista los objetos con prefijo `chat-adjuntos/`;
+  2. todo objeto sin fila `pendiente` o `vinculado` (o con fila `descartado`, `eliminando` o `eliminado`) y con más de
+     24 h se encola para borrar;
+  3. lista los objetos públicos de la carpeta de chat de `guardarArchivo` y encola el borrado de los que no tengan
+     un mensaje que los referencie (huérfanos públicos de la subida en dos pasos o de ventanas de superposición);
+  4. informa conteos sin datos.
 
 **Adjuntos heredados (URL públicas):**
-- Siguen visibles por proxy (§3.8) y el cleanup de 10 días por mensaje los borra como hoy.
-- **[ajuste] Migración a privado por retención.** Cuando SuperAdmin crea una retención sobre un pedido con
-  heredados, en la misma acción el servidor:
-  1. los obtiene con `chat-adjunto-stream`;
-  2. los guarda en el almacén privado **sin recodificar** (son evidencia), con fila `autorTipo = heredado`, estado
-     `vinculado` y el `sha256` de los bytes originales;
-  3. limpia `imagenUrl`/`archivoUrl` del mensaje y encola el borrado del objeto público.
-  Si la obtención falla, la retención se crea igual y el heredado sigue público y retenido (residual declarado
-  hasta reintentar).
-- **F-T7-07:**
-  - Queda resuelto para todo adjunto nuevo desde el cutover.
-  - **No se declara resuelto para los públicos históricos** mientras alguno siga accesible por su URL. Como el
-    cleanup borra los heredados a los 10 días y los retenidos se migran a privado, se espera conteo cero unos 10
-    días después del cutover. Se cierra **sólo** con una consulta de sólo lectura que dé cero mensajes con
-    `imagenUrl`/`archivoUrl` no nulos y cero jobs públicos pendientes.
+- Siguen visibles por proxy y **siempre como `attachment`**, también las imágenes, porque no fueron neutralizados (una
+  etiqueta `<img>` las sigue mostrando: ignora `Content-Disposition`). Con `nosniff` y `CSP sandbox`. Las rutas
+  alias de PyR dejan de usar `inline`.
+- El cleanup de 10 días por mensaje los borra como hoy, salvo retención (§3.11).
 
-### 3.11 Retención y plazos de borrado (DP-2, DP-3, ajustes 5 y 6)
+**Migración durable de heredados retenidos (H4).** Cuando una retención cubre un heredado, se migra a privado sin
+llamadas remotas dentro de transacciones y sin perder el original:
+
+| Paso | Dónde | Acción |
+|---|---|---|
+| 1 | Transacción de la retención (bloqueo del pedido) | Crea la fila `adjuntos_chat` `pendiente` con `origen = heredado`, `mensajeOrigenId` y `storageKey` nuevo. El mensaje conserva su URL |
+| 2 | Worker, fuera de transacción | Descarga el objeto público con `redirect: "error"` y tope de tamaño; calcula su SHA-256; `put` privado **sin recodificar** (es evidencia) con `overwrite: false`; descarga de verificación del objeto privado y comparación de SHA-256 |
+| 3 | Transacción corta (bloqueo del pedido) | CAS `pendiente → vinculado` con `sha256`, vincula `mensajeId = mensajeOrigenId`, limpia `imagenUrl`/`archivoUrl` del mensaje (habilitado por la variable de sesión de la regla de destino) y encola el borrado del objeto público |
+| 4 | Outbox | Borra el objeto público **sólo después** del paso 3 |
+
+- Si el paso 2 falla, se reintenta con espera creciente; mientras tanto la retención protege el heredado del cleanup y
+  el original sigue intacto.
+- Si la retención termina antes de completar la migración, la fila pasa a `descartado` (borra la copia privada, si
+  existe) y el heredado vuelve a la regla de 10 días.
+- Un objeto privado subido sin llegar al paso 3 lo encuentra la reconciliación.
+
+**F-T7-07 (H4):**
+- Queda resuelto para todo adjunto nuevo desde el cutover.
+- **No se declara resuelto para los públicos históricos** sólo por ausencia de referencias en la base. El cierre exige,
+  todo verificado y registrado:
+  1. cero mensajes con `imagenUrl`/`archivoUrl` no nulos;
+  2. cero jobs públicos pendientes o sin verificar;
+  3. la reconciliación lista **cero objetos** en la carpeta pública de chat del proveedor;
+  4. una muestra de URLs públicas antes conocidas responde `404` después del borrado con invalidación (la duración de
+     la caché del CDN se confirma en la prueba técnica).
+
+### 3.11 Retención y plazos de borrado (DP-2, DP-3, ajustes 5 y 6, H4)
 
 **Requisito** (§7.1 de F19-C y DP-3): la retención por reclamo opera antes de cualquier borrado irreversible,
 incluido el borrado de cuenta.
 
 **Tabla `retenciones_pedido` (M80, DP-2)**, genérica para cuenta e invitado:
-- `id` (PK); `pedidoId` (FK `pedidos` `RESTRICT`, índice);
+- `id` (PK); `pedidoId` (FK `pedidos` `RESTRICT`); único `(id, pedidoId)` para las FK compuestas;
 - `motivo` ∈ {`reclamo`, `contracargo`, `requerimiento_legal`, `seguridad`};
 - `alcance` ∈ {`pedido`, `seleccion`}:
   - `pedido`: todos los adjuntos y mensajes del pedido (cuando todavía no se sabe qué es evidencia);
-  - `seleccion`: sólo los adjuntos y mensajes listados en `retenciones_elementos`
-    (`retencionId`, `adjuntoId` o `mensajeId`);
+  - `seleccion`: sólo los elementos de `retenciones_elementos`;
 - `desde`, **`hasta` NOT NULL** con `hasta ≤ desde + 90 días` (vencimiento obligatorio, DP-3);
 - `resueltaEn`, `estadoFinal` ∈ {`resuelta`, `renovada`, `vencida`};
 - `creadaPor` y `resueltaPor` (ids de SuperAdmin).
+
+**Elementos seleccionados ligados al pedido (H4).** `retenciones_elementos` lleva `pedidoId` y:
+- FK compuesta `(retencionId, pedidoId)` → `retenciones_pedido (id, pedidoId)`;
+- FK compuesta `(adjuntoId, pedidoId)` → `adjuntos_chat (id, pedidoId)` (único `(id, pedidoId)` en la tabla nueva);
+- para mensajes, un trigger `BEFORE INSERT OR UPDATE` comprueba que `chat_mensajes.pedidoId` del `mensajeId` sea el
+  mismo `pedidoId`. Se usa trigger y no FK compuesta para no crear un índice único nuevo sobre `chat_mensajes` en M80.
+  `chat_mensajes.pedidoId` no se actualiza en ningún camino (se confirma en la implementación con un contrato
+  estático).
+- La base rechaza, así, un elemento de otro pedido aunque el código fallara.
 
 **Renovación:** una acción auditada nueva crea otra fila (la anterior queda `renovada`), con motivo y hasta 90 días
 más. No hay retención indefinida: si nadie la renueva, vence sola. Se recomienda pasar de `pedido` a `seleccion`
@@ -641,24 +851,27 @@ apenas se identifiquen las evidencias («sólo las evidencias necesarias»).
 **Vigente** = sin `resueltaEn` y `hasta > now()`. **Gracia:** 30 días después de la resolución o del vencimiento,
 como en §5.3 de F19-C.
 
-**Plazos de borrado de adjuntos privados nuevos** (se aplica el **primero** que se cumpla):
+**Plazo de borrado: una sola fórmula con prioridad explícita (H4).**
 
-| Situación del pedido | Plazo | Motivo |
-|---|---|---|
-| Terminal con cierre registrado (`entregadoFecha` o `canceladoFecha`) | Cierre + 10 días | Conserva la regla vigente de 10 días, contada desde que el adjunto deja de usarse |
-| Terminal sin fecha de cierre registrada (datos antiguos) | `vinculadoEn` + 10 días | Evita depender de una fecha ausente |
-| **No terminal (pedido abierto)** | **`vinculadoEn` + 30 días** | Tope para pedidos que quedan abiertos por error o abandono: ningún adjunto vive indefinidamente aunque el pedido nunca cierre. Coincide con la ventana de acceso invitado (D6) |
-| Con retención vigente sobre ese adjunto | Se suspende el borrado | DP-3 |
-| Fin de retención | `max(plazo normal, fin de la retención + 30 días)` | Gracia de §5.3 de F19-C |
+1. **Primero, la retención:** si el elemento está cubierto por una retención vigente o en gracia → `conservar`.
+   Ningún plazo normal la supera.
+2. **Si no hay cobertura**, el adjunto privado se borra al llegar a
+   `plazo = min(vinculadoEn + 30 días, cierre + 10 días)`, donde `cierre` = `entregadoFecha` o `canceladoFecha`; si
+   el pedido no tiene cierre registrado, el término no existe y vale sólo `vinculadoEn + 30 días`.
+3. **Tras una retención** que cubría el elemento: `plazo = max(plazo del punto 2, fin de la retención + 30 días)`.
+
+- Los 30 días desde la vinculación son un **tope absoluto** sin retención: un pedido que cierra al día 25 borra sus
+  adjuntos al día 30 (5 días después del cierre), no al 35. El término del cierre sólo puede adelantar el borrado.
+- No hay contradicción con P5: todos los plazos sin retención son menores que 90 días desde el cierre.
 
 **Sin almacenamiento indefinido accidental:**
-- Todo adjunto `vinculado` sin retención tiene un plazo máximo de 30 días desde su vinculación.
+- Sin retención, ningún adjunto `vinculado` vive más de 30 días desde su vinculación, aunque el pedido nunca cierre.
 - Con retención, el máximo es el `hasta` de la última retención más 30 días, y cada retención vence en 90 días como
   máximo.
 - **Verificador de invariante** (sólo lectura, en la respuesta del cron y en la verificación técnica): cero adjuntos
   `vinculado` con `vinculadoEn` anterior a 31 días que no estén cubiertos por una retención vigente o en gracia.
 
-**Cleanup heredado (URL públicas):** conserva los 10 días por mensaje, pero **excluye** los pedidos con una retención
+**Cleanup heredado (URL públicas):** conserva los 10 días por mensaje y **excluye** los cubiertos por retención
 vigente o en gracia (desde A1).
 
 **Paso 4 del cleanup [ajuste, R-01]:** además de exigir texto vacío y sin URL, excluye los mensajes con un adjunto en
@@ -686,34 +899,51 @@ vigente o en gracia (desde A1).
 - Si el negocio necesita una evidencia para un reclamo, la pide por soporte; SuperAdmin la obtiene con este acceso
   auditado.
 
-### 3.13 Regla única de destino: cuenta, cleanup, reclamos, P5 y C7 (ajuste 6)
+### 3.13 Regla única de destino: cuenta, cleanup, reclamos, P5 y C7 (ajuste 6, H4, H5)
 
 Una sola función pura `decidirDestinoEvidencia({ elemento, pedido, retenciones, motivo, ahora })` →
-`conservar` | `eliminar_ahora` | `eliminar_en(fecha)`, usada por **todos** los caminos de borrado. Nadie más decide
-borrar un adjunto ni sobrescribir el texto de un mensaje retenible.
+`conservar` | `eliminar_ahora` | `eliminar_en(fecha)`, usada por **todos** los caminos de borrado, con la prioridad de
+§3.11 (la retención primero). Nadie más decide borrar un adjunto ni sobrescribir el texto de un mensaje retenible.
 
 | Camino | Sin retención | Con retención vigente o en gracia |
 |---|---|---|
-| Cleanup de adjuntos privados | Plazos de §3.11 | `conservar` |
-| Cleanup de heredados | 10 días por mensaje | `conservar` (y migración a privado al crear la retención) |
-| **Borrado de cuenta** | Como hoy: texto reemplazado, punteros limpios, adjuntos `eliminado` y encolados, todo en la misma transacción | **[ajuste, DP-3]** Se enmascara igual (`clienteId = null`, invisible para todas las audiencias), pero **no** se sobrescribe el texto ni se borran los adjuntos **cubiertos por la retención** (todos si `alcance = pedido`, sólo los listados si `seleccion`). Los no cubiertos se borran como hoy |
-| Fin de la retención de una cuenta eliminada | — | Al vencer la gracia, el cleanup sobrescribe el texto retenido con la constante y borra los adjuntos retenidos (`eliminar_ahora`), sin esperar otros plazos |
+| Cleanup de adjuntos privados | Plazo de §3.11 | `conservar` |
+| Cleanup de heredados | 10 días por mensaje | `conservar` (y migración durable a privado, §3.10) |
+| **Borrado de cuenta** | Como hoy: texto reemplazado, punteros limpios, adjuntos a `eliminando` y encolados, todo en la misma transacción | **[ajuste, DP-3]** Se enmascara igual (`enmascaradoEn` desde C-lectura; antes, `clienteId = null`), pero **no** se sobrescribe el texto ni se borran los elementos cubiertos (todos si `alcance = pedido`, sólo los listados si `seleccion`). Los no cubiertos se borran como hoy |
+| Fin de la retención de una cuenta eliminada | — | Al vencer la gracia, el cleanup sobrescribe el texto retenido con la constante y borra los adjuntos retenidos (`eliminar_ahora`) |
 | Sanitización de C7 (futura) | Plazos de P5 (90 días) | `conservar`; C7 usa esta misma función y `retenciones_pedido` |
 | Acción de SuperAdmin «resolver» | — | Registra `resueltaEn`; el borrado queda para el cleanup tras la gracia |
 
-**Conciliación con P5:** P5 fija 90 días desde el cierre como máximo para datos invitados y preserva reclamos,
-evidencias necesarias y registros contables. Los plazos de §3.11 son más cortos (10 o 30 días) y la retención es la
-única excepción, siempre con vencimiento. Ningún registro económico se toca.
+**Serialización entre retención y borrado irreversible (H4).**
+- Toda decisión de borrado y toda creación, renovación o resolución de retención bloquean `pedidos` del pedido `FOR
+  UPDATE` y deciden bajo ese bloqueo.
+- El borrado tiene dos fases:
+  1. **decisión:** bajo el bloqueo, el elemento pasa a `eliminando` y se encola el job; una retención creada después
+     **revierte** `eliminando → vinculado` y cancela el job, si todavía no fue reclamado;
+  2. **reclamo:** el worker, en una transacción corta con el bloqueo del pedido, vuelve a evaluar la regla y marca el
+     job `reclamadoEn`; desde ese instante el borrado es irreversible. Luego llama al proveedor fuera de la
+     transacción y, al confirmar, pasa el elemento a `eliminado`.
+- Una retención creada entre el reclamo y la confirmación **no** puede salvar el elemento: la acción lo informa
+  explícitamente a SuperAdmin y lo registra en `AuditLog`. Nunca se pierde una evidencia en silencio.
 
-**Sin pérdida irreversible de evidencias protegidas:** ningún camino borra un elemento cubierto por una retención
-vigente o en gracia, y el borrado de cuenta respeta la misma regla en la misma transacción, bajo el bloqueo del
-pedido. Las pruebas de §8.2 cubren cada fila de la tabla.
+**Protección en la base (H5).** Triggers de M80 rechazan, para elementos cubiertos por una retención vigente o en
+gracia:
+- en `chat_mensajes`: `DELETE` y `UPDATE` que cambien `texto`, `imagenUrl`, `archivoUrl`, `archivoNombre` o
+  `archivoTipo`;
+- en `adjuntos_chat`: el paso a `eliminando` o `eliminado`.
+
+La regla de destino habilita sus propias escrituras con una variable de sesión local a la transacción
+(`SET LOCAL deligo.destino_evidencia = '<motivo>'`), que sólo usa cuando la regla ya decidió que el elemento no está
+cubierto. El código anterior al cutover no la conoce: una escritura vieja sobre evidencia retenida falla y su
+transacción se revierte, sin pérdida.
+
+**Conciliación con P5:** P5 fija 90 días desde el cierre como máximo para datos invitados y preserva reclamos,
+evidencias necesarias y registros contables. Los plazos de §3.11 son más cortos y la retención es la única excepción,
+siempre con vencimiento. Ningún registro económico se toca.
 
 **Pendiente legal ya registrado:** los plazos legales concretos (contables, fiscales, datos personales y defensa del
 consumidor) requieren confirmación del asesoramiento legal del operador antes del piloto (§5.3 de F19-C). Este
 diseño no fija plazos legales.
-
----
 
 ## 4. C3-B · Acciones del invitado
 
@@ -740,32 +970,56 @@ confirmarRecepcionPorComprador(tx, { pedidoId, comprador, ahoraDb }) →
 - **Predicado del CAS:**
   - cuenta: `{ id, clienteId }`, como hoy;
   - invitado: `{ id, clienteId: null }`, más el permiso revalidado bajo bloqueo.
-- **Tolerancia [ajuste].** Se evalúa **dentro** de la transacción con la hora de la base (`now()`) y la fila
-  bloqueada, para los dos compradores. Hoy se evalúa antes, con `Date.now()`; los resultados son iguales salvo en el
-  límite exacto. La prueba de contrato de la cuenta se conserva.
+- **Tolerancia [ajuste, H6].** Se evalúa **dentro** de la transacción, **después** de obtener el bloqueo del
+  pedido, con `SELECT clock_timestamp()` en una sentencia posterior al `FOR UPDATE`. No se usa `now()`, que en
+  PostgreSQL es el inicio de la transacción y quedaría atrasado si la transacción esperó el bloqueo. Condición:
+  `clock_timestamp() < pedido.fecha + toleranciaCancelacion` (0 = no cancelable). Hoy se evalúa antes y con
+  `Date.now()`; la diferencia con la hora del servidor de aplicación (con la que se guardó `fecha`) queda acotada por
+  el desfase de relojes, que se declara. La prueba de contrato de la cuenta se conserva.
 - **Después del commit** (fuera del núcleo): las mismas notificaciones al negocio, a Operaciones y a los
   repartidores, con `sourceClienteId: null` para el invitado y el alias del snapshot.
 - **Pedido de reseña:** sólo para la cuenta. Los invitados no tienen reseñas en F19; no se agregan.
 
-### 4.2 Orden de bloqueo
+### 4.2 Orden de bloqueo (H6)
 
 **Invitado:**
 1. `pedidos FOR UPDATE`.
 2. `sesiones_invitado FOR SHARE` (sesión de la cookie, no revocada).
-3. Lectura de `accesos_pedido_invitado` (sin revocar, de esa sesión) y de la ventana.
-4. CAS.
+3. `accesos_pedido_invitado FOR SHARE` (sin revocar, de esa sesión) y comprobación de la ventana.
+4. `clock_timestamp()` y CAS.
 5. `negocios` (deuda) y reservas.
 
 Respeta §2.6: `PedidoInvitado` no cambia y la clave no existe hasta C5. Coincide con C2 (`marcarEstadoRevisado`) y
-con la cuenta (pedido → negocio → reservas).
+con la cuenta (pedido → negocio → reservas). La cuenta toma además su sesión y `clientes` `FOR SHARE` (§3.9.1).
 
 | Contraste | Resultado |
 |---|---|
 | Checkout F19-B | Bloquea la sesión antes de crear el pedido; no hay pedido existente en común |
-| Cierre de la sesión invitada | Actualiza la sesión; la acción la tiene `FOR SHARE`. Una de las dos espera. Si gana el cierre, la acción ve la sesión revocada y responde 404 |
+| Cierre de la sesión invitada | Escribe la sesión; la acción la tiene `FOR SHARE`. Una de las dos espera. Si gana el cierre, la acción ve la sesión revocada y responde 404 |
 | Cancelación o transición del negocio | Ambos bloquean primero el pedido. El CAS decide; el perdedor responde conflicto |
-| Repartidor `en_camino` | Ver §1.4: no se solapan los estados |
+| Cancelación del comprador frente a `repartidor/ubicacion` | Sin solapamiento: la cancelación del comprador sólo aplica en `recibido`, `confirmado` y `aceptado`, y la ubicación sólo actualiza pedidos `en_camino` |
+| **Confirmación frente a `repartidor/ubicacion`** | **Interbloqueo posible** (abajo) |
 | Canje (C5) y vinculación (C6) futuros | Ya diseñados con el mismo orden global |
+
+**Confirmación en `en_camino` frente a `repartidor/ubicacion` (preexistente).**
+- `repartidor/ubicacion` ejecuta una sola sentencia que toma `negocios FOR SHARE` y luego actualiza la fila del pedido
+  `en_camino` (orden negocio → pedido).
+- La confirmación toma la fila del pedido con su CAS y luego actualiza `negocios.deudaTarifa` (orden pedido →
+  negocio), y `en_camino` es un estado confirmable.
+- Interbloqueo: la ubicación tiene `negocios FOR SHARE` y espera el pedido; la confirmación tiene el pedido y espera
+  el bloqueo exclusivo de `negocios`. PostgreSQL lo detecta (tras `deadlock_timeout`, 1 s por defecto) y aborta una de
+  las dos con `40P01`. Las dos son atómicas: no quedan efectos parciales, pero hoy la cuenta recibe un error 500 si la
+  abortada es la confirmación. Afecta ya a la confirmación de la cuenta (hallazgo nuevo, F-C3-01).
+- **Resolución en B:**
+  - el núcleo `confirmarRecepcionPorComprador` se ejecuta con **reintento acotado** (3 intentos con espera breve y
+    aleatoria) ante `40P01` y `40001`, para los dos compradores; es seguro porque toda la operación (CAS y deuda) está
+    en la transacción y el CAS es idempotente;
+  - la ubicación no se modifica en C3 (ruta certificada con MODEL-LOCK-A); una muestra abortada se pierde y la
+    siguiente la reemplaza, que es el comportamiento actual ante cualquier error;
+  - no se invierte el orden global: cambiar la ubicación a pedido → negocio exigiría recertificar sus pruebas de
+    concurrencia y queda como endurecimiento futuro, fuera de C3.
+- **Prueba:** integración con dos conexiones que fuerzan el entrelazado (barreras), comprobando que la confirmación
+  termina con deuda aplicada una sola vez y que la ubicación aborta o se aplica sin estado intermedio.
 
 ### 4.3 Rutas e interfaz
 
@@ -785,22 +1039,29 @@ con la cuenta (pedido → negocio → reservas).
 
 ## 5. C3-C · Chat del invitado
 
-### 5.1 Autoría explícita (M81)
+### 5.1 Autoría explícita y enmascarado explícito (M81, H6)
 
 - `chat_mensajes.autorInvitado boolean NOT NULL DEFAULT false`, con `CHECK (NOT "autorInvitado" OR remitente =
-  'cliente')`.
+  'cliente')`. Es **histórica e inmutable**: la vinculación (C6) asigna `clienteId` y conserva la marca, y ningún borrado
+  la cambia.
+- `chat_mensajes.enmascaradoEn timestamptz NULL`: marca explícita de mensaje no disponible, independiente de la
+  autoría. La fijan el borrado de cuenta (desde C-lectura) y, en el futuro, la sanitización de C7.
 - Un mensaje invitado se guarda con `remitente = "cliente"`, `clienteId = null` y `autorInvitado = true`.
-- La vinculación (C6) le asignará `clienteId` y **conserva** la marca.
 
-### 5.2 Enmascarado compatible con cuentas eliminadas
+### 5.2 Enmascarado compatible con cuentas eliminadas (H6)
 
-`sanitizeDeletedClientChatMessageForRead` enmascara sólo
-`remitente = "cliente" AND clienteId IS NULL AND autorInvitado = false`:
-- un mensaje de una cuenta eliminada sigue enmascarado (texto «Mensaje no disponible» y `adjunto: null`), también
-  cuando su texto original se conserva por una retención (§3.13);
-- un mensaje invitado se ve;
-- un mensaje invitado ya vinculado a una cuenta que luego se borra queda enmascarado por el borrado de cuenta
-  existente (que actúa por `clienteId`).
+`sanitizeDeletedClientChatMessageForRead` enmascara si:
+- `enmascaradoEn IS NOT NULL` (regla explícita), **o**
+- `remitente = 'cliente' AND clienteId IS NULL AND autorInvitado = false AND enmascaradoEn IS NULL` (filas anteriores
+  a M81 de cuentas eliminadas: compatibilidad sin backfill).
+
+| Caso | Resultado |
+|---|---|
+| Mensaje de una cuenta activa | Visible |
+| Mensaje de una cuenta eliminada (anterior o posterior a M81) | Enmascarado; texto original conservado sólo si hay retención (§3.13) |
+| Mensaje invitado sin vincular | Visible |
+| **Mensaje invitado vinculado (C6) a una cuenta que después se elimina** | El borrado de cuenta actúa por `clienteId`, fija `enmascaradoEn` y queda enmascarado; `autorInvitado = true` se conserva como autoría histórica |
+| Mensaje invitado sanitizado por C7 | `enmascaradoEn` (C7) |
 
 Todas las proyecciones pasan por la misma función (§3.7). La descarga de un adjunto cuyo mensaje está enmascarado
 responde 404 por las rutas normales.
@@ -813,11 +1074,17 @@ responde 404 por las rutas normales.
     §2.6.
   - `POST /api/invitado/pedidos/[id]/chat`: texto con el saneado y el filtro de teléfonos existentes.
   - `POST …/chat/adjunto` (§3).
-- **Idempotencia del texto (M81).**
-  - `chat_mensajes.claveIdempotencia uuid NULL` y `autorRef text NULL`, con único parcial
-    `(pedidoId, autorRef, claveIdempotencia) WHERE claveIdempotencia IS NOT NULL`.
-  - Un reintento devuelve el mismo mensaje.
+- **Idempotencia del texto (M81, H6).**
+  - Columnas `autorTipo`, `autorRef`, `claveIdempotencia uuid` y `huellaIdempotencia char(64)`, todas nulas en las
+    filas existentes, con único parcial `(pedidoId, autorTipo, autorRef, claveIdempotencia) WHERE claveIdempotencia
+    IS NOT NULL`.
+  - `huellaIdempotencia = SHA-256("deligo:texto:v1" ‖ autorTipo ‖ autorRef ‖ pedidoId ‖ texto saneado en NFC)`.
+  - Misma clave y misma huella → el mismo mensaje (con revalidación de autorización, como los adjuntos). Misma clave y
+    otra huella → `409`.
   - Se aplica al invitado y, por el mismo núcleo, a la cuenta, sin cambiar su contrato: la clave es opcional.
+- **Límites de texto invitado (H1),** contados bajo la fila de `limites_actor` (§3.9.2) sobre `chat_mensajes` por
+  `autorTipo`/`autorRef`: 10 mensajes por minuto por pedido, 100 por día por sesión, 2000 caracteres por mensaje.
+  Exceso → `429`. La cuenta conserva sus límites actuales.
 - **Núcleo `crearMensajeChat(tx, actor, contenido)`.** Bloqueo del pedido, revalidación (§3.9.1), chat abierto,
   inserción y `chatRevision + 1`. Lo usan las rutas de texto de todas las familias y la vinculación de adjuntos.
   Cierra para el texto el patrón F-T7-11.
@@ -881,70 +1148,81 @@ responde 404 por las rutas normales.
 
 ## 6. Migraciones
 
-### 6.1 M80 (C3-A0, publicada con A1): adjuntos privados y retención
+### 6.1 M80 (C3-A0, publicada con A1): adjuntos privados, límites y retención
 
 **`adjuntos_chat`:**
 
 | Columna | Tipo |
 |---|---|
-| `id` | text PK (cuid) |
+| `id` | text PK (cuid); único `(id, pedidoId)` |
 | `pedidoId` | FK `pedidos` `ON DELETE RESTRICT` |
-| `mensajeId` | FK `chat_mensajes` `ON DELETE RESTRICT`, `UNIQUE`, nula mientras está `pendiente` |
+| `mensajeId` | FK `chat_mensajes` `ON DELETE RESTRICT`, `UNIQUE`, nula hasta `vinculado` |
+| `origen` | text, CHECK ∈ {subida, heredado} |
+| `mensajeOrigenId` | FK `chat_mensajes` `RESTRICT`, `UNIQUE`, sólo para `heredado` |
 | `autorTipo` | text, CHECK ∈ {cliente, invitado, negocio, pyr_terminal, pyr_personal, heredado} |
 | `autorRef` | text NOT NULL |
 | `idempotencyKey` | uuid NOT NULL |
-| `tipo` | text, CHECK ∈ {imagen, pdf} |
-| `mimeType` | text, CHECK ∈ {image/jpeg, image/png, image/webp, application/pdf} (`image/png` sólo para `heredado`, que no se recodifica) |
-| `bytes` | int, CHECK > 0 |
-| `sha256`, `sha256Origen` | char(64) |
+| `huella` | char(64), nula en `admitido` |
+| `tipo` | text, CHECK ∈ {imagen, pdf}, nula en `admitido` |
+| `mimeType` | text, CHECK ∈ {image/jpeg, image/png, image/webp, application/pdf} (`image/png` sólo para `heredado`) |
+| `bytes` | int, CHECK > 0, nula en `admitido` |
+| `sha256` | char(64), nula en `admitido` y `rechazado` |
 | `ancho`, `alto`, `paginas` | int NULL |
 | `nombrePresentacion` | text ≤ 120 |
-| `storageKey` | text `UNIQUE`, CHECK `LIKE 'chat-adjuntos/%'` |
-| `estado` | text, CHECK ∈ {pendiente, vinculado, descartado, eliminado} |
+| `storageKey` | text `UNIQUE`, CHECK `LIKE 'chat-adjuntos/%'`, nula en `admitido` y `rechazado` |
+| `estado` | text, CHECK ∈ {admitido, rechazado, pendiente, vinculado, descartado, eliminando, eliminado} |
+| `motivoRechazo` | text tipificado, nulo salvo `rechazado` |
+| `subidaLeaseHasta` | timestamptz NULL |
 | `creadoEn`, `subidoEn`, `vinculadoEn`, `descartadoEn`, `eliminadoEn` | timestamptz |
 
 **Restricciones e índices:**
-- CHECK `estado = 'pendiente' ⇒ mensajeId IS NULL`.
-- CHECK `estado = 'vinculado' ⇒ mensajeId IS NOT NULL AND subidoEn IS NOT NULL AND vinculadoEn IS NOT NULL`.
-- CHECK `estado = 'descartado' ⇒ descartadoEn IS NOT NULL`; `estado = 'eliminado' ⇒ eliminadoEn IS NOT NULL`.
+- CHECK `estado IN ('admitido','rechazado','pendiente') ⇒ mensajeId IS NULL`.
+- CHECK `estado = 'pendiente' ⇒ huella, sha256, storageKey NOT NULL`.
+- CHECK `estado IN ('vinculado','eliminando','eliminado') ⇒ mensajeId, subidoEn, vinculadoEn NOT NULL`.
+- CHECK `estado = 'descartado' ⇒ descartadoEn NOT NULL`; `estado = 'eliminado' ⇒ eliminadoEn NOT NULL`.
+- CHECK `origen = 'heredado' ⇔ mensajeOrigenId IS NOT NULL` y `origen = 'heredado' ⇔ autorTipo = 'heredado'`.
 - Único `(pedidoId, autorTipo, autorRef, idempotencyKey)`.
-- Índice `(estado, creadoEn)` para huérfanos.
-- Índice `(pedidoId, autorTipo, autorRef, creadoEn)` para cuotas.
-- Índice `(estado, vinculadoEn)` para plazos y el verificador de invariante.
+- Índices `(estado, creadoEn)` (huérfanos), `(autorTipo, autorRef, creadoEn)` y `(pedidoId, autorTipo, autorRef,
+  creadoEn)` (cuotas) y `(estado, vinculadoEn)` (plazos y verificador).
 
-**Transiciones válidas** (las aplica el código con CAS; los CHECK impiden estados incoherentes):
-`pendiente → vinculado`, `pendiente → descartado`, `vinculado → eliminado`, `descartado → eliminado`. Ninguna vuelve
-atrás.
+**Transiciones válidas** (aplicadas por el código con CAS; los CHECK impiden estados incoherentes):
+`admitido → rechazado | pendiente`; `pendiente → vinculado | descartado`; `vinculado → eliminando`;
+`eliminando → vinculado` (sólo por retención antes del reclamo) `| eliminado`; `descartado → eliminado`.
 
-**`retenciones_pedido`** (§3.11):
-- CHECK de `motivo`, `alcance` y `estadoFinal`;
-- CHECK `hasta > desde AND hasta <= desde + interval '90 days'`;
-- CHECK `resueltaEn IS NULL OR estadoFinal IS NOT NULL`;
-- índice `(pedidoId, resueltaEn, hasta)`.
+**`limites_actor`:** PK `(actorTipo, actorRef)`, `creadoEn`. Sin contadores: es sólo la fila de serialización
+(§3.9.2).
 
-**`retenciones_elementos`:**
-- `retencionId` FK `RESTRICT`; `adjuntoId` FK nullable; `mensajeId` FK nullable;
-- CHECK de que exactamente uno de los dos no es nulo;
-- únicos `(retencionId, adjuntoId)` y `(retencionId, mensajeId)`.
+**`retenciones_pedido`** y **`retenciones_elementos`** (§3.11):
+- CHECK de `motivo`, `alcance` y `estadoFinal`; CHECK `hasta > desde AND hasta <= desde + interval '90 days'`;
+  CHECK `resueltaEn IS NULL OR estadoFinal IS NOT NULL`; índice `(pedidoId, resueltaEn, hasta)`;
+- `retenciones_elementos`: `retencionId`, `pedidoId`, `adjuntoId` nullable, `mensajeId` nullable; CHECK de que
+  exactamente uno de los dos no es nulo; FK compuestas `(retencionId, pedidoId)` y `(adjuntoId, pedidoId)`; trigger de
+  pertenencia del mensaje al pedido; únicos `(retencionId, adjuntoId)` y `(retencionId, mensajeId)`.
 
-**`chat_attachment_deletion_jobs`:** sin cambio de esquema. El tope de intentos es de código, porque `attempts` ya
-existe; el valor de `provider` `cloudinary_privado` es texto libre en la columna actual.
+**`chat_attachment_deletion_jobs`:** columnas nuevas nulas `reclamadoEn`, `completadoEn`, `verificarDespuesDe`,
+`verificadoEn` y `adjuntoId`. La versión anterior las ignora (no las conoce).
 
-### 6.2 M81 (C3-C): autoría invitada e idempotencia de mensajes
+**Protección de evidencias:** funciones y triggers de §3.13 sobre `chat_mensajes` (`BEFORE UPDATE OF texto,
+imagenUrl, archivoUrl, archivoNombre, archivoTipo` y `BEFORE DELETE`) y `adjuntos_chat` (`BEFORE UPDATE OF estado`).
+Consultan `retenciones_pedido`/`retenciones_elementos` por índice; su costo se mide en la prueba técnica.
+
+### 6.2 M81 (C3-C): autoría invitada, enmascarado e idempotencia de mensajes
 
 - `chat_mensajes.autorInvitado boolean NOT NULL DEFAULT false`:
   - columna con default constante (sólo metadatos en PostgreSQL ≥ 11);
   - CHECK agregado `NOT VALID` y luego `VALIDATE CONSTRAINT`, para no bloquear escrituras durante el recorrido.
-- `chat_mensajes.claveIdempotencia uuid NULL` y `autorRef text NULL`, más el índice único parcial (§5.3).
+- `chat_mensajes.enmascaradoEn timestamptz NULL` (§5.1).
+- `chat_mensajes.autorTipo`, `autorRef`, `claveIdempotencia`, `huellaIdempotencia`, nulas, más el índice único
+  parcial (§5.3) y un índice `(autorTipo, autorRef, fecha)` para los límites de texto.
   - **[Riesgo bajo]** El volumen de `chat_mensajes` en TESTING y Production se mide (conteo de sólo lectura) antes de
-    decidir si hace falta `CREATE INDEX CONCURRENTLY` fuera de la transacción de Prisma.
+    decidir si los índices requieren `CREATE INDEX CONCURRENTLY` fuera de la transacción de Prisma.
 
-### 6.3 Compatibilidad, respaldo, ensayo y verificación
+### 6.3 Compatibilidad, respaldo, ensayo y verificación (H5)
 
 **Compatibilidad hacia atrás:**
 - Las dos migraciones son aditivas.
 - El código anterior a A0 funciona sobre el esquema nuevo: no lee las tablas nuevas, y las columnas tienen default o
-  admiten nulo.
+  admiten nulo. Los triggers sólo actúan sobre elementos con retención, que no existen hasta A1.
 - Rollback: §2.2.
 
 **Respaldo:** de TESTING antes de cada despliegue con migración (procedimiento de M79), con verificación de la suma
@@ -952,19 +1230,20 @@ sin leer el contenido. Production, con su propia autorización.
 
 **Ensayo:**
 - El CI aplica todas las migraciones sobre PostgreSQL efímero.
-- M80 sólo crea tablas nuevas: con el CI basta.
-- M81 toca `chat_mensajes`: ensayo aislado sobre una copia del respaldo de Production antes de su publicación, como
-  en ensayos anteriores.
+- M80 crea tablas, triggers y columnas nulas en `chat_attachment_deletion_jobs`: el CI basta, más el costo de los
+  triggers medido en TESTING.
+- M81 toca `chat_mensajes`: ensayo aislado sobre una copia del respaldo de Production antes de su publicación.
 
-**Verificador posterior de sólo lectura:**
-- columnas, tipos y defaults;
-- CHECK con definiciones canónicas (módulo la asociatividad de `AND`/`OR`);
-- índices únicos y parciales;
-- FKs con `RESTRICT`;
-- `adjuntos_chat`, `retenciones_pedido` y `retenciones_elementos` vacías tras el despliegue;
-- `autorInvitado = false` en todas las filas existentes (M81).
-
----
+**Verificador posterior de sólo lectura, basado en invariantes (H5).** Puede correr en cualquier momento después del
+despliegue, con filas legítimas ya creadas; **no** exige tablas vacías:
+- estructura: columnas, tipos, defaults, CHECK (definiciones canónicas, módulo la asociatividad de `AND`/`OR`), FK con
+  `RESTRICT`, índices únicos y parciales, triggers presentes y habilitados;
+- invariantes de datos: cero filas que violen las reglas de estado (redundante con los CHECK, detecta restricciones
+  `NOT VALID`); cero `retenciones_elementos` de otro pedido; cero retenciones con más de 90 días; cero adjuntos fuera
+  del verificador de §3.11; cero jobs `cloudinary_privado` con más de 20 intentos sin marcar;
+- M81: `autorInvitado = true` sólo en filas con `remitente = 'cliente'` y, antes de C-escritura, cero filas con
+  `autorInvitado = true`;
+- conteos informados (no exigidos en cero) de filas por estado.
 
 ## 7. Riesgos y soluciones
 
@@ -988,7 +1267,12 @@ sin leer el contenido. Production, con su propia autorización.
 | R-16 | Clientes desactualizados que envían URLs | Rechazo `410` uniforme en todas las rutas de escritura de chat (§2.2) |
 | R-17 | PDF reconstruido sin firma o menos legible | Firma: pérdida aceptada y comunicada. Legibilidad: contenido y recursos copiados intactos, con pruebas de extracción de texto y revisión manual (§8) |
 | R-18 | Evidencia retenida accesible de más | Retención separada del acceso; ruta de SuperAdmin auditada y con vencimiento (§3.12) |
-| R-19 | Superposición de versiones en el despliegue | Adjuntos públicos de esa ventana tratados como heredados y contados después del cutover |
+| R-19 | Superposición de versiones en el despliegue | Adjuntos públicos de esa ventana tratados como heredados y contados después del cutover; cron de cleanup pausado |
+| R-20 | Código viejo (instancia superpuesta o rollback) sobrescribe evidencia retenida | Triggers de protección en la base (§3.13, §6.1) |
+| R-21 | Interbloqueo confirmación ↔ ubicación del repartidor (F-C3-01, preexistente) | Reintento acotado del núcleo de confirmación ante `40P01`/`40001` (§4.2) |
+| R-22 | Aislamiento de seguridad limitado del proceso hijo | Analizador de PDF en JavaScript puro, formatos de imagen mínimos, evaluación de usuario separado y padre no volcable (DC-4) |
+| R-23 | Objetos tardíos del proveedor después de un borrado | Verificación diferida de 24 h y reconciliación semanal (§3.10) |
+| R-24 | Elevación de bloqueos sobre la sesión invitada | Fila de límites por actor; la sesión sólo se bloquea `FOR SHARE` (§3.9.2) |
 
 ---
 
@@ -1109,7 +1393,7 @@ sin motivo (400), otros roles (403/404).
 1. Línea base: CPU y memoria del servicio en las métricas de Railway durante 30 min sin subidas.
 2. Comportamiento del proveedor: descarga privada directa o con redirección (R-07).
 3. 20 subidas secuenciales de una imagen de 12 MP y 20 de un PDF de 5 MB.
-4. 6 subidas simultáneas (pool de 2 y cola de 4) y una séptima que debe recibir `503 ADJUNTO_OCUPADO`.
+4. 3 subidas simultáneas (1 procesando y 2 en cola) y una cuarta que debe recibir `503 ADJUNTO_OCUPADO` sin que se lea su cuerpo; 20 subidas seguidas de un mismo actor para comprobar la cuota (`429`).
 5. Registro: tiempos por trabajo y RSS máximo del hijo desde logs de la aplicación (sólo números, sin contenido ni
    identificadores personales), y CPU y memoria del servicio desde las métricas de Railway.
 
@@ -1163,6 +1447,20 @@ presupuesto superado se informa y se corrige según la regla de §3.6 antes de c
 
 ---
 
+### 8.6 Pruebas de los hallazgos H1–H6
+
+Forman parte de la aceptación de su subfase (A0+A1 para H1–H5, B y C para H6). «Concurrente» = integración con
+PostgreSQL efímero y dos o más conexiones con barreras.
+
+| Hallazgo | Deterministas | Concurrentes |
+|---|---|---|
+| H1 | Admisión en memoria: cuarta subida → `503` sin leer el cuerpo; reserva de bytes liberada al desconectar. Cuerpo sin `Content-Length`, con valor falso menor y por bloques → corte real en 10,5 MB. `req.formData()` no se usa sobre el flujo (contrato estático). Límites de texto invitado | Dos solicitudes del mismo actor sobre **pedidos distintos** no superan la cuota global; intentos fallidos cuentan; dos transacciones sobre la misma sesión invitada no se interbloquean (sin elevación) |
+| H2 | Huella: mismo archivo con otro texto → `409`; otro actor → independiente. Replay de un actor sin acceso → respuesta uniforme. Objeto existente con otro SHA-256 → `descartado`. Verificación diferida repite el `delete` a las 24 h. Reconciliación encola objetos sin fila | Dos `put` simultáneos de la misma fila (sólo uno con lease); resultado perdido y reintento; barrido frente a T2 con lease vigente y vencido |
+| H3 | Lista positiva: un PDF con claves desconocidas en página, recursos y catálogo sale sin ellas; enlaces `Link`/`URI`/`GoTo` eliminados; recursión de `XObject` de formulario cortada a 8; bomba de compresión cortada durante la decodificación (no después); salida mayor que 10 MB rechazada. Proceso hijo: entorno vacío, sin módulos de red ni filesystem (estático), terminación por tiempo y memoria | — |
+| H4 | Fórmula de plazo con pedido cerrado al día 25 → borrado al día 30; retención supera cualquier plazo; gracia. Elemento de otro pedido rechazado por la base (FK compuesta y trigger). Heredados siempre `attachment` | Retención frente a decisión de borrado (`eliminando → vinculado`); retención frente a reclamo del worker (informada, no silenciosa); migración durable de heredado con fallo en cada paso, sin pérdida del original ni huérfanos |
+| H5 | `POST` de texto con campos de adjunto `null`/`""` → aceptado; con valor → `410`. Verificador sobre tablas con filas legítimas → en verde | Trigger rechaza `UPDATE`/`DELETE` de evidencia retenida desde una conexión que imita al código viejo (sin variable de sesión); la regla de destino con variable de sesión sí borra lo no cubierto |
+| H6 | Enmascarado de mensaje invitado vinculado y luego cuenta eliminada (autoría conservada). Idempotencia de texto por tipo de actor, identidad y huella. Tolerancia con `clock_timestamp()` | Revocación de cada tipo de actor frente a una escritura de chat (o se rechaza o queda ordenada antes, nunca intermedia); confirmación frente a ubicación del repartidor con reintento (deuda una sola vez); tolerancia evaluada después de esperar un bloqueo que cruza el límite → rechazo |
+
 ## 9. Contratos que no cambian
 
 - Reglas comerciales:
@@ -1193,14 +1491,16 @@ presupuesto superado se informa y se corrige según la regla de §3.6 antes de c
 | DC-1 | Ninguna biblioteca JavaScript cumple los criterios de §3.4.1 | Elegir entre `qpdf` en la imagen de Railway o sólo imágenes en C3, con PDF diferido |
 | DC-2 | La biblioteca elegida cumple | Autorización para instalarla, con nombre y versión exactos |
 | DC-3 | Una medición de §8.3 supera un presupuesto sin solución dentro de los límites de §3.6 | Aceptar límites menores o más recursos en Railway |
+| DC-4 | Ni el usuario separado ni el padre no volcable funcionan en Railway (§3.5) | Aceptar el residual declarado (analizador de PDF en JavaScript puro y `libvips` acotado) o diferir PDF |
 
 **Decisiones técnicas que no requieren al operador** (dentro de P1, P3 y P5): división de M80/M81 y renumeración;
 plazos de 10 días desde el cierre y 30 días para pedidos abiertos; tope del outbox; `attachment` para todo PDF;
-límites piloto; pool de procesos; leyenda de copia sin firma.
+límites piloto; pool de un proceso por réplica; leyenda de copia sin firma; reintento acotado de la confirmación;
+triggers de protección de evidencias.
 
 ---
 
 ## 11. Próximo paso
 
-Revisión independiente de este documento consolidado (ChatGPT, directamente en GitHub). Después, autorización para
+Revisión de implementación de este diseño final (ChatGPT, directamente en GitHub). Después, autorización para
 implementar C3-A0 y C3-A1 en la rama funcional, con publicación conjunta.
