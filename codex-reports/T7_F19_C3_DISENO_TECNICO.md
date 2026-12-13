@@ -1,14 +1,17 @@
 # T7-F19-C3 · Diseño técnico detallado: acciones, chat y adjuntos privados
 
-Estado: `F19_C3_DESIGN_FINAL — READY_FOR_IMPLEMENTATION_REVIEW` (2026-12-11). Diseño documental: sin código
-funcional, migraciones ejecutables, dependencias, despliegues ni cambios de interruptores, pedidos o entornos.
+Estado: `F19_C3_A0_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-13). El diseño (§0–§11) es el final
+aprobado para implementar; **C3-A0 está implementada** en la rama funcional (§12). A1, B, C y D siguen sin
+implementar. Sin despliegues, sin M80 aplicada en Railway y sin cambios de interruptores, pedidos o entornos.
 
 **Historial del documento.**
 - 2026-12-11, versión preliminar (`F19_C3_DESIGN_READY_FOR_REVIEW`).
 - Revisión preliminar de ChatGPT: `F19_C3_DESIGN_REFINEMENTS_REQUIRED`.
 - 2026-12-11, consolidación (`adf832c2`, CI 153/153): decisiones del operador DP-1…DP-4 y nueve ajustes (§0).
 - Revisión independiente de ChatGPT sobre `adf832c2`: arquitectura, subdivisión y DP-1…DP-4 conformes; hallazgos H1–H6.
-- 2026-12-11, esta versión final: H1–H6 resueltos (§0.1).
+- 2026-12-11, versión final (`846eab71`, CI 153/153): H1–H6 resueltos (§0.1).
+- ChatGPT aprobó implementar A0 con nueve condiciones técnicas de aceptación.
+- 2026-12-13, implementación de C3-A0 y resolución de esas condiciones (§12).
 
 **Baseline.** Rama funcional `codex/t7-f19-c-acceso-invitado` = `63caa546`. TESTING = `100a1e63` (CI 153/153, 79
 migraciones, OFF/OFF). Production = `35c3b2d8`, intacta. C1, C2, iconografía y F-ICO-1 cerrados.
@@ -1502,5 +1505,159 @@ triggers de protección de evidencias.
 
 ## 11. Próximo paso
 
-Revisión de implementación de este diseño final (ChatGPT, directamente en GitHub). Después, autorización para
-implementar C3-A0 y C3-A1 en la rama funcional, con publicación conjunta.
+Revisión independiente de la implementación de C3-A0 (§12). Después, autorización para implementar C3-A1 en la rama
+funcional. A0 y A1 se publican juntos (DP-4): A0 nunca se promueve sola.
+
+---
+
+## 12. Implementación de C3-A0 (2026-12-13)
+
+Estado: `F19_C3_A0_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW`. Un commit sobre `846eab71` en la rama funcional.
+Sin promoción ni despliegue, sin M80 en Railway, sin dependencias de PDF. A1, B y C no se adelantaron.
+
+### 12.1 Qué se implementó
+
+| Pieza | Archivos |
+|---|---|
+| M80 aditiva | `prisma/migrations/20261213000000_t7_f19_c3_a0_adjuntos_privados/migration.sql`, `prisma/schema.prisma` |
+| Proyecciones con campos permitidos (§3.7) | `src/lib/adjuntos-chat/proyeccion.ts`. La usan el GET y el POST de la cuenta, el evento `chat.message.created`, la lista de conversaciones y los GET de Terminal y personal PyR |
+| Descargas autorizadas (§3.8) | `src/lib/adjuntos-chat/descarga.ts`. Rutas nuevas `…/adjuntos/[adjuntoId]` de cuenta, Terminal y personal PyR; los alias `…/[messageId]/adjunto` usan el mismo resolvedor. `src/lib/chat-acceso-cuenta.ts` es `verifyChatAccess`, extraída sin cambios |
+| Almacén privado | `get` de `private-evidence-storage.ts` (§12.3) |
+| Heredados | `chat-adjunto-stream.ts`: siempre `attachment`, CSP `sandbox`, CORP `same-origin`, tope de bytes y de tiempo |
+| URL públicas rechazadas | POST del chat responde `410 ADJUNTO_CHAT_ACTUALIZAR_APP` ante un campo de adjunto no vacío. `/api/upload` responde 410 sólo para `category=chat`; sus otras categorías no cambian |
+| Clientes | `chat-store`, `realtime-types`, `realtime-publish`, `chat-view`, `attachment-preview-modal` y las dos páginas PyR. El PDF se descarga, nunca se embebe; la imagen se muestra con `<img>` desde la ruta autorizada |
+| Chat en vivo | `mini-services/chat-service`: el evento se reconstruye con claves exactas y el adjunto se valida. La forma vieja se acepta y se traduce a `h_<id>`, sin reenviar URLs. El relay heredado del navegador sólo reenvía texto |
+| Outbox heredado | `processPendingChatAttachmentDeletions` toma sólo jobs públicos: sin `adjuntoId`, proveedor `cloudinary`/`local`, `select` explícito (§12.4, F-C3-02) |
+| Verificador de sólo lectura | `src/lib/adjuntos-chat/verificador-m80.ts`: tablas, 14 triggers habilitados, restricciones validadas e invariantes de datos |
+
+**Identificadores de adjunto.** Un adjunto privado se identifica con el id de `adjuntos_chat`. Uno heredado (URL
+vieja), con `h_<mensajeId>`. Un mensaje enmascarado (cuenta eliminada) devuelve `adjunto: null`.
+
+**Contrato del adjunto proyectado.** Tiene exactamente `{id, tipo, nombre, bytes, ancho, alto, disponible}`. El
+mensaje de la cuenta y del evento tiene exactamente `{id, pedidoId, remitente, texto, fecha, leido, adjunto}`:
+`clienteId` sale de la proyección, porque ningún consumidor lo lee. PyR conserva sus claves (`texto`/`contenido` en
+null si están vacíos, `emisor`) con el mismo adjunto.
+
+### 12.2 Condiciones técnicas de la aprobación de A0
+
+| # | Condición | Resolución en A0 |
+|---|---|---|
+| 1 | `descartado → eliminado` válido sin mensaje, `subidoEn` ni `vinculadoEn` | `adjuntos_chat_eliminado_check` admite dos caminos: el vinculado (mensaje, `subidoEn` y `vinculadoEn`) y el descartado (sin mensaje ni `vinculadoEn`, con `descartadoEn`). Un descartado conserva `storageKey` para el borrado. Probado de punta a punta |
+| 2 | Pertenencia al mismo pedido entre el adjunto y su mensaje | Se verifica en el trigger de INSERT (`mensajeOrigenId`) y de UPDATE (todo `mensajeId` nuevo). `pedidoId` es inmutable en el adjunto y en `chat_mensajes` (`c3_mensaje_pedido_inmutable`). FK compuestas `(adjuntoId, pedidoId)` y `(retencionId, pedidoId)` en los elementos retenidos |
+| 3 | CHECK, nulos y heredados pendientes | Un heredado nace `pendiente` sin sha256, huella, bytes ni mime, con `autorRef = mensajeOrigenId`, y sólo se vincula a ese mensaje. `subidoEn` exige sha256, bytes, mime, clave y tipo. Cada transición legítima se probó contra los CHECK (§12.5) |
+| 4 | Fencing del lease | Ver la explicación debajo de esta tabla |
+| 5 | Cuotas por operaciones reales | Tabla `operaciones_adjunto_chat`: una fila por admisión o replay que volvió a leer el cuerpo, con `bytesLeidos`. Las cuotas de A1 cuentan estas filas, no las filas únicas por clave. La lógica de conteo es de A1 (§12.4) |
+| 6 | Memoria por bytes reales o por el máximo | `bytesReservados` (≥ `bytes`) en el registro. La reserva en memoria por el máximo permitido, sin confiar en `Content-Length`, es código de A1 (§12.4) |
+| 7 | Almacenamiento de descartados y en borrado | `bytesReservados` se conserva en `descartado`, `eliminando` y `eliminado` hasta `borradoVerificadoEn`. El cálculo del límite histórico con reservas concurrentes, serializado en `limites_actor`, es de A1 (§12.4) |
+| 8 | Retención coherente mensaje ↔ adjunto, outbox y carrera | Ver la explicación debajo de esta tabla |
+| 9 | Documentación focalizada | Esta sección. Lo que pertenece a A1 figura como condición de implementación de A1, no como adelanto |
+
+**Condición 4: fencing del lease.** El lease es la tripleta token, vencimiento y versión, y se acompaña de la
+columna de paso `leaseTokenPresentado`. El trigger la lee y la vacía, así que en reposo siempre es nula (CHECK).
+- Confirmar o cambiar el contenido exige presentar el token vigente.
+- Renovar sólo puede la titular.
+- Una sucesora toma el lease sólo si venció: con la versión +1 y sin otro cambio en la misma escritura.
+- Abandonar puede la titular, o el barrido cuando el lease venció o no existe, y sólo cambia el estado.
+- Una solicitud con el lease vencido no confirma ni toca la fila de su sucesora.
+
+**Condición 8: retención, outbox y carrera.** `fn_c3_cubierto` cubre el mensaje y su adjunto juntos: retener uno
+protege al otro, también por `mensajeOrigenId`. Las protecciones son triggers sin variables de sesión ni `SET LOCAL`;
+ninguna escritura las salta.
+- `vinculado → eliminando`: se rechaza si el adjunto está cubierto, después de esperar a la retención en curso con
+  `FOR KEY SHARE` del pedido. La retención toma el pedido `FOR UPDATE`.
+- Reclamo del worker (`reclamadoEn`): es el punto irreversible. Sólo vale para `eliminando` no cubierto o para
+  `descartado`, y nunca se deshace.
+- `eliminando → vinculado`: sólo antes del reclamo.
+- `eliminado`: sólo con un reclamo.
+- Un job privado reclamado no se borra sin `verificadoEn`.
+- Mensajes cubiertos: no se borran ni cambian contenido. Las únicas excepciones son la marca de lectura, el
+  enmascarado por `clienteId` y la limpieza de URL de un heredado ya migrado y vinculado.
+- La carrera retención ↔ paso a `eliminando` se prueba con dos transacciones reales: la segunda espera el bloqueo
+  y, al confirmarse la retención, se rechaza.
+
+**Orden de bloqueo para el código de A1.** Tomar primero el pedido: reclamo, retención y decisión de borrado. Los
+bloqueos de los triggers son defensa en profundidad. Un orden incorrecto sólo puede producir un interbloqueo que
+PostgreSQL aborta sin efectos parciales.
+
+### 12.3 Descarga del almacén privado
+
+`get` ya no sigue redirecciones abiertas:
+- usa `redirect: "manual"` y acepta a lo sumo una redirección: `https`, host `res.cloudinary.com`, sin puerto ni
+  credenciales, dentro de `/<cloudName>/`;
+- corta a los 10 s;
+- corta por bytes, con `maxBytes` y el valor por defecto de 10,5 MB: por `Content-Length` declarado y por lo
+  realmente leído;
+- verifica `sha256` si se informa.
+
+La moderación de reseñas no cambia de contrato (`get({ storageKey })`) y sus pruebas siguen en verde. **No
+verificado contra el proveedor real:** la suite `private-evidence-storage.integration` exige credenciales de la nube
+aislada de TESTING (`CLOUDINARY_TEST_*`), que esta sesión no usa por política. Hay que confirmar la descarga real de
+una evidencia de moderación en TESTING antes de promover A0+A1 (F-C3-03).
+
+### 12.4 Condiciones de implementación de A1 (no adelantadas)
+
+1. **Memoria.** Reservar en memoria por el máximo permitido o por los bytes realmente leídos, nunca por
+   `Content-Length`. El presupuesto agregado no se excede con una cabecera falsa (condición 6).
+2. **Cuotas.** Contar las filas de `operaciones_adjunto_chat`, con el replay costoso incluido, en la misma
+   transacción que la fila `limites_actor FOR UPDATE` (condición 5).
+3. **Almacenamiento.** Sumar `bytesReservados` de todo adjunto no verificado como borrado (`borradoVerificadoEn`
+   nulo), incluidos `descartado`, `eliminando` y `eliminado`. El límite histórico se evalúa serializado por actor con
+   las reservas concurrentes (condición 7).
+4. **Worker privado.** Proceso propio para `provider = cloudinary_privado`. Reclama tomando primero el pedido y
+   verifica a las 24 h. El procesador heredado ya los excluye (F-C3-02).
+5. **Borrados de mensajes.** El cleanup histórico y el borrado de cuenta deben pasar por la regla única de §3.13. La
+   FK `adjuntos_chat.mensajeId` es `RESTRICT`: borrar un mensaje con adjunto vinculado falla hasta que A1 resuelva su
+   destino.
+6. **Rutas de subida.** Las de PyR (`…/mensajes/[pedidoId]/adjunto` de Terminal y `…/pedidos/[id]/mensajes/adjunto`
+   personal) **siguen creando adjuntos públicos en A0**, como prevé §3.1: se adaptan a la autoridad privada en A1. Es
+   otra razón por la que A0 no se promueve sola.
+7. **Envío del chat.** `chat-view` y el flujo de compartir conservan su subida por `/api/upload`, que en A0 responde
+   410 y muestra «Actualizá la app para enviar archivos». A1 los conecta a la subida privada.
+8. **Verificación diferida y reconciliación.** Usan `completadoEn`, `verificarDespuesDe`, `verificadoEn` y
+   `agotadoEn`, ya presentes en el outbox.
+
+### 12.5 Validación ejecutada
+
+| Validación | Resultado |
+|---|---|
+| Proyección y resolvedor de descargas, deterministas (`adjuntos-chat.test.ts`) | 15/15 |
+| Almacén privado: redirecciones, tamaño e integridad (`private-evidence-storage-descarga.test.ts`) | 6/6 |
+| Contrato estático de A0 (`t7-f19-c3-a0-privacidad.contract.test.ts`) | 10/10 |
+| Ruta de descarga de la cuenta | 4/4 |
+| Ruta de mensajes del chat | 22/22. A: claves exactas; D: 410 en 6 variantes; D2: nulos y vacíos ignorados; D3: 400 sin texto |
+| `/api/upload` | 7/7: `chat` responde 410 para toda sesión; logos sigue en 200 |
+| M80 sobre PostgreSQL 18.6 efímero local (UTC, loopback; `m80.integration.test.ts`) | 21/21, con la carrera real de dos transacciones |
+| `prisma migrate diff` | Sin deriva propia de M80; la deriva preexistente de otras tablas no cambia |
+| Chat en vivo (`node --test`) | 104/104: 98 previas y 6 nuevas |
+| Regresión de chat y realtime | `chat-attachment-deletion` 20, `chat-store` 1, `chat-history-resync` 68, `realtime-manager` 29, `realtime-publish` 7 y las dos lecturas PyR 7+7 |
+| Regresión de componentes | `chat-view` 10, `chat-sheet` 25, `chat-fab` 4, `share-target-flow` 6, página PyR 18 y contrato C2 26 |
+| Regresión de moderación de reseñas | `private-evidence-storage` 5, `review-moderation-evidence-download` 1 y las integraciones `evidence` 6, `server` 10 y `business` 4 |
+| Integración con M80 aplicada | `client-account-deletion-chat` 18/18 y `chat-historical-cleanup` 10/10 (con `CLEANUP_SECRET` ficticio local) |
+| Calidad | TypeScript completo exit 0 con 0 errores; ESLint exit 0 en 40 archivos; `git diff --check` limpio |
+
+**Fixtures actualizados.** En los tests previos se adaptaron a la proyección nueva, sin debilitar aserciones:
+- `chat-store`, `chat-history-resync`, `realtime-manager` y `realtime-publish`;
+- las dos integraciones, que ahora exigen `adjunto: null` y la ausencia de campos de URL.
+
+**Limitaciones locales.**
+- `chat-consumer-static-contract` da 42/43 en Windows: `chat-history-resync.ts` está en CRLF en la copia de trabajo
+  (sin cambios en este commit). En el CI Linux es LF.
+- `private-evidence-storage.integration` no corrió: requiere credenciales reales.
+- No hubo recorrido en navegador: A0 no se promueve sola y el envío de adjuntos se reconecta en A1.
+
+**CI.** Se sumaron pasos para las pruebas nuevas y las afectadas que no estaban en el workflow. El chat en vivo
+corre con sus propias dependencias (`bun install --frozen-lockfile` en `mini-services/chat-service`).
+
+### 12.6 Despliegue futuro (con A1)
+
+- **Chat en vivo.** Se despliega desde la misma rama. Si la web nueva publica antes de que se actualice el
+  servicio, el esquema viejo rechaza la clave `adjunto` (`SCHEMA_UNKNOWN_FIELD`). Mientras tanto quedan como respaldo
+  el relay heredado y la resincronización de 90 s. Conviene desplegar primero el chat en vivo, que acepta ambas
+  formas.
+- **Orden con M80.** El cliente Prisma nuevo lee las columnas de M80. `migrate deploy` corre antes de servir y el
+  código nuevo no se ejecuta contra una base sin M80. Por esto el procesador heredado usa `select` explícito.
+- **Cliente Prisma compartido.** `node_modules` de esta copia es una unión hacia `deligo-dev-local`. `prisma
+  generate` regeneró allí el cliente con M80 (mismo efecto que F-T4-04). Antes de usar esa copia contra una base sin
+  M80, conviene regenerar su cliente.
+- **Verificador.** `verificarM80` es de sólo lectura y debe quedar en verde después de aplicar M80 en TESTING, antes
+  de habilitar A1.

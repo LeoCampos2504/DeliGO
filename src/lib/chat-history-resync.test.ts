@@ -37,13 +37,9 @@ function msg(id: string, fecha: string, extra: Partial<ChatMessage> = {}): ChatM
     pedidoId: "pedido-1",
     remitente: "cliente",
     texto: `text-${id}`,
-    imagenUrl: null,
-    archivoUrl: null,
-    archivoNombre: null,
-    archivoTipo: null,
     leido: false,
     fecha,
-    clienteId: null,
+    adjunto: null,
     ...extra,
   }
 }

@@ -47,10 +47,16 @@ const TERMINAL_CHAT_REFRESH_INTERVAL_MS = 10000
 // ============================================
 // Tipos (espejo del endpoint seguro de mensajes)
 // ============================================
+// T7-F19-C3-A0 (§3.7): proyección permitida del adjunto (id opaco + metadatos); `disponible` es false cuando el
+// adjunto ya no se puede abrir (borrado por plazo o tipo no permitido).
 interface AdjuntoInfo {
-  disponible: true
+  id: string
+  disponible: boolean
   tipo: "imagen" | "pdf" | "archivo"
   nombre: string
+  bytes: number | null
+  ancho: number | null
+  alto: number | null
 }
 
 interface Mensaje {
@@ -711,7 +717,7 @@ function Burbuja({
         {mensaje.texto && <p className="whitespace-pre-wrap break-words">{mensaje.texto}</p>}
         {mensaje.adjunto && (
           <div className="mt-1">
-            {mensaje.adjunto.tipo === "imagen" && (
+            {mensaje.adjunto.disponible && mensaje.adjunto.tipo === "imagen" && (
               <img
                 src={adjuntoHref(pedidoId, mensaje.id)}
                 alt="Comprobante"
@@ -725,7 +731,7 @@ function Burbuja({
                 }
               />
             )}
-            {mensaje.adjunto.tipo === "pdf" && (
+            {mensaje.adjunto.disponible && mensaje.adjunto.tipo === "pdf" && (
               <button
                 type="button"
                 onClick={() =>
@@ -746,7 +752,7 @@ function Burbuja({
                 Abrir comprobante
               </button>
             )}
-            {mensaje.adjunto.tipo === "archivo" && <AttachmentUnavailableNotice />}
+            {(!mensaje.adjunto.disponible || mensaje.adjunto.tipo === "archivo") && <AttachmentUnavailableNotice />}
           </div>
         )}
         <p

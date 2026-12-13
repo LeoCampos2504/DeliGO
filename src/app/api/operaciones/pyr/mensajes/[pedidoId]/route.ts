@@ -4,6 +4,7 @@ import { requireOperacionesScope, hasTerminalScope } from "@/lib/operaciones-ter
 import { createNotification, chatMessageNotification } from "@/lib/push"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS } from "@/lib/order-transitions"
+import { MENSAJE_FUENTE_SELECT, proyectarMensajePyrTerminal } from "@/lib/adjuntos-chat/proyeccion"
 
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" }
 
@@ -58,34 +59,6 @@ function tooManyRequests() {
   )
 }
 
-// Normaliza el remitente real al contrato permitido (cliente | vendedor).
-function normalizeRemitente(value: string): "cliente" | "vendedor" {
-  return value === "cliente" ? "cliente" : "vendedor"
-}
-
-// Deriva el tipo de adjunto SOLO desde los campos ya almacenados (nunca desde el
-// cliente). "nombre" es un texto de presentacion, nunca una ruta ni una URL. Mismo DTO
-// exacto que ya usa el panel personal PyR (Operaciones UX-2) para esta misma
-// conversacion, para que la UI de Terminal y la personal compartan formato.
-function toAdjuntoDTO(m: {
-  imagenUrl: string | null
-  archivoUrl: string | null
-  archivoNombre: string | null
-  archivoTipo: string | null
-}): { disponible: true; tipo: "imagen" | "pdf" | "archivo"; nombre: string } | null {
-  if (m.imagenUrl) {
-    return { disponible: true, tipo: "imagen", nombre: "Imagen" }
-  }
-  if (m.archivoUrl) {
-    const esPdf = m.archivoTipo === "application/pdf"
-    return {
-      disponible: true,
-      tipo: esPdf ? "pdf" : "archivo",
-      nombre: m.archivoNombre || "Comprobante",
-    }
-  }
-  return null
-}
 
 // GET — Lee la conversación de un pedido PyR activo no-mesa. Marca como leídos los mensajes
 // del cliente (best-effort). Negocio SIEMPRE desde el contexto seguro.
@@ -115,28 +88,12 @@ export async function GET(
       where: { pedidoId, remitente: { in: ["cliente", "vendedor"] } },
       orderBy: [{ fecha: "desc" }, { id: "desc" }],
       take: MENSAJES_LIMIT,
-      select: {
-        id: true,
-        remitente: true,
-        texto: true,
-        imagenUrl: true,
-        archivoUrl: true,
-        archivoNombre: true,
-        archivoTipo: true,
-        fecha: true,
-      },
+      select: MENSAJE_FUENTE_SELECT,
     })
-    const mensajes = rows
-      .reverse()
-      .map((m) => ({
-        id: m.id,
-        remitente: normalizeRemitente(m.remitente),
-        texto: m.texto ? m.texto : null,
-        fecha: m.fecha,
-        // Solo metadata minima: nunca imagenUrl/archivoUrl/archivoNombre como path ni
-        // archivoTipo crudo, publicId ni clienteId.
-        adjunto: toAdjuntoDTO(m),
-      }))
+    // T7-F19-C3-A0 (§3.7): proyección con campos permitidos — id, remitente, texto, fecha y adjunto con metadatos y
+    // un id opaco. Nunca imagenUrl/archivoUrl, publicId, storageKey ni clienteId; mensajes de cuentas eliminadas
+    // enmascarados y sin adjunto.
+    const mensajes = rows.reverse().map(proyectarMensajePyrTerminal)
 
     // Marcar como leídos SOLO los mensajes de cliente realmente devueltos (por `id`), para no
     // marcar mensajes llegados después del findMany que aún no se mostraron. Best-effort: un

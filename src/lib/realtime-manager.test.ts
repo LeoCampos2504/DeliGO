@@ -262,13 +262,9 @@ describe("RealtimeManager", () => {
       pedidoId: "pedido-commands",
       remitente: "cliente",
       texto: "Hola",
-      imagenUrl: null,
-      archivoUrl: null,
-      archivoNombre: null,
-      archivoTipo: null,
       leido: false,
       fecha: new Date().toISOString(),
-      clienteId: "cliente-1",
+      adjunto: null,
     }
 
     harness.manager.setActor(actor)
@@ -313,13 +309,9 @@ describe("RealtimeManager", () => {
       pedidoId: "pedido-best-effort",
       remitente: "cliente",
       texto: "persisted",
-      imagenUrl: null,
-      archivoUrl: null,
-      archivoNombre: null,
-      archivoTipo: null,
       leido: false,
       fecha: new Date().toISOString(),
-      clienteId: "cliente-1",
+      adjunto: null,
     })
     expect(sent).toBe(false)
     lease.release()

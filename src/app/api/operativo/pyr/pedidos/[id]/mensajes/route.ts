@@ -6,6 +6,7 @@ import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { createNotification, chatMessageNotification } from "@/lib/push"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS_NO_MESA } from "@/lib/order-transitions"
+import { MENSAJE_FUENTE_SELECT, proyectarMensajePyrPersonal } from "@/lib/adjuntos-chat/proyeccion"
 
 // ============================================
 // DeliGO Operaciones - PyR personal: mensajes de un pedido activo
@@ -74,28 +75,6 @@ function notFound() {
   return noStore(NextResponse.json({ ok: false, error: "Pedido no disponible" }, { status: 404 }))
 }
 
-// Deriva el tipo de adjunto SOLO desde los campos ya almacenados (nunca desde el cliente).
-// "nombre" es un texto de presentacion, nunca una ruta ni una URL.
-function toAdjuntoDTO(m: {
-  imagenUrl: string | null
-  archivoUrl: string | null
-  archivoNombre: string | null
-  archivoTipo: string | null
-}): { disponible: true; tipo: "imagen" | "pdf" | "archivo"; nombre: string } | null {
-  if (m.imagenUrl) {
-    return { disponible: true, tipo: "imagen", nombre: "Imagen" }
-  }
-  if (m.archivoUrl) {
-    const esPdf = m.archivoTipo === "application/pdf"
-    return {
-      disponible: true,
-      tipo: esPdf ? "pdf" : "archivo",
-      nombre: m.archivoNombre || "Comprobante",
-    }
-  }
-  return null
-}
-
 // GET - Lee la conversacion de un pedido PyR activo no-mesa (solo lectura).
 export async function GET(
   req: NextRequest,
@@ -145,25 +124,11 @@ export async function GET(
       where: { pedidoId, remitente: { in: ["cliente", "vendedor"] } },
       orderBy: [{ fecha: "desc" }, { id: "desc" }],
       take: MENSAJES_LIMIT,
-      select: {
-        id: true,
-        remitente: true,
-        texto: true,
-        imagenUrl: true,
-        archivoUrl: true,
-        archivoNombre: true,
-        archivoTipo: true,
-        fecha: true,
-        leido: true,
-      },
+      select: MENSAJE_FUENTE_SELECT,
     })
-    const mensajes = rows.reverse().map((m) => ({
-      id: m.id,
-      emisor: (m.remitente === "cliente" ? "cliente" : "negocio") as "cliente" | "negocio",
-      contenido: m.texto ? m.texto : null,
-      fecha: m.fecha,
-      adjunto: toAdjuntoDTO(m),
-    }))
+    // T7-F19-C3-A0 (§3.7): proyección con campos permitidos (sin URLs de almacenamiento ni clienteId; mensajes de
+    // cuentas eliminadas enmascarados y sin adjunto).
+    const mensajes = rows.reverse().map(proyectarMensajePyrPersonal)
 
     // Marcar como leidos SOLO los mensajes de cliente realmente devueltos (best-effort; un
     // fallo no impide mostrar la conversacion).

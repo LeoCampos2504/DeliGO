@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { validateSession } from "@/lib/auth"
-import { sanitizeDeletedClientChatMessageForRead } from "@/lib/chat-attachment-deletion"
+import { MENSAJE_FUENTE_SELECT, vistaPreviaMensaje, type MensajeFuente } from "@/lib/adjuntos-chat/proyeccion"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 
 // ============================================
@@ -24,39 +24,13 @@ type ConversationItem = {
   negocioLogoUrl: string | null
 }
 
-// Shared select for messages
+// Shared select for messages. T7-F19-C3-A0: la vista previa sale de la proyección común (src/lib/adjuntos-chat/
+// proyeccion.ts): texto visible o «📷 Imagen» / «📄 <nombre>» del adjunto proyectado, con el enmascarado de 19-B0.2D1
+// (defensa en profundidad para cuentas eliminadas). Las URL heredadas se leen sólo en el servidor y nunca salen.
 const mensajeSelect = {
   orderBy: { fecha: "desc" as const },
   take: 1,
-  select: {
-    texto: true,
-    fecha: true,
-    remitente: true,
-    imagenUrl: true,
-    archivoUrl: true,
-    archivoNombre: true,
-    clienteId: true,
-  },
-}
-
-// Build a preview string from the last message. Defensa en profundidad
-// (19-B0.2D1): enmascara el preview si el último mensaje es de un Cliente ya
-// eliminado que aún conserve contenido sin sanitizar (cuentas eliminadas
-// antes de que esta sanitización existiera).
-function buildLastMessagePreview(lastMsg: {
-  texto: string | null
-  imagenUrl: string | null
-  archivoUrl: string | null
-  archivoNombre: string | null
-  remitente: string
-  clienteId: string | null
-} | undefined): string | null {
-  if (!lastMsg) return null
-  const safe = sanitizeDeletedClientChatMessageForRead(lastMsg)
-  if (safe.texto) return safe.texto
-  if (safe.imagenUrl) return "📷 Imagen"
-  if (safe.archivoUrl) return `📄 ${safe.archivoNombre || "Archivo"}`
-  return null
+  select: MENSAJE_FUENTE_SELECT,
 }
 
 // Bugfix-1 [14]: ordena por la actividad más reciente (último mensaje si
@@ -81,15 +55,7 @@ function toConversation(
     metodoEntrega: string
     metodoPago: string
     fecha: Date
-    mensajes: Array<{
-      texto: string | null
-      fecha: Date
-      remitente: string
-      imagenUrl: string | null
-      archivoUrl: string | null
-      archivoNombre: string | null
-      clienteId: string | null
-    }>
+    mensajes: MensajeFuente[]
     negocio?: { logoUrl: string | null }
   },
   unreadCount: number
@@ -105,8 +71,8 @@ function toConversation(
     metodoEntrega: pedido.metodoEntrega,
     metodoPago: pedido.metodoPago,
     fecha: pedido.fecha,
-    lastMessage: buildLastMessagePreview(lastMsg),
-    lastMessageDate: lastMsg?.fecha || null,
+    lastMessage: vistaPreviaMensaje(lastMsg),
+    lastMessageDate: lastMsg ? new Date(lastMsg.fecha) : null,
     lastMessageRemitente: lastMsg?.remitente || null,
     unreadCount,
     negocioLogoUrl: pedido.negocio?.logoUrl ?? null,

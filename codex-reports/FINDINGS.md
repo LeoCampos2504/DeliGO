@@ -1,5 +1,20 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Implementación de F19-C3-A0 (2026-12-13)
+
+- **F-C3-02 — El procesador heredado del outbox tomaba todos los jobs (CERRADO en A0).**
+  `processPendingChatAttachmentDeletions` leía `chat_attachment_deletion_jobs` sin filtro. Con M80, los jobs
+  privados (`adjuntoId`, `cloudinary_privado`) caían en `destroyTarget` como fallo permanente: reintentos eternos y
+  ocupación del tope de 200, que frenaba a los heredados. Se vio en `chat-historical-cleanup.integration` sobre una
+  base con M80 (`failed=6`). Corrección: filtro `adjuntoId: null` y proveedor `cloudinary`/`local`, `select` explícito
+  de columnas previas a M80 y el mismo filtro en el conteo pendiente. Contrato estático en
+  `t7-f19-c3-a0-privacidad.contract.test.ts`; la integración da 10/10. Los jobs privados los procesa el worker de A1.
+- **F-C3-03 — Descarga real del almacén privado sin verificar contra el proveedor (ABIERTO).** `get` ahora acepta a
+  lo sumo una redirección a `res.cloudinary.com` dentro de `/<cloudName>/`. Las pruebas deterministas cubren el
+  contrato, pero `private-evidence-storage.integration` exige la nube aislada de TESTING (`CLOUDINARY_TEST_*`), que no
+  se usó. Si el proveedor redirige a otro host, la descarga de evidencias de moderación fallaría cerrada (502), sin
+  exponer nada. Verificar una descarga real en TESTING antes de promover A0+A1.
+
 ## Diseño técnico final de F19-C3 (2026-12-11)
 
 - **F-C3-01 — Interbloqueo posible entre la confirmación de recepción y la ubicación del repartidor (ABIERTO,

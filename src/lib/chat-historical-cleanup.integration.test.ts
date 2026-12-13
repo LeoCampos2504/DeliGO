@@ -413,7 +413,9 @@ describe("CHAT-HISTORICAL-ATTACHMENT-RETRY-1 — privacidad: un job pendiente no
     expect(res.status).toBe(200)
     const body = await res.json()
     const item = body.mensajes.find((m: { texto: string }) => m.texto === "TEST_NO_REEXPOSE")
-    expect(item.imagenUrl).toBeNull()
+    // T7-F19-C3-A0: la proyección ya no tiene campos de URL; el adjunto limpiado no se expone.
+    expect(item.adjunto).toBeNull()
+    expect(Object.keys(item)).not.toContain("imagenUrl")
     // El outbox nunca se expone por esta API — sólo cuenta la fila real de ChatMensaje.
     expect(JSON.stringify(body)).not.toContain(target.identifier)
   })

@@ -52,10 +52,16 @@ const MAX_PDF_BYTES = 5 * 1024 * 1024
 const TIPOS_ADJUNTO = new Set(["image/png", "image/jpeg", "image/webp", "application/pdf"])
 const SCROLL_BOTTOM_THRESHOLD_PX = 80
 
+// T7-F19-C3-A0 (§3.7): proyección permitida del adjunto (id opaco + metadatos); `disponible` es false cuando el
+// adjunto ya no se puede abrir (borrado por plazo o tipo no permitido).
 interface AdjuntoInfo {
-  disponible: true
+  id: string
+  disponible: boolean
   tipo: "imagen" | "pdf" | "archivo"
   nombre: string
+  bytes: number | null
+  ancho: number | null
+  alto: number | null
 }
 
 interface Mensaje {
@@ -603,7 +609,7 @@ function Burbuja({
 
         {mensaje.adjunto && href && (
           <div className="mt-1.5">
-            {mensaje.adjunto.tipo === "imagen" && (
+            {mensaje.adjunto.disponible && mensaje.adjunto.tipo === "imagen" && (
               <img
                 src={href}
                 alt="Comprobante"
@@ -611,7 +617,7 @@ function Burbuja({
                 onClick={() => onPreview({ tipo: "imagen", src: href, nombre: mensaje.adjunto!.nombre })}
               />
             )}
-            {mensaje.adjunto.tipo === "pdf" && (
+            {mensaje.adjunto.disponible && mensaje.adjunto.tipo === "pdf" && (
               <button
                 type="button"
                 onClick={() => onPreview({ tipo: "pdf", src: href, nombre: mensaje.adjunto!.nombre })}
@@ -626,7 +632,7 @@ function Burbuja({
                 Abrir comprobante
               </button>
             )}
-            {mensaje.adjunto.tipo === "archivo" && <AttachmentUnavailableNotice />}
+            {(!mensaje.adjunto.disponible || mensaje.adjunto.tipo === "archivo") && <AttachmentUnavailableNotice />}
           </div>
         )}
 

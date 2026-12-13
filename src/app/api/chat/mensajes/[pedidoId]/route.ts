@@ -4,10 +4,10 @@ import { validateSession } from "@/lib/auth"
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import { createNotification, chatMessageNotification } from "@/lib/push"
 import { notifyPyrChatMessage } from "@/lib/pyr-chat-notification"
-import { validateChatImageUrl, validateChatPdfUrl } from "@/lib/resource-url"
-import { sanitizeDeletedClientChatMessageForRead } from "@/lib/chat-attachment-deletion"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { publishRealtimeEvent } from "@/lib/realtime-publish"
+import { verifyChatAccess } from "@/lib/chat-acceso-cuenta"
+import { MENSAJE_FUENTE_SELECT, proyectarMensajeChat } from "@/lib/adjuntos-chat/proyeccion"
 
 // Phone number filtering regex (Argentine phone patterns)
 const PHONE_PATTERN = /(?:(?:\+?54|0)?(?:11|[2-9]\d{2,4})[\s\-]?\d{4,}[\s\-]?\d{0,4})|(?:whatsapp\.com|wa\.me|\/send\?phone)/gi
@@ -31,68 +31,12 @@ function hasBodyValue(value: unknown): boolean {
   return value !== undefined && value !== null && !(typeof value === "string" && value.trim() === "")
 }
 
-function validateArchivoNombre(value: unknown): { ok: true; value: string } | { ok: false; error: string } {
-  if (value === undefined || value === null || value === "") return { ok: true, value: "archivo" }
-  if (typeof value !== "string") return { ok: false, error: "Nombre de archivo invalido" }
-
-  const trimmed = value.trim()
-  if (!trimmed) return { ok: true, value: "archivo" }
-  if (/[/\\]/.test(trimmed) || /[\u0000-\u001f\u007f]/.test(trimmed)) {
-    return { ok: false, error: "Nombre de archivo invalido" }
-  }
-
-  return { ok: true, value: trimmed.slice(0, 120) }
-}
-
-type ChatAccessPedido = {
-  id: string
-  clienteId: string | null
-  negocioId: string
-  estado: string
-  metodoEntrega: string
-  chatRevision: number
-}
-
-// Verify user has access to this pedido's chat. Also returns the same
-// Pedido read used for the access check — P2-T04 (MODEL_R) reuses its
-// `chatRevision` field directly for GET's safety probe instead of a second,
-// dedicated query (see SAFETY_UNCHANGED_TOUCHES_CHAT_MENSAJES=NO).
-async function verifyChatAccess(
-  userId: string,
-  userType: string,
-  pedidoId: string
-): Promise<{ access: boolean; reason?: string; pedido: ChatAccessPedido | null }> {
-  if (userType !== "cliente" && userType !== "negocio") {
-    return { access: false, reason: "Sin acceso a este chat", pedido: null }
-  }
-
-  const pedido = await db.pedido.findUnique({
-    where: { id: pedidoId },
-    select: {
-      id: true,
-      clienteId: true,
-      negocioId: true,
-      estado: true,
-      metodoEntrega: true,
-      chatRevision: true,
-    },
-  })
-
-  if (!pedido) return { access: false, reason: "Pedido no encontrado", pedido: null }
-
-  // Mesa orders (invitados) don't have chat
-  if (pedido.metodoEntrega === "mesa") {
-    return { access: false, reason: "Los pedidos de mesa no tienen chat", pedido: null }
-  }
-
-  if (userType === "cliente") {
-    return { access: pedido.clienteId === userId, pedido }
-  } else if (userType === "negocio") {
-    return { access: pedido.negocioId === userId, pedido }
-  }
-
-  return { access: false, pedido: null }
-}
+// T7-F19-C3-A0 (§2.2): desde A0 el chat no acepta URLs como adjunto. Un cliente desactualizado (PWA con el bundle
+// anterior) que manda un valor NO vacío en cualquiera de estos campos recibe 410 sin crear el mensaje, aunque traiga
+// texto. Ausentes, null o "" se aceptan y se ignoran. El único camino de entrada de un adjunto es el archivo hacia la
+// autoridad privada (C3-A1).
+const CAMPOS_ADJUNTO_URL = ["imagenUrl", "archivoUrl", "archivoNombre", "archivoTipo"] as const
+const ADJUNTO_CHAT_ACTUALIZAR_APP = "ADJUNTO_CHAT_ACTUALIZAR_APP"
 
 // P2-T04 MODEL_R: `knownRevision` is untrusted client input — never used as
 // a cursor, a WHERE clause, or an authority of any kind, only ever compared
@@ -113,20 +57,6 @@ function parseKnownRevision(raw: string | null): number | null {
   if (parsed < 0 || parsed > POSTGRES_INT4_MAX) return null
   return parsed
 }
-
-const CHAT_MENSAJE_INFO_SELECT = {
-  id: true,
-  pedidoId: true,
-  remitente: true,
-  texto: true,
-  imagenUrl: true,
-  archivoUrl: true,
-  archivoNombre: true,
-  archivoTipo: true,
-  leido: true,
-  fecha: true,
-  clienteId: true,
-} as const
 
 async function loadFullPedidoInfo(pedidoId: string) {
   return db.pedido.findUnique({
@@ -205,9 +135,9 @@ export async function GET(
       const mensajesRaw = await db.chatMensaje.findMany({
         where: { pedidoId },
         orderBy: { fecha: "asc" },
-        select: CHAT_MENSAJE_INFO_SELECT,
+        select: MENSAJE_FUENTE_SELECT,
       })
-      const mensajes = mensajesRaw.map(sanitizeDeletedClientChatMessageForRead)
+      const mensajes = mensajesRaw.map(proyectarMensajeChat)
 
       return NextResponse.json({
         unchanged: false,
@@ -237,12 +167,11 @@ export async function GET(
     const mensajesRaw = await db.chatMensaje.findMany({
       where: { pedidoId },
       orderBy: { fecha: "asc" },
-      select: CHAT_MENSAJE_INFO_SELECT,
+      select: MENSAJE_FUENTE_SELECT,
     })
-    // Defensa en profundidad (19-B0.2D1): enmascara cualquier mensaje de
-    // Cliente ya eliminado que aún conserve contenido sin sanitizar (p. ej.
-    // cuentas eliminadas antes de que esta sanitización existiera).
-    const mensajes = mensajesRaw.map(sanitizeDeletedClientChatMessageForRead)
+    // T7-F19-C3-A0: proyección con campos permitidos (nunca URLs de almacenamiento). Aplica primero el
+    // enmascarado de 19-B0.2D1 (defensa en profundidad para cuentas eliminadas) y quita su adjunto.
+    const mensajes = mensajesRaw.map(proyectarMensajeChat)
 
     // Mark messages from other parties as read — semantic only, never on a
     // safety path. P2-T04: atomic with the chatRevision bump, and ONLY
@@ -347,77 +276,33 @@ export async function POST(
       return rateLimitResponse(rl, "Estás enviando mensajes muy rápido. Esperá un momento.")
     }
 
-    const body = await req.json() as {
-      texto?: string
-      imagenUrl?: unknown
-      archivoUrl?: unknown
-      archivoNombre?: unknown
-      archivoTipo?: unknown
+    const body = await req.json() as Record<string, unknown> | null
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 })
     }
-    let { texto } = body
-    let imagenUrl: string | null = null
-    let archivoUrl: string | null = null
-    let archivoNombre: string | null = null
-    let archivoTipo: string | null = null
+    if (CAMPOS_ADJUNTO_URL.some((campo) => hasBodyValue(body[campo]))) {
+      return NextResponse.json(
+        { error: "Actualizá la app para enviar archivos", code: ADJUNTO_CHAT_ACTUALIZAR_APP },
+        { status: 410 }
+      )
+    }
+    const textoRecibido = body.texto
 
-    if (texto !== undefined && typeof texto !== "string") {
+    if (textoRecibido !== undefined && textoRecibido !== null && typeof textoRecibido !== "string") {
       return NextResponse.json({ error: "Texto invalido" }, { status: 400 })
     }
 
-    const hasImagenUrl = hasBodyValue(body.imagenUrl)
-    const hasArchivoUrl = hasBodyValue(body.archivoUrl)
-
-    if (!texto && !hasImagenUrl && !hasArchivoUrl) {
+    if (typeof textoRecibido !== "string" || !textoRecibido) {
       return NextResponse.json(
         { error: "El mensaje no puede estar vacío" },
         { status: 400 }
       )
     }
 
-    if (hasImagenUrl && hasArchivoUrl) {
-      return NextResponse.json({ error: "Solo se permite un adjunto por mensaje" }, { status: 400 })
-    }
-
-    if (hasImagenUrl) {
-      const validImagenUrl = validateChatImageUrl(body.imagenUrl, pedidoId)
-      if (!validImagenUrl.ok) return NextResponse.json({ error: validImagenUrl.error }, { status: 400 })
-      imagenUrl = validImagenUrl.value
-    }
-
-    // Validate file attachment fields
-    if (hasArchivoUrl) {
-      if (body.archivoTipo !== "application/pdf") {
-        return NextResponse.json(
-          { error: "Tipo de archivo no permitido. Solo PDF." },
-          { status: 400 }
-        )
-      }
-
-      const validArchivoUrl = validateChatPdfUrl(body.archivoUrl, pedidoId)
-      if (!validArchivoUrl.ok) return NextResponse.json({ error: validArchivoUrl.error }, { status: 400 })
-
-      const validArchivoNombre = validateArchivoNombre(body.archivoNombre)
-      if (!validArchivoNombre.ok) return NextResponse.json({ error: validArchivoNombre.error }, { status: 400 })
-
-      // Rate limit uploads
-      const uploadRl = checkRateLimit("upload", `${ip}:${userId}`)
-      if (!uploadRl.allowed) {
-        return rateLimitResponse(uploadRl, "Estás subiendo archivos muy rápido. Esperá un momento.")
-      }
-
-      archivoUrl = validArchivoUrl.value
-      archivoNombre = validArchivoNombre.value
-      archivoTipo = "application/pdf"
-    }
-
     // Sanitize and filter text
-    let telefonoFiltrado = false
-    if (texto) {
-      texto = sanitizeHtml(texto)
-      const filterResult = filterPhoneNumbers(texto)
-      texto = filterResult.filtered
-      telefonoFiltrado = filterResult.hadPhone
-    }
+    const filterResult = filterPhoneNumbers(sanitizeHtml(textoRecibido))
+    const texto = filterResult.filtered
+    const telefonoFiltrado = filterResult.hadPhone
 
     // Determine remitente
     const remitente = userType === "cliente" ? "cliente" : "vendedor"
@@ -433,34 +318,18 @@ export async function POST(
         data: {
           pedidoId,
           remitente,
-          texto: texto || "",
-          imagenUrl: imagenUrl || null,
-          archivoUrl: archivoUrl || null,
-          archivoNombre: archivoNombre || null,
-          archivoTipo: archivoTipo || null,
+          texto,
           leido: false,
           fecha: new Date(),
           clienteId: userType === "cliente" ? userId : null,
         },
-        select: {
-          id: true,
-          pedidoId: true,
-          remitente: true,
-          texto: true,
-          imagenUrl: true,
-          archivoUrl: true,
-          archivoNombre: true,
-          archivoTipo: true,
-          leido: true,
-          fecha: true,
-          clienteId: true,
-        },
+        select: MENSAJE_FUENTE_SELECT,
       })
       await tx.pedido.update({
         where: { id: pedidoId },
         data: { chatRevision: { increment: 1 } },
       })
-      return created
+      return proyectarMensajeChat(created)
     })
 
     // Server-authoritative realtime broadcast: the message is already
@@ -476,18 +345,15 @@ export async function POST(
       type: "chat.message.created",
       eventId: mensaje.id,
       resourceId: pedidoId,
-      occurredAt: mensaje.fecha.toISOString(),
-      payload: { ...mensaje, remitente, fecha: mensaje.fecha.toISOString() },
+      occurredAt: mensaje.fecha,
+      // T7-F19-C3-A0 (§3.7): el evento lleva exactamente la proyección permitida, nunca el modelo.
+      payload: mensaje,
     })
 
     // Send push notification to the other party
     try {
       const senderName = userType === "cliente" ? pedido.clienteNombre : pedido.negocioNombre
-      const messagePreview = texto
-        ? texto.slice(0, 100)
-        : archivoUrl
-          ? `📄 ${archivoNombre || "Archivo"}`
-          : "📷 Imagen"
+      const messagePreview = texto.slice(0, 100)
 
       if (userType === "cliente" && pedido.negocioId) {
         // Client sent message → notify negocio.

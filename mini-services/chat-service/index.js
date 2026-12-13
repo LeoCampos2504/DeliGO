@@ -181,6 +181,9 @@ function canUseScope(userType, scope) {
   return false
 }
 
+// Relay heredado (navegador → servicio). T7-F19-C3-A0 (§3.7): el navegador no es autoridad sobre adjuntos, así que
+// este camino sólo reenvía texto con la proyección permitida (sin URLs ni clienteId, adjunto null). Un mensaje con
+// adjunto llega por el puente interno del servidor o por la resincronización.
 function sanitizeLegacyMessage(message, pedidoId, actor) {
   if (!message || typeof message !== "object") return null
   const text = typeof message.texto === "string" ? message.texto.slice(0, 10000) : ""
@@ -189,15 +192,11 @@ function sanitizeLegacyMessage(message, pedidoId, actor) {
     pedidoId,
     remitente: actor.userType === "cliente" ? "cliente" : "vendedor",
     texto: text,
-    imagenUrl: typeof message.imagenUrl === "string" ? message.imagenUrl.slice(0, 2048) : null,
-    archivoUrl: typeof message.archivoUrl === "string" ? message.archivoUrl.slice(0, 2048) : null,
-    archivoNombre: typeof message.archivoNombre === "string" ? message.archivoNombre.slice(0, 120) : null,
-    archivoTipo: typeof message.archivoTipo === "string" ? message.archivoTipo.slice(0, 120) : null,
     leido: Boolean(message.leido),
     fecha: typeof message.fecha === "string" ? message.fecha : new Date().toISOString(),
-    clienteId: actor.userType === "cliente" ? actor.userId : null,
+    adjunto: null,
   }
-  if (!clean.texto && !clean.imagenUrl && !clean.archivoUrl) return null
+  if (!clean.texto) return null
   return clean
 }
 
@@ -590,4 +589,5 @@ module.exports = {
   createChatService,
   verifySignedToken,
   normalizeAllowedOrigins: getAllowedOrigins,
+  sanitizeLegacyMessage,
 }

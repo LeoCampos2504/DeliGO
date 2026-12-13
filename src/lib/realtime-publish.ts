@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "crypto"
+import type { MensajeChatProyectado } from "@/lib/adjuntos-chat/proyeccion"
 
 export const INTERNAL_PUBLISH_PATH = "/internal/realtime/publish"
 export const INTERNAL_PUBLISH_TIMEOUT_MS = 400
@@ -6,19 +7,9 @@ export const INTERNAL_PUBLISH_MAX_RETRIES = 1
 export const INTERNAL_PUBLISH_RETRY_BACKOFF_MS = 100
 export const INTERNAL_PUBLISH_SECRET_MIN_LENGTH = 32
 
-type ChatMessageCreatedPayload = {
-  id: string
-  pedidoId: string
-  remitente: "cliente" | "vendedor" | "repartidor"
-  texto: string
-  imagenUrl: string | null
-  archivoUrl: string | null
-  archivoNombre: string | null
-  archivoTipo: string | null
-  leido: boolean
-  fecha: string
-  clienteId: string | null
-}
+// T7-F19-C3-A0 (§3.7): el evento lleva exactamente la proyección permitida del mensaje (id, pedidoId, remitente,
+// texto, fecha, leido y adjunto con metadatos), nunca URLs de almacenamiento ni clienteId.
+type ChatMessageCreatedPayload = MensajeChatProyectado
 
 type ChatMessagesReadPayload = {
   pedidoId: string

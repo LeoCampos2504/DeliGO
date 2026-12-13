@@ -1,4 +1,11 @@
-## LATEST UPDATE — T7-F19-C3 · F19_C3_DESIGN_FINAL — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-11)
+## LATEST UPDATE — T7-F19-C3-A0 · F19_C3_A0_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-13)
+
+- **Implementado en la rama funcional** (un commit sobre `846eab71`, sin promover): M80 aditiva, proyecciones con campos permitidos (HTTP, realtime y chat-service), descargas autorizadas de adjuntos privados y heredados, `get` del almacén privado endurecido, URL públicas de chat rechazadas (POST 410 y `/api/upload` 410 sólo para `chat`) y outbox heredado limitado a jobs públicos. Detalle y las nueve condiciones de ChatGPT en `codex-reports/T7_F19_C3_DISENO_TECNICO.md` §12.
+- **Validación local:** pruebas nuevas y afectadas en verde, M80 21/21 sobre PostgreSQL efímero con carrera real, tsc 0 errores, eslint 0, diff limpio. La integración con la nube real de TESTING (F-C3-03) no corrió.
+- **A0 nunca se promueve sola:** las subidas PyR siguen públicas y el envío de adjuntos del chat responde 410 hasta A1 (§12.4).
+- **Estado:** TESTING `100a1e63` OFF/OFF sin M80 y Production (`f918a582` sobre `35c3b2d8`) intactos. **Próximo:** revisión independiente de A0 y autorización de A1.
+
+## PRECEDING UPDATE — T7-F19-C3 · F19_C3_DESIGN_FINAL — READY_FOR_IMPLEMENTATION_REVIEW (2026-12-11)
 
 - **Revisión independiente** de ChatGPT sobre `adf832c2`: arquitectura, subdivisión y DP-1…DP-4 conformes; hallazgos H1–H6 resueltos en `codex-reports/T7_F19_C3_DISENO_TECNICO.md` (§0.1).
 - **Claves:** un procesamiento por réplica con admisión y cuota por actor antes de leer el cuerpo; huella canónica, lease y reconciliación contra el proveedor; PDF por lista positiva con aislamiento de seguridad declarado como limitado; plazo único `min(vinculación + 30 d, cierre + 10 d)` con la retención primero; triggers que protegen evidencias retenidas frente a código viejo; `enmascaradoEn` explícito; bloqueos `FOR SHARE` sobre filas de autoridad.

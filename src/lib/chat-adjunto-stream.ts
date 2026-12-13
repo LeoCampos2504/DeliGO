@@ -27,13 +27,39 @@ export interface AdjuntoRecurso {
   nombreDescarga: string
 }
 
+export type CabecerasDescargaAdjunto = {
+  "Content-Type": string
+  "Content-Disposition": string
+  "X-Content-Type-Options": string
+  "Cache-Control": string
+  "Cross-Origin-Resource-Policy": string
+  "Content-Security-Policy": string
+}
+
 export interface AdjuntoBytes {
   bytes: Uint8Array
-  headers: {
-    "Content-Type": string
-    "Content-Disposition": string
-    "X-Content-Type-Options": string
-    "Cache-Control": string
+  headers: CabecerasDescargaAdjunto
+}
+
+// T7-F19-C3-A0 (§3.8, §3.10): un adjunto heredado (URL pública vieja) nunca fue neutralizado, así que se entrega
+// SIEMPRE como `attachment` (también las imágenes; un <img> igual lo muestra). Tope de bytes y de tiempo en la
+// obtención; nunca sigue redirecciones.
+export const ADJUNTO_HEREDADO_MAX_BYTES = 10 * 1024 * 1024 + 512 * 1024
+export const ADJUNTO_HEREDADO_TIMEOUT_MS = 10_000
+
+/** Cabeceras exactas de toda descarga de adjunto de chat (privado o heredado). */
+export function cabecerasDescargaAdjunto(input: {
+  contentType: string
+  disposition: "inline" | "attachment"
+  filename: string
+}): CabecerasDescargaAdjunto {
+  return {
+    "Content-Type": input.contentType,
+    "Content-Disposition": `${input.disposition}; filename="${input.filename}"`,
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, no-store",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
   }
 }
 
@@ -50,7 +76,7 @@ function extensionOf(pathname: string): string {
   return filename.includes(".") ? filename.split(".").pop()!.toLowerCase() : ""
 }
 
-function sanitizeDownloadName(name: string, extension: string): string {
+export function sanitizeDownloadName(name: string, extension: string): string {
   const base = name.replace(/[^a-zA-Z0-9 _.-]/g, "").trim().slice(0, 80) || "comprobante"
   return base.toLowerCase().endsWith(`.${extension}`) ? base : `${base}.${extension}`
 }
@@ -61,20 +87,39 @@ function sanitizeDownloadName(name: string, extension: string): string {
 async function readLocalBytes(url: string): Promise<Buffer | null> {
   try {
     const absolutePath = join(process.cwd(), "public", url)
-    return await readFile(absolutePath)
+    const bytes = await readFile(absolutePath)
+    return bytes.byteLength > ADJUNTO_HEREDADO_MAX_BYTES ? null : bytes
   } catch {
     return null
   }
 }
 
 // Fetch remoto (Cloudinary): nunca sigue redirecciones — un intermediario o una
-// respuesta de redirección se descarta como si el adjunto no existiera.
+// respuesta de redirección se descarta como si el adjunto no existiera. Tope de tiempo y de bytes.
 async function fetchRemoteBytes(url: string): Promise<Buffer | null> {
   try {
-    const res = await fetch(url, { redirect: "error" })
-    if (!res.ok) return null
-    const arrayBuffer = await res.arrayBuffer()
-    return Buffer.from(arrayBuffer)
+    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(ADJUNTO_HEREDADO_TIMEOUT_MS) })
+    if (res.status !== 200) return null
+    const declared = res.headers.get("content-length")
+    if (declared !== null && /^\d+$/.test(declared) && Number(declared) > ADJUNTO_HEREDADO_MAX_BYTES) {
+      await res.body?.cancel().catch(() => undefined)
+      return null
+    }
+    if (!res.body) return Buffer.alloc(0)
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > ADJUNTO_HEREDADO_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        return null
+      }
+      chunks.push(value)
+    }
+    return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))
   } catch {
     return null
   }
@@ -101,11 +146,6 @@ export async function resolveAdjuntoBytes(recurso: AdjuntoRecurso): Promise<Adju
 
   return {
     bytes: new Uint8Array(bytes),
-    headers: {
-      "Content-Type": contentType,
-      "Content-Disposition": `inline; filename="${filename}"`,
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, no-store",
-    },
+    headers: cabecerasDescargaAdjunto({ contentType, disposition: "attachment", filename }),
   }
 }

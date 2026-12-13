@@ -1,4 +1,5 @@
 import type { RealtimeScope, RealtimeUserType } from "@/lib/realtime-policy"
+import type { AdjuntoProyectado } from "@/lib/adjuntos-chat/proyeccion"
 
 export type { RealtimeScope, RealtimeUserType } from "@/lib/realtime-policy"
 
@@ -34,18 +35,15 @@ export interface RealtimeActorIdentity {
   userType: RealtimeUserType
 }
 
+// T7-F19-C3-A0 (§3.7): misma proyección permitida que la respuesta HTTP del chat; sin URLs ni clienteId.
 export interface RealtimeChatMessagePayload {
   id: string
   pedidoId: string
   remitente: "cliente" | "vendedor" | "repartidor"
   texto: string
-  imagenUrl: string | null
-  archivoUrl: string | null
-  archivoNombre: string | null
-  archivoTipo: string | null
   leido: boolean
   fecha: string
-  clienteId: string | null
+  adjunto: AdjuntoProyectado | null
 }
 
 export interface RealtimeMessagesReadPayload {

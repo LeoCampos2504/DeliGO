@@ -1,22 +1,21 @@
 "use client"
 
 import { create } from "zustand"
+import type { AdjuntoProyectado } from "@/lib/adjuntos-chat/proyeccion"
 
 // ============================================
 // Types
 // ============================================
+// T7-F19-C3-A0 (§3.7): proyección permitida del servidor; el adjunto llega sólo con metadatos y un id opaco que se
+// descarga por /api/chat/mensajes/[pedidoId]/adjuntos/[adjuntoId] (nunca una URL de almacenamiento).
 export interface ChatMessage {
   id: string
   pedidoId: string
   remitente: string // "cliente" | "vendedor" | "repartidor"
   texto: string
-  imagenUrl: string | null
-  archivoUrl: string | null
-  archivoNombre: string | null
-  archivoTipo: string | null
   leido: boolean
   fecha: string
-  clienteId: string | null
+  adjunto: AdjuntoProyectado | null
 }
 
 export interface Conversation {
@@ -182,7 +181,9 @@ export const useChatStore = create<ChatState>()((set) => ({
         c.pedidoId === pedidoId
           ? {
               ...c,
-              lastMessage: message.texto || (message.imagenUrl ? "📷 Imagen" : message.archivoUrl ? "📄 Archivo" : null),
+              lastMessage:
+                message.texto ||
+                (message.adjunto ? (message.adjunto.tipo === "imagen" ? "📷 Imagen" : `📄 ${message.adjunto.nombre}`) : null),
               lastMessageDate: message.fecha,
               lastMessageRemitente: message.remitente,
             }

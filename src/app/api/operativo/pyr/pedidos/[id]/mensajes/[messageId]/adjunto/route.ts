@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { OPERATIONAL_SESSION_COOKIE_NAME } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { noStore, resolveOperativoAreaForSlug } from "@/lib/operativo-mozo"
-import { validateChatImageUrl, validateChatPdfUrl } from "@/lib/resource-url"
-import { resolveAdjuntoBytes } from "@/lib/chat-adjunto-stream"
+import { obtenerAdjuntoDeMensajeParaDescarga } from "@/lib/adjuntos-chat/descarga"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS_NO_MESA } from "@/lib/order-transitions"
 
@@ -60,36 +59,16 @@ export async function GET(
     })
     if (!pedido) return notFound()
 
-    const mensaje = await db.chatMensaje.findFirst({
-      where: { id: messageId, pedidoId, remitente: { in: ["cliente", "vendedor"] } },
-      select: { imagenUrl: true, archivoUrl: true, archivoNombre: true, archivoTipo: true },
+    // T7-F19-C3-A0 (§3.8): alias conservado. Resuelve el adjunto proyectado del mensaje (privado o heredado) con el
+    // resolvedor común: pertenencia al pedido, conversación cliente↔vendedor, sin enmascarar, integridad verificada;
+    // heredados siempre como attachment. Cualquier falla sigue siendo el 404 genérico de este endpoint.
+    const resultado = await obtenerAdjuntoDeMensajeParaDescarga({
+      pedidoId,
+      mensajeId: messageId,
+      remitentesPermitidos: ["cliente", "vendedor"],
     })
-    if (!mensaje) return notFound()
-
-    let storedUrl: string
-    let kind: "imagen" | "pdf"
-    if (mensaje.imagenUrl) {
-      const valid = validateChatImageUrl(mensaje.imagenUrl, pedidoId)
-      if (!valid.ok) return notFound()
-      storedUrl = valid.value
-      kind = "imagen"
-    } else if (mensaje.archivoUrl && mensaje.archivoTipo === "application/pdf") {
-      const valid = validateChatPdfUrl(mensaje.archivoUrl, pedidoId)
-      if (!valid.ok) return notFound()
-      storedUrl = valid.value
-      kind = "pdf"
-    } else {
-      // Sin adjunto, o tipo de archivo no reconocido como permitido (defensivo): no se
-      // renderiza inline ningun tipo desconocido.
-      return notFound()
-    }
-
-    const resource = await resolveAdjuntoBytes({
-      url: storedUrl,
-      kind,
-      nombreDescarga: kind === "pdf" ? mensaje.archivoNombre || "comprobante" : "imagen",
-    })
-    if (!resource) return notFound()
+    if (!resultado.ok) return notFound()
+    const resource = resultado.adjunto
 
     return new NextResponse(new Uint8Array(resource.bytes), { status: 200, headers: resource.headers })
   } catch (error) {

@@ -185,12 +185,20 @@ export interface ChatAttachmentDeletionProcessResult {
  * ejecuciones concurrentes: `destroy` es idempotente y borrar un job ya
  * borrado por otra ejecución simplemente afecta 0 filas, sin error.
  */
+// T7-F19-C3-A0 (M80): este procesador es sólo de los jobs públicos heredados. Los jobs del almacenamiento privado
+// (adjuntoId, provider "cloudinary_privado") tienen su propio worker con reclamo y verificación (C3-A1): acá se
+// excluyen para no tratarlos como fallo eterno ni dejar que llenen el tope y frenen a los heredados. El select
+// explícito lee sólo las columnas que existían antes de M80.
+const LEGACY_DELETION_JOB_WHERE = { adjuntoId: null, provider: { in: ["cloudinary", "local"] } }
+
 export async function processPendingChatAttachmentDeletions(
   limit = 200
 ): Promise<ChatAttachmentDeletionProcessResult> {
   const jobs = await db.chatAttachmentDeletionJob.findMany({
+    where: LEGACY_DELETION_JOB_WHERE,
     orderBy: { createdAt: "asc" },
     take: limit,
+    select: { id: true, provider: true, resourceType: true, identifier: true },
   })
 
   let deleted = 0
@@ -210,7 +218,7 @@ export async function processPendingChatAttachmentDeletions(
     }
   }
 
-  const pending = await db.chatAttachmentDeletionJob.count()
+  const pending = await db.chatAttachmentDeletionJob.count({ where: LEGACY_DELETION_JOB_WHERE })
 
   return { processed: jobs.length, deleted, failed, pending }
 }

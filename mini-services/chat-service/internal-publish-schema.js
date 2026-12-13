@@ -18,19 +18,27 @@ const ENVELOPE_FIELDS = new Set([
   "traceId",
 ])
 
+// T7-F19-C3-A0 (§3.7): el evento chat.message.created lleva la proyección permitida del mensaje — id, pedidoId,
+// remitente, texto, leido, fecha y adjunto (metadatos con id opaco, nunca una URL). Los campos heredados se siguen
+// ACEPTANDO en la entrada sólo para tolerar, durante el despliegue, una web anterior que todavía publique la forma
+// vieja; nunca se reenvían: la salida se reconstruye campo por campo (ver projectMessagePayload).
 const MESSAGE_FIELDS = new Set([
   "id",
   "pedidoId",
   "remitente",
   "texto",
+  "leido",
+  "fecha",
+  "adjunto",
   "imagenUrl",
   "archivoUrl",
   "archivoNombre",
   "archivoTipo",
-  "leido",
-  "fecha",
   "clienteId",
 ])
+const ATTACHMENT_FIELDS = ["id", "tipo", "nombre", "bytes", "ancho", "alto", "disponible"]
+const ATTACHMENT_TYPES = new Set(["imagen", "pdf", "archivo"])
+const LEGACY_ATTACHMENT_PREFIX = "h_"
 
 const READ_FIELDS = new Set(["pedidoId", "readBy", "userType"])
 const TRACKING_FIELDS = new Set(["pedidoId", "lat", "lng", "timestamp", "version"])
@@ -80,6 +88,50 @@ function assertIsoDate(value, code = "SCHEMA_INVALID_DATE") {
   return value
 }
 
+function assertNullableDimension(value, max) {
+  if (value === null) return null
+  if (!Number.isSafeInteger(value) || value < 1 || value > max) throw schemaError("SCHEMA_INVALID_ATTACHMENT")
+  return value
+}
+
+function validateAttachment(value) {
+  if (value === null) return null
+  if (!isPlainObject(value)) throw schemaError("SCHEMA_INVALID_ATTACHMENT")
+  const keys = Object.keys(value)
+  if (keys.length !== ATTACHMENT_FIELDS.length || !ATTACHMENT_FIELDS.every((key) => keys.includes(key))) {
+    throw schemaError("SCHEMA_INVALID_ATTACHMENT")
+  }
+  if (typeof value.id !== "string" || !IDENTIFIER_PATTERN.test(value.id)) throw schemaError("SCHEMA_INVALID_ATTACHMENT")
+  if (!ATTACHMENT_TYPES.has(value.tipo)) throw schemaError("SCHEMA_INVALID_ATTACHMENT")
+  if (typeof value.nombre !== "string" || value.nombre.length > 120) throw schemaError("SCHEMA_INVALID_ATTACHMENT")
+  if (typeof value.disponible !== "boolean") throw schemaError("SCHEMA_INVALID_ATTACHMENT")
+  return {
+    id: value.id,
+    tipo: value.tipo,
+    nombre: value.nombre,
+    bytes: assertNullableDimension(value.bytes, 50 * 1024 * 1024),
+    ancho: assertNullableDimension(value.ancho, 100000),
+    alto: assertNullableDimension(value.alto, 100000),
+    disponible: value.disponible,
+  }
+}
+
+// Forma vieja (web anterior a C3-A0): nunca reenvía la URL; la traduce al adjunto heredado opaco `h_<mensajeId>`,
+// que el cliente nuevo descarga por la ruta autorizada.
+function legacyAttachment(payload) {
+  const id = LEGACY_ATTACHMENT_PREFIX + payload.id
+  if (!IDENTIFIER_PATTERN.test(id)) return null
+  if (typeof payload.imagenUrl === "string" && payload.imagenUrl) {
+    return { id, tipo: "imagen", nombre: "Imagen", bytes: null, ancho: null, alto: null, disponible: true }
+  }
+  if (typeof payload.archivoUrl === "string" && payload.archivoUrl) {
+    const isPdf = payload.archivoTipo === "application/pdf"
+    const nombre = typeof payload.archivoNombre === "string" && payload.archivoNombre ? payload.archivoNombre : "Comprobante"
+    return { id, tipo: isPdf ? "pdf" : "archivo", nombre, bytes: null, ancho: null, alto: null, disponible: isPdf }
+  }
+  return null
+}
+
 function validateMessagePayload(payload, resourceId) {
   if (!isPlainObject(payload)) throw schemaError("SCHEMA_INVALID_PAYLOAD")
   assertOnlyFields(payload, MESSAGE_FIELDS)
@@ -94,7 +146,22 @@ function validateMessagePayload(payload, resourceId) {
   if (typeof payload.leido !== "boolean") throw schemaError("SCHEMA_INVALID_PAYLOAD")
   assertIsoDate(payload.fecha)
   assertNullableString(payload.clienteId, 128)
-  return payload
+  const hasAttachment = Object.prototype.hasOwnProperty.call(payload, "adjunto")
+  const adjunto = hasAttachment ? validateAttachment(payload.adjunto) : legacyAttachment(payload)
+  return projectMessagePayload(payload, adjunto)
+}
+
+// Salida exacta del evento: se construye campo por campo, nunca con el objeto recibido.
+function projectMessagePayload(payload, adjunto) {
+  return {
+    id: payload.id,
+    pedidoId: payload.pedidoId,
+    remitente: payload.remitente,
+    texto: payload.texto,
+    leido: payload.leido,
+    fecha: payload.fecha,
+    adjunto,
+  }
 }
 
 function validateReadPayload(payload, resourceId) {
@@ -147,7 +214,7 @@ function parseAndValidateEnvelope(rawBody) {
   if (parsed.traceId !== undefined) assertIdentifier(parsed.traceId, "SCHEMA_INVALID_TRACE_ID")
 
   if (parsed.type === "chat.message.created") {
-    validateMessagePayload(parsed.payload, resourceId)
+    parsed.payload = validateMessagePayload(parsed.payload, resourceId)
   } else if (parsed.type === "chat.messages.read") {
     validateReadPayload(parsed.payload, resourceId)
   } else {

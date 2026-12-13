@@ -21,13 +21,9 @@ function event(eventId = "event-a"): RealtimePublishEvent {
       pedidoId: "pedido-a",
       remitente: "cliente",
       texto: "server message",
-      imagenUrl: null,
-      archivoUrl: null,
-      archivoNombre: null,
-      archivoTipo: null,
       leido: false,
       fecha: new Date().toISOString(),
-      clienteId: "cliente-a",
+      adjunto: null,
     },
   }
 }

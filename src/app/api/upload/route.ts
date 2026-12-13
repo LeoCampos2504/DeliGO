@@ -19,10 +19,13 @@ import {
 // empleado). Esta ruta conserva su propia autoridad: quién puede subir y a qué carpeta.
 
 const MAX_BUSINESS_IMAGE_SIZE = 5 * 1024 * 1024  // 5MB
-const MAX_CHAT_IMAGE_SIZE = 10 * 1024 * 1024     // 10MB
 const MAX_FILE_SIZE = 5 * 1024 * 1024     // 5MB
 
-const CATEGORIES = new Set<CategoriaSubida>(["productos", "agregados", "ingredientes", "logos", "banners", "fondos", "chat"])
+// T7-F19-C3-A0 (§2.2, §3.1): la categoría `chat` ya no se acepta. Un adjunto de chat entra sólo como archivo hacia la
+// autoridad privada (C3-A1); un cliente desactualizado recibe 410 sin que se guarde nada. Las demás categorías, sus
+// validaciones y su almacenamiento no cambian.
+const CATEGORIA_CHAT_RETIRADA = "chat"
+const CATEGORIES = new Set<CategoriaSubida>(["productos", "agregados", "ingredientes", "logos", "banners", "fondos"])
 const BUSINESS_IMAGE_CATEGORIES = new Set<CategoriaSubida>(["productos", "agregados", "ingredientes", "logos", "banners", "fondos"])
 
 function parseUploadCategory(value: FormDataEntryValue | null): CategoriaSubida | null {
@@ -39,30 +42,6 @@ async function resolveUploadScope(
   requestedSlug: string | null,
   type: TipoSubida
 ): Promise<{ ok: true; category: CategoriaSubida; slug: string; type: TipoSubida } | { ok: false; status: number; error: string }> {
-  if (category === "chat") {
-    if (!requestedSlug) return { ok: false, status: 400, error: "Pedido requerido" }
-
-    const pedido = await db.pedido.findUnique({
-      where: { id: requestedSlug },
-      select: { clienteId: true, negocioId: true, metodoEntrega: true },
-    })
-    if (!pedido || pedido.metodoEntrega === "mesa") {
-      return { ok: false, status: 403, error: "Sin acceso a este chat" }
-    }
-
-    if (session.userType === "cliente" && pedido.clienteId !== session.userId) {
-      return { ok: false, status: 403, error: "Sin acceso a este chat" }
-    }
-    if (session.userType === "negocio" && pedido.negocioId !== session.userId) {
-      return { ok: false, status: 403, error: "Sin acceso a este chat" }
-    }
-    if (!["cliente", "negocio"].includes(session.userType)) {
-      return { ok: false, status: 403, error: "Sin acceso a este chat" }
-    }
-
-    return { ok: true, category, slug: segmentoSeguro(requestedSlug), type }
-  }
-
   if (!BUSINESS_IMAGE_CATEGORIES.has(category)) {
     return { ok: false, status: 400, error: "Categoria invalida" }
   }
@@ -107,6 +86,12 @@ export async function POST(req: NextRequest) {
 
     // Parse form data
     const formData = await req.formData()
+    if (formData.get("category") === CATEGORIA_CHAT_RETIRADA) {
+      return NextResponse.json(
+        { error: "Actualizá la app para enviar archivos", code: "ADJUNTO_CHAT_ACTUALIZAR_APP" },
+        { status: 410 }
+      )
+    }
     const file = formData.get("file") as File | null
     const category = parseUploadCategory(formData.get("category"))
     const rawSlug = formData.get("slug")
@@ -140,11 +125,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const maxSize = scope.type === "file"
-      ? MAX_FILE_SIZE
-      : scope.category === "chat"
-        ? MAX_CHAT_IMAGE_SIZE
-        : MAX_BUSINESS_IMAGE_SIZE
+    const maxSize = scope.type === "file" ? MAX_FILE_SIZE : MAX_BUSINESS_IMAGE_SIZE
     if (file.size > maxSize) {
       const maxMB = Math.round(maxSize / (1024 * 1024))
       return NextResponse.json(

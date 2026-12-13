@@ -460,8 +460,11 @@ describe("19-B0.2D1 — defensa en profundidad de lectura: GET /api/chat/mensaje
     const item = body.mensajes.find((m: { id: string }) => m.id === legacy.id)
     expect(item).toBeDefined()
     expect(item.texto).toBe(DELETED_CLIENT_CHAT_MESSAGE_TEXT)
-    expect(item.imagenUrl).toBeNull()
-    expect(item.archivoNombre).toBeNull()
+    // T7-F19-C3-A0: la proyección ya no tiene campos de URL ni de nombre de archivo; el enmascarado quita el adjunto.
+    expect(item.adjunto).toBeNull()
+    for (const campo of ["imagenUrl", "archivoUrl", "archivoNombre", "archivoTipo", "clienteId"]) {
+      expect(Object.keys(item)).not.toContain(campo)
+    }
 
     const serialized = JSON.stringify(body)
     expect(serialized).not.toContain("PII_SENTINEL_SHOULD_NOT_LEAK")

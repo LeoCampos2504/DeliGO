@@ -5235,3 +5235,13 @@ Detalle en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`. No reabren D1–D8, P1�
 - **Retención primero:** ninguna regla de plazo supera una retención vigente o en gracia; el borrado tiene un punto irreversible explícito (reclamo del worker) y nunca pierde evidencias en silencio; la base protege las evidencias retenidas también frente a código anterior.
 - **Enmascarado:** explícito (`enmascaradoEn`); la autoría invitada es histórica e inmutable.
 - **Tolerancia:** se evalúa con `clock_timestamp()` después de obtener el bloqueo del pedido.
+
+**Invariantes implementados en C3-A0 (M80, 2026-12-13).** Detalle en `T7_F19_C3_DISENO_TECNICO.md` §12.
+- **Proyección:** ninguna respuesta HTTP ni evento realtime de chat expone URL, clave de almacenamiento ni columnas
+  internas. El adjunto tiene exactamente siete claves; el mensaje de cuenta y del evento, siete.
+- **Entrada pública cerrada:** el chat no acepta URL de adjunto nuevas (410). `/api/upload` sólo cierra `chat`.
+- **Descarga:** autorizada por pedido y actor, con 404 genérico, sin seguir redirecciones abiertas y con tope de
+  bytes. Los heredados siempre se entregan como `attachment`.
+- **Base como autoridad:** pertenencia al pedido, transiciones, fencing del lease, reclamo irreversible y retención
+  coherente mensaje↔adjunto se aplican con triggers y CHECK, sin variables de sesión que permitan saltarlos.
+- **Outbox:** el procesador heredado nunca toca jobs privados.

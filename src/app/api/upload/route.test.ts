@@ -4,8 +4,8 @@
 // ============================================
 // The handler stays the authority: a business image needs a real "negocio"
 // session, the folder comes from THAT session's business (never from the
-// request), and the file type/signature checks still apply. Chat keeps its
-// own pedido-ownership rule.
+// request), and the file type/signature checks still apply. T7-F19-C3-A0: the
+// chat category is retired (410); chat attachments go to the private authority.
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import { NextRequest, NextResponse } from "next/server"
 
@@ -118,11 +118,25 @@ describe("T7-F3 — /api/upload keeps its own authority", () => {
     expect(uploads).toEqual([])
   })
 
-  test("chat consumer unchanged: the client owning the order uploads; a client of another order is refused", async () => {
-    const ok = await POST(upload("tok-cliente", { category: "chat", type: "image", slug: "ped-1" }))
-    expect(ok.status).toBe(200)
-    expect(uploads).toEqual(["chat/ped-1"])
-    const ajeno = await POST(upload("tok-cliente", { category: "chat", type: "image", slug: "ped-x" }))
-    expect(ajeno.status).toBe(403)
+  test("T7-F19-C3-A0: the chat category is retired — any session gets 410 ADJUNTO_CHAT_ACTUALIZAR_APP and nothing is stored", async () => {
+    for (const [token, type, slug] of [
+      ["tok-cliente", "image", "ped-1"],
+      ["tok-cliente", "file", "ped-1"],
+      ["tok-cliente", "image", "ped-x"],
+      ["tok-negocio", "image", "ped-1"],
+      ["tok-repartidor", "image", "ped-1"],
+    ] as const) {
+      const res = await POST(upload(token, { category: "chat", type, slug }))
+      const body = await res.json()
+      expect([token, res.status, body.code, body.url]).toEqual([token, 410, "ADJUNTO_CHAT_ACTUALIZAR_APP", undefined])
+    }
+    expect(uploads).toEqual([])
+  })
+
+  test("T7-F19-C3-A0: retiring chat does not change the business categories nor the session check", async () => {
+    expect((await POST(upload(null, { category: "chat", type: "image", slug: "ped-1" }))).status).toBe(401)
+    const res = await POST(upload("tok-negocio", { category: "logos", type: "image" }))
+    expect(res.status).toBe(200)
+    expect(uploads).toEqual(["logos/tienda-propia"])
   })
 })

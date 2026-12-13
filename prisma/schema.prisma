@@ -2090,6 +2090,10 @@ model Pedido {
   pedidoInvitado PedidoInvitado?
   items         PedidoItem[]
   mensajes      ChatMensaje[]
+  // T7-F19-C3-A0 (M80): adjuntos privados, operaciones de cuota y retenciones de evidencias.
+  adjuntosChat           AdjuntoChat[]
+  operacionesAdjuntoChat OperacionAdjuntoChat[]
+  retenciones            RetencionPedido[]
   resena        Resena?
   eventos       PedidoEvento[]
   ocupacionMesa SesionOcupacionMesa? @relation(fields: [ocupacionMesaId], references: [id], onDelete: SetNull)
@@ -2216,6 +2220,11 @@ model ChatMensaje {
   cliente   Cliente? @relation(fields: [clienteId], references: [id])
   clienteId String?
 
+  // T7-F19-C3-A0 (M80): adjunto privado vinculado, adjunto heredado migrado desde este mensaje y retenciones.
+  adjunto            AdjuntoChat?        @relation("AdjuntoChatMensaje")
+  adjuntoHeredado    AdjuntoChat?        @relation("AdjuntoChatMensajeOrigen")
+  retencionElementos RetencionElemento[]
+
   @@index([pedidoId, fecha])
   @@map("chat_mensajes")
 }
@@ -2236,9 +2245,142 @@ model ChatAttachmentDeletionJob {
   attempts      Int       @default(0)
   lastAttemptAt DateTime?
   createdAt     DateTime  @default(now())
+  // T7-F19-C3-A0 (M80): jobs del almacenamiento privado ("cloudinary_privado"). reclamadoEn es el punto
+  // irreversible del borrado; completadoEn/verificarDespuesDe/verificadoEn, la verificación diferida; agotadoEn, el
+  // tope de intentos. La versión anterior no conoce estas columnas (nulas).
+  adjuntoId          String?
+  reclamadoEn        DateTime?
+  completadoEn       DateTime?
+  verificarDespuesDe DateTime?
+  verificadoEn       DateTime?
+  agotadoEn          DateTime?
+  adjunto            AdjuntoChat? @relation(fields: [adjuntoId], references: [id], onDelete: Restrict)
 
   @@unique([provider, resourceType, identifier])
+  @@index([adjuntoId])
   @@map("chat_attachment_deletion_jobs")
+}
+
+// ============================================
+// T7-F19-C3-A0 (M80) — adjuntos privados de chat, límites por actor, operaciones de cuota y retención
+// ============================================
+// CHECK, transiciones, fencing del lease, pertenencia al pedido y protección de evidencias viven en la migración
+// 20261213000000_t7_f19_c3_a0_adjuntos_privados (triggers sin variables de sesión). Diseño: T7_F19_C3_DISENO_TECNICO.md.
+model AdjuntoChat {
+  id                   String    @id @default(cuid())
+  pedidoId             String
+  mensajeId            String?   @unique
+  origen               String // subida | heredado
+  mensajeOrigenId      String?   @unique
+  autorTipo            String // cliente | invitado | negocio | pyr_terminal | pyr_personal | heredado
+  autorRef             String
+  idempotencyKey       String    @db.Uuid
+  huella               String?   @db.Char(64)
+  tipo                 String? // imagen | pdf
+  mimeType             String?
+  bytes                Int?
+  bytesReservados      Int       @default(0)
+  sha256               String?   @db.Char(64)
+  ancho                Int?
+  alto                 Int?
+  paginas              Int?
+  nombrePresentacion   String?
+  storageKey           String?   @unique
+  estado               String // admitido | rechazado | pendiente | vinculado | descartado | eliminando | eliminado
+  motivoRechazo        String?
+  subidaLeaseToken     String?   @db.Uuid
+  subidaLeaseHasta     DateTime?
+  subidaLeaseVersion   Int       @default(0)
+  leaseTokenPresentado String?   @db.Uuid
+  creadoEn             DateTime  @default(now())
+  subidoEn             DateTime?
+  vinculadoEn          DateTime?
+  descartadoEn         DateTime?
+  eliminadoEn          DateTime?
+  borradoVerificadoEn  DateTime?
+
+  pedido        Pedido                      @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  mensaje       ChatMensaje?                @relation("AdjuntoChatMensaje", fields: [mensajeId], references: [id], onDelete: Restrict)
+  mensajeOrigen ChatMensaje?                @relation("AdjuntoChatMensajeOrigen", fields: [mensajeOrigenId], references: [id], onDelete: Restrict)
+  retenciones   RetencionElemento[]
+  operaciones   OperacionAdjuntoChat[]
+  jobsBorrado   ChatAttachmentDeletionJob[]
+
+  @@unique([id, pedidoId])
+  @@unique([pedidoId, autorTipo, autorRef, idempotencyKey])
+  @@index([estado, creadoEn])
+  @@index([autorTipo, autorRef, creadoEn])
+  @@index([pedidoId, autorTipo, autorRef, creadoEn])
+  @@index([estado, vinculadoEn])
+  @@map("adjuntos_chat")
+}
+
+model LimiteActor {
+  actorTipo String
+  actorRef  String
+  creadoEn  DateTime @default(now())
+
+  @@id([actorTipo, actorRef])
+  @@map("limites_actor")
+}
+
+model OperacionAdjuntoChat {
+  id          String   @id @default(cuid())
+  actorTipo   String
+  actorRef    String
+  pedidoId    String
+  adjuntoId   String?
+  clase       String // admision | replay
+  bytesLeidos Int?
+  creadoEn    DateTime @default(now())
+
+  pedido  Pedido       @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  adjunto AdjuntoChat? @relation(fields: [adjuntoId], references: [id], onDelete: SetNull)
+
+  @@index([actorTipo, actorRef, creadoEn])
+  @@index([pedidoId, actorTipo, actorRef, creadoEn])
+  @@index([creadoEn])
+  @@index([adjuntoId])
+  @@map("operaciones_adjunto_chat")
+}
+
+model RetencionPedido {
+  id          String    @id @default(cuid())
+  pedidoId    String
+  motivo      String // reclamo | contracargo | requerimiento_legal | seguridad
+  alcance     String // pedido | seleccion
+  desde       DateTime  @default(now())
+  hasta       DateTime
+  resueltaEn  DateTime?
+  estadoFinal String? // resuelta | renovada | vencida
+  creadaPor   String
+  resueltaPor String?
+
+  pedido    Pedido              @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  elementos RetencionElemento[]
+
+  @@unique([id, pedidoId])
+  @@index([pedidoId, resueltaEn, hasta])
+  @@map("retenciones_pedido")
+}
+
+model RetencionElemento {
+  id          String   @id @default(cuid())
+  retencionId String
+  pedidoId    String
+  adjuntoId   String?
+  mensajeId   String?
+  creadoEn    DateTime @default(now())
+
+  retencion RetencionPedido @relation(fields: [retencionId, pedidoId], references: [id, pedidoId], onDelete: Restrict)
+  adjunto   AdjuntoChat?    @relation(fields: [adjuntoId, pedidoId], references: [id, pedidoId], onDelete: Restrict)
+  mensaje   ChatMensaje?    @relation(fields: [mensajeId], references: [id], onDelete: Restrict)
+
+  @@unique([retencionId, adjuntoId])
+  @@unique([retencionId, mensajeId])
+  @@index([adjuntoId])
+  @@index([mensajeId])
+  @@map("retenciones_elementos")
 }
 
 // ============================================

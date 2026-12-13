@@ -2,6 +2,35 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C3-A0 — base de privacidad de adjuntos (2026-12-13)
+
+- Nuevas, sumadas al CI:
+  - [proyección y descargas](../src/lib/adjuntos-chat/adjuntos-chat.test.ts) 15/15;
+  - [descarga del almacén privado](../src/lib/private-evidence-storage-descarga.test.ts) 6/6;
+  - [contrato A0](../src/lib/t7-f19-c3-a0-privacidad.contract.test.ts) 10/10;
+  - [ruta de descarga](../src/app/api/chat/mensajes/[pedidoId]/adjuntos/[adjuntoId]/route.test.ts) 4/4;
+  - [chat en vivo](../mini-services/chat-service/test/adjunto-proyeccion.test.js) 6 nuevas, 104/104 con `node --test`;
+  - [M80](../src/lib/adjuntos-chat/m80.integration.test.ts) 21/21 sobre PostgreSQL 18.6 efímero local, con carrera real
+    de dos transacciones.
+- Actualizadas al contrato nuevo, sin debilitar: [mensajes del chat](../src/app/api/chat/mensajes/[pedidoId]/route.test.ts)
+  22/22, [upload](../src/app/api/upload/route.test.ts) 7/7, `client-account-deletion-chat.integration` 18/18 y
+  `chat-historical-cleanup.integration` 10/10 (exigen `adjunto: null` y ausencia de URL), y los fixtures de
+  `chat-store`, `chat-history-resync`, `realtime-manager` y `realtime-publish`.
+- Regresión sin cambios: moderación de reseñas (unitarias e integraciones 6/10/4), `chat-attachment-deletion` 20/20,
+  lecturas PyR 7+7, componentes del chat y contrato C2.
+- Sumadas al CI además las que ya existían y no estaban: `chat-store`, `chat-history-resync`, `realtime-manager`,
+  `realtime-publish`, `private-evidence-storage`, `chat-attachment-deletion`, las lecturas PyR y
+  `client-account-deletion-chat.integration`.
+- Los inventarios de migraciones de T7-F1, T7-F2 y T7-F4 incorporan M80: orden completo y total 80, igual que con
+  M79. Dan 27/27.
+- Contratos estáticos que leen los archivos tocados, en verde: `f5a`, `f10-b0`, `f10-b2-0`, `f10-b2-1`,
+  `p2-t56-r3a-i1`, `t7-f18-bcd`, `proxy` y los contratos iOS y de chat.
+- No corrida: `private-evidence-storage.integration` (credenciales reales, F-C3-03).
+- Limitaciones locales:
+  - `chat-consumer-static-contract` da 42/43 en Windows por el CRLF de `chat-history-resync.ts`.
+  - `pyr-chat-notification` da 3/6 por falta de claves VAPID en el entorno local. No está en el CI y no depende de
+    nada de A0.
+
 ## F-ICO-1 — precedencia de errores de retiros personales (2026-12-11)
 
 - [Errores HTTP de retiros](../src/lib/t7-f1-retiros-personales-errores.test.ts) 6/6, nueva y sumada al CI (sin base). Contra `e280400f` fallan los casos P2034 y P2010/40001 (`STOCK_SERIALIZATION_CONFLICT` en vez de `RETIRO_CONFLICTO_CONCURRENTE`).

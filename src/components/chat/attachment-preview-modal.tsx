@@ -1,20 +1,19 @@
 "use client"
 
-import { Paperclip } from "lucide-react"
+import { Download, FileText, Paperclip } from "lucide-react"
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { PdfViewerModal } from "./pdf-viewer-modal"
 
 // ============================================
 // DeliGO - Visor interno de adjuntos (compartido: Terminal PyR + panel personal PyR)
 // ============================================
-// Componente presentacional compartido: abre imagenes en un Dialog interno y PDFs
-// reutilizando el PdfViewerModal ya existente (mismo componente que usa el chat de
-// cliente/administrador) - sin ventanas nuevas, sin target="_blank", sin window.open.
+// Componente presentacional compartido: abre imagenes en un Dialog interno. T7-F19-C3-A0 (§3.10): un PDF ya no se
+// muestra dentro de la app (la ruta lo entrega como attachment con CSP sandbox); el Dialog ofrece descargarlo con un
+// enlace a la misma ruta autorizada - sin ventanas nuevas, sin target="_blank", sin window.open.
 // Solo recibe una URL ya autorizada (el endpoint interno de adjunto correspondiente,
 // personal o de Terminal segun quien lo use) - nunca decide autorizacion ni construye
 // URLs de storage. No renderiza SVG, HTML ni ningun tipo fuera de "imagen"/"pdf".
@@ -38,25 +37,11 @@ interface AttachmentPreviewModalProps {
 }
 
 export function AttachmentPreviewModal({ preview, onClose }: AttachmentPreviewModalProps) {
-  if (preview?.tipo === "pdf") {
-    return (
-      <PdfViewerModal
-        open
-        onClose={onClose}
-        url={preview.src}
-        fileName={preview.nombre}
-        allowOpenExternal={false}
-      />
-    )
-  }
-
   return (
-    <Dialog open={preview?.tipo === "imagen"} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={preview !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg p-4">
         <DialogHeader>
-          <DialogTitle className="text-sm truncate">
-            {preview?.tipo === "imagen" ? preview.nombre : "Comprobante"}
-          </DialogTitle>
+          <DialogTitle className="text-sm truncate">{preview?.nombre || "Comprobante"}</DialogTitle>
         </DialogHeader>
         {preview?.tipo === "imagen" && (
           <div className="flex items-center justify-center">
@@ -65,6 +50,22 @@ export function AttachmentPreviewModal({ preview, onClose }: AttachmentPreviewMo
               alt={preview.nombre}
               className="max-w-full max-h-[70vh] rounded-lg object-contain"
             />
+          </div>
+        )}
+        {preview?.tipo === "pdf" && (
+          <div className="flex flex-col items-center gap-3 py-4 text-center">
+            <FileText className="h-10 w-10 text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">
+              Por seguridad, los PDF se descargan y se abren fuera de DeliGO.
+            </p>
+            <a
+              href={preview.src}
+              download={preview.nombre}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+            >
+              <Download className="h-4 w-4" />
+              Descargar PDF
+            </a>
           </div>
         )}
       </DialogContent>

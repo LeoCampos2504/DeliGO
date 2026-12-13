@@ -177,7 +177,7 @@ beforeEach(() => {
 })
 
 describe("POST /api/chat/mensajes/[pedidoId] — P2 server-authoritative publish", () => {
-  test("A: successful POST persists the message and publishes chat.message.created exactly once with the exact envelope (all 11 payload fields)", async () => {
+  test("A: successful POST persists the message and publishes chat.message.created exactly once with the exact envelope (C3-A0: exactly the 7 projected payload fields)", async () => {
     const res = await callRoute()
     const body = await res.json()
 
@@ -202,43 +202,61 @@ describe("POST /api/chat/mensajes/[pedidoId] — P2 server-authoritative publish
     expect(event.resourceId).toBe("pedido-1")
     expect(event.occurredAt).toBe(body.mensaje.fecha)
 
-    // Full 11-field payload contract, asserted by deep equality against the
-    // exact persisted message the HTTP response itself returned — not a
-    // subset. Guards against silently dropping/mismatching a field (e.g. an
-    // attachment field) as the route or the payload contract evolves.
+    // Full payload contract, asserted by deep equality against the exact
+    // projected message the HTTP response itself returned — not a subset.
+    // T7-F19-C3-A0 (§3.7): the payload is the allowlisted projection; it
+    // never carries storage URLs nor clienteId.
     expect(event.payload).toEqual({
       id: body.mensaje.id,
       pedidoId: body.mensaje.pedidoId,
       remitente: body.mensaje.remitente,
       texto: body.mensaje.texto,
-      imagenUrl: body.mensaje.imagenUrl,
-      archivoUrl: body.mensaje.archivoUrl,
-      archivoNombre: body.mensaje.archivoNombre,
-      archivoTipo: body.mensaje.archivoTipo,
       leido: body.mensaje.leido,
       fecha: body.mensaje.fecha,
-      clienteId: body.mensaje.clienteId,
+      adjunto: null,
     })
-    expect(Object.keys(event.payload).sort()).toEqual(
-      ["id", "pedidoId", "remitente", "texto", "imagenUrl", "archivoUrl", "archivoNombre", "archivoTipo", "leido", "fecha", "clienteId"].sort()
-    )
+    expect(Object.keys(event.payload)).toEqual(["id", "pedidoId", "remitente", "texto", "fecha", "leido", "adjunto"])
+    expect(Object.keys(body.mensaje)).toEqual(["id", "pedidoId", "remitente", "texto", "fecha", "leido", "adjunto"])
+    for (const forbidden of ["imagenUrl", "archivoUrl", "archivoNombre", "archivoTipo", "clienteId"]) {
+      expect(Object.keys(event.payload)).not.toContain(forbidden)
+      expect(Object.keys(body.mensaje)).not.toContain(forbidden)
+    }
   })
 
-  test("D: an attachment message (imagenUrl) round-trips through the publish payload untouched", async () => {
-    const res = await callRoute("pedido-1", { imagenUrl: "https://res.cloudinary.test/chat/pedido-1/photo.jpg" })
+  test("D (C3-A0): a non-empty attachment URL field answers 410 ADJUNTO_CHAT_ACTUALIZAR_APP without creating, bumping or publishing — even with text", async () => {
+    for (const body of [
+      { imagenUrl: "https://res.cloudinary.test/chat/pedido-1/photo.jpg" },
+      { texto: "hola", imagenUrl: "https://res.cloudinary.test/chat/pedido-1/photo.jpg" },
+      { archivoUrl: "https://res.cloudinary.test/chat/pedido-1/doc.pdf", archivoNombre: "doc.pdf", archivoTipo: "application/pdf" },
+      { texto: "hola", archivoNombre: "doc.pdf" },
+      { texto: "hola", archivoTipo: "application/pdf" },
+      { texto: "hola", imagenUrl: 123 },
+    ]) {
+      createCallCount = 0
+      publishCalls = []
+      pedidoUpdateCalls = []
+      const res = await callRoute("pedido-1", body)
+      const json = await res.json()
+      expect([res.status, json.code]).toEqual([410, "ADJUNTO_CHAT_ACTUALIZAR_APP"])
+      expect(createCallCount).toBe(0)
+      expect(pedidoUpdateCalls).toHaveLength(0)
+      expect(publishCalls).toHaveLength(0)
+    }
+  })
+
+  test("D2 (C3-A0): absent, null or empty attachment fields are ignored; the text message is created without URLs", async () => {
+    const res = await callRoute("pedido-1", { texto: "hola", imagenUrl: null, archivoUrl: "", archivoNombre: null, archivoTipo: "" })
     const body = await res.json()
-
     expect(res.status).toBe(200)
-    expect(body.mensaje.imagenUrl).toBe("https://res.cloudinary.test/chat/pedido-1/photo.jpg")
-    expect(body.mensaje.archivoUrl).toBeNull()
-    expect(body.mensaje.texto).toBe("")
+    expect(body.mensaje.texto).toBe("hola")
+    expect(body.mensaje.adjunto).toBeNull()
+    expect(createCallCount).toBe(1)
+  })
 
-    expect(publishCalls.length).toBe(1)
-    const event = publishCalls[0] as { payload: Record<string, unknown> }
-    expect(event.payload.imagenUrl).toBe("https://res.cloudinary.test/chat/pedido-1/photo.jpg")
-    expect(event.payload.archivoUrl).toBeNull()
-    expect(event.payload.archivoNombre).toBeNull()
-    expect(event.payload.archivoTipo).toBeNull()
+  test("D3 (C3-A0): a message without text and without attachment is still rejected (400)", async () => {
+    const res = await callRoute("pedido-1", { imagenUrl: null })
+    expect(res.status).toBe(400)
+    expect(createCallCount).toBe(0)
   })
 
   test("B: a publish failure never turns an already-persisted message into an HTTP error", async () => {

@@ -32,7 +32,6 @@ import { useChatStore, type ChatMessage, type PedidoInfo } from "@/store/chat-st
 import { useAuthStore } from "@/store/auth-store"
 import { cn, formatPrice } from "@/lib/utils"
 import { toast } from "sonner"
-import { PdfViewerModal } from "./pdf-viewer-modal"
 import { useRealtime } from "@/hooks/use-realtime"
 import { applyForegroundEpisodeEvent, createForegroundEpisodeState } from "@/lib/chat-polling"
 import {
@@ -129,11 +128,6 @@ export function ChatView({
   const [uploadProgress, setUploadProgress] = useState(0)
   const [isUploading, setIsUploading] = useState(false)
   const [attachPopoverOpen, setAttachPopoverOpen] = useState(false)
-  const [pdfViewer, setPdfViewer] = useState<{ open: boolean; url: string; fileName: string }>({
-    open: false,
-    url: "",
-    fileName: "",
-  })
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
@@ -874,7 +868,11 @@ export function ChatView({
                   (i === 0 || currentMessages[i - 1]?.remitente !== msg.remitente)
                 }
                 userType={user?.type || "cliente"}
-                onOpenPdf={(url, name) => setPdfViewer({ open: true, url, fileName: name })}
+                adjuntoHref={
+                  msg.adjunto
+                    ? adjuntoDescargaHref(pedidoId, msg.adjunto.id, user?.type)
+                    : null
+                }
               />
             ))}
           </>
@@ -1066,15 +1064,17 @@ export function ChatView({
         className="hidden"
       />
 
-      {/* PDF Viewer Modal */}
-      <PdfViewerModal
-        open={pdfViewer.open}
-        onClose={() => setPdfViewer({ open: false, url: "", fileName: "" })}
-        url={pdfViewer.url}
-        fileName={pdfViewer.fileName}
-      />
     </div>
   )
+}
+
+// ============================================
+// T7-F19-C3-A0: descarga autorizada del adjunto (nunca una URL de almacenamiento). Mismo selector de familia que el
+// resto del chat (?actorFamily=), porque <img> y los enlaces no mandan otra señal que la cookie.
+// ============================================
+function adjuntoDescargaHref(pedidoId: string, adjuntoId: string, familia?: string | null): string {
+  const base = `/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjuntos/${encodeURIComponent(adjuntoId)}`
+  return familia ? `${base}?actorFamily=${encodeURIComponent(familia)}` : base
 }
 
 // ============================================
@@ -1085,13 +1085,13 @@ function MessageBubble({
   isMine,
   showSender,
   userType,
-  onOpenPdf,
+  adjuntoHref,
 }: {
   message: ChatMessage
   isMine: boolean
   showSender: boolean
   userType: string
-  onOpenPdf: (url: string, name: string) => void
+  adjuntoHref: string | null
 }) {
   const time = new Date(message.fecha).toLocaleTimeString("es-AR", {
     hour: "2-digit",
@@ -1124,22 +1124,23 @@ function MessageBubble({
             : "bg-muted rounded-bl-md"
         )}
       >
-        {/* Image */}
-        {message.imagenUrl && (
+        {/* Imagen: se muestra desde la ruta autorizada (un <img> ignora Content-Disposition). */}
+        {message.adjunto?.tipo === "imagen" && message.adjunto.disponible && adjuntoHref && (
           <div className="mb-1.5">
             <img
-              src={message.imagenUrl}
+              src={adjuntoHref}
               alt="Imagen adjunta"
               className="max-w-full rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
-              onClick={() => window.open(message.imagenUrl!, "_blank")}
+              onClick={() => window.open(adjuntoHref, "_blank", "noopener,noreferrer")}
             />
           </div>
         )}
 
-        {/* File attachment */}
-        {message.archivoUrl && (
-          <button
-            onClick={() => onOpenPdf(message.archivoUrl!, message.archivoNombre || "Documento PDF")}
+        {/* PDF: siempre se descarga (attachment); nunca se muestra dentro de la app. */}
+        {message.adjunto?.tipo === "pdf" && message.adjunto.disponible && adjuntoHref && (
+          <a
+            href={adjuntoHref}
+            download={message.adjunto.nombre}
             className="flex items-center gap-2 p-2 rounded-lg bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 transition-colors mb-1.5 w-full text-left"
           >
             <div className="w-8 h-8 rounded bg-red-500/20 flex items-center justify-center shrink-0">
@@ -1147,20 +1148,18 @@ function MessageBubble({
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium truncate">
-                {message.archivoNombre || "Archivo"}
+                {message.adjunto.nombre || "Documento PDF"}
               </p>
-              <p className="text-[10px] opacity-60">
-                {message.archivoTipo === "application/pdf" ? "PDF" : "Archivo"} — Tocá para ver
-              </p>
+              <p className="text-[10px] opacity-60">PDF — Tocá para descargar</p>
             </div>
-          </button>
+          </a>
         )}
 
         {/* Text */}
         {message.texto && <p className="whitespace-pre-wrap break-words">{message.texto}</p>}
 
-        {/* Expired content notice (message had a file that was auto-cleaned) */}
-        {!message.texto && !message.imagenUrl && !message.archivoUrl && (
+        {/* Adjunto que ya no se puede abrir (borrado por plazo, tipo no permitido) o mensaje vacío. */}
+        {!message.texto && (!message.adjunto || !message.adjunto.disponible) && (
           <p className="text-xs italic opacity-40 whitespace-pre-wrap break-words">
             Archivo ya no disponible
           </p>
