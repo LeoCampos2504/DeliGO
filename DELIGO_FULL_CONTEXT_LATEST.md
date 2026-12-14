@@ -1,4 +1,18 @@
-## LATEST UPDATE — T7-F19-C3-B · F19_C3_B_CERTIFIED_IN_TESTING_OFF (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_IMPLEMENTED_PENDING_REVIEW (2026-12-14)
+
+- **Chat del invitado implementado** en la rama funcional: `e10567bc` (C-lectura, M82) y `d7f3b2b3` (C-escritura),
+  más este commit de documentación. Incluye adjuntos privados, no leídos, sondeo sólo con el chat abierto y compartir
+  comprobantes desde el teléfono.
+- **M82** (`chat_mensajes`: autoría invitada, enmascarado e idempotencia) probada sólo en PostgreSQL efímero;
+  **no aplicada** en TESTING ni Production.
+- **Pruebas:** nuevas y afectadas en verde sobre PostgreSQL 18 efímero; el CI de la rama es la autoridad.
+- **Preparado sin ejecutar:** `respaldar-y-verificar-m82-f19-c3-c-testing.ps1` (conteo, respaldo, ensayo y
+  verificación posterior). Detalle, desvíos y matriz MC3-11 a MC3-14 en el
+  [diseño §16](codex-reports/T7_F19_C3_DISENO_TECNICO.md).
+- **TESTING** sin cambios (`f8fee4e8`, 81 migraciones, OFF/OFF). **Production** intacta.
+- **Próximo:** revisión independiente; después, con autorización, M82 y promoción a TESTING.
+
+## PRECEDING UPDATE — T7-F19-C3-B · F19_C3_B_CERTIFIED_IN_TESTING_OFF (2026-12-14)
 
 - **Certificación del operador 6/6** con compras invitadas OFF (encendidas sólo para crear 2 pedidos desde la
   interfaz). Logs de Railway: cancelar 200, confirmar 200, otro navegador 404, cuenta PUT 200 ×2, sin 5xx.

@@ -17,7 +17,23 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-B CERTIFICADA EN TESTING · F19_C3_B_CERTIFIED_IN_TESTING_OFF (2026-12-14)
+=== LATEST HANDOFF — T7-F19-C3-C IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C3_C_IMPLEMENTED_PENDING_REVIEW (2026-12-14)
+
+AUTORIZACION=operador «Autorizo la implementación de C3-C según el diseño técnico aprobado» (alcance completo, incluido compartir comprobantes) · M82 desarrollada y probada sólo en bases efímeras · commits y push fast-forward sólo en la rama funcional · sin testing-codex, main, TESTING ni Production
+COMMITS=e10567bc C-lectura (M82, esquema, verificador, enmascarado, proyecciones, descarga, borrado de cuenta, limpieza, integración M82) · d7f3b2b3 C-escritura (autoridad invitada, núcleo de texto, rutas /api/invitado/pedidos/[id]/chat, no leídos, hoja de chat, compartir comprobante, pruebas y CI) · luego este commit de documentación
+M82=20261214200000_t7_f19_c3_c_chat_invitado (SHA-256 281df8db…3d13214) · 6 columnas en chat_mensajes, 4 CHECK NOT VALID→VALIDATE, índice único parcial de idempotencia, índice (autorTipo, autorRef, fecha), trigger de inmutabilidad · NO aplicada en TESTING ni Production
+PRUEBAS=locales: unitarias nuevas 13/13, tsc/eslint/diff-check 0 · PostgreSQL 18 efímero con 82 migraciones: M82 5/5, chat invitado 10/10, M80 21/21, M81 7/7, retención 10/10, subida 12/12, borrado de cuenta 18/18, C1 14/14, C2 9/9, C3-B 10/10 · CI de la rama = autoridad (ver el run de la punta en Actions)
+DESVIOS=enmascaradoEn TIMESTAMP(3) · texto >2000 → 400 TEXTO_EXTENSO · ChatView sin transporte inyectado (hoja propia que reutiliza MessageBubble; se abre desde el detalle) · el POST de texto de la cuenta y de PyR no adoptó el núcleo (pendiente)
+PREEXISTENTES_LOCALES=client-account-deletion.test.ts (mock de $queryRaw frente al Prisma.sql de A1; fuera del CI) · negocio-salon.test.ts (sin DATABASE_URL local) · aserción CRLF de chat-consumer-static-contract.test.ts en Windows
+PROMOCION_PREPARADA=deligo-testing-backups\respaldar-y-verificar-m82-f19-c3-c-testing.ps1 (-Fase Conteo | Respaldo | Postdeploy; sólo lectura en TESTING; ensayo en PostgreSQL 18 local) · Production necesita su propio conteo en una sesión separada del operador
+DETALLE=codex-reports/T7_F19_C3_DISENO_TECNICO.md §16 (implementación, pruebas, preparación y matriz MC3-11 a MC3-14)
+GIT=rama funcional = punta de este commit de documentación sobre d7f3b2b3 · testing-codex f8fee4e8 · main 35c3b2d8
+TESTING=DeliGO Copy 87b5b5e2 sobre f8fee4e8, 81 migraciones, OFF/OFF (sin cambios)
+PRODUCCION=intacta (35c3b2d8); A0+A1, C3-B y C3-C NO promovidas
+PRIORIDAD=terminar F19 (C3-C → C3-D → F19-D) → T7-F17 → T7-F6
+PROXIMO=revisión independiente de la candidata y, con autorización, conteo + respaldo + ensayo de M82 y promoción a TESTING
+
+=== PRECEDING HANDOFF — T7-F19-C3-B CERTIFICADA EN TESTING · F19_C3_B_CERTIFIED_IN_TESTING_OFF (2026-12-14)
 
 AUTORIZACION=operador: preparación mínima autorizada (compras invitadas encendidas sólo para crear 2 pedidos desde la interfaz, cobertura OFF, sin SQL) y cierre «Certificación manual C3-B completada, 6/6» · sin Production, despliegues ni cambios de código
 CERTIFICACION=operador 6/6 · B1 …mnf68b cancelado con compras OFF (POST cancelar 200, 20:06:51Z) · B2 aprobado (la alarma sobre …16cwmb en «Aceptado» fue confusión entre tiempo de entrega y tolerancia; sin defecto) · B3/B4 …16cwmb confirmado (POST confirmar 200, 20:23:47Z; un solo POST) · B5 404 desde otro navegador (20:24:51Z) · B6 cuenta: canceló …cxko7 y confirmó …xkhbr (PUT 200 ×2) · logs 19:59–20:35Z sin 5xx

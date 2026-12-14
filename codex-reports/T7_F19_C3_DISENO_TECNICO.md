@@ -2339,3 +2339,134 @@ Interruptor de compras invitadas OFF y pedidos invitados QA ya existentes.
 **Resultado (2026-12-14):** certificada 6/6 por el operador, con deuda 1050 → 1150 → 1250 (una tarifa por
 confirmación) y sin 5xx. Detalle y limitaciones en
 [T7_F19_C3_B_CERTIFICACION_TESTING.md](T7_F19_C3_B_CERTIFICACION_TESTING.md).
+
+## 16. Implementación de C3-C (2026-12-14)
+
+Autorización del operador «Autorizo la implementación de C3-C según el diseño técnico aprobado», con el alcance completo
+(incluido compartir comprobantes desde el teléfono) y M82 desarrollada y probada sólo en bases efímeras. Fuente: §5,
+§3.7–§3.9, §6.2 y el alcance de la certificación de C3-B §7. Sin promoción a `testing-codex` ni `main`.
+
+### 16.1 Commits (rama funcional, push fast-forward)
+
+- **C-lectura** `e10567bc`: M82, esquema, verificador, regla de enmascarado, proyecciones, descarga, borrado de cuenta,
+  limpieza y la integración de M82.
+- **C-escritura** `d7f3b2b3`: autoridad invitada, núcleo de texto, rutas, no leídos, interfaz, compartir comprobante y
+  las pruebas nuevas conectadas al CI.
+
+### 16.2 M82 (`20261214200000_t7_f19_c3_c_chat_invitado`, SHA-256 `281df8db…3d13214`)
+
+- `chat_mensajes`: `autorInvitado` BOOLEAN NOT NULL DEFAULT false, `enmascaradoEn` TIMESTAMP(3), `autorTipo`,
+  `autorRef`, `claveIdempotencia` UUID y `huellaIdempotencia` CHAR(64). Las filas existentes quedan en false/NULL.
+- 4 CHECK agregados `NOT VALID` y después `VALIDATE`:
+  - autoría invitada sólo con `remitente='cliente'`;
+  - `autorTipo` en cliente / invitado / negocio / pyr_terminal / pyr_personal;
+  - autor completo (tipo y referencia juntos; `invitado` exige `autorInvitado`);
+  - una clave de idempotencia exige autor y huella.
+- Índice único parcial `(pedidoId, autorTipo, autorRef, claveIdempotencia)` con clave, e índice
+  `(autorTipo, autorRef, fecha)`.
+- Trigger `c3_mensaje_autoria_inmutable`: la autoría y la idempotencia no cambian; `enmascaradoEn`, una vez fijado,
+  no se revierte ni se mueve.
+- **Desvío registrado:** `enmascaradoEn` es TIMESTAMP(3) (convención del repositorio), no timestamptz.
+- **Índices dentro de la transacción de Prisma** (sin `CONCURRENTLY`). La decisión se confirma con el conteo de
+  sólo lectura de `chat_mensajes` antes de promover; Production necesita su propio conteo, en una sesión separada del
+  operador.
+
+### 16.3 Qué se implementó
+
+- **Enmascarado** (`adjuntos-chat/enmascarado.ts`, regla pura única): se enmascara si `enmascaradoEn` no es nulo, o si
+  es una fila de cliente sin cuenta que no es invitada (compatibilidad anterior a M82).
+  - El borrado de cuenta fija `enmascaradoEn`.
+  - La limpieza de cuentas eliminadas no toca mensajes invitados.
+  - Las proyecciones de cuenta, Terminal y PyR exponen `autorInvitado`, sin otros cambios.
+- **Autoridad invitada** (`autoridadInvitado`): `autorTipo='invitado'` y `autorRef` = id de sesión.
+  - Se revalida bajo el bloqueo del pedido con la MISMA sesión (`bloquearAccesoPedidoInvitado` con sesión esperada) y
+    el chat abierto.
+  - Orden de bloqueos: pedido `FOR UPDATE` → sesión y acceso `FOR SHARE` → `limites_actor`.
+- **Núcleo de texto** `crearMensajeChat` (`adjuntos-chat/mensajes.ts`): una transacción con bloqueo, revalidación,
+  idempotencia por clave y huella SHA-256 (misma huella → mismo mensaje; otra → 409), límites y `chatRevision + 1`.
+- **Rutas invitadas** (`/api/invitado/pedidos/[id]/chat`): mismo origen, `private, no-store`, 404 uniforme
+  `PEDIDO_NO_DISPONIBLE` y nunca consultan el interruptor de compras.
+  - `GET ?knownRevision=n`: camino barato si la revisión no cambió; lectura completa con marca de leídos del negocio y
+    el repartidor.
+  - `POST`: texto con `Idempotency-Key` obligatoria; 201 nuevo / 200 repetición; 409 `CHAT_CERRADO` o
+    `IDEMPOTENCIA_CONFLICTO`; 429 `LIMITE_MENSAJES`.
+  - `POST …/adjunto`: `subirAdjuntoChat` con la autoridad invitada.
+  - `GET …/adjuntos/[adjuntoId]`: descarga con integridad por la autoridad privada de A1; 503 si no se pudo obtener;
+    nunca redirige.
+  - Los avisos al negocio salen con `sourceClienteId` nulo, reutilizando el push existente.
+- **Límites del invitado:** texto 10 por minuto por pedido y 100 por día por sesión, 2000 caracteres; adjuntos 5 por
+  minuto y 20 por día por pedido, 40 por día por sesión (`CUOTAS.invitado`).
+  - **Desvío registrado:** un texto de más de 2000 caracteres responde 400 `TEXTO_EXTENSO` (no 429).
+- **No leídos sin sondeo nuevo:** `chatNoLeidos` en el resumen, el listado (por pedido) y el detalle invitados, en el
+  mismo snapshot. La burbuja suma el total invitado al de la cuenta.
+- **Interfaz:**
+  - botón «Chat con el negocio» con indicador en el detalle invitado; hoja propia que reutiliza `MessageBubble` de
+    `ChatView`;
+  - sondeo de 10 s sólo con la hoja abierta y la página visible, espera creciente hasta 60 s ante fallos; cerrada,
+    no hace ninguna consulta;
+  - claves de idempotencia estables por contenido (un doble toque no duplica);
+  - un cambio de generación cierra la hoja; un 404 la cierra y quita el pedido;
+  - las tarjetas del listado muestran el indicador de mensajes.
+  - **Desvío registrado:** no se inyectó un transporte en `ChatView` (la cuenta conserva su componente intacto); el
+    chat se abre desde el detalle, al que lleva el panel rápido de C2.
+- **Compartir comprobante** (`share-target-flow.tsx`): ofrece los pedidos activos del listado invitado; si falla la
+  lista de la cuenta pero hay pedidos invitados, se ofrecen igual; el envío va por la ruta invitada y «Ir al chat»
+  abre la pestaña invitada.
+- **Sin cambios:** chat de la cuenta (su `POST` de texto no adoptó el núcleo ni la idempotencia, queda pendiente),
+  rutas de texto de PyR, Terminal, permisos del negocio y la ruta de ubicación del repartidor.
+
+### 16.4 Pruebas
+
+- **Nuevas:**
+  - `t7-f19-c3-c-chat.test.ts` (unitarias y contratos estáticos): 13/13 local;
+  - `adjuntos-chat/m82.integration.test.ts`: compatibilidad de inserciones anteriores, CHECK, índice único, trigger y
+    verificador;
+  - `t7-f19-c3-c-chat.integration.test.ts` (compras OFF en todo el archivo): texto, autoría, aviso sin cuenta de
+    origen, idempotencia y conflicto, 400/403, matriz de 404, la ruta de la cuenta da 403 a un pedido invitado,
+    leídos, revisión y no leídos, chat cerrado y fuera de ventana, 429, 4 envíos concurrentes con la misma clave,
+    revocación mientras espera el bloqueo, adjunto (subida, repetición, descarga y sesión ajena), enmascarado y
+    limpieza, verificador.
+- **Ajustadas de forma aditiva:** listas de claves con `chatNoLeidos` y `autorInvitado`, fixture de realtime, las
+  rutas del contrato de privacidad de A0 y los inventarios de migraciones de T7-F1, F2 y F4 (M82 como migración 82,
+  igual que se hizo con M79 y M81).
+- **CI:** el run 49394954157 sobre `d7f3b2b3` falló en el inventario de migraciones de T7-F1 (faltaba M82). Se corrigió
+  en el commit siguiente; el CI corta en el primer paso fallido, así que el resultado de referencia es el del commit
+  posterior.
+- **PostgreSQL 18 local efímero con las 82 migraciones:** M82 5/5 y chat invitado 10/10; también pasaron las
+  integraciones afectadas: M80 21/21, M81 7/7, retención 10/10, subida 12/12, chat del borrado de cuenta 18/18,
+  C1 14/14, C2 9/9 y C3-B 10/10. Ese ensayo encontró dos defectos de la propia etapa, ya corregidos:
+  - el 404 de la descarga invitada no usaba el cuerpo uniforme;
+  - la prueba necesitaba sustituir el almacén privado del runtime (la descarga certificada de A1 no cambia).
+- **Fallos locales preexistentes, ajenos a C3-C:** `client-account-deletion.test.ts` (su mock de `$queryRaw` no
+  admite el `Prisma.sql` de A1; no está en el CI), `negocio-salon.test.ts` (requiere `DATABASE_URL`) y una aserción
+  CRLF de `chat-consumer-static-contract.test.ts` en la copia de Windows.
+- `bunx tsc`, `bunx eslint` de lo tocado y `git diff --check`: código de salida 0.
+
+### 16.5 Preparación de la promoción (no ejecutada)
+
+Script `deligo-testing-backups\respaldar-y-verificar-m82-f19-c3-c-testing.ps1`, basado en el de M80/M81 (conexión de
+sólo lectura, URL oculta):
+
+- `-Fase Conteo`: identidad, migraciones, OFF/OFF, M82 ausente, filas y tamaño de `chat_mensajes`.
+- `-Fase Respaldo`: 81 migraciones, M82 ausente, catálogo y huellas, `pg_dump` con inventario, lectura completa y
+  SHA-256; ensayo en PostgreSQL 18 local efímero con `prisma migrate deploy` (sólo M82, con duración), datos y
+  catálogo históricos idénticos y verificador de M82 en PASS.
+- `-Fase Postdeploy -Referencia <carpeta>`: 82 migraciones con el checksum de Git, catálogo y huellas frente al
+  respaldo, objetos nuevos idénticos al ensayo y verificador en PASS.
+
+### 16.6 Matriz breve de certificación manual en TESTING (MC3-11 a MC3-14)
+
+Requiere aplicar M82 en TESTING (respaldo y ensayo previos) y una ventana breve de compras invitadas para crear un
+pedido desde la interfaz.
+
+| # | Caso | Esperado |
+|---|---|---|
+| MC3-11 | El invitado y el negocio se escriben, con una imagen y un PDF; el negocio responde con la hoja cerrada | Mensajes en los dos lados; el indicador del invitado aparece en la burbuja, la tarjeta y el detalle, y se limpia al abrir; un solo aviso por mensaje; SQL: `autorTipo='invitado'`, `clienteId` nulo |
+| MC3-12 | Compartir un comprobante desde el teléfono como invitado | El pedido aparece como destino; el mensaje queda vinculado con autoría invitada |
+| MC3-13 | Cerrar la sesión invitada y reintentar la descarga o el envío | 404 «Este pedido ya no está disponible» |
+| MC3-14 | Cuenta e invitado en el mismo navegador, en dos pestañas | Sin mezcla de chats ni de indicadores; el chat de la cuenta funciona igual que antes |
+
+### 16.7 Estado
+
+Implementada en la rama funcional; pendiente de la revisión independiente. Promover exige autorización: conteo,
+respaldo y ensayo de M82 y fast-forward de `testing-codex`. Production intacta.
