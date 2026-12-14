@@ -27,6 +27,12 @@ export const LIMITES_POOL = {
   tiempoPdfMs: 10_000,
   rssMaxBytes: 300 * 1024 * 1024,
   sondeoRssMs: 50,
+  /** Saludo del hijo con su aislamiento (DC-4), antes de enviarle ningún archivo. */
+  arranqueMs: 10_000,
+  /** Sin el aislamiento obligatorio, los adjuntos se rechazan sin lanzar otro hijo durante este lapso. */
+  reintentoAislamientoMs: 60_000,
+  /** Espera máxima a que termine el hijo anterior antes de lanzar otro (nunca dos a la vez). */
+  esperaSalidaMs: 3_000,
 } as const
 
 /** Motivos persistibles en `adjuntos_chat.motivoRechazo` (CHECK de M80). */

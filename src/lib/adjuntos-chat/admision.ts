@@ -3,6 +3,9 @@
 // - Por réplica: como máximo 3 solicitudes en curso (1 procesando + 2 en espera) y 24 MB reservados. La reserva se
 //   hace por bytes realmente leídos, trozo a trozo, nunca por Content-Length; al terminar se libera.
 // - Lectura en flujo con tope real; el multipart se interpreta sólo después, sobre el buffer ya acotado.
+// - Tope de tiempo propio (revisión de ChatGPT, 2026-12-14): ni la ruta ni el servidor standalone imponen uno
+//   verificable. 60 s en total y 15 s sin datos, dentro del lease de 90 s; también se corta si el cliente se
+//   desconecta. Al cortar se cancela el flujo y la ruta libera ranura, reserva y lease.
 
 // Mismas reglas de texto que el POST de texto del chat y que pyr-adjunto (escape de HTML y filtro de teléfonos).
 const PHONE_PATTERN =
@@ -20,6 +23,8 @@ export const CUERPO_MAX_BYTES = 10.5 * 1024 * 1024
 export const MEMORIA_MAX_BYTES = 24 * 1024 * 1024
 export const EN_CURSO_MAX = 3
 export const TEXTO_MAX = 2000
+export const LECTURA_TOTAL_MS = 60_000
+export const LECTURA_INACTIVIDAD_MS = 15_000
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 let enCurso = 0
@@ -70,17 +75,47 @@ export function leerClaveIdempotencia(req: Request): string | null {
 
 export type LecturaCuerpo =
   | { ok: true; bytes: Uint8Array }
-  | { ok: false; motivo: "cuerpo_excedido" | "memoria" | "lectura" }
+  | { ok: false; motivo: "cuerpo_excedido" | "memoria" | "lectura" | "tiempo" }
 
-/** Lee el cuerpo en flujo con tope real y reserva de memoria por bytes leídos. */
-export async function leerCuerpoAcotado(req: Request, ranura: Ranura, max = CUERPO_MAX_BYTES): Promise<LecturaCuerpo> {
+type Paso = Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>> | "tiempo" | "desconectado"
+
+/** Un `read()` con tope de espera y corte por desconexión del cliente. */
+function leerConTope(lector: ReadableStreamDefaultReader<Uint8Array>, ms: number, senal: AbortSignal | null): Promise<Paso> {
+  if (senal?.aborted) return Promise.resolve("desconectado")
+  let temporizador: ReturnType<typeof setTimeout> | undefined
+  let alAbortar: (() => void) | undefined
+  const corte = new Promise<Paso>((resolve) => {
+    temporizador = setTimeout(() => resolve("tiempo"), ms)
+    alAbortar = () => resolve("desconectado")
+    senal?.addEventListener("abort", alAbortar, { once: true })
+  })
+  return Promise.race([lector.read(), corte]).finally(() => {
+    clearTimeout(temporizador)
+    if (alAbortar) senal?.removeEventListener("abort", alAbortar)
+  })
+}
+
+/** Lee el cuerpo en flujo con tope real de bytes y de tiempo, y reserva de memoria por bytes leídos. */
+export async function leerCuerpoAcotado(
+  req: Request,
+  ranura: Ranura,
+  max = CUERPO_MAX_BYTES,
+  tiempos: { totalMs: number; inactividadMs: number } = { totalMs: LECTURA_TOTAL_MS, inactividadMs: LECTURA_INACTIVIDAD_MS },
+): Promise<LecturaCuerpo> {
   if (!req.body) return { ok: true, bytes: new Uint8Array(0) }
   const lector = req.body.getReader()
   const trozos: Uint8Array[] = []
   let total = 0
+  const inicio = Date.now()
   try {
     for (;;) {
-      const { done, value } = await lector.read()
+      const restante = Math.min(tiempos.inactividadMs, tiempos.totalMs - (Date.now() - inicio))
+      const paso = restante > 0 ? await leerConTope(lector, restante, req.signal ?? null) : "tiempo"
+      if (paso === "tiempo" || paso === "desconectado") {
+        await lector.cancel().catch(() => undefined)
+        return { ok: false, motivo: paso === "tiempo" ? "tiempo" : "lectura" }
+      }
+      const { done, value } = paso
       if (done) break
       total += value.byteLength
       if (total > max) {

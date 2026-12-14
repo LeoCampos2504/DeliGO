@@ -16,6 +16,7 @@ export type CodigoSubida =
   | "IDEMPOTENCIA_REQUERIDA"
   | "MULTIPART_INVALIDO"
   | "ADJUNTO_OCUPADO"
+  | "ADJUNTO_TIEMPO_AGOTADO"
   | "ADJUNTO_NO_DISPONIBLE"
   | "IDEMPOTENCIA_CONFLICTO"
   | "ADJUNTO_EN_CURSO"
@@ -34,6 +35,7 @@ const MENSAJES: Record<CodigoSubida, [number, string]> = {
   IDEMPOTENCIA_REQUERIDA: [400, "Actualizá la app para enviar archivos."],
   MULTIPART_INVALIDO: [400, "Solicitud inválida."],
   ADJUNTO_OCUPADO: [503, "Estamos procesando otros archivos. Probá de nuevo en unos segundos."],
+  ADJUNTO_TIEMPO_AGOTADO: [408, "El envío tardó demasiado. Probá de nuevo con una conexión más estable."],
   ADJUNTO_NO_DISPONIBLE: [503, "Por ahora no se pueden enviar archivos. Podés seguir escribiendo mensajes."],
   IDEMPOTENCIA_CONFLICTO: [409, "Este envío no coincide con el original. Volvé a adjuntar el archivo."],
   ADJUNTO_EN_CURSO: [409, "El archivo se está enviando."],
@@ -88,6 +90,9 @@ export async function subirAdjuntoChat(req: Request, p: { pedidoId: string; auto
     if (e instanceof AlmacenAdjuntosNoDisponible) return fallo("ADJUNTO_NO_DISPONIBLE")
     throw e
   }
+  // DC-4: sin el aislamiento obligatorio no se admiten archivos (503 controlado, sin leer el cuerpo ni contar cuota).
+  // El chat de texto y las descargas no dependen del procesador.
+  if (!poolProcesador().disponible) return fallo("ADJUNTO_NO_DISPONIBLE", undefined, 60)
   const ranura = tomarRanura()
   if (!ranura) return fallo("ADJUNTO_OCUPADO", undefined, 5)
   try {
@@ -110,7 +115,9 @@ export async function subirAdjuntoChat(req: Request, p: { pedidoId: string; auto
     const lectura = await leerCuerpoAcotado(req, ranura)
     if (!lectura.ok) {
       await abandonar(lectura.motivo === "cuerpo_excedido" ? "cuerpo_excedido" : "abandono")
-      return lectura.motivo === "cuerpo_excedido" ? fallo("ADJUNTO_DEMASIADO_GRANDE") : fallo("ADJUNTO_OCUPADO", undefined, 5)
+      if (lectura.motivo === "cuerpo_excedido") return fallo("ADJUNTO_DEMASIADO_GRANDE")
+      if (lectura.motivo === "tiempo") return fallo("ADJUNTO_TIEMPO_AGOTADO")
+      return fallo("ADJUNTO_OCUPADO", undefined, 5)
     }
     await anotarBytesLeidos(r0.operacionId, lectura.bytes.length)
     const form = await interpretarMultipart(lectura.bytes, req.headers.get("content-type"))
@@ -142,6 +149,11 @@ export async function subirAdjuntoChat(req: Request, p: { pedidoId: string; auto
       let listo = !!f.storageKey && !!f.sha256 && (await verificarObjeto(almacen, f.storageKey, f.sha256, f.bytes ?? 0))
       if (!listo) {
         const rp = await poolProcesador().procesar(form.archivo)
+        if (!rp.ok && rp.detalle === "aislamiento") {
+          // No se procesó nada: el pendiente queda reanudable con la misma clave.
+          await liberarLease(adjuntoId, token)
+          return fallo("ADJUNTO_NO_DISPONIBLE", undefined, 60)
+        }
         if (!rp.ok || rp.resultado.sha256 !== f.sha256 || !f.storageKey) {
           // El contenido ya no se puede reproducir igual: el objeto (si existe) se borra y la clave vence.
           await descartar(adjuntoId, token)
@@ -160,6 +172,11 @@ export async function subirAdjuntoChat(req: Request, p: { pedidoId: string; auto
     // Admisión nueva o reanudación de un admitido: procesar en el hijo y pasar a pendiente.
     const tipoOriginal = detectarTipo(form.archivo)
     const rp = await poolProcesador().procesar(form.archivo)
+    if (!rp.ok && rp.detalle === "aislamiento") {
+      // El archivo no llegó al hijo: el admitido queda reanudable con la misma clave cuando vuelva el aislamiento.
+      await liberarLease(adjuntoId, token)
+      return fallo("ADJUNTO_NO_DISPONIBLE", undefined, 60)
+    }
     if (!rp.ok) {
       await rechazar(adjuntoId, token, rp.motivo)
       if (tipoOriginal === "pdf") return fallo("ADJUNTO_NO_ADMITIDO", MENSAJE_PDF_NO_PROCESADO)

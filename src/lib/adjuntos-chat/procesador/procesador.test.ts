@@ -7,7 +7,7 @@
 // - Pool: inicio bajo demanda, apagado por inactividad, reciclado, tiempo máximo, rechazo cerrado y empaquetado ES.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
@@ -18,6 +18,7 @@ import { LIMITES_PROCESADOR, RechazoProcesador } from "./limites"
 import { procesarPdf } from "./pdf"
 import { procesarEntrada } from "./procesar"
 import { PoolProcesador } from "./pool"
+import { faltantesAislamiento } from "./requisitos"
 
 const MB = 1 << 20
 const B = (s: string) => Buffer.from(s, "latin1")
@@ -249,6 +250,17 @@ describe("imágenes", () => {
 })
 
 describe("pool del procesador", () => {
+// Saludo de un hijo falso (protocolo del pool): [u32 largo JSON][JSON][u32 0].
+function saludo(aislamiento: Record<string, unknown>): string {
+  return `{
+    const j = new TextEncoder().encode(JSON.stringify({ hola: true, aislamiento: ${JSON.stringify(aislamiento)} }))
+    const s = new Uint8Array(8 + j.length); const ds = new DataView(s.buffer)
+    ds.setUint32(0, j.length, true); s.set(j, 4); ds.setUint32(4 + j.length, 0, true)
+    process.stdout.write(s) }
+  `
+}
+const AISLADO = { plataforma: "linux-x64", noNewPrivs: true, landlockAbi: 8, landlock: true, seccomp: true, entornoPadreBloqueado: true, error: null }
+
   const jpeg = () => sharp({ create: { width: 64, height: 64, channels: 3, background: "#123" } }).jpeg().toBuffer()
 
   test("inicio bajo demanda, apagado por inactividad y reciclado", async () => {
@@ -300,8 +312,8 @@ describe("pool del procesador", () => {
       const pool = new PoolProcesador({ rutaHijo: muerto })
       expect(await pool.procesar(await jpeg())).toEqual({ ok: false, motivo: "procesamiento_fallido", detalle: "respuesta_malformada" })
       const mentiroso = join(dir, "miente.ts")
-      // Responde ok con un hash que no corresponde a los bytes: el padre lo rechaza.
-      await Bun.write(mentiroso, `
+      // Saluda aislado y responde ok con un hash que no corresponde a los bytes: el padre lo rechaza.
+      await Bun.write(mentiroso, saludo(AISLADO) + `
         const j = new TextEncoder().encode(JSON.stringify({ ok: true, tipo: "imagen", mimeType: "image/jpeg", ancho: 1, alto: 1, sha256: "0".repeat(64) }))
         const bin = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
         process.stdin.once("data", () => {
@@ -316,6 +328,47 @@ describe("pool del procesador", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  }, 30_000)
+
+  test("DC-4: sin el aislamiento obligatorio el archivo nunca llega al hijo y se rechaza con 'aislamiento'", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "deligo-sin-aislar-"))
+    try {
+      const marca = join(dir, "recibio")
+      const hijo = join(dir, "sin-aislar.ts")
+      await Bun.write(hijo, saludo({ ...AISLADO, landlock: false, entornoPadreBloqueado: false }) + `
+        process.stdin.on("data", () => require("node:fs").writeFileSync(${JSON.stringify(marca)}, "x"))
+      `)
+      const pool = new PoolProcesador({ rutaHijo: hijo, exigirAislamiento: true })
+      expect(await pool.procesar(await jpeg())).toEqual({ ok: false, motivo: "procesamiento_fallido", detalle: "aislamiento" })
+      expect(pool.ultimosFaltantes).toContain("landlock")
+      expect(pool.ultimosFaltantes).toContain("entorno_padre")
+      expect(pool.disponible).toBe(false)
+      // Mientras rige el rechazo no se lanza otro hijo ni se envía nada.
+      expect(await pool.procesar(await jpeg())).toEqual({ ok: false, motivo: "procesamiento_fallido", detalle: "aislamiento" })
+      expect([pool.metricas.arranques, pool.metricas.enviados, pool.activo]).toEqual([1, 0, false])
+      await Bun.sleep(200)
+      expect(existsSync(marca)).toBe(false)
+      // Sin saludo: rechazo cerrado por protocolo, tampoco se envía el archivo.
+      const mudo = join(dir, "mudo.ts")
+      await Bun.write(mudo, `process.stdin.on("data", () => require("node:fs").writeFileSync(${JSON.stringify(marca)}, "x")); setInterval(() => {}, 1000)`)
+      const pool2 = new PoolProcesador({ rutaHijo: mudo, arranqueMs: 300 })
+      expect(await pool2.procesar(await jpeg())).toEqual({ ok: false, motivo: "procesamiento_fallido", detalle: "respuesta_malformada" })
+      expect(pool2.metricas.enviados).toBe(0)
+      await Bun.sleep(200)
+      expect(existsSync(marca)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 30_000)
+
+  test("nunca hay dos hijos vivos: reciclado y apagado esperan la salida del anterior", async () => {
+    const pool = new PoolProcesador({ ocioMs: 5000, trabajosPorHijo: 1 })
+    for (let i = 0; i < 3; i++) expect((await pool.procesar(await jpeg())).ok).toBe(true)
+    void pool.apagar()
+    expect((await pool.procesar(await jpeg())).ok).toBe(true)
+    expect(pool.metricas.arranques).toBe(4)
+    expect(pool.metricas.vivosMax).toBe(1)
+    await pool.apagar()
   }, 30_000)
 
   test("el empaquetado de producción usa la variante ES y procesa igual que la fuente", async () => {
@@ -341,4 +394,24 @@ describe("pool del procesador", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   }, 120_000)
+})
+
+describe("DC-4: requisitos del aislamiento obligatorio", () => {
+  const completo = { plataforma: "linux-x64", noNewPrivs: true, landlockAbi: 8, landlock: true, seccomp: true, entornoPadreBloqueado: true, error: null }
+  test("completo y con el padre protegido: se procesa", () => {
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: completo })).toEqual([])
+  })
+  test("cada mecanismo es obligatorio por separado", () => {
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: false, hijo: completo })).toEqual(["padre_volcable"])
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: { ...completo, landlock: false } })).toEqual(["landlock"])
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: { ...completo, seccomp: false } })).toEqual(["seccomp"])
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: { ...completo, noNewPrivs: false } })).toEqual(["no_new_privs"])
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: { ...completo, entornoPadreBloqueado: null } })).toEqual(["entorno_padre"])
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: { ...completo, plataforma: "linux-arm64" } })).toEqual(["plataforma"])
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: { ...completo, error: "landlock_regla" } })).toEqual(["error"])
+    expect(faltantesAislamiento({ obligatorio: true, padreProtegido: true, hijo: null })).toEqual(["sin_estado"])
+  })
+  test("fuera de Linux en desarrollo no se exige", () => {
+    expect(faltantesAislamiento({ obligatorio: false, padreProtegido: false, hijo: null })).toEqual([])
+  })
 })

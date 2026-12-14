@@ -15,6 +15,8 @@ export type EstadoAislamiento = {
   landlockAbi: number | null
   landlock: boolean
   seccomp: boolean
+  /** Opción A comprobada desde el hijo antes de aislarse: abrir (sin leer) /proc/<padre>/environ fue denegado. */
+  entornoPadreBloqueado?: boolean | null
   error: string | null
 }
 
@@ -222,8 +224,8 @@ export function aislarProcesoActual(dirHijo: string, opciones: { landlock?: bool
 
 /**
  * Defensa adicional en el padre: PR_SET_DUMPABLE=0 vuelve sus archivos de /proc (environ, mem, maps) propiedad de
- * root, ilegibles para otro proceso del mismo usuario. Preparado y probado; NO se activa en el servidor hasta la
- * decisión DC-4 (deshabilita también los volcados de memoria del servidor).
+ * root, ilegibles para otro proceso del mismo usuario. Lo usan las sondas DC-4; en el servidor lo aplica `padre.ts`
+ * (opción A autorizada), fuera del empaquetado de Next.
  */
 export function protegerProcesoPadre(): boolean {
   if (process.platform !== "linux" || !process.versions.bun) return false

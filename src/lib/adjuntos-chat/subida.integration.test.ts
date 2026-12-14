@@ -6,6 +6,9 @@
 // revalidación transaccional (cuenta, dueño, Terminal y personal PyR) y descarte con job ante revocación.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { createHash, randomUUID } from "node:crypto"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import sharp from "sharp"
 import { db } from "@/lib/db"
 import { hashSessionToken, OPERATIONAL_SESSION_USER_TYPE } from "@/lib/auth"
@@ -13,7 +16,7 @@ import { autoridadCuenta, autoridadPersonal, autoridadTerminal, type AutoridadSu
 import { usarAlmacenAdjuntosParaPruebas, type AlmacenAdjuntos } from "./almacen"
 import { estadoAdmision } from "./admision"
 import { t0 } from "./autoridad"
-import { poolProcesador } from "./procesador/pool"
+import { PoolProcesador, poolProcesador, reemplazarPoolProcesador } from "./procesador/pool"
 import { subirAdjuntoChat } from "./subida"
 
 setDefaultTimeout(120_000)
@@ -205,6 +208,33 @@ describe("subida privada del Cliente", () => {
     expect(r2).toMatchObject({ ok: true, nuevo: true })
     const b = await db.adjuntoChat.findUniqueOrThrow({ where: { id: a.id } })
     expect([b.estado, b.subidaLeaseVersion]).toEqual(["vinculado", 2])
+  })
+
+  it("DC-4: sin aislamiento obligatorio responde 503, no procesa y la misma clave reanuda cuando vuelve", async () => {
+    const pedidoId = await pedido()
+    const clave = randomUUID()
+    const dir = mkdtempSync(join(tmpdir(), "deligo-c3-sin-aislar-"))
+    const original = poolProcesador()
+    try {
+      const hijo = join(dir, "sin-aislar.ts")
+      const j = JSON.stringify({ hola: true, aislamiento: { plataforma: "linux-x64", noNewPrivs: true, landlockAbi: null, landlock: false, seccomp: true, entornoPadreBloqueado: false, error: null } })
+      await Bun.write(hijo, `const j = new TextEncoder().encode(${JSON.stringify(j)}); const s = new Uint8Array(8 + j.length); const d = new DataView(s.buffer); d.setUint32(0, j.length, true); s.set(j, 4); d.setUint32(4 + j.length, 0, true); process.stdout.write(s); setInterval(() => {}, 1000)`)
+      const sinAislar = new PoolProcesador({ rutaHijo: hijo, exigirAislamiento: true })
+      reemplazarPoolProcesador(sinAislar)
+      expect(await subirAdjuntoChat(solicitud(jpeg, { clave }), { pedidoId, autoridad: cliente() })).toMatchObject({ status: 503, codigo: "ADJUNTO_NO_DISPONIBLE" })
+      const a = await db.adjuntoChat.findFirstOrThrow({ where: { pedidoId } })
+      expect([a.estado, a.subidaLeaseToken, a.storageKey]).toEqual(["admitido", null, null])
+      // Durante el rechazo, otra subida responde 503 sin admitir nada nuevo ni contar cuota.
+      expect(await subirAdjuntoChat(solicitud(jpeg), { pedidoId, autoridad: cliente() })).toMatchObject({ status: 503, codigo: "ADJUNTO_NO_DISPONIBLE" })
+      expect(await db.adjuntoChat.count({ where: { pedidoId } })).toBe(1)
+      expect(sinAislar.metricas.enviados).toBe(0)
+      await sinAislar.apagar()
+    } finally {
+      reemplazarPoolProcesador(original)
+      rmSync(dir, { recursive: true, force: true })
+    }
+    const r = await subirAdjuntoChat(solicitud(jpeg, { clave }), { pedidoId, autoridad: cliente() })
+    expect(r).toMatchObject({ ok: true, nuevo: true })
   })
 
   it("fencing: con el lease vigente otra solicitud con la misma clave recibe ADJUNTO_EN_CURSO", async () => {

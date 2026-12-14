@@ -145,6 +145,10 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
     expect(pool.ultimoAislamiento?.noNewPrivs).toBe(true)
     expect(pool.ultimoAislamiento?.seccomp).toBe(true)
     expect(String(pool.ultimoAislamiento?.error ?? "")).not.toContain("landlock_regla")
+    // DC-4 obligatorio en Linux: el hijo sólo recibió archivos porque saludó con todo activo y el padre protegido.
+    expect(pool.ultimoAislamiento?.landlock).toBe(true)
+    expect(pool.ultimoAislamiento?.entornoPadreBloqueado).toBe(true)
+    expect(pool.metricas.sinAislamiento).toBe(0)
   }, 60_000)
 
   test("PR_SET_DUMPABLE=0 en el padre: su environ deja de ser legible aun sin Landlock", async () => {

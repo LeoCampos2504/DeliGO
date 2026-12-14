@@ -6,10 +6,16 @@
 //   seguridad (DC-4 abierta): mismo usuario y contenedor que el servidor.
 // - Rechazo cerrado: respuesta malformada, salida inesperada, tiempo o memoria excedidos → procesamiento_fallido.
 // - Verificación SHA-256 en el padre de los bytes recibidos.
+// - DC-4 (opción A): antes del primer hijo el servidor deja de ser volcable (`padre.ts`). Cada hijo saluda con su
+//   aislamiento ANTES de recibir bytes; si falta algo obligatorio (Linux / producción), no se le envía el archivo, se
+//   rechaza con `aislamiento` y durante 60 s no se lanza otro. El chat de texto no pasa por aquí.
+// - Nunca hay dos hijos vivos: antes de lanzar uno se espera la salida del anterior (apagado o forzado).
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { EstadoAislamiento } from "./aislamiento"
+import { protegerServidor } from "./padre"
+import { aislamientoObligatorio, faltantesAislamiento } from "./requisitos"
 import { LIMITES_POOL, LIMITES_PROCESADOR, RechazoProcesador, type MotivoRechazoProcesador } from "./limites"
 import { detectarTipo, sha256Hex, type ResultadoProcesado } from "./procesar"
 import { LectorTramas, tramaPedido } from "./protocolo"
@@ -18,7 +24,7 @@ export type ResultadoPool =
   | { ok: true; resultado: ResultadoProcesado }
   | { ok: false; motivo: MotivoRechazoProcesador; detalle: string }
 
-type Hijo = { proceso: ChildProcess; lector: LectorTramas; trabajos: number; vivo: boolean }
+type Hijo = { proceso: ChildProcess; lector: LectorTramas; trabajos: number; vivo: boolean; salida: Promise<void> }
 
 export type OpcionesPool = {
   rutaHijo?: string
@@ -28,6 +34,9 @@ export type OpcionesPool = {
   tiempoImagenMs?: number
   tiempoPdfMs?: number
   rssMaxBytes?: number
+  arranqueMs?: number
+  /** Sólo endurece: exige el aislamiento también fuera de Linux (pruebas). */
+  exigirAislamiento?: true
 }
 
 /** Ubicación del hijo: el empaquetado de la salida standalone o, en desarrollo y pruebas, la fuente TypeScript. */
@@ -61,6 +70,7 @@ function leerAislamiento(j: unknown): EstadoAislamiento | null {
     landlockAbi: typeof a.landlockAbi === "number" ? a.landlockAbi : null,
     landlock: a.landlock === true,
     seccomp: a.seccomp === true,
+    entornoPadreBloqueado: typeof a.entornoPadreBloqueado === "boolean" ? a.entornoPadreBloqueado : null,
     error: typeof a.error === "string" ? a.error.slice(0, 120) : null,
   }
 }
@@ -108,11 +118,17 @@ export class PoolProcesador {
   private hijo: Hijo | null = null
   private cola: Promise<unknown> = Promise.resolve()
   private temporizadorOcio: ReturnType<typeof setTimeout> | null = null
-  private readonly o: Required<Omit<OpcionesPool, "rutaHijo" | "ejecutable">> & { rutaHijo?: string; ejecutable?: string }
-  /** Contadores de observación (sin contenido): arranques, apagados por ocio, reciclados y muertes forzadas. */
-  readonly metricas = { arranques: 0, apagadosPorOcio: 0, reciclados: 0, forzados: 0 }
-  /** Último estado de aislamiento informado por el hijo (DC-4). */
+  private readonly o: Required<Omit<OpcionesPool, "rutaHijo" | "ejecutable" | "exigirAislamiento">> & { rutaHijo?: string; ejecutable?: string }
+  private readonly obligatorio: boolean
+  private anterior: Hijo | null = null
+  private bloqueadoHasta = 0
+  /** Contadores de observación (sin contenido). `vivosMax`: máximo de hijos vivos a la vez (debe ser 1). */
+  readonly metricas = { arranques: 0, apagadosPorOcio: 0, reciclados: 0, forzados: 0, sinAislamiento: 0, enviados: 0, vivosMax: 0 }
+  /** Aislamiento informado por el último hijo en su saludo, antes de recibir archivos (DC-4). */
   ultimoAislamiento: EstadoAislamiento | null = null
+  /** Faltantes del último rechazo por aislamiento (códigos, sin contenido). */
+  ultimosFaltantes: string[] = []
+  private vivos = 0
 
   constructor(opciones: OpcionesPool = {}) {
     this.o = {
@@ -121,8 +137,15 @@ export class PoolProcesador {
       tiempoImagenMs: LIMITES_POOL.tiempoImagenMs,
       tiempoPdfMs: LIMITES_POOL.tiempoPdfMs,
       rssMaxBytes: LIMITES_POOL.rssMaxBytes,
+      arranqueMs: LIMITES_POOL.arranqueMs,
       ...opciones,
     }
+    this.obligatorio = aislamientoObligatorio(opciones.exigirAislamiento === true)
+  }
+
+  /** False mientras rige un rechazo reciente por falta de aislamiento: la ruta responde 503 sin leer el cuerpo. */
+  get disponible(): boolean {
+    return Date.now() >= this.bloqueadoHasta
   }
 
   get activo(): boolean {
@@ -133,24 +156,80 @@ export class PoolProcesador {
     return this.hijo?.vivo ? (this.hijo.proceso.pid ?? null) : null
   }
 
-  private iniciar(): Hijo {
+  private async iniciar(): Promise<Hijo> {
     const ruta = this.o.rutaHijo ?? resolverRutaHijo()
     const ejecutable = this.o.ejecutable ?? (process.versions.bun ? process.execPath : "bun")
+    // Opción A antes de que exista ningún hijo; fuera de Linux no aplica (sólo cuenta si es obligatorio).
+    const padreProtegido = this.obligatorio ? await protegerServidor() : false
+    // Nunca dos hijos: se espera la salida del anterior (ya apagado o forzado) con un tope.
+    const previo = this.anterior
+    if (previo && previo.proceso.exitCode === null && previo.proceso.signalCode === null) {
+      try {
+        previo.proceso.kill("SIGKILL")
+      } catch {}
+      const t = new Promise<"tope">((r) => setTimeout(() => r("tope"), LIMITES_POOL.esperaSalidaMs).unref?.())
+      if ((await Promise.race([previo.salida, t])) === "tope") throw new RechazoProcesador("hijo_pendiente")
+    }
     // Entorno vacío: el hijo no hereda variables del servidor (credenciales, URL de base, interruptores).
     const entornoVacio = {} as NodeJS.ProcessEnv
-    const proceso: ChildProcess = spawn(ejecutable, [ruta], { env: entornoVacio, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
+    const args = this.obligatorio && process.platform !== "linux" ? [ruta, "--exigir-aislamiento"] : [ruta]
+    const proceso: ChildProcess = spawn(ejecutable, args, { env: entornoVacio, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
     const lector = new LectorTramas()
-    const hijo: Hijo = { proceso, lector, trabajos: 0, vivo: true }
+    let terminar: () => void = () => {}
+    const salida = new Promise<void>((r) => (terminar = r))
+    const hijo: Hijo = { proceso, lector, trabajos: 0, vivo: true, salida }
+    this.anterior = hijo
+    this.vivos++
+    this.metricas.vivosMax = Math.max(this.metricas.vivosMax, this.vivos)
     proceso.stdout?.on("data", (t: Buffer) => lector.empujar(new Uint8Array(t.buffer, t.byteOffset, t.length)))
+    let terminado = false
     const fin = () => {
       hijo.vivo = false
       lector.cerrar()
       if (this.hijo === hijo) this.hijo = null
+      if (!terminado) {
+        terminado = true
+        this.vivos--
+        terminar()
+      }
     }
     proceso.on("exit", fin)
     proceso.on("error", fin)
     proceso.stdin?.on("error", () => {})
     this.metricas.arranques++
+    // Saludo con el aislamiento, antes de enviar ningún archivo.
+    const tope = setTimeout(() => this.matar(hijo), this.o.arranqueMs)
+    let estado: EstadoAislamiento | null = null
+    try {
+      const largo = await lector.leerU32()
+      const json = largo !== null && largo <= 4096 ? await lector.leer(largo) : null
+      const largoBin = json ? await lector.leerU32() : null
+      if (!json || largoBin !== 0) throw new RechazoProcesador("respuesta_malformada")
+      const meta = JSON.parse(new TextDecoder().decode(json)) as { hola?: unknown }
+      if (meta?.hola !== true) throw new RechazoProcesador("respuesta_malformada")
+      estado = leerAislamiento(meta)
+    } catch (e) {
+      this.matar(hijo)
+      throw e instanceof RechazoProcesador ? e : new RechazoProcesador("respuesta_malformada")
+    } finally {
+      clearTimeout(tope)
+    }
+    this.ultimoAislamiento = estado
+    const faltan = faltantesAislamiento({ obligatorio: this.obligatorio, padreProtegido, hijo: estado })
+    if (faltan.length > 0) {
+      this.matar(hijo)
+      this.ultimosFaltantes = faltan
+      this.metricas.sinAislamiento++
+      this.bloqueadoHasta = Date.now() + LIMITES_POOL.reintentoAislamientoMs
+      console.error(`[adjuntos-chat] procesador sin aislamiento obligatorio; adjuntos rechazados: ${faltan.join(",")}`)
+      throw new RechazoProcesador("aislamiento")
+    }
+    if (this.metricas.arranques === 1 || this.ultimosFaltantes.length > 0) {
+      // Evidencia no sensible para TESTING (sonda B): runtime y estado del aislamiento.
+      console.info(`[adjuntos-chat] procesador aislado: ${JSON.stringify({ runtime: process.versions.bun ? "bun" : "otro", obligatorio: this.obligatorio, padreProtegido, ...estado })}`)
+    }
+    this.ultimosFaltantes = []
+    this.hijo = hijo
     return hijo
   }
 
@@ -194,13 +273,16 @@ export class PoolProcesador {
     if (entrada.length > (tipo === "pdf" ? LIMITES_PROCESADOR.pdfBytes : LIMITES_PROCESADOR.imagenBytes)) {
       return { ok: false, motivo: "formato_no_permitido", detalle: "tamano" }
     }
+    if (!this.disponible) return { ok: false, motivo: "procesamiento_fallido", detalle: "aislamiento" }
     let hijo: Hijo
     try {
-      hijo = this.hijo?.vivo ? this.hijo : (this.hijo = this.iniciar())
-    } catch {
-      return { ok: false, motivo: "procesamiento_fallido", detalle: "hijo_ausente" }
+      hijo = this.hijo?.vivo ? this.hijo : await this.iniciar()
+    } catch (e) {
+      const detalle = e instanceof RechazoProcesador ? e.detalle : "hijo_ausente"
+      return { ok: false, motivo: "procesamiento_fallido", detalle }
     }
     hijo.trabajos++
+    this.metricas.enviados++
     const limiteMs = tipo === "pdf" ? this.o.tiempoPdfMs : this.o.tiempoImagenMs
     let motivoForzado: string | null = null
     const temporizador = setTimeout(() => {
@@ -232,7 +314,7 @@ export class PoolProcesador {
       } catch {
         throw new RechazoProcesador("respuesta_malformada")
       }
-      this.ultimoAislamiento = leerAislamiento(meta)
+      // El estado que el hijo informa DESPUÉS de procesar no es confiable: vale el del saludo.
       return validarMeta(meta, binario)
     } catch (e) {
       // Cualquier desvío del protocolo deja al hijo en un estado desconocido: se descarta.
@@ -264,4 +346,9 @@ let poolCompartido: PoolProcesador | null = null
 export function poolProcesador(): PoolProcesador {
   if (!poolCompartido) poolCompartido = new PoolProcesador()
   return poolCompartido
+}
+
+/** Sólo pruebas: reemplaza el pool compartido (null vuelve al predeterminado). */
+export function reemplazarPoolProcesador(pool: PoolProcesador | null): void {
+  poolCompartido = pool
 }
