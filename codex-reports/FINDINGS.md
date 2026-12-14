@@ -2,8 +2,13 @@
 
 ## Implementación de F19-C3-A1 (2026-12-14)
 
+- **F-C3-11 — Avisos 403 al enviar notificaciones push (REGISTRADO, sin investigar; no bloqueante).** En TESTING,
+  durante la certificación de A1 (`d387ff75`), hubo 12 líneas `[Push] Error sending notification (statusCode=403,
+  endpoint=redacted): details suppressed` entre las 18:20Z y las 19:11Z, en los envíos que siguen a cada mensaje del
+  chat. No afectan la subida ni la descarga. No se analizó si las suscripciones o las claves del entorno lo explican, ni
+  si ocurría antes de C3. Queda para una revisión aparte.
 - **F-C3-10 — La subida de adjuntos respondía 500 en TESTING: el servidor cargaba sharp (CONFIRMADO en Railway;
-  CORREGIDO en la rama, pendiente de revisión y de promoción).** Primera subida manual sobre `acec15e6` (DeliGO Copy
+  CORREGIDO en `1c0e5040` y CERTIFICADO en TESTING sobre `d387ff75`, 2026-12-14, 7/7).** Primera subida manual sobre `acec15e6` (DeliGO Copy
   `51932615`, 18:27:03Z): «Failed to load external module sharp-20c6a5da84e2135f … libvips-cpp.so.8.18.8: cannot open
   shared object file». `subida.ts` y `procesador/pool.ts` importaban `detectarTipo`/`sha256Hex` desde `procesar.ts`, que
   importa `imagen.ts` (sharp) y `pdf.ts` (@cantoo/pdf-lib); Turbopack dejó sharp como externo de la ruta y el trazado de

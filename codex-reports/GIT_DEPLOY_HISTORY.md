@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C3 F-C3-10 fix — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor) · CERTIFIED
+
+```text
+AUTHORIZATION=operator «T7-F19-C3-A1 — Promoción de la corrección a TESTING» after ChatGPT review (d387ff75, branch CI 49362874334 176/176)
+GIT=testing-codex acec15e6 → d387ff75b56a899500ed3ff826f250366845dea7 (fast-forward, no force) 2026-12-14T18:47Z · no prisma/ changes · main 35c3b2d8 unchanged
+CI=testing-codex run 49364455769 success (176/176 per ChatGPT)
+RAILWAY_TESTING=DeliGO Copy 9a3b34f7-1462-448e-99f2-53127b3955d5 SUCCESS (commitHash d387ff75; «81 migrations found» · «No pending migrations to apply.»; Ready 18:48:53Z) · chat en vivo bc7f40b9 SUCCESS · Review Moderation Expiry 18bb3c19 SUCCESS · Mesa Occupancy Cron 8ff92222 SKIPPED
+MIGRATIONS=none new (81)
+SWITCHES=OFF/OFF (anonymous reads: coverage {"modo":"OFF"}, guests {"habilitados":false})
+POSTDEPLOY_M80_M81=first run FAIL at the Git step (expected acec15e6 refs) → script adapted to the authorized promotion (d387ff75 must descend from acec15e6 without prisma/ changes) → ACTIVIDAD_A_CONCILIAR, reconciled: 81 migrations and checksums, historical catalog and new objects identical; 110/113 tables identical; sesiones +1, push_subscriptions +1, clientes 1 row = operator QA login 18:26Z
+CERTIFICATION=operator 7/7 · DC-4 confirmed in the log (bun, padreProtegido, Landlock ABI 7, seccomp, no_new_privs, environ blocked) · 6 uploads 201, fake 422, downloads 200, 0 5xx · memory peak ~346 MB / 8 GB · anonymous access 401 · see codex-reports/T7_F19_C3_A1_CERTIFICACION_TESTING.md
+PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched
+```
+
 ## T7-F19-C3 A0+A1 (M80/M81) — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor)
 
 ```text
@@ -11,8 +25,8 @@ RAILWAY_TESTING=DeliGO Copy 51932615-4df8-49be-b7da-6b194c0218cd SUCCESS (commit
 MIGRATIONS=M80 + M81 (81 total)
 SWITCHES=OFF/OFF (unchanged)
 SMOKES=anonymous GET / 307 · /cliente 200 · /login 200 · no errors after boot · memory at rest ~174 MB of 8 GB
-POSTDEPLOY=operator-run -Fase Postdeploy PENDING
-RESULT=deploy verified; first manual upload 18:27:03Z → 500 (F-C3-10: server loaded sharp). Fix on the functional branch, NOT promoted
+POSTDEPLOY=run after the d387ff75 promotion (entry above): reconciled
+RESULT=deploy verified; first manual upload 18:27:03Z → 500 (F-C3-10: server loaded sharp). Superseded by d387ff75 (entry above)
 PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched
 ```
 

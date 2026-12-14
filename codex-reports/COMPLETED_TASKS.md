@@ -1,5 +1,25 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C3-A0+A1 — adjuntos privados del chat certificados en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-14)
+
+- **Estado:** `F19_C3_A1_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md).
+- **Despliegue:** `testing-codex` = `d387ff75b56a899500ed3ff826f250366845dea7`, DeliGO Copy
+  `9a3b34f7-1462-448e-99f2-53127b3955d5` SUCCESS. CI 49364455769.
+- **Migraciones:** M80 y M81 aplicadas sobre `acec15e6` (81 en total), con respaldo y ensayo del operador. Postdeploy
+  conciliado.
+- **Incidente:** F-C3-10 (el servidor cargaba sharp: 500 en la primera subida), corregido en `1c0e5040`.
+- **Operador 7/7:** foto pequeña, foto grande, PDF, tres subidas, rechazo del falso, rechazo por tamaño, y acceso y
+  descarga como cliente y como negocio.
+- **Claude:**
+  - DC-4 confirmado en el log;
+  - HTTP: 201 ×6, 422 y descargas 200, sin 5xx;
+  - memoria con pico ~346 MB de 8 GB, y liberación inferida;
+  - acceso anónimo 401.
+- **Limitaciones** (§4 de la certificación): las tres subidas no se solaparon, la memoria se midió a nivel contenedor
+  cada 60 s, el apagado del hijo no se registra en los logs y no se probó el acceso entre cuentas.
+- **Abiertos no bloqueantes:** F-C3-11 (avisos 403 de push).
+- **Interruptores:** OFF/OFF. **Production:** sin cambios en `35c3b2d8`.
+
 ## Iconografía del cliente con Lucide certificada visualmente y F-ICO-1 cerrado (operador y ChatGPT, consolidado por Claude el 2026-12-11)
 
 - **Estado:** `F_ICO_1_CLOSED — CLIENT_ICONOGRAPHY_CERTIFIED`. Sin Production.

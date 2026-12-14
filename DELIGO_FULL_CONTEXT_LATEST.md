@@ -1,4 +1,23 @@
-## LATEST UPDATE — T7-F19-C3-A1 · F19_C3_A1_UPLOAD_500_FIXED — READY_FOR_REVIEW (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-A0+A1 · F19_C3_A1_CERTIFIED_IN_TESTING_OFF (2026-12-14)
+
+- **TESTING:**
+  - `testing-codex` = `d387ff75` (corrección F-C3-10), CI 49364455769 verde;
+  - DeliGO Copy `9a3b34f7` en SUCCESS, con 81 migraciones y OFF/OFF.
+- **Postdeploy de M80/M81 conciliado:** migraciones, checksums y catálogo idénticos. Las únicas diferencias (`sesiones`,
+  `push_subscriptions` y una fila de `clientes`) vienen del inicio de sesión QA del operador.
+- **Certificación del operador 7/7.** Evidencia del sistema:
+  - DC-4 confirmado en el log (Landlock ABI 7);
+  - HTTP: 201 ×6, 422 y descargas 200, sin 5xx;
+  - memoria con pico ~346 MB de 8 GB;
+  - acceso anónimo 401.
+- **Limitaciones registradas:** las tres subidas no se solaparon, la memoria se midió a nivel contenedor cada 60 s, el
+  apagado del hijo es inferido y no se probó el acceso entre cuentas.
+- **Hallazgo nuevo F-C3-11:** avisos 403 de push, sin investigar.
+- **Detalle y alcance de C3-B:** `codex-reports/T7_F19_C3_A1_CERTIFICACION_TESTING.md`.
+- **Production** (`f918a582` sobre `35c3b2d8`) intacta. A0+A1 no están en Production.
+- **Próximo:** autorización para implementar C3-B (cancelar y confirmar recepción del invitado).
+
+## PRECEDING UPDATE — T7-F19-C3-A1 · F19_C3_A1_UPLOAD_500_FIXED — READY_FOR_REVIEW (2026-12-14)
 
 - **Promoción a TESTING** (operador, tras `INDEPENDENT_REVIEW_PASS` de `acec15e6`):
   - respaldo y ensayo M80→M81 del operador: PASS (dump `7f9e0824…`);

@@ -1,12 +1,13 @@
 # T7-F19-C3 · Diseño técnico detallado: acciones, chat y adjuntos privados
 
-Estado: `F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-14). El diseño (§0–§11) es el final
+Estado: `F19_C3_A1_CERTIFIED_IN_TESTING_OFF` (2026-12-14). El diseño (§0–§11) es el final
 aprobado; **C3-A0** (§12) está aprobada. **A1 está implementada** en la rama funcional (§14): procesador, autoridad,
 rutas, worker, retención, cleanup y consumidores. La viabilidad de A1 está en §13 y su base endurecida en
 §13.8–§13.11. Ajustes de la revisión independiente en §14.8: DC-4 con la opción A aplicada y aislamiento
 obligatorio antes de procesar; DC-3 se comprueba en TESTING. B, C y D no están implementadas.
-**2026-12-14:** A0+A1 (`acec15e6`) promovidas a TESTING con M80 y M81 aplicadas, OFF/OFF. La primera subida respondió
-500 porque el servidor cargaba sharp (F-C3-10); la corrección está en la rama sin promover (§14.9).
+**2026-12-14:** A0+A1 **certificadas en TESTING OFF** sobre `d387ff75`, con M80 y M81 aplicadas y la certificación
+del operador 7/7 ([certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md)). La primera promoción (`acec15e6`) respondió
+500 porque el servidor cargaba sharp (F-C3-10, §14.9), y se corrigió antes de certificar.
 
 **Historial del documento.**
 - 2026-12-11, versión preliminar (`F19_C3_DESIGN_READY_FOR_REVIEW`).
@@ -2259,4 +2260,4 @@ sin contenido):
 
 ### 14.7 Estado
 
-`F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW`.
+`F19_C3_A1_CERTIFIED_IN_TESTING_OFF` (2026-12-14, `d387ff75`; ver la certificación). Siguiente: C3-B (§4), con autorización.

@@ -2,6 +2,19 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C3-A0+A1 — certificación en TESTING (2026-12-14)
+
+- **Autoridad:** certificación manual del operador 7/7 sobre `d387ff75` (DeliGO Copy `9a3b34f7`), con evidencia del
+  sistema. Detalle en la [certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md).
+- **Evidencia del sistema (Railway):**
+  - DC-4 en el log;
+  - HTTP: 201 ×6, 422 y descargas 200, sin 5xx;
+  - memoria por RailQL;
+  - acceso anónimo 401.
+- **CI:** `testing-codex` 49364455769 y rama 49362874334, incluidos `frontera-servidor` y el paso del artefacto standalone.
+- **No ejercido en TESTING (cubierto por pruebas):** admisión concurrente real, 413 del servidor y acceso entre cuentas.
+- **Sin pruebas locales nuevas en esta etapa.**
+
 ## T7-F19-C3-A1 — corrección del 500 de la subida en TESTING (F-C3-10, 2026-12-14)
 
 - **Nueva, sumada al CI:** [frontera-servidor](../src/lib/adjuntos-chat/procesador/frontera-servidor.test.ts) 4/4. Ninguna
