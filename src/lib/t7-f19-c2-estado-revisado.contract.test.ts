@@ -61,7 +61,8 @@ describe("rango de estados", () => {
 // Escrituras revisadas: archivo → destinos (literal) u "origen validado por grafo" (DATA-VAR), con el
 // origen que exige su condición. Cada entrada literal se comprueba contra el rango.
 const LITERALES: Array<{ archivo: string; origenes: string[]; destino: string }> = [
-  { archivo: "src/app/api/cliente/pedidos/[id]/route.ts", origenes: ["recibido", "confirmado", "aceptado"], destino: "cancelado" },
+  // T7-F19-C3-B: la cancelación del comprador vive en el núcleo compartido (cuenta e invitado).
+  { archivo: "src/lib/pedido-acciones-comprador.ts", origenes: ["recibido", "confirmado", "aceptado"], destino: "cancelado" },
   { archivo: "src/app/api/operativo/mozo/pedidos/[id]/entregar/route.ts", origenes: ["listo_para_retirar"], destino: "entregado" },
   { archivo: "src/app/api/operativo/pyr/pedidos/[id]/aceptar/route.ts", origenes: ["recibido"], destino: CANONICAL_ACCEPTED_STATE },
   { archivo: "src/app/api/operativo/pyr/pedidos/[id]/buscar-repartidor/route.ts", origenes: ["preparando"], destino: CANONICAL_WAITING_DRIVER_STATE },

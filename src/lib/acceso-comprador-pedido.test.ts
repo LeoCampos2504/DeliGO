@@ -29,7 +29,7 @@ function fila(extra: Partial<FilaDetallePedidoInvitado> = {}): FilaDetallePedido
     canceladoPor: null, canceladoMotivo: null, canceladoFecha: null, entregadoFecha: null, clienteConfirmaRecibido: false,
     items: [{ nombre: "Producto", varianteNombre: null, precio: 50, cantidad: 2, agregados: "[]", secciones: "{}",
       ingredientesQuitados: "[]", talle: "", color: "" }],
-    negocio: { logoUrl: null, colorPrincipal: "#000000", lat: -34.6, lng: -58.4, aprobado: true, suspendido: false },
+    negocio: { logoUrl: null, colorPrincipal: "#000000", lat: -34.6, lng: -58.4, aprobado: true, suspendido: false, toleranciaCancelacion: 5 },
     ...extra,
   }
 }
@@ -38,7 +38,7 @@ const CLAVES_RESUMEN = ["activo", "codigo", "colorPrincipal", "estado", "fecha",
   "negocioNombre", "negocioSlug", "total"]
 const CLAVES_DETALLE = [...CLAVES_RESUMEN, "accesoHasta", "alias", "canceladoFecha", "canceladoMotivo", "canceladoPor",
   "clienteConfirmaRecibido", "direccion", "entregadoFecha", "items", "metodoPago", "precioDelivery", "referencia",
-  "tarifaServicio", "totalProductos", "ubicacionLocal"].sort()
+  "tarifaServicio", "toleranciaCancelacion", "totalProductos", "ubicacionLocal"].sort()
 
 describe("familia explícita", () => {
   test("la familia invitada ignora la cookie de cuenta y exige una cookie invitada bien formada", async () => {

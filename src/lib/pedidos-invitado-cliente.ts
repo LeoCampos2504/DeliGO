@@ -319,3 +319,40 @@ export function escucharSenalPedidosInvitado(queryClient: QueryClient): () => vo
   window.addEventListener("storage", alCambiar)
   return () => window.removeEventListener("storage", alCambiar)
 }
+
+// ---------------------------------------------------------------------------
+// T7-F19-C3-B: acciones del invitado sobre su pedido (cancelar y confirmar la recepción).
+// Mismas condiciones visibles que el panel de la cuenta; la decisión final es del servidor.
+// ---------------------------------------------------------------------------
+export type AccionPedidoInvitado = "cancelar" | "confirmar"
+export type ResultadoAccionInvitado = { ok: true } | { ok: false; noDisponible: boolean; mensaje: string }
+
+const ESTADOS_CANCELABLES_INVITADO = ["recibido", "confirmado", "aceptado"]
+const ESTADOS_CONFIRMABLES_INVITADO = ["listo_para_retirar", "en_camino"]
+
+export function puedeCancelarInvitado(
+  d: Pick<DetallePedidoInvitado, "estado" | "fecha" | "toleranciaCancelacion">, ahora = Date.now(),
+): boolean {
+  if (!ESTADOS_CANCELABLES_INVITADO.includes(d.estado)) return false
+  if (d.toleranciaCancelacion <= 0) return false
+  return ahora - new Date(d.fecha).getTime() <= d.toleranciaCancelacion * 60 * 1000
+}
+
+export function puedeConfirmarInvitado(d: Pick<DetallePedidoInvitado, "estado" | "clienteConfirmaRecibido">): boolean {
+  return ESTADOS_CONFIRMABLES_INVITADO.includes(d.estado) && !d.clienteConfirmaRecibido
+}
+
+export async function accionPedidoInvitado(id: string, accion: AccionPedidoInvitado): Promise<ResultadoAccionInvitado> {
+  const generico = accion === "cancelar" ? "No se pudo cancelar el pedido." : "No se pudo confirmar la recepción."
+  try {
+    const response = await fetch(`/api/invitado/pedidos/${encodeURIComponent(id)}/${accion}`, {
+      method: "POST", credentials: "same-origin", cache: "no-store",
+    })
+    if (response.ok) return { ok: true }
+    if (response.status === 404) return { ok: false, noDisponible: true, mensaje: "Este pedido ya no está disponible" }
+    const cuerpo = await response.json().catch(() => null) as { error?: unknown } | null
+    return { ok: false, noDisponible: false, mensaje: typeof cuerpo?.error === "string" ? cuerpo.error : generico }
+  } catch {
+    return { ok: false, noDisponible: false, mensaje: generico }
+  }
+}

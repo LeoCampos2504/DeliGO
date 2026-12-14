@@ -55,8 +55,10 @@ const PREPARANDO_WRITERS = [
   "src/app/api/operativo/pyr/pedidos/[id]/preparar/route.ts",
   "src/app/api/operativo/salon/pedidos/[id]/preparar/route.ts",
 ]
+// T7-F19-C3-B: la cancelación del comprador (cuenta e invitado) salió de la ruta de la cuenta al núcleo
+// compartido; sigue siendo UN sitio, con el mismo motivo.
 const CANCELLATION_SITES = [
-  "src/app/api/cliente/pedidos/[id]/route.ts",
+  "src/lib/pedido-acciones-comprador.ts",
   "src/app/api/negocio/pedidos/[id]/estado/route.ts",
   "src/app/api/negocio/pedidos/route.ts",
   "src/app/api/operaciones/pyr/pedidos/[id]/estado/route.ts",
@@ -197,7 +199,7 @@ describe("CANCELLATION_WIRING=6/6", () => {
   })
 
   test("motivos por actor", () => {
-    expect(read("src/app/api/cliente/pedidos/[id]/route.ts")).toContain('motivo: "CANCELADO_CLIENTE"')
+    expect(read("src/lib/pedido-acciones-comprador.ts")).toContain('motivo: "CANCELADO_CLIENTE"')
     expect(read("src/app/api/repartidor/pedidos/auto-cancel/route.ts")).toContain('motivo: "CANCELADO_SISTEMA"')
     expect(read("src/lib/mesa-pedido-cancelacion.ts")).toContain('motivo: "CANCELADO_MESA"')
     for (const path of ["src/app/api/negocio/pedidos/[id]/estado/route.ts", "src/app/api/negocio/pedidos/route.ts", "src/app/api/operaciones/pyr/pedidos/[id]/estado/route.ts"]) {

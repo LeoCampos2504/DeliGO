@@ -1,6 +1,6 @@
 # T7-F19-C3 · Diseño técnico detallado: acciones, chat y adjuntos privados
 
-Estado: `F19_C3_A1_CERTIFIED_IN_TESTING_OFF` (2026-12-14). El diseño (§0–§11) es el final
+Estado: `F19_C3_A1_CERTIFIED_IN_TESTING_OFF` · C3-B `F19_C3_B_IMPLEMENTED` en la rama (§15) (2026-12-14). El diseño (§0–§11) es el final
 aprobado; **C3-A0** (§12) está aprobada. **A1 está implementada** en la rama funcional (§14): procesador, autoridad,
 rutas, worker, retención, cleanup y consumidores. La viabilidad de A1 está en §13 y su base endurecida en
 §13.8–§13.11. Ajustes de la revisión independiente en §14.8: DC-4 con la opción A aplicada y aislamiento
@@ -2261,3 +2261,73 @@ sin contenido):
 ### 14.7 Estado
 
 `F19_C3_A1_CERTIFIED_IN_TESTING_OFF` (2026-12-14, `d387ff75`; ver la certificación). Siguiente: C3-B (§4), con autorización.
+
+---
+
+## 15. Implementación de C3-B (2026-12-14)
+
+Autorización del operador «T7-F19-C3-B — Implementación autorizada», conforme a §4 y al alcance de la certificación de
+A1 (§6). Sin migraciones, sin cambios en la ruta de ubicación del repartidor, sin promoción.
+
+### 15.1 Qué se implementó
+
+- **Núcleos compartidos** en `src/lib/pedido-acciones-comprador.ts`: `cancelarPorComprador` y
+  `confirmarRecepcionPorComprador`, más las envolturas con su transacción y los avisos posteriores al commit.
+  - Salen de `PUT /api/cliente/pedidos/[id]` con los mismos estados, CAS, mensajes, códigos HTTP y efectos para la
+    cuenta: `aplicarEfectosCancelacion` (motivo `CANCELADO_CLIENTE`), incremento condicional de deuda, alerta de deuda
+    dentro de la transacción y despacho posterior.
+  - El pedido se bloquea `FOR UPDATE` al empezar, para los dos compradores.
+  - La tolerancia se evalúa después del bloqueo con `clock_timestamp()`, en el mismo orden de comprobaciones que antes.
+  - **F-C3-01:** la confirmación se reintenta hasta 3 veces, con una espera aleatoria de 20 a 80 ms, ante
+    `P2034`/`40P01`/`40001`. Los errores de dominio no se reintentan.
+- **Invitado:**
+  - `bloquearAccesoPedidoInvitado` (`sesion-invitado.ts`) toma la sesión `FOR SHARE` y el permiso `FOR SHARE`, y
+    después relee la autorización de C1 (permiso vigente, credencial no revocada y ventana);
+  - el CAS exige `clienteId: null`.
+- **Rutas** `POST /api/invitado/pedidos/[id]/cancelar` y `/confirmar`:
+  - mismo origen y sólo la cookie invitada;
+  - `private, no-store`;
+  - 404 uniforme `PEDIDO_NO_DISPONIBLE`;
+  - 409 con el mismo mensaje que la cuenta, para cualquier rechazo de negocio (estado, tolerancia, sin cupo de deuda);
+  - la repetición de la confirmación responde el mismo éxito;
+  - nunca consultan el interruptor;
+  - avisos con `sourceClienteId: null` y el alias del pedido; sin pedido de reseña.
+- **Interfaz:**
+  - `detalle-pedido-invitado.tsx` muestra «Cancelar pedido» (con el mismo diálogo) y «Confirmar recepción», con las
+    condiciones y los textos de la cuenta, y la leyenda «Recepción confirmada…»;
+  - tras la acción se invalida `["invitado"]` y se emite la señal entre pestañas de C2; ante 404 el pedido sale de
+    las listas;
+  - el detalle expone `toleranciaCancelacion`, sólo para orientar la interfaz.
+- **Contratos estáticos** actualizados a la nueva ubicación del sitio de cancelación del comprador (R3A-I2 y C2
+  estado-revisado), con las mismas comprobaciones.
+
+### 15.2 Pruebas
+
+- **Nuevas:**
+  - `pedido-acciones-comprador.test.ts` (puras): reintento, errores reintentables y condiciones visibles;
+  - `t7-f19-c3-b-acciones.integration.test.ts`, en el CI sobre el PostgreSQL efímero con compras OFF:
+    - cancelación con aviso y repetición 409;
+    - tolerancia en la transacción y negocio con tolerancia 0;
+    - 404 uniforme: otro invitado, sin cookie, sólo la cuenta, permiso revocado, sesión cerrada, pedido de cuenta y
+      fuera de la ventana;
+    - 403 de otro origen;
+    - deuda una sola vez y repetición idempotente;
+    - 4 confirmaciones concurrentes;
+    - rollback sin cupo;
+    - contrato de la cuenta;
+    - entrelazado confirmación ↔ ubicación con dos conexiones reales.
+- **Ajustadas** (campo nuevo del detalle): las listas de claves de `acceso-comprador-pedido.test.ts` y de
+  `t7-f19-c1-acceso.integration.test.ts`.
+
+### 15.3 Matriz breve de certificación manual en TESTING (cuando se autorice la promoción)
+
+Interruptor de compras invitadas OFF y pedidos invitados QA ya existentes.
+
+| # | Caso | Esperado |
+|---|---|---|
+| B1 | El invitado cancela un pedido «Recibido» dentro de la tolerancia | Diálogo de la cuenta; «Pedido cancelado»; el negocio recibe el aviso con el alias; estado «Cancelado» en las dos pestañas |
+| B2 | Cancelar fuera de la tolerancia (o con el pedido ya «Preparando») | El botón no aparece; si la pantalla estaba abierta, el servidor responde con el mensaje de la cuenta y el detalle se actualiza |
+| B3 | El negocio pasa un pedido a «En camino» o «Listo para retirar»; el invitado confirma la recepción | «¡Recepción confirmada!…»; aparece la leyenda; la deuda del negocio sube una sola vez (consulta de sólo lectura) |
+| B4 | Doble toque o dos pestañas sobre «Confirmar recepción» | Un solo efecto y un solo aviso |
+| B5 | Pedido de otro navegador, o tras cerrar la sesión invitada | 404 «Este pedido ya no está disponible» |
+| B6 | Regresión de la cuenta: cancelar y confirmar desde «Mis pedidos» de una cuenta | Igual que antes |

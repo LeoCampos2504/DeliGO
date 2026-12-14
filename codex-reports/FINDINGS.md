@@ -82,8 +82,10 @@
 
 ## Diseño técnico final de F19-C3 (2026-12-11)
 
-- **F-C3-01 — Interbloqueo posible entre la confirmación de recepción y la ubicación del repartidor (ABIERTO,
-  preexistente, encontrado en la revisión del diseño; no reproducido).** `PUT /api/cliente/pedidos/[id]`
+- **F-C3-01 — Interbloqueo posible entre la confirmación de recepción y la ubicación del repartidor (CORREGIDO EN LA
+  RAMA con C3-B el 2026-12-14, pendiente de CI y certificación: reintento acotado de 3 intentos ante 40P01/40001 en el
+  núcleo compartido, para la cuenta y el invitado; prueba de integración con dos conexiones que fuerzan el
+  entrelazado; la ruta de ubicación no se modificó. Preexistente, encontrado en la revisión del diseño).** `PUT /api/cliente/pedidos/[id]`
   (`confirmar`) toma la fila del pedido con su CAS y luego actualiza `negocios.deudaTarifa`; `POST
   /api/repartidor/ubicacion` toma `negocios FOR SHARE` y luego actualiza el mismo pedido `en_camino`, que es
   confirmable. Con ambas en curso, PostgreSQL aborta una con `40P01`: sin efectos parciales, pero la confirmación

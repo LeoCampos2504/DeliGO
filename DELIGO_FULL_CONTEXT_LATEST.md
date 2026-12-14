@@ -1,4 +1,21 @@
-## LATEST UPDATE — T7-F19-C3-A0+A1 · F19_C3_A1_CERTIFIED_IN_TESTING_OFF (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-B · F19_C3_B_IMPLEMENTED — READY_FOR_REVIEW (2026-12-14)
+
+- **Implementado en la rama funcional (sin promover):**
+  - el invitado cancela su pedido y confirma la recepción con los mismos núcleos que la cuenta
+    (`src/lib/pedido-acciones-comprador.ts`);
+  - el permiso se revalida bajo bloqueo y la tolerancia se evalúa en la transacción;
+  - F-C3-01 se resuelve con un reintento acotado;
+  - rutas `/api/invitado/pedidos/[id]/cancelar|confirmar` y botones en el detalle invitado; funcionan con compras OFF.
+- **La cuenta** conserva su contrato.
+- **Sin migraciones** y sin tocar la ruta de ubicación del repartidor.
+- **Pruebas locales** focalizadas verdes, con tipos y lint limpios. La integración nueva corre en el CI.
+- **Detalle** en el diseño C3 §15.
+- **Prioridad comercial del operador (2026-12-14):** F19 → T7-F17 → T7-F6 (con F-C3-11) → UI-01–05 → T7-F8 → T7-F9 →
+  C15 → T7-F11 → T7-F12 → T7-F10/F14 → T7-F13 → T7-F15 → T7-F16 → T7-F7 (ROADMAP y T7_ROADMAP_CONSOLIDADO §4).
+- **TESTING** sigue en `d387ff75` (A0+A1 certificadas). **Production** intacta.
+- **Próximo:** revisión y CI de C3-B; después, la autorización para promover a TESTING y certificar B1–B6.
+
+## PRECEDING UPDATE — T7-F19-C3-A0+A1 · F19_C3_A1_CERTIFIED_IN_TESTING_OFF (2026-12-14)
 
 - **TESTING:**
   - `testing-codex` = `d387ff75` (corrección F-C3-10), CI 49364455769 verde;

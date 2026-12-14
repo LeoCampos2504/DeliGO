@@ -190,6 +190,25 @@ export async function marcarEstadoRevisadoInvitado(
   })
 }
 
+// T7-F19-C3-B (diseño §4.2): revalida el permiso del invitado para ACTUAR sobre un pedido, dentro de
+// la transacción del llamador y con el pedido YA bloqueado `FOR UPDATE` por él. Orden global:
+// pedido → sesión (`FOR SHARE`) → permiso (`FOR SHARE`) → autorización completa de C1 leída después
+// de los bloqueos. Una revocación o un cierre de sesión concurrentes esperan al final de la acción;
+// si ganaron antes, la acción ve el permiso caído. Sin permiso → false (el llamador responde 404).
+export async function bloquearAccesoPedidoInvitado(
+  tx: Prisma.TransactionClient, req: NextRequest, pedidoId: string, ahora = new Date(),
+): Promise<boolean> {
+  const tokenHash = hashCookie(req)
+  const filtro = pedidoAccesibleInvitado(req, ahora)
+  if (!tokenHash || !filtro) return false
+  const sesion = await tx.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
+  if (!sesion) return false
+  await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR SHARE`
+  await tx.$queryRaw`SELECT "pedidoId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "sesionId" = ${sesion.id} FOR SHARE`
+  const visible = await tx.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { id: true } })
+  return visible !== null
+}
+
 export async function renovarSesionInvitado(db: LectorSesion, req: NextRequest, ahora = new Date()) {
   const hash = hashCookie(req)
   if (!hash) return { kind: "invalida" } as const

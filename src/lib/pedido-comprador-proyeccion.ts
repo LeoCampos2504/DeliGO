@@ -144,7 +144,7 @@ export const DETALLE_PEDIDO_INVITADO_SELECT = {
   clienteConfirmaRecibido: true,
   items: { select: ITEM_COMPRADOR_SELECT, orderBy: { id: "asc" } },
   negocio: {
-    select: { logoUrl: true, colorPrincipal: true, lat: true, lng: true, aprobado: true, suspendido: true },
+    select: { logoUrl: true, colorPrincipal: true, lat: true, lng: true, aprobado: true, suspendido: true, toleranciaCancelacion: true },
   },
 } satisfies Prisma.PedidoSelect
 
@@ -179,6 +179,8 @@ export interface DetallePedidoInvitado extends ResumenPedidoInvitado {
   canceladoFecha: string | null
   entregadoFecha: string | null
   clienteConfirmaRecibido: boolean
+  /** T7-F19-C3-B: minutos de tolerancia de cancelación del negocio (0 = no admite). Sólo orienta la interfaz; decide el servidor. */
+  toleranciaCancelacion: number
   /**
    * Ubicación del local sólo para retiro listo para retirar y sólo mientras el negocio la publica:
    * misma compuerta que el perfil público (`aprobado` y no `suspendido`), con sus coordenadas
@@ -234,6 +236,7 @@ export function proyectarDetalleInvitado(fila: FilaDetallePedidoInvitado): Detal
     canceladoFecha: fila.estado === "cancelado" ? fila.canceladoFecha?.toISOString() ?? null : null,
     entregadoFecha: fila.estado === "entregado" ? fila.entregadoFecha?.toISOString() ?? null : null,
     clienteConfirmaRecibido: fila.clienteConfirmaRecibido,
+    toleranciaCancelacion: fila.negocio.toleranciaCancelacion,
     ubicacionLocal: retiroListo ? ubicacionPublicaLocal(fila.negocio) : null,
     accesoHasta: finDeVentana(fila),
   }

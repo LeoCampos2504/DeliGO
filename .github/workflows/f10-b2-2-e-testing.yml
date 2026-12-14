@@ -332,6 +332,13 @@ jobs:
       # «20+»; proceso propio (happy-dom).
       - run: bun --no-env-file test --timeout 20000 src/components/mis-pedidos/t7-f19-c2-acceso-unificado.test.tsx
       - run: bun --no-env-file test src/app/api/invitado/pedidos/route.test.ts
+      # T7-F19-C3-B: acciones del invitado (cancelar y confirmar) con los núcleos compartidos con la cuenta. Reintento
+      # acotado de F-C3-01 y condiciones visibles (puras); sobre el PostgreSQL efímero, con compras OFF: tolerancia en la
+      # transacción, 404 uniforme, otro origen, deuda una sola vez, rollback sin cupo, contrato de la cuenta y el
+      # entrelazado confirmación ↔ ubicación del repartidor con dos conexiones reales.
+      - run: bun --no-env-file test src/lib/pedido-acciones-comprador.test.ts
+      - run: bun --no-env-file test --timeout 60000 src/lib/t7-f19-c3-b-acciones.integration.test.ts
+      - run: bun --no-env-file test src/lib/superadmin-push-dispatch-wiring-static-contract.test.ts
       # T7-F19-C1 reutiliza la transformación de tracking en la ruta de cuenta: su contrato aislado.
       - run: bun --no-env-file test "src/app/api/pedidos/[id]/tracking/route.test.ts"
       - run: bun --no-env-file test src/components/location/address-form.test.tsx
