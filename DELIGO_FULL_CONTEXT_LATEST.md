@@ -1,4 +1,16 @@
-## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_IMPLEMENTED_PENDING_REVIEW (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_REVIEW_ADJUSTED_PENDING_PROMOTION (2026-12-14)
+
+- **Revisión independiente** de `d36fe239` (CI 182/182): aceptados TIMESTAMP(3), 400 para el texto extenso y la hoja
+  invitada propia.
+- **Ajustes** en `a0bbe674`:
+  - compartir comprobante separa los pedidos de la cuenta y los invitados, y «Ir al chat» abre el pedido elegido;
+  - el compositor se cierra cuando el pedido termina aunque `chatRevision` no cambie.
+- **Registrado:** C3-D obligatorio (el texto de la cuenta y de PyR adopta el núcleo compartido, con sus contratos);
+  F-C3-12 antes de Production. Detalle en el [diseño §16.8](codex-reports/T7_F19_C3_DISENO_TECNICO.md).
+- **Conteo de sólo lectura de `chat_mensajes` en TESTING:** preparado (`-Fase Conteo` del script de M82), sin correr.
+- **TESTING** sin cambios; M82 sin aplicar. **Production** intacta.
+
+## PRECEDING UPDATE — T7-F19-C3-C · F19_C3_C_IMPLEMENTED_PENDING_REVIEW (2026-12-14)
 
 - **Chat del invitado implementado** en la rama funcional: `e10567bc` (C-lectura, M82) y `d7f3b2b3` (C-escritura),
   más este commit de documentación. Incluye adjuntos privados, no leídos, sondeo sólo con el chat abierto y compartir

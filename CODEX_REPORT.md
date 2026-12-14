@@ -17,7 +17,19 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-C IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C3_C_IMPLEMENTED_PENDING_REVIEW (2026-12-14)
+=== LATEST HANDOFF — T7-F19-C3-C AJUSTES DE LA REVISIÓN INDEPENDIENTE · F19_C3_C_REVIEW_ADJUSTED_PENDING_PROMOTION (2026-12-14)
+
+AUTORIZACION=operador: revisión independiente de d36fe239 (CI 182/182) con 4 ajustes antes de promover · aceptados TIMESTAMP(3), 400 para texto extenso y hoja invitada propia con MessageBubble · commits y push fast-forward sólo en la rama funcional · preparar el conteo de sólo lectura de chat_mensajes en TESTING · sin M82, promoción ni Production
+AJUSTES=a0bbe674: compartir comprobante con secciones «Pedidos de tu cuenta» / «Pedidos como invitado» y tope por familia; «Ir al chat» invitado abre ESE pedido (/cliente/mis-pedidos?pestana=invitado&chatInvitado=<id>, consumido una vez) · el camino barato `unchanged` informa `abierto` (un cambio de estado no sube chatRevision; el compositor quedaba abierto en un pedido terminado) y el cliente sólo cierra, nunca reabre
+REGISTRADO=C3-D obligatorio: el texto de la cuenta y de PyR adopta crearMensajeChat conservando sus contratos, antes de certificar F19 integralmente · F-C3-12 se resuelve antes de Production
+PRUEBAS=C3-C unitarias 16/16 · C2 UI 10/10, comportamiento 9/9, acceso unificado 36/36 + contrato 26/26 · share-target 6/6 · integración del chat invitado 11/11 sobre PostgreSQL 18 efímero · tsc/eslint/diff-check 0 · CI de la punta en Actions
+CONTEO_TESTING=preparado, sin ejecutar: respaldar-y-verificar-m82-f19-c3-c-testing.ps1 -Fase Conteo (sólo lectura; la candidata del script es la punta de la rama)
+DETALLE=codex-reports/T7_F19_C3_DISENO_TECNICO.md §16.8
+GIT=rama funcional = punta de este commit de documentación sobre a0bbe674 · testing-codex f8fee4e8 · main 35c3b2d8
+TESTING=sin cambios (f8fee4e8, 81 migraciones, OFF/OFF) · PRODUCCION=intacta (35c3b2d8)
+PROXIMO=el operador corre el conteo; con su resultado y autorización: respaldo + ensayo de M82 y promoción a TESTING
+
+=== PRECEDING HANDOFF — T7-F19-C3-C IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C3_C_IMPLEMENTED_PENDING_REVIEW (2026-12-14)
 
 AUTORIZACION=operador «Autorizo la implementación de C3-C según el diseño técnico aprobado» (alcance completo, incluido compartir comprobantes) · M82 desarrollada y probada sólo en bases efímeras · commits y push fast-forward sólo en la rama funcional · sin testing-codex, main, TESTING ni Production
 COMMITS=e10567bc C-lectura (M82, esquema, verificador, enmascarado, proyecciones, descarga, borrado de cuenta, limpieza, integración M82) · d7f3b2b3 C-escritura (autoridad invitada, núcleo de texto, rutas /api/invitado/pedidos/[id]/chat, no leídos, hoja de chat, compartir comprobante, pruebas y CI) · luego este commit de documentación

@@ -194,7 +194,7 @@ cierre por el negocio. `repartidor/ubicacion` toma `negocios FOR SHARE` antes de
 | **C3-A1 · Autoridad privada** | Subida privada única para cuenta, dueño, Terminal y PyR personal; procesador aislado; idempotencia; cuotas; huérfanos; retención y acceso a evidencias; ajustes de cleanup y borrado de cuenta | C3-A0 | — (usa M80) |
 | **C3-B · Acciones del invitado** | Núcleos compartidos de cancelar y confirmar; rutas invitadas; botones en el detalle invitado | C2 (independiente de A) | — |
 | **C3-C · Chat del invitado** | `autorInvitado`, enmascarado corregido, lectura y escritura, no leídos, adjuntos bidireccionales y compartir comprobante | C3-A1 | **M82** |
-| **C3-D · Integración y certificación** | Ajustes visuales finales, matriz manual focalizada completa y certificación conjunta | A, B y C | — |
+| **C3-D · Integración y certificación** | Ajustes visuales finales, matriz manual focalizada completa y certificación conjunta. **Obligatorio (revisión independiente de C3-C, 2026-12-14):** el texto de la cuenta y de PyR adopta el núcleo compartido `crearMensajeChat`, conservando sus contratos, antes de certificar F19 integralmente (§16.8) | A, B y C | — |
 
 **Orden: A0 → A1 → B → C → D** (ajuste 9).
 - **A primero:** F-T7-07 es deuda de privacidad de prioridad alta (operador, 2026-12-02) y afecta hoy a las cuentas;
@@ -2470,3 +2470,37 @@ pedido desde la interfaz.
 
 Implementada en la rama funcional; pendiente de la revisión independiente. Promover exige autorización: conteo,
 respaldo y ensayo de M82 y fast-forward de `testing-codex`. Production intacta.
+
+### 16.8 Ajustes de la revisión independiente (2026-12-14)
+
+Revisión de `d36fe239` (CI 182/182). Aceptados: `enmascaradoEn` TIMESTAMP(3), 400 para el texto extenso y la hoja
+invitada propia que reutiliza `MessageBubble`. Ajustes pedidos antes de promover:
+
+1. **Compartir comprobante:**
+   - la lista de destinos separa visualmente «Pedidos de tu cuenta» y «Pedidos como invitado» (sólo cuenta: una lista
+     sin título, como antes);
+   - cada familia tiene su propio tope, así que los pedidos invitados no quedan fuera por las conversaciones de la
+     cuenta;
+   - «Ir al chat» de un pedido invitado abre la conversación de ESE pedido:
+     `/cliente/mis-pedidos?pestana=invitado&chatInvitado=<id>` abre su detalle con la hoja del chat. El parámetro se
+     consume una vez y se quita de la URL. No se usa `?chat=`, que es del chat global de la cuenta. La cuenta sigue
+     por `?chat=`.
+2. **Compositor con el pedido terminado:** se reprodujo por análisis del código. Un cambio de estado no incrementa
+   `chatRevision`, y el camino barato (`unchanged`) no informaba el estado, así que con la hoja abierta el compositor
+   seguía visible hasta el primer envío rechazado.
+   - Corrección: `unchanged` incluye `abierto`, y el cliente pasa `previo` a `abierto: false` (nunca lo reabre).
+   - La integración nueva (pedido `en_camino` → `entregado` sin cambiar la revisión) habría fallado con el código
+     anterior, que no devolvía `abierto`.
+3. **Tarea obligatoria de C3-D:** el `POST` de texto de la cuenta y las rutas de texto de PyR adoptan
+   `crearMensajeChat`, conservando sus contratos (respuestas, códigos, avisos, realtime y `chatRevision`). Se hace
+   antes de certificar F19 integralmente.
+4. **F-C3-12** queda para resolver antes de Production ([FINDINGS](FINDINGS.md)).
+
+Pruebas de los ajustes:
+- unitarias de C3-C 16/16;
+- C2 UI 10/10, C2 comportamiento 9/9, C2 acceso unificado 36/36 y su contrato 26/26, share-target 6/6;
+- integración del chat invitado 11/11 sobre PostgreSQL 18 efímero;
+- `bunx tsc`, `bunx eslint` de lo tocado y `git diff --check` en 0.
+
+Un contrato de C2 prohíbe el identificador `abrirChat` en el código invitado: la prop nueva se llama
+`abrirHojaChat`.

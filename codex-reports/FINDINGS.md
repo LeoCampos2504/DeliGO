@@ -2,10 +2,12 @@
 
 ## Implementación de F19-C3-C (2026-12-14)
 
-- **F-C3-12 — `client-account-deletion.test.ts` falla localmente desde A1 (REGISTRADO, sin corregir; no bloqueante).**
+- **F-C3-12 — `client-account-deletion.test.ts` falla localmente desde A1 (REGISTRADO, sin corregir; no bloquea
+  TESTING; RESOLVER ANTES DE PRODUCTION por decisión del operador, 2026-12-14).**
   21 fallos: su mock de `$queryRaw` no admite el `Prisma.sql` que A1 agregó al borrado de cuenta. El archivo no está en
   el workflow del CI, por eso no se vio antes. El comportamiento real lo cubre `client-account-deletion-chat.integration.test.ts`
-  (18/18 sobre PostgreSQL efímero con M82). Corregir el mock queda fuera de C3-C.
+  (18/18 sobre PostgreSQL efímero con M82). Corregir el mock (y, si corresponde, incorporar el archivo al CI) queda
+  fuera de C3-C, pero es condición previa a promover F19 a Production.
 
 ## Implementación de F19-C3-A1 (2026-12-14)
 

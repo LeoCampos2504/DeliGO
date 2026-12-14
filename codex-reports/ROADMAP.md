@@ -19,7 +19,9 @@
   aprobado (reemplaza los órdenes anteriores; se conservan todos los demás pendientes y decisiones comerciales; esta
   actualización no autoriza implementar otras etapas):
   1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C con M82 implementada en la rama
-     funcional el 2026-12-14, sin promover; siguen C3-D y F19-D).
+     funcional el 2026-12-14, sin promover; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
+     PyR adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente.
+     **Antes de Production:** resolver F-C3-12.
   2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
   3. **T7-F6** correcciones de notificaciones, incluido **F-C3-11** (avisos 403 de push).
   4. Hallazgos **UI-01 a UI-05**.
