@@ -408,15 +408,14 @@ describe("19-B0.2D1 — outbox: borrado local real (éxito, not-found, fallo+ret
     expect(afterFirstRun?.attempts).toBe(1)
     expect(afterFirstRun?.lastAttemptAt).not.toBeNull()
 
-    // Reintento: se "repara" el target apuntándolo a un archivo real (mismo
-    // identifier, actualizado) para demostrar que un job fallido sigue
-    // siendo procesable en la próxima corrida hasta tener éxito.
-    const fixedRelative = await writeLocalFixtureFile(pedidoId, "reparado.jpg")
-    await db.chatAttachmentDeletionJob.update({
-      where: { id: job.id },
-      data: { identifier: fixedRelative.slice(1) },
-    })
-    await rmdir(dirAbsolute).catch(() => {})
+    // Reintento: se "repara" el target en la misma ruta (el directorio se
+    // reemplaza por un archivo real) para demostrar que un job fallido sigue
+    // siendo procesable en la próxima corrida hasta tener éxito. El job no se
+    // toca: desde M81 su identidad (provider, resourceType, identifier) es
+    // inmutable.
+    await rmdir(dirAbsolute)
+    const fixedRelative = await writeLocalFixtureFile(pedidoId, "un-directorio")
+    expect(fixedRelative.slice(1)).toBe(afterFirstRun?.identifier)
 
     const secondRun = await processPendingChatAttachmentDeletions()
     expect(secondRun.deleted).toBeGreaterThanOrEqual(1)
