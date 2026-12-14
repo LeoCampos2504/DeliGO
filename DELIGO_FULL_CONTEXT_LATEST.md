@@ -1,4 +1,19 @@
-## LATEST UPDATE — T7-F19-C3-A0 · F19_C3_A0_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-13)
+## LATEST UPDATE — T7-F19-C3-A1 · F19_C3_A1_FOUNDATION_HARDENED — READY_FOR_REVIEW (2026-12-14)
+
+- **Rama funcional** `codex/t7-f19-c-acceso-invitado` sobre `3ac67f05`, por fast-forward y sin promover: `420fdf11` (§13), `33983d98` (`sharp` 0.35.6 exacta y prueba de plataforma Linux x64 en el CI), `e0c0e5d1` (M81), `9f743ce9` (inventarios de migraciones con 81) y el commit documental.
+- **M81** (aditiva, sin tocar M80) cierra F-C3-05: identidad del job inmutable y exacta respecto del adjunto, job único, reclamo serializado con la reversión, sin purga antes del borrado verificado y verificación sólo después de 24 h. Las reproducciones quedaron como pruebas permanentes (7/7 con M81 y 0/7 sólo con M80, en PostgreSQL efímero). La autoría invitada de C pasa a **M82** y C5–C7 a 83–85.
+- **PDF:** un precontrol previo a la carga, con el analizador público de la biblioteca y `zlib` con tope, cumple H3. Verificado con un observador de la decodificación: 28 fixtures y 1500 mutaciones, 0 decodificaciones sin medir. La dependencia no se instaló.
+- **Recursos:** hijo bajo demanda (+0,5 s en frío), apagado tras 60 s sin trabajos, un proceso. El hijo no es frontera de seguridad; DC-3 y DC-4 siguen pendientes.
+- **Residual:** Next 16.1.3 conserva `sharp` 0.34.5 anidada (F-C3-04). Detalle en `codex-reports/T7_F19_C3_DISENO_TECNICO.md` §13.8–§13.11. TESTING y Production intactos; M80/M81 no aplicadas en Railway.
+
+## PRECEDING UPDATE — T7-F19-C3-A1 · F19_C3_A1_TECHNICAL_FEASIBILITY — READY_FOR_REVIEW (2026-12-13)
+
+- **A0 aprobada** por la revisión independiente sobre `3ac67f05` (CI 49178149315, 162/162). Sin promover.
+- **Viabilidad de A1** en `codex-reports/T7_F19_C3_DISENO_TECNICO.md` §13, con pruebas descartables fuera del repo: el hijo de procesamiento entra en la salida standalone y corre bajo Bun; `@cantoo/pdf-lib` 2.11.1 reconstruye por lista positiva con texto y render idénticos; mediciones locales dentro de los presupuestos (Linux y TESTING pendientes).
+- **Hallazgos:** F-C3-04 (`sharp` 0.34.5 con avisos altos; A1 requiere 0.35.6) y F-C3-05 (huecos del outbox privado de M80, probados en PostgreSQL efímero; se corrigen con una migración aditiva de A1).
+- **Decisiones:** DC-2 corresponde (`@cantoo/pdf-lib` 2.11.1 y `sharp` 0.35.6); DC-4 probable, a confirmar en TESTING. Sin dependencias instaladas; §13 publicado después en `420fdf11`; TESTING y Production intactos.
+
+## PRECEDING UPDATE — T7-F19-C3-A0 · F19_C3_A0_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-13)
 
 - **Implementado en la rama funcional** (un commit sobre `846eab71`, sin promover): M80 aditiva, proyecciones con campos permitidos (HTTP, realtime y chat-service), descargas autorizadas de adjuntos privados y heredados, `get` del almacén privado endurecido, URL públicas de chat rechazadas (POST 410 y `/api/upload` 410 sólo para `chat`) y outbox heredado limitado a jobs públicos. Detalle y las nueve condiciones de ChatGPT en `codex-reports/T7_F19_C3_DISENO_TECNICO.md` §12.
 - **Validación local:** pruebas nuevas y afectadas en verde, M80 21/21 sobre PostgreSQL efímero con carrera real, tsc 0 errores, eslint 0, diff limpio. La integración con la nube real de TESTING (F-C3-03) no corrió.
@@ -16,7 +31,7 @@
 
 - **Diseño técnico de C3** consolidado en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`, tras la revisión preliminar de ChatGPT (`F19_C3_DESIGN_REFINEMENTS_REQUIRED`) y las decisiones del operador DP-1…DP-4.
 - **Orden:** A0 (compatibilidad y proyecciones) → A1 (autoridad privada de adjuntos) → B (cancelar y confirmar del invitado) → C (chat invitado) → D (certificación). A0 y A1 se desarrollan por separado y se publican juntos: sin interrupción de adjuntos (DP-4).
-- **Migraciones:** M80 adjuntos privados y retención (`adjuntos_chat`, `retenciones_pedido`, `retenciones_elementos`); M81 autoría invitada e idempotencia de mensajes. C5–C7 pasan a 82–84.
+- **Migraciones:** M80 adjuntos privados y retención (`adjuntos_chat`, `retenciones_pedido`, `retenciones_elementos`); M81 endurecimiento del outbox de borrado de A1 (2026-12-14); M82 autoría invitada e idempotencia de mensajes. C5–C7 pasan a 83–85.
 - **Claves:** rechazo 410 de URLs en el chat para clientes viejos, `/api/upload` intacto salvo la categoría `chat`, piso de rollback en el SHA A0+A1, proyecciones con campos permitidos, retención con vencimiento separada del acceso (SuperAdmin auditado), regla única de destino para cleanup, borrado de cuenta y C7, PDF reconstruido en proceso aislado (sin firma digital, legible), presupuestos de CPU/RAM como estimaciones a medir.
 - **Estado:** sólo documentación, un commit en la rama funcional sin promover. TESTING `100a1e63` OFF/OFF y Production (`f918a582` sobre `35c3b2d8`) intactos. **Próximo:** revisión de ChatGPT y autorización de C3-A0/A1.
 

@@ -1,5 +1,28 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Endurecimiento de la base de F19-C3-A1 (2026-12-14)
+
+- **F-C3-05 — Outbox privado de M80: huecos G-1, G-2 y G-3 (CERRADO en la rama funcional por M81, pendiente de
+  revisión).** Detectados en la viabilidad (2026-12-13, `T7_F19_C3_DISENO_TECNICO.md` §13.5) con transacciones reales:
+  un job podía apuntar a la clave de otro adjunto, duplicarse o cambiar su identidad (G-1); el reclamo y la reversión
+  `eliminando → vinculado` concurrentes se confirmaban ambos (G-2); un `descartado` se purgaba sin borrado verificado
+  y `verificadoEn` se aceptaba antes de las 24 h (G-3). Corrección: migración aditiva M81
+  (`20261213120000_t7_f19_c3_a1_endurecimiento_borrado`, `e0c0e5d1`), sin tocar M80; detalle en §13.8. Las
+  reproducciones quedaron como pruebas permanentes (`m81.integration.test.ts`, 7 pruebas, en el CI): fallan 7/7 sobre
+  una base con sólo M80 y pasan 7/7 con M81 (PostgreSQL 18 efímero local). Nunca hubo impacto: A0 no crea jobs
+  privados. M81 no está aplicada en Railway.
+- **F-C3-04 — `sharp` 0.34.5 con tres avisos altos (MITIGADO; residual abierto).** El proyecto fija `sharp` 0.35.6
+  exacta (`33983d98`, libvips 8.18.8, sin avisos), que es la que usará A1 con entrada de usuarios. **Residual:**
+  Next 16.1.3 declara `sharp ^0.34.4` y conserva su copia anidada `next/node_modules/sharp` 0.34.5 para su
+  optimizador de imágenes; `bun audit` sigue marcando los tres avisos por esa ruta. El proyecto no usa `next/image`
+  ni orígenes remotos, así que esa copia no procesa entrada de terceros. Se cierra al actualizar Next (16.5.x pide
+  `^0.35.6`), fuera de A1 y sin autorización todavía. El CI informa qué copias quedan en la salida standalone.
+- **F-C3-06 — `@cantoo/pdf-lib` decodifica `ObjStm` y xref de flujo sin tope durante la carga (RESUELTO EN DISEÑO,
+  se implementa con A1).** Una bomba de 1 GiB en un `ObjStm` llegaba a 2,15 GB de RSS (incumple H3). Solución:
+  precontrol previo a la carga con el analizador público de la propia biblioteca y `zlib` con `maxOutputLength`,
+  más un sublímite de 8 MB para lo que decodifica la carga (§13.9). Verificado en laboratorio con un observador de la
+  decodificación; la dependencia de PDF sigue sin instalarse en el proyecto.
+
 ## Implementación de F19-C3-A0 (2026-12-13)
 
 - **F-C3-02 — El procesador heredado del outbox tomaba todos los jobs (CERRADO en A0).**

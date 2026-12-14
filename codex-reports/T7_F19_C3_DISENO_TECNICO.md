@@ -1,8 +1,10 @@
 # T7-F19-C3 · Diseño técnico detallado: acciones, chat y adjuntos privados
 
-Estado: `F19_C3_A1_TECHNICAL_FEASIBILITY — READY_FOR_REVIEW` (2026-12-13). El diseño (§0–§11) es el final
+Estado: `F19_C3_A1_FOUNDATION_HARDENED — READY_FOR_REVIEW` (2026-12-14). El diseño (§0–§11) es el final
 aprobado para implementar; **C3-A0 está implementada** en la rama funcional (§12) y aprobada por la revisión
-independiente; la viabilidad técnica de A1 está en §13. A1, B, C y D siguen sin implementar. Sin despliegues, sin M80 aplicada en Railway y sin cambios de interruptores, pedidos o entornos.
+independiente. La viabilidad técnica de A1 está en §13, aprobada condicionalmente. La base de A1 quedó endurecida en
+§13.8–§13.11: `sharp` 0.35.6, M81 y el precontrol del PDF. A1, B, C y D siguen sin implementar. Sin despliegues, sin
+M80 ni M81 aplicadas en Railway y sin cambios de interruptores, pedidos o entornos.
 
 **Historial del documento.**
 - 2026-12-11, versión preliminar (`F19_C3_DESIGN_READY_FOR_REVIEW`).
@@ -14,6 +16,8 @@ independiente; la viabilidad técnica de A1 está en §13. A1, B, C y D siguen s
 - 2026-12-13, implementación de C3-A0 y resolución de esas condiciones (§12).
 - Revisión independiente de ChatGPT sobre `3ac67f05` (CI 49178149315, 162/162): A0 aprobada.
 - 2026-12-13, viabilidad técnica de A1 (§13).
+- Revisión de ChatGPT: viabilidad aprobada condicionalmente (`sharp` 0.35.6, G-1/G-2/G-3 y el tope de `ObjStm`).
+- 2026-12-14, endurecimiento de la base de A1 (§13.8–§13.11); la autoría invitada de C se renumera a M82.
 
 **Baseline.** Rama funcional `codex/t7-f19-c-acceso-invitado` = `63caa546`. TESTING = `100a1e63` (CI 153/153, 79
 migraciones, OFF/OFF). Production = `35c3b2d8`, intacta. C1, C2, iconografía y F-ICO-1 cerrados.
@@ -184,7 +188,7 @@ cierre por el negocio. `repartidor/ubicacion` toma `negocios FOR SHARE` antes de
 | **C3-A0 · Compatibilidad** | Proyecciones con campos permitidos (§3.7) para todas las familias y el realtime; descarga por proxy de adjuntos privados y heredados; el chat deja de aceptar URLs; `/api/upload` deja de aceptar sólo la categoría `chat`; corrección de `private-evidence-storage.get` | C2 | **M80** |
 | **C3-A1 · Autoridad privada** | Subida privada única para cuenta, dueño, Terminal y PyR personal; procesador aislado; idempotencia; cuotas; huérfanos; retención y acceso a evidencias; ajustes de cleanup y borrado de cuenta | C3-A0 | — (usa M80) |
 | **C3-B · Acciones del invitado** | Núcleos compartidos de cancelar y confirmar; rutas invitadas; botones en el detalle invitado | C2 (independiente de A) | — |
-| **C3-C · Chat del invitado** | `autorInvitado`, enmascarado corregido, lectura y escritura, no leídos, adjuntos bidireccionales y compartir comprobante | C3-A1 | **M81** |
+| **C3-C · Chat del invitado** | `autorInvitado`, enmascarado corregido, lectura y escritura, no leídos, adjuntos bidireccionales y compartir comprobante | C3-A1 | **M82** |
 | **C3-D · Integración y certificación** | Ajustes visuales finales, matriz manual focalizada completa y certificación conjunta | A, B y C | — |
 
 **Orden: A0 → A1 → B → C → D** (ajuste 9).
@@ -192,14 +196,16 @@ cierre por el negocio. `repartidor/ubicacion` toma `negocios FOR SHARE` antes de
   C depende de A1.
 - **B en tercer lugar:** no depende de A ni tiene migración. Una única rama funcional activa obliga a elegir, y A
   tiene más prioridad.
-- **C en cuarto lugar:** necesita A1, la corrección del enmascarado y M81.
+- **C en cuarto lugar:** necesita A1, la corrección del enmascarado y M82.
 - **D al final:** certificación conjunta sin repetir lo ya certificado en cada subfase.
 
 **Migraciones agrupadas por dependencia real** (P1, ajuste 9):
 - **M80** = adjuntos privados y retención: la necesitan juntas A0 (proyección y descarga) y A1 (subida, retención).
-- **M81** = autoría invitada e idempotencia de mensajes: sólo la necesita C.
+- **M82** = autoría invitada e idempotencia de mensajes: sólo la necesita C. **[renumeración 2026-12-14]** Hasta
+  §13 figuraba como M81; ese número quedó para el endurecimiento aditivo del outbox de borrado de A1 (F-C3-05,
+  §13.8), que se publica con A0+A1.
 - **[ajuste]** El §6 de F19-C agrupaba las dos en la 80. Con A antes que C, P1 («no se incorporan estructuras antes
-  de tiempo») lleva a dividirlas. Las migraciones de C5, C6 y C7 pasan a 82, 83 y 84, con el mismo contenido salvo
+  de tiempo») lleva a dividirlas. Las migraciones de C5, C6 y C7 pasan a 83, 84 y 85 (antes 82, 83 y 84), con el mismo contenido salvo
   la retención, que C7 toma de M80 (DP-2).
 
 ### 2.1 Desarrollo separado y publicación conjunta de A0 y A1 (DP-4)
@@ -303,7 +309,7 @@ pérdida ni de exposición**. Efectos conocidos (lista no exhaustiva):
 
 **Pisos de las subfases siguientes:**
 - **B:** sin piso propio. Volver a A deja sin acciones invitadas y no pierde datos.
-- **C:** se entrega en dos commits, **C-lectura** (M81, máscara de §5.2, proyección con `autorInvitado`) y
+- **C:** se entrega en dos commits, **C-lectura** (M82, máscara de §5.2, proyección con `autorInvitado`) y
   **C-escritura** (rutas invitadas de envío). Pueden promoverse juntos. Volver por debajo de C dejaría los mensajes
   invitados enmascarados para el negocio (sólo visual, reversible al redesplegar). Requiere autorización del
   operador como emergencia; la vía normal es corregir hacia adelante.
@@ -1044,7 +1050,7 @@ con la cuenta (pedido → negocio → reservas). La cuenta toma además su sesi�
 
 ## 5. C3-C · Chat del invitado
 
-### 5.1 Autoría explícita y enmascarado explícito (M81, H6)
+### 5.1 Autoría explícita y enmascarado explícito (M82, H6)
 
 - `chat_mensajes.autorInvitado boolean NOT NULL DEFAULT false`, con `CHECK (NOT "autorInvitado" OR remitente =
   'cliente')`. Es **histórica e inmutable**: la vinculación (C6) asigna `clienteId` y conserva la marca, y ningún borrado
@@ -1058,12 +1064,12 @@ con la cuenta (pedido → negocio → reservas). La cuenta toma además su sesi�
 `sanitizeDeletedClientChatMessageForRead` enmascara si:
 - `enmascaradoEn IS NOT NULL` (regla explícita), **o**
 - `remitente = 'cliente' AND clienteId IS NULL AND autorInvitado = false AND enmascaradoEn IS NULL` (filas anteriores
-  a M81 de cuentas eliminadas: compatibilidad sin backfill).
+  a M82 de cuentas eliminadas: compatibilidad sin backfill).
 
 | Caso | Resultado |
 |---|---|
 | Mensaje de una cuenta activa | Visible |
-| Mensaje de una cuenta eliminada (anterior o posterior a M81) | Enmascarado; texto original conservado sólo si hay retención (§3.13) |
+| Mensaje de una cuenta eliminada (anterior o posterior a M82) | Enmascarado; texto original conservado sólo si hay retención (§3.13) |
 | Mensaje invitado sin vincular | Visible |
 | **Mensaje invitado vinculado (C6) a una cuenta que después se elimina** | El borrado de cuenta actúa por `clienteId`, fija `enmascaradoEn` y queda enmascarado; `autorInvitado = true` se conserva como autoría histórica |
 | Mensaje invitado sanitizado por C7 | `enmascaradoEn` (C7) |
@@ -1079,7 +1085,7 @@ responde 404 por las rutas normales.
     §2.6.
   - `POST /api/invitado/pedidos/[id]/chat`: texto con el saneado y el filtro de teléfonos existentes.
   - `POST …/chat/adjunto` (§3).
-- **Idempotencia del texto (M81, H6).**
+- **Idempotencia del texto (M82, H6).**
   - Columnas `autorTipo`, `autorRef`, `claveIdempotencia uuid` y `huellaIdempotencia char(64)`, todas nulas en las
     filas existentes, con único parcial `(pedidoId, autorTipo, autorRef, claveIdempotencia) WHERE claveIdempotencia
     IS NOT NULL`.
@@ -1211,7 +1217,7 @@ responde 404 por las rutas normales.
 imagenUrl, archivoUrl, archivoNombre, archivoTipo` y `BEFORE DELETE`) y `adjuntos_chat` (`BEFORE UPDATE OF estado`).
 Consultan `retenciones_pedido`/`retenciones_elementos` por índice; su costo se mide en la prueba técnica.
 
-### 6.2 M81 (C3-C): autoría invitada, enmascarado e idempotencia de mensajes
+### 6.2 M82 (C3-C): autoría invitada, enmascarado e idempotencia de mensajes
 
 - `chat_mensajes.autorInvitado boolean NOT NULL DEFAULT false`:
   - columna con default constante (sólo metadatos en PostgreSQL ≥ 11);
@@ -1237,7 +1243,7 @@ sin leer el contenido. Production, con su propia autorización.
 - El CI aplica todas las migraciones sobre PostgreSQL efímero.
 - M80 crea tablas, triggers y columnas nulas en `chat_attachment_deletion_jobs`: el CI basta, más el costo de los
   triggers medido en TESTING.
-- M81 toca `chat_mensajes`: ensayo aislado sobre una copia del respaldo de Production antes de su publicación.
+- M82 toca `chat_mensajes`: ensayo aislado sobre una copia del respaldo de Production antes de su publicación.
 
 **Verificador posterior de sólo lectura, basado en invariantes (H5).** Puede correr en cualquier momento después del
 despliegue, con filas legítimas ya creadas; **no** exige tablas vacías:
@@ -1246,7 +1252,7 @@ despliegue, con filas legítimas ya creadas; **no** exige tablas vacías:
 - invariantes de datos: cero filas que violen las reglas de estado (redundante con los CHECK, detecta restricciones
   `NOT VALID`); cero `retenciones_elementos` de otro pedido; cero retenciones con más de 90 días; cero adjuntos fuera
   del verificador de §3.11; cero jobs `cloudinary_privado` con más de 20 intentos sin marcar;
-- M81: `autorInvitado = true` sólo en filas con `remitente = 'cliente'` y, antes de C-escritura, cero filas con
+- M82: `autorInvitado = true` sólo en filas con `remitente = 'cliente'` y, antes de C-escritura, cero filas con
   `autorInvitado = true`;
 - conteos informados (no exigidos en cero) de filas por estado.
 
@@ -1383,7 +1389,7 @@ sin motivo (400), otros roles (403/404).
 - chat cerrado al terminar el pedido;
 - negocio y PyR ven los mensajes invitados sin máscara.
 
-**Migraciones:** M80 y M81 aplicadas y verificador de sólo lectura en verde.
+**Migraciones:** M80 y M82 aplicadas y verificador de sólo lectura en verde.
 
 ### 8.3 Compatibilidad de plataforma y protocolo de medición (ajuste 8)
 
@@ -1446,7 +1452,7 @@ presupuesto superado se informa y se corrige según la regla de §3.6 antes de c
 - **B:** mismos efectos que la cuenta; caracterización de la cuenta sin cambios; orden de bloqueo probado con
   concurrencia.
 - **C:** chat invitado bidireccional; enmascarado correcto; no leídos sin consultas nuevas en segundo plano;
-  aislamiento probado; M81 verificada.
+  aislamiento probado; M82 verificada.
 - **D:** la matriz de §8.4 conciliada, con la certificación móvil real de los flujos invitados como condición previa
   al lanzamiento, ya registrada.
 
@@ -1498,7 +1504,7 @@ PostgreSQL efímero y dos o más conexiones con barreras.
 | DC-3 | Una medición de §8.3 supera un presupuesto sin solución dentro de los límites de §3.6 | Aceptar límites menores o más recursos en Railway |
 | DC-4 | Ni el usuario separado ni el padre no volcable funcionan en Railway (§3.5) | Aceptar el residual declarado (analizador de PDF en JavaScript puro y `libvips` acotado) o diferir PDF |
 
-**Decisiones técnicas que no requieren al operador** (dentro de P1, P3 y P5): división de M80/M81 y renumeración;
+**Decisiones técnicas que no requieren al operador** (dentro de P1, P3 y P5): división de M80/M82 y renumeración (M81 = endurecimiento del outbox, §13.8);
 plazos de 10 días desde el cierre y 30 días para pedidos abiertos; tope del outbox; `attachment` para todo PDF;
 límites piloto; pool de un proceso por réplica; leyenda de copia sin firma; reintento acotado de la confirmación;
 triggers de protección de evidencias.
@@ -1668,7 +1674,8 @@ corre con sus propias dependencias (`bun install --frozen-lockfile` en `mini-ser
 
 ## 13. Viabilidad técnica de A1 (2026-12-13)
 
-Estado: `F19_C3_A1_TECHNICAL_FEASIBILITY — READY_FOR_REVIEW`. Baseline `3ac67f05`.
+Estado: `F19_C3_A1_TECHNICAL_FEASIBILITY — READY_FOR_REVIEW`. Baseline `3ac67f05`. Aprobada condicionalmente;
+las condiciones se resuelven en §13.8–§13.11.
 
 Pruebas aisladas y descartables, fuera del repositorio, con fixtures ficticios y sin secretos:
 - un prototipo del hijo de §3.3–§3.5;
@@ -1845,3 +1852,176 @@ Se conservan todos los requisitos de §12.4.
 - **DC-4 (probable):** si la sonda en TESTING confirma que el hijo comparte usuario con el padre y que `/proc` del
   padre es legible, aceptar el residual declarado (PDF en JavaScript puro, cargadores de imagen por lista positiva,
   `sharp` al día y entorno vacío) o diferir el PDF.
+
+### 13.8 Endurecimiento de la base (2026-12-14): `sharp` 0.35.6 y M81
+
+Revisión de ChatGPT sobre §13: **viabilidad aprobada condicionalmente**. El operador autorizó `sharp` 0.35.6, la
+corrección de G-1/G-2/G-3 con una migración aditiva y la resolución del tope de `ObjStm` antes de instalar la
+biblioteca de PDF. Commits sobre `3ac67f05`: `420fdf11` (§13), `33983d98` (`sharp`), `e0c0e5d1` (M81) y `9f743ce9`
+(inventarios de migraciones con M81).
+
+**`sharp` 0.35.6 (`33983d98`).**
+- `package.json` fija `"sharp": "0.35.6"` (antes `^0.34.3`); `bun.lock` con `sharp` 0.35.6, `@img/*` 0.35.6 y libvips
+  1.3.5 (8.18.8). `bun install --frozen-lockfile` posterior: sin cambios.
+- Next 16.1.3 declara `sharp ^0.34.4` y conserva su copia anidada `next/node_modules/sharp` 0.34.5 para el optimizador
+  (F-C3-04 residual). Next y Bun no cambian.
+- `bun audit`: los tres avisos de `sharp` sólo aparecen por `next › sharp`.
+- Prueba de plataforma nueva en el CI ([plataforma-procesador.test.ts](../src/lib/adjuntos-chat/plataforma-procesador.test.ts)):
+  - versión exacta y libvips ≥ 8.18; cargadores por lista positiva (JPEG, PNG y WebP cargan; GIF, TIFF, AVIF y SVG
+    se rechazan);
+  - un hijo con `env: {}` no ve una variable ficticia del padre (en Linux, entorno vacío); `timeout` con `SIGKILL`
+    corta un bucle infinito;
+  - sólo en Linux: Bun es PIE (ELF `e_type` 3), el padre lee `VmRSS` del hijo en `/proc/<pid>/status`, y se registra
+    la evidencia de DC-4 en el runner (uid y si `/proc/<padre>/environ` es legible, sin valores).
+- Un paso del CI informa qué copias de `sharp` quedan en `.next/standalone` después del build.
+- Local (Windows): la prueba nueva da 4 pasan y 2 omitidas (las de Linux); el contrato existente de íconos con
+  `sharp`, 12/12.
+
+**M81 (`e0c0e5d1`)**, `20261213120000_t7_f19_c3_a1_endurecimiento_borrado`, aditiva: no toca el archivo de M80.
+Redefine con `CREATE OR REPLACE` tres funciones de trigger de M80 y agrega dos triggers, un CHECK y un índice único.
+
+| Requisito | Implementación |
+|---|---|
+| Identidad inmutable del job | `id`, `provider`, `resourceType`, `identifier`, `createdAt` y `adjuntoId` inmutables para todo job (`DELIGO_C3_JOB_IDENTIDAD_INMUTABLE`, `…_ADJUNTO_INMUTABLE`) |
+| Correspondencia exacta | CHECK `identidad_privada`: `provider = cloudinary_privado` ⇔ prefijo `chat-adjuntos/`, `resourceType = raw` y la forma de la clave. Trigger de INSERT: un job privado con adjunto exige `identifier = storageKey` (`…_CLAVE_DISTINTA`) y el adjunto en `eliminando` o `descartado` (`…_ADJUNTO_NO_BORRABLE`); uno sin adjunto, una clave que ningún adjunto tenga (`…_CLAVE_DE_ADJUNTO`) |
+| Unicidad | Índice único `chat_attachment_deletion_jobs_adjuntoId_key`; en Prisma, `jobBorrado` opcional |
+| INSERT y UPDATE | El job nace sin marcas ni intentos (`…_ESTADO_INICIAL_INVALIDO`). El reclamo vuelve a comprobar estado, clave y cobertura de retención. Un adjunto que toma o cambia una `storageKey` con borrado de otro adjunto o huérfano falla (`DELIGO_C3_CLAVE_CON_BORRADO`). Un candado consultivo por clave (`fn_c3_bloquear_clave`) serializa alta y reclamo de jobs con la asignación de claves |
+| Serialización del reclamo frente a la reversión | El reclamo toma el pedido `FOR KEY SHARE` y después el adjunto `FOR NO KEY UPDATE`, en el orden global. La reversión `eliminando → vinculado` concurrente espera y luego falla, o el reclamo espera y falla con `RECLAMO_ESTADO_INVALIDO` |
+| Sin purga antes del borrado verificado | La fila de un adjunto `descartado`, o `eliminado` sin `borradoVerificadoEn`, no se borra (`DELIGO_C3_BORRADO_SIN_VERIFICAR`). Un job sin reclamar de un adjunto en borrado no se borra (`…_PENDIENTE_DE_BORRADO`). `borradoVerificadoEn` exige un job verificado con la misma clave y queda inmutable |
+| Plazo de la verificación diferida | La base pone `completadoEn` y `verificarDespuesDe = completadoEn + 24 h`; `verificadoEn` antes del plazo falla (`VERIFICACION_PREMATURA`). Las marcas se ponen una sola vez (`…_MARCA_INMUTABLE`) |
+| Estados y transiciones | Revisados: `pendiente → … → eliminando → (job) → reclamo → completado → verificado → borradoVerificadoEn → purga`; `descartado` sigue el mismo camino. Los jobs públicos conservan su flujo: sólo ganan la identidad inmutable |
+
+**Pruebas.**
+- [m81.integration.test.ts](../src/lib/adjuntos-chat/m81.integration.test.ts): 7 pruebas con las reproducciones de
+  G-1, G-2 (carrera real de dos transacciones en los dos órdenes, comprobando que la segunda espera) y G-3, más el
+  ciclo diferido completo. Sobre PostgreSQL 18 efímero local: **7/7 con M81 y 0/7 sobre una base sólo con M80**.
+- [m80.integration.test.ts](../src/lib/adjuntos-chat/m80.integration.test.ts) 21/21: ajustada a la regla nueva sin
+  quitar aserciones (los jobs se crean con la clave del adjunto y en borrado; la verificación inmediata ahora espera
+  el rechazo por plazo).
+- El verificador de sólo lectura `verificarM80` incluye los dos triggers nuevos (16) y tres invariantes más.
+- Los inventarios de migraciones T7-F1, T7-F2 y T7-F4 pasan a 81 (`9f743ce9`). La primera corrida local de esos tres
+  archivos dio un fallo transitorio (8,8 s con la caché fría); las dos siguientes, 27/27.
+
+**Renumeración.** La autoría invitada de C3-C pasa de M81 a **M82** (§2, §5, §6.2, §8 y §10), y las de C5–C7, a 83–85.
+
+### 13.9 Tope de descompresión durante el análisis del PDF (H3)
+
+**Causa.** Al cargar, `@cantoo/pdf-lib` sólo decodifica los flujos de nivel superior con `/Type /ObjStm` o
+`/Type /XRef` (`PDFParser.parseIndirectObject`), sin tope de salida.
+
+**Solución: precontrol previo a la carga**, sin parches internos. Usa sólo la API pública de la biblioteca y `zlib`:
+1. Recorre los encabezados `n g obj` en el mismo orden que el analizador y analiza cada objeto con el
+   `PDFObjectParser` público de la biblioteca. Así los límites de cada flujo son los mismos que verá la carga.
+2. Es candidato todo flujo con `/Type` igual a `ObjStm` o `XRef`, o con `/Type` indirecto. Los nombres se comparan ya
+   decodificados (`/Obj#53tm` es `ObjStm`); con claves repetidas vale la última, igual que en la carga.
+3. Para un candidato sólo se admite no tener filtro o un único `/FlateDecode` directo. LZW, cadenas de filtros,
+   filtros indirectos y cualquier otro se rechazan (`filtro_no_admitido`).
+4. Se mide con `zlib.inflateRawSync` y `maxOutputLength`. La cabecera zlib se valida como en la biblioteca y la suma
+   adler32 no se exige, igual que en la biblioteca. **El corte ocurre durante la descompresión**; un flujo que
+   `zlib` no decodifica entero se rechaza (`flujo_corrupto`).
+5. El tamaño decodificado se descuenta del presupuesto total de 50 MB, que se comparte con la copia posterior.
+   Además hay un **sublímite de 8 MB** para lo que decodifica la carga. Un `ObjStm` legítimo de 48 MB pasaba el
+   presupuesto, pero el hijo llegó a 316 MB de RSS (la biblioteca materializa sus objetos, unas 5 veces el tamaño).
+   Los `ObjStm` reales miden KB.
+6. `/N` del `ObjStm` debe ser un número directo dentro del límite de objetos.
+
+**Política de filtros en la copia** (también ajustada):
+- Flate sólo como primer filtro, medido sobre los bytes crudos.
+- LZW fuera de la lista positiva: su expansión no está acotada por el formato.
+- RunLength se cuenta a 64:1 y sólo como último filtro.
+- `[/ASCII85Decode /FlateDecode]` se rechaza, como antes. Si aparece en documentos reales, se decodifica primero el
+  ASCII (que reduce el tamaño) y después se infla con tope.
+
+**Verificación en el laboratorio** (`@cantoo/pdf-lib` 2.11.1, compilación cjs).
+- **Observador:** envuelve `decodePDFRawStream` y registra cada decodificación con la huella del flujo crudo y el
+  tamaño de salida. Comprueba que toda decodificación haya sido medida antes por el precontrol, con una salida no
+  mayor que la medida.
+- **Fixtures:** 28 archivos (legítimos, bombas y casos límite). Todas las decodificaciones estuvieron dentro del
+  precontrol.
+
+| Caso | Sin precontrol | Con precontrol |
+|---|---|---|
+| Bomba `ObjStm` 1 GiB | 1024 MB decodificados, 2,15 GB de RSS, 6,5 s | `descompresion`, 59 ms, 146 MB |
+| Bomba en xref de flujo, 200 MB | 200 MB decodificados, 563 MB de RSS; el PDF se acepta | `descompresion`, 44 ms |
+| `/Type` indirecto, 200 MB | La carga no lo decodifica | `descompresion` (rechazo conservador) |
+| `/Obj#53tm`, 200 MB | 200 MB decodificados | `descompresion` |
+| `/Type` duplicado (`XObject` y después `ObjStm`) | 200 MB decodificados | `descompresion` |
+| `/Type` duplicado (`ObjStm` y después `XObject`) | No es candidato para ninguno de los dos | Se acepta; 0 decodificaciones |
+| `[/FlateDecode /FlateDecode]`, LZW, filtro indirecto | Decodificados por la biblioteca | `filtro_no_admitido` |
+| `[/FlateDecode]` en arreglo, 200 MB | — | `descompresion` |
+| Adler32 inválida: bomba y `ObjStm` chico | Se decodifican | Bomba: `descompresion`; chico: se acepta (1 decodificación medida) |
+| Distancia de copia anterior al inicio | La carga falla | `flujo_corrupto` |
+| Dos `ObjStm` de 5 MB (10 > 8) | — | `descompresion`, sin decodificar |
+| `ObjStm` de 6 MB más contenido de 45 MB (51 > 50) | — | `descompresion` en la copia: presupuesto compartido |
+| `ObjStm` de 6 MB más contenido de 40 MB | — | Se acepta; RSS del hijo 205 MB |
+| `ObjStm` de 7 MB | — | Se acepta; RSS 133 MB |
+| PDF de Chrome, con `ObjStm`, con anotaciones, malicioso y profundo | — | Mismos resultados que en §13.2 |
+
+**Fuzzing sobre el mecanismo actualizado.**
+- 1500 mutaciones de cinco fixtures (incluida la bomba `ObjStm`), con el observador activo.
+- Resultado: 593 decodificaciones observadas y **0 fuera del precontrol**; máximo 439 ms y 222 MB.
+- Resultados por caso:
+
+| Resultado | Casos |
+|---|---|
+| Aceptados | 676 |
+| `no_analizable` | 353 |
+| `descompresion` | 298 |
+| `flujo_corrupto` | 160 |
+| Otros rechazos | 5 |
+| Excepciones no clasificadas | 8 |
+
+  Las excepciones no clasificadas ocurren después de la carga y se responden como rechazo genérico (§13.2,
+  criterio 6).
+
+**Mantenimiento.** El precontrol depende de dos hechos de la biblioteca:
+- qué flujos decodifica al cargar;
+- su analizador público.
+
+Al actualizar la versión exacta, la prueba del observador se vuelve a correr sobre los mismos fixtures y falla si la
+biblioteca empieza a decodificar otro flujo sin medir. **Conclusión:** H3 se cumple sin parchear la biblioteca, y
+`@cantoo/pdf-lib` 2.11.1 sigue siendo la candidata. La dependencia no se instaló en el proyecto.
+
+**Alternativas, si el revisor no acepta el precontrol:**
+- normalizar con `qpdf` en el hijo (binario del sistema: cambio de imagen en Railway);
+- usar `pdfjs-dist` sólo para el análisis (descartado como runtime en §13.2);
+- diferir el PDF y lanzar A1 sólo con imágenes.
+
+### 13.10 Recursos: un proceso, inicio bajo demanda y apagado por inactividad
+
+Medido en el laboratorio con un pool de un hijo como máximo, trabajos serializados, inicio bajo demanda y apagado
+tras un período sin trabajos (con 2 s para la prueba). Se hicieron 10 arranques.
+
+| Medida | p50 | Máximo |
+|---|---|---|
+| Primer trabajo con arranque en frío (captura PNG) | 766 ms | 2286 ms (primer arranque, caché de disco fría) |
+| Mismo trabajo con el hijo caliente | 312 ms | 334 ms |
+| Primer trabajo con arranque en frío (PDF de 68 KB) | 576 ms | 589 ms |
+| Mismo trabajo caliente | 57 ms | 146 ms |
+| Apagado ordenado (cierre de `stdin`) | 23 ms | 33 ms (código 0) |
+
+- El arranque cuesta unos 0,5 s por primer trabajo: Bun, `sharp` y la biblioteca de PDF.
+- Un trabajo que llega durante el apagado arranca un hijo nuevo y no se pierde.
+
+**Recomendación.**
+- Un solo proceso simultáneo por réplica.
+- Inicio bajo demanda y apagado tras **60 s** sin trabajos. Los 101 MB de reposo sólo se ocupan mientras hay
+  adjuntos en curso, a cambio de unos 0,5 s más en la primera subida después de un período inactivo.
+- Reciclado cada 200 trabajos.
+- La vigilancia de RSS y tiempo del padre sigue, como segunda barrera.
+
+**Lo que esto no es.** El hijo no es una frontera de seguridad: corre con el mismo usuario y en el mismo contenedor
+(§13.3). Aísla fallos y recursos, no privilegios. **DC-3 y DC-4 siguen pendientes** hasta la evidencia del entorno
+real:
+- el CI de Linux x64 registra PIE, `VmRSS` y la legibilidad de `/proc/<padre>/environ`, sin valores;
+- la sonda de TESTING se hace con la autorización de esa etapa.
+
+### 13.11 Estado
+
+`F19_C3_A1_FOUNDATION_HARDENED — READY_FOR_REVIEW`.
+- Base de A1 endurecida en la rama funcional: `sharp` 0.35.6, M81 y la prueba de plataforma de Linux en el CI.
+- Precontrol del PDF verificado en el laboratorio.
+- DC-2: `sharp` 0.35.6 ya autorizado y aplicado. Queda por decidir `@cantoo/pdf-lib` 2.11.1 con el precontrol de
+  §13.9. DC-3 y DC-4 siguen pendientes.
+- La dependencia de PDF no se instaló; la autoridad completa de A1 no está implementada.
+- Sin promoción ni despliegue; M80 y M81 no están aplicadas en Railway; interruptores y Production sin cambios.

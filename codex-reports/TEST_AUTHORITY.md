@@ -2,6 +2,24 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C3-A1 — endurecimiento de la base (2026-12-14)
+
+- Nuevas, sumadas al CI:
+  - [M81](../src/lib/adjuntos-chat/m81.integration.test.ts): 7 pruebas con las reproducciones de G-1, G-2 (carrera
+    real de dos transacciones en los dos órdenes) y G-3, más el ciclo diferido. PostgreSQL 18 efímero local: 7/7 con
+    M81 y 0/7 sobre una base sólo con M80 (regresión demostrada).
+  - [plataforma del procesador](../src/lib/adjuntos-chat/plataforma-procesador.test.ts): `sharp` 0.35.6 y libvips,
+    cargadores por lista positiva, entorno vacío y `timeout` del hijo; en Linux x64, además, Bun PIE, `VmRSS` y la
+    evidencia de DC-4 (sin valores). Windows: 4 pasan y 2 omitidas; la autoridad es el CI en Linux.
+  - Paso informativo del CI: versiones de `sharp` en `.next/standalone` (raíz y `next/node_modules`).
+- Ajustada sin quitar aserciones: [M80](../src/lib/adjuntos-chat/m80.integration.test.ts) 21/21 (jobs con la clave
+  del adjunto y en borrado; la verificación inmediata pasa a esperar el rechazo por plazo).
+- Inventarios de migraciones T7-F1, T7-F2 y T7-F4 con M81 (total 81): 27/27. La primera corrida local dio un fallo
+  transitorio con la caché fría (8,8 s); las dos siguientes, en verde.
+- Sin cambios: contrato de íconos con `sharp` 12/12 (no está en el CI).
+- Laboratorio fuera del repositorio, sin ser prueba del proyecto: precontrol del PDF con observador de la
+  decodificación, 28 fixtures y 1500 mutaciones con 0 decodificaciones sin medir (`T7_F19_C3_DISENO_TECNICO.md` §13.9).
+
 ## T7-F19-C3-A0 — base de privacidad de adjuntos (2026-12-13)
 
 - Nuevas, sumadas al CI:

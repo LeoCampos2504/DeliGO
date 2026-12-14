@@ -5245,3 +5245,13 @@ Detalle en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`. No reabren D1–D8, P1�
 - **Base como autoridad:** pertenencia al pedido, transiciones, fencing del lease, reclamo irreversible y retención
   coherente mensaje↔adjunto se aplican con triggers y CHECK, sin variables de sesión que permitan saltarlos.
 - **Outbox:** el procesador heredado nunca toca jobs privados.
+
+**Invariantes agregados por M81 (base de A1, 2026-12-14).** Detalle en `T7_F19_C3_DISENO_TECNICO.md` §13.8.
+- **Job de borrado privado:** identidad inmutable; un job por adjunto; su `identifier` es la `storageKey` del
+  adjunto, que está en `eliminando` o `descartado`; un job huérfano sólo para una clave que ningún adjunto tiene.
+- **Reclamo:** irreversible y serializado con la reversión del adjunto (pedido → adjunto, y candado por clave).
+- **Purga:** ninguna fila de adjunto en borrado se purga sin `borradoVerificadoEn`, que exige un job verificado con
+  la misma clave.
+- **Verificación diferida:** las marcas las pone la base, una sola vez, y `verificadoEn` sólo después de
+  `completadoEn + 24 h`.
+- **Procesador PDF de A1 (diseño, §13.9):** nada se decodifica en la carga sin medición previa con tope.
