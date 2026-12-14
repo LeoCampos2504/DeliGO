@@ -17,7 +17,7 @@ import type { EstadoAislamiento } from "./aislamiento"
 import { protegerServidor } from "./padre"
 import { aislamientoObligatorio, faltantesAislamiento } from "./requisitos"
 import { LIMITES_POOL, LIMITES_PROCESADOR, RechazoProcesador, type MotivoRechazoProcesador } from "./limites"
-import { detectarTipo, sha256Hex, type ResultadoProcesado } from "./procesar"
+import { detectarTipo, sha256Hex, type ResultadoProcesado } from "./tipo"
 import { LectorTramas, tramaPedido } from "./protocolo"
 
 export type ResultadoPool =

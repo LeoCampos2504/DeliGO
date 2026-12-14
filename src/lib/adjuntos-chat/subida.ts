@@ -6,7 +6,7 @@ import type { AutoridadSubida } from "./actores"
 import { contentLengthExcedido, interpretarMultipart, leerClaveIdempotencia, leerCuerpoAcotado, tomarRanura } from "./admision"
 import { AlmacenAdjuntosNoDisponible, obtenerAlmacenAdjuntos, type AlmacenAdjuntos } from "./almacen"
 import { anotarBytesLeidos, calcularHuella, descartar, liberarLease, rechazar, renovarLease, t0, t1, t2, type Procesado } from "./autoridad"
-import { detectarTipo } from "./procesador/procesar"
+import { detectarTipo } from "./procesador/tipo"
 import { poolProcesador } from "./procesador/pool"
 
 export const MENSAJE_PDF_NO_PROCESADO = "No pudimos procesar este PDF. Enviá una captura de pantalla del comprobante."

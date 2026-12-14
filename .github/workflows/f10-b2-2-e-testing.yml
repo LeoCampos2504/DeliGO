@@ -386,6 +386,9 @@ jobs:
       # seccomp (lectura de /proc del padre, archivo ajeno, escritura, exec, TCP y señales), el hijo real aislado y
       # PR_SET_DUMPABLE en un padre intermedio. Informa el ABI de Landlock del kernel del CI.
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/procesador/aislamiento.test.ts
+      # T7-F19-C3-A1 (500 de TESTING 2026-12-14): frontera padre/hijo. Ninguna entrada de src/app alcanza sharp,
+      # @cantoo/pdf-lib ni los módulos del hijo; control positivo con la importación anterior al arreglo.
+      - run: bun --no-env-file test src/lib/adjuntos-chat/procesador/frontera-servidor.test.ts
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build
@@ -401,4 +404,11 @@ jobs:
           test -f .next/standalone/procesador-adjuntos/hijo.js
           grep -q '"version": "0.35.6"' .next/standalone/procesador-adjuntos/node_modules/sharp/package.json
           cd .next/standalone && bun --no-env-file ../../scripts/qa/procesador-standalone-humo.ts
+      # T7-F19-C3-A1 (500 de TESTING 2026-12-14): en el artefacto desplegable, el servidor no referencia sharp, @img ni
+      # @cantoo/pdf-lib (ni externos de Turbopack «sharp-<hash>» ni alias en .next/node_modules), con control positivo
+      # sobre el código de la subida; y la copia del hijo trae la libvips nativa de linux-x64.
+      - name: Servidor standalone sin el procesamiento de adjuntos
+        run: |
+          bun --no-env-file scripts/qa/servidor-standalone-sin-procesador.ts
+          ls .next/standalone/procesador-adjuntos/node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.*
 
