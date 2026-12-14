@@ -1871,8 +1871,9 @@ biblioteca de PDF. Commits sobre `3ac67f05`: `420fdf11` (§13), `33983d98` (`sha
     se rechazan);
   - un hijo con `env: {}` no ve una variable ficticia del padre (en Linux, entorno vacío); `timeout` con `SIGKILL`
     corta un bucle infinito;
-  - sólo en Linux: Bun es PIE (ELF `e_type` 3), el padre lee `VmRSS` del hijo en `/proc/<pid>/status`, y se registra
-    la evidencia de DC-4 en el runner (uid y si `/proc/<padre>/environ` es legible, sin valores).
+  - sólo en Linux: el padre lee `VmRSS` del hijo en `/proc/<pid>/status` (afirmado), y se registran sin afirmar el
+    tipo ELF de Bun (PIE o no; en el CI no lo es, F-C3-07) y la evidencia de DC-4 (uid y si `/proc/<padre>/environ`
+    es legible, sin valores).
 - Un paso del CI informa qué copias de `sharp` quedan en `.next/standalone` después del build.
 - Local (Windows): la prueba nueva da 4 pasan y 2 omitidas (las de Linux); el contrato existente de íconos con
   `sharp`, 12/12.
@@ -1906,6 +1907,9 @@ Redefine con `CREATE OR REPLACE` tres funciones de trigger de M80 y agrega dos t
 - Segunda corrida (49215965221, PostgreSQL 16): `m81.integration` reescribía `borradoVerificadoEn` con `new Date()`,
   que cayó en el mismo milisegundo que la marca de la base. Una escritura igual no es un cambio, y el trigger la acepta
   con razón. `46d484ff` usa valores a 72 h en las dos comprobaciones de inmutabilidad de marcas (local 7/7).
+- **CI en verde: 49217764789 sobre `b39021a8`** (5 min 8 s), con la prueba de plataforma en Linux x64, M81, el build
+  y el informe de `sharp` en standalone. Los valores que registran los pasos (VmRSS, DC-4 y versiones de `sharp`
+  en standalone) están en el log de la corrida, que requiere iniciar sesión en GitHub; no se leyeron.
 - Tercera corrida (49216703397): M81 en verde. La prueba de plataforma afirmaba que Bun es PIE y en Linux no lo es
   (F-C3-07). `e60b7e13` lo registra como evidencia sin afirmarlo y corrige un error de tipos de la prueba del reintento del
   outbox.

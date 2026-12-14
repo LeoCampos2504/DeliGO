@@ -4,6 +4,9 @@
 
 ## T7-F19-C3-A1 — endurecimiento de la base (2026-12-14)
 
+- **CI en verde: 49217764789 sobre `b39021a8`**, después de tres corridas fallidas corregidas sin quitar aserciones
+  (49215146955, 49215965221 y 49216703397; detalle debajo).
+
 - Nuevas, sumadas al CI:
   - [M81](../src/lib/adjuntos-chat/m81.integration.test.ts): 7 pruebas con las reproducciones de G-1, G-2 (carrera
     real de dos transacciones en los dos órdenes) y G-3, más el ciclo diferido. PostgreSQL 18 efímero local: 7/7 con
