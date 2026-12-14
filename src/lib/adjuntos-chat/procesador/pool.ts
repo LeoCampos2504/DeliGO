@@ -9,6 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import type { EstadoAislamiento } from "./aislamiento"
 import { LIMITES_POOL, LIMITES_PROCESADOR, RechazoProcesador, type MotivoRechazoProcesador } from "./limites"
 import { detectarTipo, sha256Hex, type ResultadoProcesado } from "./procesar"
 import { LectorTramas, tramaPedido } from "./protocolo"
@@ -47,6 +48,20 @@ function leerVmRssBytes(pid: number): number | null {
     return m ? Number(m[1]) * 1024 : null
   } catch {
     return null
+  }
+}
+
+/** Estado del aislamiento informado por el hijo (DC-4), validado campo por campo. */
+function leerAislamiento(j: unknown): EstadoAislamiento | null {
+  const a = (j as { aislamiento?: Record<string, unknown> } | null)?.aislamiento
+  if (!a || typeof a !== "object") return null
+  return {
+    plataforma: typeof a.plataforma === "string" ? a.plataforma.slice(0, 40) : "desconocida",
+    noNewPrivs: a.noNewPrivs === true,
+    landlockAbi: typeof a.landlockAbi === "number" ? a.landlockAbi : null,
+    landlock: a.landlock === true,
+    seccomp: a.seccomp === true,
+    error: typeof a.error === "string" ? a.error.slice(0, 120) : null,
   }
 }
 
@@ -96,6 +111,8 @@ export class PoolProcesador {
   private readonly o: Required<Omit<OpcionesPool, "rutaHijo" | "ejecutable">> & { rutaHijo?: string; ejecutable?: string }
   /** Contadores de observación (sin contenido): arranques, apagados por ocio, reciclados y muertes forzadas. */
   readonly metricas = { arranques: 0, apagadosPorOcio: 0, reciclados: 0, forzados: 0 }
+  /** Último estado de aislamiento informado por el hijo (DC-4). */
+  ultimoAislamiento: EstadoAislamiento | null = null
 
   constructor(opciones: OpcionesPool = {}) {
     this.o = {
@@ -215,6 +232,7 @@ export class PoolProcesador {
       } catch {
         throw new RechazoProcesador("respuesta_malformada")
       }
+      this.ultimoAislamiento = leerAislamiento(meta)
       return validarMeta(meta, binario)
     } catch (e) {
       // Cualquier desvío del protocolo deja al hijo en un estado desconocido: se descarta.

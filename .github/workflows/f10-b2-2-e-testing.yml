@@ -366,6 +366,10 @@ jobs:
       # activo, reconstrucción, imágenes sin metadatos, pool (demanda, ocio, reciclado, tiempo, rechazo cerrado) y
       # empaquetado del hijo con la variante ES y sharp 0.35.6.
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/procesador/procesador.test.ts
+      # T7-F19-C3-A1 (DC-4): aislamiento del hijo sin infraestructura nueva. Sondas con no_new_privs, Landlock y
+      # seccomp (lectura de /proc del padre, archivo ajeno, escritura, exec, TCP y señales), el hijo real aislado y
+      # PR_SET_DUMPABLE en un padre intermedio. Informa el ABI de Landlock del kernel del CI.
+      - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/procesador/aislamiento.test.ts
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build
