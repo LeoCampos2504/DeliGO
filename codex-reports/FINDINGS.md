@@ -2,6 +2,16 @@
 
 ## Implementación de F19-C3-A1 (2026-12-14)
 
+- **F-C3-10 — La subida de adjuntos respondía 500 en TESTING: el servidor cargaba sharp (CONFIRMADO en Railway;
+  CORREGIDO en la rama, pendiente de revisión y de promoción).** Primera subida manual sobre `acec15e6` (DeliGO Copy
+  `51932615`, 18:27:03Z): «Failed to load external module sharp-20c6a5da84e2135f … libvips-cpp.so.8.18.8: cannot open
+  shared object file». `subida.ts` y `procesador/pool.ts` importaban `detectarTipo`/`sha256Hex` desde `procesar.ts`, que
+  importa `imagen.ts` (sharp) y `pdf.ts` (@cantoo/pdf-lib); Turbopack dejó sharp como externo de la ruta y el trazado de
+  Next no copió la libvips nativa. La ruta fallaba al evaluarse, antes de autenticar y de lanzar el hijo. El CI no lo
+  detectó porque el humo del standalone ejercita el pool y el hijo, no las rutas compiladas. Corrección: `procesador/tipo.ts`
+  sin dependencias de procesamiento; regresión en `frontera-servidor.test.ts` y en el paso del CI «Servidor standalone
+  sin el procesamiento de adjuntos». Diseño §14.9.
+
 - **F-C3-09 — La lectura del cuerpo de las subidas no tenía tope de tiempo (CONFIRMADO en la revisión de ChatGPT;
   CORREGIDO en la rama, pendiente de CI).** `leerCuerpoAcotado` esperaba indefinidamente y no se verificó ninguna otra capa que
   lo cortara: una solicitud lenta o detenida retenía una de las 3 ranuras y su reserva. Ahora corta a los 60 s en total

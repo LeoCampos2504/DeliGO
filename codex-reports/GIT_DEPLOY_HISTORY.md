@@ -1,5 +1,21 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C3 A0+A1 (M80/M81) — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor)
+
+```text
+AUTHORIZATION=operator «T7-F19-C3-A1 — Autorización de TESTING» after ChatGPT INDEPENDENT_REVIEW_PASS (acec15e6, branch CI 49315084669 174/174)
+BACKUP=operator-run respaldar-y-verificar-m80-m81-f19-c3-testing.ps1 -Fase Respaldo PASS · dump deligo-testing-pre-t7-f19-c3-m80-m81-20261214T181328Z.dump 1,708,334 bytes SHA-256 7f9e0824f87a9abb02e8d3073b7169d86aa83b7edfadd45bfbfc94a3e62ba754 (re-hashed by Claude) · local rehearsal M80→M81: historical data and catalog IDENTICAL, 202 new objects
+GIT=testing-codex 100a1e63 → acec15e64c5a070b31ceed6e59102d2517d6a7d3 (fast-forward, no force) 2026-12-14T18:18Z · main 35c3b2d8 unchanged
+CI=testing-codex run 49358459397 success
+RAILWAY_TESTING=DeliGO Copy 51932615-4df8-49be-b7da-6b194c0218cd SUCCESS (commitHash acec15e6; «81 migrations found» · applied 20261213000000_t7_f19_c3_a0_adjuntos_privados and 20261213120000_t7_f19_c3_a1_endurecimiento_borrado · «All migrations have been successfully applied.»; `bun .next/standalone/server.js` Ready 18:20:06Z) · chat en vivo ed421e14 SUCCESS · Review Moderation Expiry f9d8fc6e SUCCESS · Mesa Occupancy Cron 05ee3426 SUCCESS
+MIGRATIONS=M80 + M81 (81 total)
+SWITCHES=OFF/OFF (unchanged)
+SMOKES=anonymous GET / 307 · /cliente 200 · /login 200 · no errors after boot · memory at rest ~174 MB of 8 GB
+POSTDEPLOY=operator-run -Fase Postdeploy PENDING
+RESULT=deploy verified; first manual upload 18:27:03Z → 500 (F-C3-10: server loaded sharp). Fix on the functional branch, NOT promoted
+PRODUCTION=DeliGO f918a582 SUCCESS on 35c3b2d8, untouched
+```
+
 ## F-ICO-1 withdrawals error precedence — TESTING deploy of DeliGO Copy, 2026-12-11 (Claude executor)
 
 ```text

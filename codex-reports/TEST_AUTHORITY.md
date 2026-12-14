@@ -2,6 +2,19 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C3-A1 — corrección del 500 de la subida en TESTING (F-C3-10, 2026-12-14)
+
+- **Nueva, sumada al CI:** [frontera-servidor](../src/lib/adjuntos-chat/procesador/frontera-servidor.test.ts) 4/4. Ninguna
+  entrada de `src/app` alcanza, por importaciones de valor, sharp, `@img/*`, `@cantoo/pdf-lib` ni los módulos del hijo
+  (imagen, pdf, precontrol, procesar, hijo). Control positivo: la importación anterior al arreglo y el recorrido desde
+  `hijo.ts` sí se detectan. Fija también el detector del artefacto con el externo del incidente (`sharp-20c6a5da84e2135f`).
+- **Nuevo paso del CI sobre el artefacto desplegable:** «Servidor standalone sin el procesamiento de adjuntos»
+  ([script](../scripts/qa/servidor-standalone-sin-procesador.ts)). Revisa todo `.next/standalone/.next/server` y los alias
+  `.next/node_modules`; exige el código de la subida entre lo revisado y la libvips linux-x64 en la copia del hijo.
+- **Afectada, en verde:** procesador 22/22. **Herramientas:** tsc 0; eslint 0; diff check limpio.
+- **Límite local:** la build no corre en este worktree (Turbopack rechaza el junction de `node_modules`); el paso del
+  artefacto sólo se valida en el CI.
+
 ## T7-F19-C3-A1 — ajustes de la revisión independiente (2026-12-14)
 
 - **Nueva, sumada al CI:** [admision](../src/lib/adjuntos-chat/admision.test.ts) 5/5. Cubre la lectura detenida, el goteo

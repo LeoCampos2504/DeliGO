@@ -4,8 +4,9 @@ Estado: `F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-14). E
 aprobado; **C3-A0** (§12) está aprobada. **A1 está implementada** en la rama funcional (§14): procesador, autoridad,
 rutas, worker, retención, cleanup y consumidores. La viabilidad de A1 está en §13 y su base endurecida en
 §13.8–§13.11. Ajustes de la revisión independiente en §14.8: DC-4 con la opción A aplicada y aislamiento
-obligatorio antes de procesar; DC-3 se comprueba en TESTING. B, C y D no están implementadas. Sin despliegues, sin M80 ni M81
-aplicadas en Railway y sin cambios de interruptores, pedidos o entornos.
+obligatorio antes de procesar; DC-3 se comprueba en TESTING. B, C y D no están implementadas.
+**2026-12-14:** A0+A1 (`acec15e6`) promovidas a TESTING con M80 y M81 aplicadas, OFF/OFF. La primera subida respondió
+500 porque el servidor cargaba sharp (F-C3-10); la corrección está en la rama sin promover (§14.9).
 
 **Historial del documento.**
 - 2026-12-11, versión preliminar (`F19_C3_DESIGN_READY_FOR_REVIEW`).
@@ -2235,6 +2236,26 @@ sin contenido):
    - un archivo rechazado y otro por encima del límite;
    - liberación al terminar y apagado del hijo a los 60 s;
    - sin OOM, reinicios ni degradación del resto del servicio.
+
+### 14.9 Frontera padre/hijo en el artefacto (F-C3-10, 2026-12-14)
+
+- **Síntoma en TESTING** (`acec15e6`, DeliGO Copy `51932615`): la primera subida respondió 500 con «Failed to load
+  external module sharp-20c6a5da84e2135f … libvips-cpp.so.8.18.8: cannot open shared object file».
+- **Causa:**
+  - `subida.ts` y `procesador/pool.ts` importaban `detectarTipo` y `sha256Hex` desde `procesar.ts`;
+  - `procesar.ts` importa `imagen.ts` (sharp) y `pdf.ts` (@cantoo/pdf-lib);
+  - Turbopack dejó sharp como externo de la ruta, y el trazado de Next no copió la libvips nativa;
+  - la ruta fallaba al evaluarse, antes de autenticar y de lanzar el hijo.
+- **Corrección** (mínima, sin cambios de arquitectura, aislamiento, límites ni dependencias):
+  - `procesador/tipo.ts` contiene la detección por bytes, el hash y el tipo del resultado, sólo con `node:crypto`;
+  - el servidor importa `./tipo`;
+  - `procesar.ts` queda exclusivo del hijo.
+- **Invariante:** el servidor nunca importa, ni siquiera de forma transitiva, sharp, `@img/*`, `@cantoo/pdf-lib` ni los
+  módulos del hijo. Esas dependencias viven sólo en `procesador-adjuntos/`, con su copia completa de `@img`.
+- **Regresión:**
+  - `frontera-servidor.test.ts` recorre el grafo de importaciones desde `src/app`;
+  - el paso del CI «Servidor standalone sin el procesamiento de adjuntos» revisa el servidor compilado y la libvips
+    del hijo.
 
 ### 14.7 Estado
 

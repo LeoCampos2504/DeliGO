@@ -1,4 +1,21 @@
-## LATEST UPDATE — T7-F19-C3-A1 · F19_C3_A1_REVIEW_ADJUSTMENTS — READY_FOR_PRE_TESTING_REVIEW (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-A1 · F19_C3_A1_UPLOAD_500_FIXED — READY_FOR_REVIEW (2026-12-14)
+
+- **Promoción a TESTING** (operador, tras `INDEPENDENT_REVIEW_PASS` de `acec15e6`):
+  - respaldo y ensayo M80→M81 del operador: PASS (dump `7f9e0824…`);
+  - `testing-codex` `100a1e63..acec15e6` por fast-forward, CI 49358459397 verde;
+  - DeliGO Copy `51932615` en SUCCESS, con 81 migraciones (M80 y M81 aplicadas) y OFF/OFF.
+- **Incidente F-C3-10:** la primera subida respondió 500 porque el servidor cargaba sharp (libvips ausente en el padre).
+  - Causa: `subida.ts` y `pool.ts` importaban `procesar.ts`, que importa sharp y pdf-lib.
+  - Corrección en la rama: `procesador/tipo.ts`, sin dependencias de procesamiento.
+  - Regresión: `frontera-servidor.test.ts` y el paso del CI sobre el artefacto standalone.
+  - Detalle: diseño §14.9.
+- **Estado:**
+  - la corrección no está promovida y TESTING sigue en `acec15e6`; ahí las subidas dan 500, el resto funciona;
+  - Production (`f918a582` sobre `35c3b2d8`) sigue intacta;
+  - quedan pendientes el Postdeploy de M80/M81 y la matriz `deligo-testing-backups\F19-C3-A1-MATRIZ-CERTIFICACION-TESTING.txt`.
+- **Próximo:** revisión de la corrección y nueva autorización para promoverla a TESTING; luego la sonda B de DC-4, DC-3 y el almacenamiento privado.
+
+## PRECEDING UPDATE — T7-F19-C3-A1 · F19_C3_A1_REVIEW_ADJUSTMENTS — READY_FOR_PRE_TESTING_REVIEW (2026-12-14)
 
 - **Revisión de ChatGPT sobre `73136299`** (CI 49307954329 y 49309383293, 173/173). El operador decidió DC-4 opción A y DC-3 sin cambios, con medición en TESTING.
 - **Ajustes en la rama:**
