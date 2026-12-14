@@ -415,7 +415,7 @@ describe("19-B0.2D1 — outbox: borrado local real (éxito, not-found, fallo+ret
     // inmutable.
     await rmdir(dirAbsolute)
     const fixedRelative = await writeLocalFixtureFile(pedidoId, "un-directorio")
-    expect(fixedRelative.slice(1)).toBe(afterFirstRun?.identifier)
+    expect(fixedRelative.slice(1)).toBe(String(afterFirstRun?.identifier))
 
     const secondRun = await processPendingChatAttachmentDeletions()
     expect(secondRun.deleted).toBeGreaterThanOrEqual(1)

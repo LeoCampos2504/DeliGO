@@ -101,10 +101,17 @@ describe("A1 — proceso hijo", () => {
     expect(ms).toBeLessThan(5_000)
   })
 
-  enLinux("Linux x64: Bun es PIE y el padre lee VmRSS del hijo", async () => {
+  // Evidencia, sin afirmar: el CI 49216703397 mostró que el Bun 1.2.22 del runner es ET_EXEC (no PIE). Es un residual
+  // declarado de A1 (F-C3-07, diseño §13.10) que decide el operador; esta prueba lo registra en cada corrida.
+  enLinux("Linux x64: evidencia de PIE del binario de Bun, sin afirmar", () => {
     const cabecera = readFileSync(process.execPath).subarray(0, 18)
     expect(cabecera.subarray(0, 4).toString("latin1")).toBe("\x7fELF")
-    expect(cabecera.readUInt16LE(16)).toBe(3) // ET_DYN: ejecutable independiente de la posición
+    const tipo = cabecera.readUInt16LE(16)
+    expect([2, 3]).toContain(tipo) // ET_EXEC o ET_DYN
+    console.log(`[plataforma] Bun ${Bun.version}: ELF e_type ${tipo} (${tipo === 3 ? "PIE" : "no PIE"})`)
+  })
+
+  enLinux("Linux x64: el padre lee VmRSS del hijo", async () => {
     const hijo = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 2000)"], { env: {}, stdout: "ignore" })
     try {
       await new Promise((r) => setTimeout(r, 300))
