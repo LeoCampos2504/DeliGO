@@ -42,7 +42,9 @@ export function intervaloSondeoChatInvitado(fallosConsecutivos: number): number 
 
 /**
  * Lee el chat. Con `previo` pide sólo si cambió: `unchanged` devuelve `previo` tal cual (misma referencia, sin
- * re-render). Un 404 es `ErrorConsultaInvitado(404)`: el pedido dejó de ser legible para esta identidad.
+ * re-render), salvo que el pedido haya terminado sin cambiar la revisión: entonces `previo` con `abierto: false`
+ * (el cierre es definitivo; nunca se reabre desde `unchanged`). Un 404 es `ErrorConsultaInvitado(404)`: el pedido
+ * dejó de ser legible para esta identidad.
  */
 export async function consultarChatInvitado(
   pedidoId: string, previo: ChatInvitadoCliente | undefined, signal?: AbortSignal,
@@ -56,7 +58,7 @@ export async function consultarChatInvitado(
     throw new ErrorConsultaInvitado(response.status, typeof cuerpo?.code === "string" ? cuerpo.code : null)
   }
   const crudo = await response.json() as Record<string, unknown>
-  if (crudo.unchanged === true && previo) return previo
+  if (crudo.unchanged === true && previo) return crudo.abierto === false && previo.abierto ? { ...previo, abierto: false } : previo
   if (crudo.unchanged === true || !Array.isArray(crudo.mensajes) || !crudo.pedido || typeof crudo.historyRevision !== "number") {
     // `unchanged` sin instantánea propia (no debería ocurrir) o respuesta inesperada: lectura completa.
     if (previo) return consultarChatInvitado(pedidoId, undefined, signal)

@@ -28,10 +28,14 @@ import { enviarAdjuntoInvitado } from "@/lib/chat-invitado-cliente"
 // activos de este navegador (sección «Pedidos como invitado»), con o sin
 // cuenta. Se envían por la ruta privada invitada (cookie invitada, nunca la de
 // cuenta); la familia de cada destino es fija y nunca se reintenta con la otra.
+// Con las dos familias, la lista muestra dos secciones separadas («Pedidos de
+// tu cuenta» y «Pedidos como invitado»), cada una con su propio tope. «Ir al
+// chat» abre la conversación del pedido elegido: la de la cuenta por `?chat=`
+// (ChatProvider) y la invitada por `?chatInvitado=` (detalle invitado + hoja).
 
 type Role = "cliente" | "negocio" | "operaciones"
 
-interface ChatTarget {
+export interface ChatTarget {
   pedidoId: string
   label: string
   sublabel: string
@@ -79,7 +83,7 @@ async function loadTargets(role: Role): Promise<{ ok: true; targets: ChatTarget[
   const invitados = await pendientesInvitado
   // Sin cuenta (o con error de la cuenta) se ofrecen igual los pedidos invitados, si los hay.
   if (!res.ok) {
-    if (invitados && invitados.length > 0) return { ok: true, targets: invitados.slice(0, MAX_TARGETS) }
+    if (invitados && invitados.length > 0) return { ok: true, targets: invitados }
     return res.status === 401 ? { ok: false, noSession: true } : { ok: false, noSession: false }
   }
   const data = await res.json().catch(() => null)
@@ -96,7 +100,13 @@ async function loadTargets(role: Role): Promise<{ ok: true; targets: ChatTarget[
     sublabel: `${statusLabel(c.estado)} · ${timeAgo(new Date(c.fecha))}`,
     estado: c.estado,
   }))
-  return { ok: true, targets: [...targets, ...(invitados ?? [])].slice(0, MAX_TARGETS) }
+  // Cada familia con su tope: los pedidos invitados nunca quedan fuera porque la cuenta tenga muchas conversaciones.
+  return { ok: true, targets: [...targets, ...(invitados ?? [])] }
+}
+
+/** Enlace a la conversación invitada de un pedido: abre su detalle en «Mis pedidos» con la hoja del chat. */
+export function enlaceChatInvitado(pedidoId: string): string {
+  return `/cliente/mis-pedidos?pestana=invitado&chatInvitado=${encodeURIComponent(pedidoId)}`
 }
 
 // T7-F19-C3-C: pedidos invitados ACTIVOS de este navegador (primera página del listado invitado; sólo la cookie
@@ -107,7 +117,7 @@ async function loadGuestTargets(): Promise<ChatTarget[] | null> {
     if (!res.ok) return null
     const data = await res.json().catch(() => null) as { activos?: unknown } | null
     if (!data || !Array.isArray(data.activos)) return null
-    return (data.activos as Array<{ id: string; negocioNombre: string; codigo: string; estado: string; fecha: string }>).map((p) => ({
+    return (data.activos as Array<{ id: string; negocioNombre: string; codigo: string; estado: string; fecha: string }>).slice(0, MAX_TARGETS).map((p) => ({
       pedidoId: p.id,
       label: `${p.negocioNombre} (invitado)`,
       sublabel: `#${p.codigo} · ${statusLabel(p.estado)} · ${timeAgo(new Date(p.fecha))}`,
@@ -242,8 +252,8 @@ export function ShareTargetFlow({ role }: { role: Role }) {
 
   const goToChat = (pedidoId: string, invitado = false) => {
     if (invitado) {
-      // T7-F19-C3-C: el chat invitado se abre desde el detalle del pedido en «Mis pedidos».
-      router.push("/cliente/mis-pedidos?pestana=invitado")
+      // T7-F19-C3-C: la conversación invitada de ESE pedido (detalle invitado con la hoja del chat abierta).
+      router.push(enlaceChatInvitado(pedidoId))
     } else if (role === "operaciones") {
       router.push(`/operaciones/pyr/mensajes/${pedidoId}`)
     } else {
@@ -320,22 +330,31 @@ export function ShareTargetFlow({ role }: { role: Role }) {
 
             {phase.kind === "ready" && phase.targets.length > 0 && (
               <RadioGroup value={selectedPedidoId ?? undefined} onValueChange={setSelectedPedidoId}>
-                <div className="space-y-2">
-                  {phase.targets.map((target) => (
-                    <Label
-                      key={target.pedidoId}
-                      htmlFor={`target-${target.pedidoId}`}
-                      className={cn(
-                        "flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors",
-                        selectedPedidoId === target.pedidoId ? "border-primary bg-primary/5" : "border-border/50 hover:bg-muted/40"
+                <div className="space-y-4">
+                  {gruposDestino(phase.targets).map((grupo) => (
+                    <section key={grupo.id} data-familia={grupo.id} aria-labelledby={grupo.titulo ? `destinos-${grupo.id}` : undefined} className="space-y-2">
+                      {grupo.titulo && (
+                        <h2 id={`destinos-${grupo.id}`} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          {grupo.titulo}
+                        </h2>
                       )}
-                    >
-                      <RadioGroupItem value={target.pedidoId} id={`target-${target.pedidoId}`} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold truncate">{target.label}</p>
-                        <p className="flex items-center gap-1 text-xs text-muted-foreground"><EstadoPedidoIcono estado={target.estado} className="h-3 w-3" />{target.sublabel}</p>
-                      </div>
-                    </Label>
+                      {grupo.targets.map((target) => (
+                        <Label
+                          key={target.pedidoId}
+                          htmlFor={`target-${target.pedidoId}`}
+                          className={cn(
+                            "flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors",
+                            selectedPedidoId === target.pedidoId ? "border-primary bg-primary/5" : "border-border/50 hover:bg-muted/40"
+                          )}
+                        >
+                          <RadioGroupItem value={target.pedidoId} id={`target-${target.pedidoId}`} />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold truncate">{target.label}</p>
+                            <p className="flex items-center gap-1 text-xs text-muted-foreground"><EstadoPedidoIcono estado={target.estado} className="h-3 w-3" />{target.sublabel}</p>
+                          </div>
+                        </Label>
+                      ))}
+                    </section>
                   ))}
                 </div>
               </RadioGroup>
@@ -370,6 +389,18 @@ export function ShareTargetFlow({ role }: { role: Role }) {
       </div>
     </main>
   )
+}
+
+// T7-F19-C3-C: secciones de destinos. Sólo la cuenta (o Negocio/Operaciones): una lista sin título, como antes. Con
+// pedidos invitados, la sección invitada lleva siempre su título y, si también hay cuenta, la de la cuenta el suyo.
+export function gruposDestino(targets: ChatTarget[]): Array<{ id: "cuenta" | "invitado"; titulo: string | null; targets: ChatTarget[] }> {
+  const cuenta = targets.filter((t) => !t.invitado)
+  const invitado = targets.filter((t) => t.invitado)
+  if (invitado.length === 0) return [{ id: "cuenta", titulo: null, targets: cuenta }]
+  return [
+    ...(cuenta.length > 0 ? [{ id: "cuenta" as const, titulo: "Pedidos de tu cuenta", targets: cuenta }] : []),
+    { id: "invitado" as const, titulo: "Pedidos como invitado", targets: invitado },
+  ]
 }
 
 function FallbackMessage({ title, description }: { title: string; description: string }) {

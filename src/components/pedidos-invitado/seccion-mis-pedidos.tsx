@@ -32,8 +32,28 @@ const ClientOrdersPanel = dynamic(
 
 export { usePestanaMisPedidos, type PestanaMisPedidos }
 
+// T7-F19-C3-C: `?chatInvitado=<id>` (enlace de compartir comprobante) abre ese pedido con la hoja del chat. Se lee
+// una sola vez al montar y se quita de la URL, para que volver o recargar no la reabra. Un id ajeno o inválido sólo
+// produce el «ya no está disponible» uniforme del detalle.
+const ID_PEDIDO_ENLACE = /^[A-Za-z0-9_-]{1,64}$/
+
+function chatInvitadoPedido(): string | null {
+  if (typeof window === "undefined") return null
+  const id = new URLSearchParams(window.location.search).get("chatInvitado")
+  return id && ID_PEDIDO_ENLACE.test(id) ? id : null
+}
+
 function MisPedidosInvitado() {
-  const [abierto, setAbierto] = useState<string | null>(null)
+  // `chatPendiente`: el pedido del enlace cuyo chat todavía debe abrirse; al volver a la lista se descarta.
+  const [chatPendiente, setChatPendiente] = useState(chatInvitadoPedido)
+  const [abierto, setAbierto] = useState<string | null>(chatPendiente)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has("chatInvitado")) return
+    params.delete("chatInvitado")
+    const resto = params.toString()
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${resto ? `?${resto}` : ""}${window.location.hash}`)
+  }, [])
   return (
     <div className="flex-1 flex flex-col">
       <header className="bg-gradient-to-br from-primary via-primary/90 to-primary/70 px-4 pt-[calc(env(safe-area-inset-top,0px)+3.5rem)] pb-6 text-primary-foreground">
@@ -43,10 +63,10 @@ function MisPedidosInvitado() {
       <main className="flex-1 max-w-lg w-full mx-auto px-4 py-4 pb-28">
         {abierto ? (
           <div className="space-y-3">
-            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setAbierto(null)}>
+            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => { setAbierto(null); setChatPendiente(null) }}>
               <ArrowLeft className="h-4 w-4 mr-1" /> Volver
             </Button>
-            <DetallePedidoInvitadoVista id={abierto} />
+            <DetallePedidoInvitadoVista id={abierto} abrirHojaChat={abierto === chatPendiente} />
           </div>
         ) : (
           <ListaPedidosInvitado onAbrir={setAbierto} />

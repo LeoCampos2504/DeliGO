@@ -111,7 +111,7 @@ function AccionesPedidoInvitado({ data, alPerderAcceso }: { data: DetalleInvitad
 }
 
 
-export function DetallePedidoInvitadoVista({ id }: { id: string }) {
+export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false }: { id: string; abrirHojaChat?: boolean }) {
   const queryClient = useQueryClient()
   const generacion = useGeneracionInvitado()
   const identidad = useIdentidadInvitado()
@@ -208,7 +208,7 @@ export function DetallePedidoInvitadoVista({ id }: { id: string }) {
       <AccionesPedidoInvitado data={data} alPerderAcceso={perderAcceso} />
 
       {data.metodoEntrega !== "mesa" && (
-        <ChatPedidoInvitado pedidoId={data.id} noLeidos={data.chatNoLeidos ?? 0} alPerderAcceso={perderAcceso} />
+        <ChatPedidoInvitado pedidoId={data.id} noLeidos={data.chatNoLeidos ?? 0} alPerderAcceso={perderAcceso} abrirAlMontar={abrirHojaChat} />
       )}
 
       {esDomicilio && data.direccion && (

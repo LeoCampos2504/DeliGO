@@ -2,7 +2,8 @@
 // - Sólo la cookie invitada y el predicado de C1 (familia, ventana de 30 días, sesión y permiso vigentes); nunca la
 //   cookie de cuenta.
 // - `knownRevision` (entero exacto) igual a la revisión vigente: `unchanged` sin leer mensajes ni marcar nada (camino
-//   del sondeo de 10 s). Cualquier otro caso es una lectura completa.
+//   del sondeo de 10 s). Cualquier otro caso es una lectura completa. `unchanged` informa igual `abierto`: un cambio
+//   de estado (p. ej. a terminal) no incrementa `chatRevision` y el compositor debe cerrarse igual.
 // - Lectura completa: bloquea el pedido (FOR UPDATE), revalida la sesión y el permiso bajo el bloqueo (mismo orden
 //   que C3-B), lee los mensajes con la proyección común y marca como leídos los del negocio y del repartidor; la
 //   revisión sube sólo si se marcó algo, en la misma transacción. La revisión devuelta corresponde exactamente a la
@@ -36,7 +37,7 @@ export interface PedidoChatInvitado {
 }
 
 export type LecturaChatInvitado =
-  | { unchanged: true; historyRevision: number; mensajes: [] }
+  | { unchanged: true; historyRevision: number; abierto: boolean; mensajes: [] }
   | { unchanged: false; historyRevision: number; abierto: boolean; mensajes: MensajeChatProyectado[]; pedido: PedidoChatInvitado }
 
 const esTerminal = (estado: string) => (TERMINAL_ESTADOS as readonly string[]).includes(estado)
@@ -47,10 +48,10 @@ export async function leerChatInvitado(
 ): Promise<LecturaChatInvitado | null> {
   const filtro = pedidoAccesibleInvitado(req, ahora)
   if (!filtro) return null
-  const vigente = await db.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { chatRevision: true } })
+  const vigente = await db.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { chatRevision: true, estado: true } })
   if (!vigente) return null
   if (knownRevision !== null && knownRevision === vigente.chatRevision) {
-    return { unchanged: true, historyRevision: vigente.chatRevision, mensajes: [] }
+    return { unchanged: true, historyRevision: vigente.chatRevision, abierto: !esTerminal(vigente.estado), mensajes: [] }
   }
   return db.$transaction(async (tx) => {
     const bloqueado = await bloquearPedido(tx, pedidoId)

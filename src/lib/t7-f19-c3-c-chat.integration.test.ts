@@ -232,11 +232,22 @@ test("lectura: completa marca leídos del negocio y del repartidor; knownRevisio
   expect((await db.pedido.findUniqueOrThrow({ where: { id } })).chatRevision).toBe(3)
   expect((await cuerpo(await detalleRuta(request(`/api/invitado/pedidos/${id}`, [A.cookie]), params(id)))).chatNoLeidos).toBe(0)
 
-  expect(await cuerpo(await leer(id, [A.cookie], 3))).toEqual({ unchanged: true, historyRevision: 3, mensajes: [] })
+  expect(await cuerpo(await leer(id, [A.cookie], 3))).toEqual({ unchanged: true, historyRevision: 3, abierto: true, mensajes: [] })
   // Sin nada para marcar, la lectura completa no sube la revisión; una revisión inválida es lectura completa.
   expect((await cuerpo(await leer(id, [A.cookie], "-1"))).historyRevision).toBe(3)
   // Otro origen no puede disparar la marca de leídos.
   expect((await leerChat(request(ruta(id), [A.cookie], { origin: "https://otro.example" }), params(id))).status).toBe(403)
+})
+
+test("un pedido que termina sin cambiar chatRevision cierra el chat también por el camino barato", async () => {
+  const id = await pedido("en_camino", { sesion: A })
+  const inicial = await cuerpo(await leer(id, [A.cookie]))
+  expect(inicial).toMatchObject({ unchanged: false, abierto: true })
+  const revision = inicial.historyRevision as number
+  await db.pedido.update({ where: { id }, data: { estado: "entregado", entregadoFecha: new Date() } })
+  expect((await db.pedido.findUniqueOrThrow({ where: { id } })).chatRevision).toBe(revision)
+  expect(await cuerpo(await leer(id, [A.cookie], revision))).toEqual({ unchanged: true, historyRevision: revision, abierto: false, mensajes: [] })
+  expect((await texto(id, [A.cookie], "¿Llegó?")).status).toBe(409)
 })
 
 test("chat cerrado: el pedido terminado se lee dentro de la ventana pero no admite mensajes", async () => {

@@ -229,13 +229,18 @@ function HojaChatInvitado({ pedidoId, abierta, alCerrar, alPerderAcceso }: {
   )
 }
 
-/** Botón «Chat con el negocio» del detalle invitado, con los mensajes sin leer; abre la hoja del chat. */
-export function ChatPedidoInvitado({ pedidoId, noLeidos, alPerderAcceso }: { pedidoId: string; noLeidos: number; alPerderAcceso: () => void }) {
+/**
+ * Botón «Chat con el negocio» del detalle invitado, con los mensajes sin leer; abre la hoja del chat. `abrirAlMontar`
+ * (enlace `?chatInvitado=` de compartir comprobante) la abre una sola vez al montar, en la generación vigente.
+ */
+export function ChatPedidoInvitado({ pedidoId, noLeidos, alPerderAcceso, abrirAlMontar = false }: {
+  pedidoId: string; noLeidos: number; alPerderAcceso: () => void; abrirAlMontar?: boolean
+}) {
   const queryClient = useQueryClient()
   const generacion = useGeneracionInvitado()
   // La hoja queda abierta sólo para la generación en la que se abrió: un cambio de identidad invitada la cierra (sus
   // datos pertenecían a la generación anterior).
-  const [abiertaEn, setAbiertaEn] = useState<number | null>(null)
+  const [abiertaEn, setAbiertaEn] = useState<number | null>(() => (abrirAlMontar ? generacion : null))
   const abierta = abiertaEn === generacion
   useCapaBloqueanteInvitado("chat-invitado", abierta)
 

@@ -12,7 +12,9 @@ import { huellaTexto, LIMITES_TEXTO_INVITADO } from "@/lib/adjuntos-chat/mensaje
 import { sanearTextoChat } from "@/lib/adjuntos-chat/admision"
 import { proyectarMensajeChat, proyectarMensajePyrPersonal, proyectarMensajePyrTerminal } from "@/lib/adjuntos-chat/proyeccion"
 import { revisionConocida } from "@/lib/chat-invitado"
-import { intervaloSondeoChatInvitado, SONDEO_CHAT_INVITADO_MAX_MS, SONDEO_CHAT_INVITADO_MS } from "@/lib/chat-invitado-cliente"
+import {
+  consultarChatInvitado, intervaloSondeoChatInvitado, SONDEO_CHAT_INVITADO_MAX_MS, SONDEO_CHAT_INVITADO_MS, type ChatInvitadoCliente,
+} from "@/lib/chat-invitado-cliente"
 import { DELETED_CLIENT_CHAT_MESSAGE_TEXT, sanitizeDeletedClientChatMessageForRead } from "@/lib/chat-attachment-deletion"
 
 const RAIZ = path.join(__dirname, "..", "..")
@@ -74,6 +76,26 @@ describe("lectura y sondeo", () => {
   test("knownRevision: sólo un entero exacto no negativo dentro de int4", () => {
     expect([null, "", "-1", "1.5", "1e3", "abc", "2147483648"].map((v) => revisionConocida(v))).toEqual([null, null, null, null, null, null, null])
     expect(["0", "7", "2147483647"].map((v) => revisionConocida(v))).toEqual([0, 7, 2147483647])
+  })
+
+  test("unchanged con el pedido terminado: cierra el compositor sin perder los mensajes; nunca reabre", async () => {
+    const previo: ChatInvitadoCliente = { historyRevision: 4, abierto: true, mensajes: [],
+      pedido: { id: "p1", negocioNombre: "N", estado: "en_camino", total: 1, metodoEntrega: "retiro", metodoPago: "efectivo" } }
+    const original = globalThis.fetch
+    const responder = (cuerpo: unknown) => {
+      globalThis.fetch = (async () => new Response(JSON.stringify(cuerpo), { status: 200 })) as unknown as typeof fetch
+    }
+    try {
+      responder({ unchanged: true, historyRevision: 4, abierto: true, mensajes: [] })
+      expect(await consultarChatInvitado("p1", previo)).toBe(previo)
+      responder({ unchanged: true, historyRevision: 4, abierto: false, mensajes: [] })
+      const cerrado = await consultarChatInvitado("p1", previo)
+      expect(cerrado).toEqual({ ...previo, abierto: false })
+      responder({ unchanged: true, historyRevision: 4, abierto: true, mensajes: [] })
+      expect(await consultarChatInvitado("p1", cerrado)).toBe(cerrado)
+    } finally {
+      globalThis.fetch = original
+    }
   })
 
   test("intervalo: 10 s y espera creciente hasta 60 s ante fallos", () => {
@@ -149,5 +171,34 @@ describe("contrato estático de las rutas invitadas", () => {
     expect(ui).toContain("{abierta && <HojaChatInvitado")
     expect(ui).toContain("adjuntoDescargaInvitadoHref(pedidoId, m.adjunto.id)")
     expect(ui).not.toMatch(/useRealtime|\/api\/chat\/mensajes/)
+  })
+})
+
+describe("compartir comprobante y enlace al chat invitado (revisión independiente, 2026-12-14)", () => {
+  const destino = (pedidoId: string, invitado?: boolean) => ({ pedidoId, label: pedidoId, sublabel: "", estado: "recibido", ...(invitado ? { invitado } : {}) })
+
+  test("secciones separadas: cuenta e invitado con título; sólo cuenta, una lista sin título (como antes)", async () => {
+    const { gruposDestino, enlaceChatInvitado } = await import("@/components/chat/share-target-flow")
+    const ambos = gruposDestino([destino("c1"), destino("i1", true), destino("c2"), destino("i2", true)])
+    expect(ambos.map((g) => [g.id, g.titulo, g.targets.map((t) => t.pedidoId)])).toEqual([
+      ["cuenta", "Pedidos de tu cuenta", ["c1", "c2"]],
+      ["invitado", "Pedidos como invitado", ["i1", "i2"]],
+    ])
+    expect(gruposDestino([destino("c1")]).map((g) => [g.id, g.titulo])).toEqual([["cuenta", null]])
+    expect(gruposDestino([destino("i1", true)]).map((g) => [g.id, g.titulo])).toEqual([["invitado", "Pedidos como invitado"]])
+    // «Ir al chat» del invitado abre la conversación de ESE pedido, nunca el `?chat=` de la cuenta.
+    expect(enlaceChatInvitado("cmx a/b")).toBe("/cliente/mis-pedidos?pestana=invitado&chatInvitado=cmx%20a%2Fb")
+  })
+
+  test("contrato: cada familia con su tope; el enlace se consume una vez y abre la hoja del pedido elegido", () => {
+    const flujo = fs.readFileSync(path.join(process.cwd(), "src/components/chat/share-target-flow.tsx"), "utf8")
+    expect(flujo).toContain("router.push(enlaceChatInvitado(pedidoId))")
+    expect(flujo).toContain("return { ok: true, targets: [...targets, ...(invitados ?? [])] }")
+    expect(flujo).toContain(".slice(0, MAX_TARGETS).map((p) => ({")
+    const seccion = fs.readFileSync(path.join(process.cwd(), "src/components/pedidos-invitado/seccion-mis-pedidos.tsx"), "utf8")
+    expect(seccion).toContain('params.delete("chatInvitado")')
+    expect(seccion).toContain("abrirHojaChat={abierto === chatPendiente}")
+    const chat = fs.readFileSync(path.join(process.cwd(), "src/components/pedidos-invitado/chat-invitado.tsx"), "utf8")
+    expect(chat).toContain("useState<number | null>(() => (abrirAlMontar ? generacion : null))")
   })
 })
