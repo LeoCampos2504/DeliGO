@@ -352,6 +352,10 @@ jobs:
       # con el borrado verificado y verificación sólo pasado el plazo diferido.
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/m81.integration.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/client-account-deletion-chat.integration.test.ts
+      # T7-F19-C3-A1: autoridad privada de adjuntos sobre el PostgreSQL efímero con M80 y M81 (almacén en memoria,
+      # procesador real): vinculación atómica, idempotencia y reanudación, SHA-256 del objeto, cuotas por operaciones,
+      # reservas del pedido, fencing del lease y revalidación transaccional de cuenta, dueño, Terminal y personal PyR.
+      - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/subida.integration.test.ts
       - name: Chat en vivo (esquema del evento y relay heredado)
         working-directory: mini-services/chat-service
         run: |

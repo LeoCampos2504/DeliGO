@@ -35,6 +35,13 @@ export type PrivateEvidenceStorageClient = {
   utils: {
     private_download_url: (storageKey: string, format: string, options: Record<string, unknown>) => string
   }
+  /** API de administración (listado para la reconciliación de adjuntos de chat, T7-F19-C3-A1). */
+  api?: {
+    resources: (options: Record<string, unknown>) => Promise<{
+      resources?: Array<{ public_id?: unknown; created_at?: unknown }>
+      next_cursor?: unknown
+    }>
+  }
 }
 
 type PrivateEvidenceStorageFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
@@ -46,7 +53,7 @@ type PrivateEvidenceStorageDependencies = {
 }
 
 export class PrivateEvidenceStorageError extends Error {
-  constructor(operation: "put" | "get" | "delete", options?: { cause?: unknown }) {
+  constructor(operation: "put" | "get" | "delete" | "exists" | "list", options?: { cause?: unknown }) {
     super(`Private evidence storage ${operation} failed`, options)
     this.name = "PrivateEvidenceStorageError"
   }
@@ -123,6 +130,30 @@ export function createPrivateEvidenceStorage(
   const now = dependencies.now ?? Date.now
   const options = operationOptions(config)
 
+  /** Solicitud firmada de 60 s con a lo sumo una redirección al CDN fijo (§12.3). */
+  async function requestPrivate(storageKey: string): Promise<Response> {
+    const privateDownloadUrl = client.utils.private_download_url(storageKey, "", {
+      ...options,
+      expires_at: Math.floor(now() / 1000) + PRIVATE_DOWNLOAD_TTL_SECONDS,
+      attachment: false,
+    })
+    const request = (url: string) =>
+      fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(PRIVATE_DOWNLOAD_TIMEOUT_MS) })
+
+    let response = await request(privateDownloadUrl)
+    if (isRedirectStatus(response.status)) {
+      const target = allowedRedirectTarget(response.headers.get("location"), privateDownloadUrl, config.cloudName)
+      await response.body?.cancel().catch(() => undefined)
+      if (!target) throw new Error("Private storage redirect rejected")
+      response = await request(target)
+      if (isRedirectStatus(response.status)) {
+        await response.body?.cancel().catch(() => undefined)
+        throw new Error("Private storage redirect rejected")
+      }
+    }
+    return response
+  }
+
   return {
     async put({ bytes, storageKey, mimeType }: { bytes: Uint8Array; storageKey: string; mimeType: string }) {
       try {
@@ -159,26 +190,7 @@ export function createPrivateEvidenceStorage(
       sha256?: string
     }): Promise<Uint8Array> {
       try {
-        const privateDownloadUrl = client.utils.private_download_url(storageKey, "", {
-          ...options,
-          expires_at: Math.floor(now() / 1000) + PRIVATE_DOWNLOAD_TTL_SECONDS,
-          attachment: false,
-        })
-        const request = (url: string) =>
-          fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(PRIVATE_DOWNLOAD_TIMEOUT_MS) })
-
-        let response = await request(privateDownloadUrl)
-        if (isRedirectStatus(response.status)) {
-          const target = allowedRedirectTarget(response.headers.get("location"), privateDownloadUrl, config.cloudName)
-          await response.body?.cancel().catch(() => undefined)
-          if (!target) throw new Error("Private storage redirect rejected")
-          response = await request(target)
-          if (isRedirectStatus(response.status)) {
-            await response.body?.cancel().catch(() => undefined)
-            throw new Error("Private storage redirect rejected")
-          }
-        }
-
+        const response = await requestPrivate(storageKey)
         if (response.status !== 200) {
           await response.body?.cancel().catch(() => undefined)
           throw new Error(`Private storage retrieval returned HTTP ${response.status}`)
@@ -191,6 +203,38 @@ export function createPrivateEvidenceStorage(
         return bytes
       } catch (error) {
         throw new PrivateEvidenceStorageError("get", { cause: error })
+      }
+    },
+
+    /**
+     * T7-F19-C3-A1: comprobación efectiva en el proveedor. true con HTTP 200, false sólo con HTTP 404; cualquier
+     * otra respuesta es un error (nunca se presume la ausencia).
+     */
+    async exists({ storageKey }: { storageKey: string }): Promise<boolean> {
+      try {
+        const response = await requestPrivate(storageKey)
+        await response.body?.cancel().catch(() => undefined)
+        if (response.status === 200) return true
+        if (response.status === 404) return false
+        throw new Error(`Private storage probe returned HTTP ${response.status}`)
+      } catch (error) {
+        throw new PrivateEvidenceStorageError("exists", { cause: error })
+      }
+    },
+
+    /** T7-F19-C3-A1: una página del listado por prefijo (reconciliación). Sólo claves y fechas de creación. */
+    async list({ prefix, cursor }: { prefix: string; cursor?: string }): Promise<{ items: Array<{ storageKey: string; createdAt: Date | null }>; cursor: string | null }> {
+      try {
+        if (!client.api) throw new Error("Private storage listing unavailable")
+        const result = await client.api.resources({ ...options, prefix, max_results: 500, ...(cursor ? { next_cursor: cursor } : {}) })
+        const items = (result.resources ?? []).flatMap((r) => {
+          if (typeof r.public_id !== "string") return []
+          const created = typeof r.created_at === "string" ? new Date(r.created_at) : null
+          return [{ storageKey: r.public_id, createdAt: created && !Number.isNaN(created.getTime()) ? created : null }]
+        })
+        return { items, cursor: typeof result.next_cursor === "string" && result.next_cursor ? result.next_cursor : null }
+      } catch (error) {
+        throw new PrivateEvidenceStorageError("list", { cause: error })
       }
     },
 

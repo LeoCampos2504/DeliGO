@@ -97,7 +97,7 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
 
   test("control sin aislamiento: el hijo lee el environ del padre, el archivo ajeno y se conecta", async () => {
     const r = await correrSonda({ landlock: false, seccomp: false }, puerto, secreto)
-    console.log(`[DC-4] control: ${JSON.stringify(r)}`)
+    console.log(`::notice title=DC-4 control::${JSON.stringify(r)}`)
     expect(r.environPadre).toBe("permitido")
     expect(r.archivoAjeno).toBe("permitido")
     expect(r.tcp).toBe("permitido")
@@ -106,7 +106,7 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
   test("con Landlock y seccomp: lectura, escritura, exec, red y señales al padre bloqueadas", async () => {
     const antes = conexiones
     const r = await correrSonda({ landlock: true, seccomp: true }, puerto, secreto)
-    console.log(`[DC-4] aislado: ${JSON.stringify(r)}`)
+    console.log(`::notice title=DC-4 aislado::${JSON.stringify(r)}`)
     const estado = r.estado as { noNewPrivs: boolean; landlock: boolean; seccomp: boolean; landlockAbi: number | null }
     expect(estado.noNewPrivs).toBe(true)
     expect(estado.seccomp).toBe(true)
@@ -130,7 +130,7 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
     doc.addPage([100, 100])
     const ri = await pool.procesar(img)
     const rp = await pool.procesar(await doc.save({ useObjectStreams: true }))
-    console.log(`[DC-4] hijo real: ${JSON.stringify(pool.ultimoAislamiento)}`)
+    console.log(`::notice title=DC-4 hijo real::${JSON.stringify(pool.ultimoAislamiento)}`)
     await pool.apagar()
     expect(ri.ok).toBe(true)
     expect(rp.ok).toBe(true)
@@ -140,7 +140,7 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
 
   test("PR_SET_DUMPABLE=0 en el padre: su environ deja de ser legible aun sin Landlock", async () => {
     const r = await correrSonda({ landlock: false, seccomp: false, padreNoVolcable: true }, puerto, secreto)
-    console.log(`[DC-4] padre no volcable: ${JSON.stringify(r)}`)
+    console.log(`::notice title=DC-4 padre no volcable::${JSON.stringify(r)}`)
     expect(r.environPadre).toStartWith("bloqueado")
     expect(r.archivoAjeno).toBe("permitido") // sin Landlock, el resto del sistema de archivos sigue legible
     servidor.close()
