@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C3-B guest order actions — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor) · CERTIFICATION PENDING
+
+```text
+AUTHORIZATION=operator «T7-F19-C3-B — Promoción a TESTING» after ChatGPT INDEPENDENT_REVIEW_PASS (f8fee4e8, branch CI 49374632329 179/179)
+GIT=testing-codex d387ff75 → f8fee4e859e6fc774614802c8d2c0535df4a5767 (fast-forward, no force) 2026-12-14T19:45Z · no prisma/ changes · main 35c3b2d8 unchanged
+CI=testing-codex run 49376454830 success
+RAILWAY_TESTING=DeliGO Copy 87b5b5e2-b347-424a-9f63-2ef5a5dd1fd7 SUCCESS (commitHash f8fee4e8; «81 migrations found» · «No pending migrations to apply.»; Ready 19:47:46Z) · chat en vivo caf8083f SUCCESS · Review Moderation Expiry e984cd91 SUCCESS · Mesa Occupancy Cron 8fce8a54 SKIPPED
+MIGRATIONS=none new (81) · no backup or rehearsal needed (no schema change, per operator)
+SWITCHES=OFF/OFF (anonymous reads: coverage {"modo":"OFF"}, guests {"habilitados":false})
+SMOKE=anonymous POST /api/invitado/pedidos/<id>/cancelar → 404 · other origin /confirmar → 403
+MANUAL=matrix B1–B6 prepared (deligo-testing-backups\F19-C3-B-MATRIZ-CERTIFICACION-TESTING.txt) + read-only query consultar-preparacion-f19-c3-b-testing.ps1; minimal data preparation awaits operator authorization
+PRODUCTION=untouched (main 35c3b2d8)
+```
+
 ## T7-F19-C3 F-C3-10 fix — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor) · CERTIFIED
 
 ```text

@@ -17,7 +17,17 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-B IMPLEMENTADA EN LA RAMA · F19_C3_B_IMPLEMENTED — READY_FOR_REVIEW (2026-12-14)
+=== LATEST HANDOFF — T7-F19-C3-B PROMOVIDA A TESTING · F19_C3_B_DEPLOYED_IN_TESTING — CERTIFICATION_PENDING (2026-12-14)
+
+AUTORIZACION=operador «T7-F19-C3-B — Promoción a TESTING» (ChatGPT: INDEPENDENT_REVIEW_PASS de f8fee4e8, CI 49374632329 179/179) · sin respaldo ni ensayo (sin cambios de esquema) · sin Production ni C3-C
+DESPLIEGUE=testing-codex d387ff75..f8fee4e8 (fast-forward) · CI 49376454830 verde · DeliGO Copy 87b5b5e2 SUCCESS, 81 migraciones, «No pending migrations», Ready · chat en vivo caf8083f y Review Moderation Expiry e984cd91 SUCCESS; Mesa Occupancy Cron SKIPPED · OFF/OFF leído sin sesión · humo: cancelar sin sesión 404, otro origen 403
+CERTIFICACION=matriz B1–B6 en deligo-testing-backups\F19-C3-B-MATRIZ-CERTIFICACION-TESTING.txt; inventario de datos QA con consultar-preparacion-f19-c3-b-testing.ps1 (sólo lectura, lo ejecuta el operador)
+PREPARACION_PENDIENTE=los pedidos invitados QA conocidos son del 2026-12-05: B1 necesita un pedido invitado nuevo dentro de la tolerancia, y B3/B4 uno de retiro «Listo para retirar». Mínimo propuesto: encender compras invitadas sólo para crear 2 pedidos de retiro y apagarlas de inmediato; el negocio avanza uno; la cuenta QA crea 2 pedidos para B6. Requiere autorización del operador (interruptor y datos)
+GIT=rama funcional = punta de este commit de documentación (sólo docs sobre f8fee4e8) · testing-codex f8fee4e8 · main 35c3b2d8
+PRODUCCION=intacta (35c3b2d8)
+PROXIMO=operador: Paso 0 (consulta de sólo lectura) y decisión sobre la preparación mínima; luego B1–B6 y conciliación
+
+=== PRECEDING HANDOFF — T7-F19-C3-B IMPLEMENTADA EN LA RAMA · F19_C3_B_IMPLEMENTED — READY_FOR_REVIEW (2026-12-14)
 
 AUTORIZACION=operador «T7-F19-C3-B — Implementación autorizada» (ChatGPT verificó 91e5e129 y CI 49370048501). Cierre de A0+A1 aceptado como CERTIFIED_IN_TESTING_OFF con sus limitaciones. Commits y push fast-forward sólo en la rama funcional; sin TESTING, Production, interruptores, migraciones, C3-C, C3-D ni F19-D
 IMPLEMENTADO=núcleos compartidos src/lib/pedido-acciones-comprador.ts (cancelar y confirmar para cuenta e invitado; pedido FOR UPDATE; tolerancia con clock_timestamp() en la transacción; mismos efectos de deuda y reservas, motivo CANCELADO_CLIENTE; F-C3-01 con reintento acotado de 3 intentos ante 40P01/40001) · bloquearAccesoPedidoInvitado en sesion-invitado.ts (sesión y permiso FOR SHARE y autorización de C1 bajo bloqueo) · rutas POST /api/invitado/pedidos/[id]/cancelar y /confirmar (mismo origen, 404 uniforme, 409 con los mensajes de la cuenta, sin consultar el interruptor) · botones en detalle-pedido-invitado.tsx con las condiciones y textos de la cuenta · PUT /api/cliente/pedidos/[id] delega en los núcleos sin cambiar su contrato · ruta de ubicación del repartidor SIN cambios · sin migraciones

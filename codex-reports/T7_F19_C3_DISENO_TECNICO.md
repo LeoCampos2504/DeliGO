@@ -2319,7 +2319,11 @@ A1 (§6). Sin migraciones, sin cambios en la ruta de ubicación del repartidor, 
 - **Ajustadas** (campo nuevo del detalle): las listas de claves de `acceso-comprador-pedido.test.ts` y de
   `t7-f19-c1-acceso.integration.test.ts`.
 
-### 15.3 Matriz breve de certificación manual en TESTING (cuando se autorice la promoción)
+### 15.3 Matriz breve de certificación manual en TESTING
+
+**Promovida el 2026-12-14:** `f8fee4e8` en DeliGO Copy `87b5b5e2`, CI 49376454830, 81 migraciones, OFF/OFF. La matriz
+operativa con pasos exactos y la preparación mínima de datos está en
+`deligo-testing-backups\F19-C3-B-MATRIZ-CERTIFICACION-TESTING.txt`.
 
 Interruptor de compras invitadas OFF y pedidos invitados QA ya existentes.
 

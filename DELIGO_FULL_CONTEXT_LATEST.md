@@ -1,4 +1,15 @@
-## LATEST UPDATE — T7-F19-C3-B · F19_C3_B_IMPLEMENTED — READY_FOR_REVIEW (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-B · F19_C3_B_DEPLOYED_IN_TESTING — CERTIFICATION_PENDING (2026-12-14)
+
+- **TESTING:**
+  - `testing-codex` = `f8fee4e8`, CI 49376454830 verde;
+  - DeliGO Copy `87b5b5e2` en SUCCESS, con 81 migraciones y OFF/OFF.
+- **Matriz B1–B6** y consulta de sólo lectura en `deligo-testing-backups` (`F19-C3-B-MATRIZ-…` y
+  `consultar-preparacion-f19-c3-b-testing.ps1`).
+- **Preparación pendiente de autorización:** con compras OFF no hay pedidos invitados dentro de la tolerancia. Se
+  propone encender compras sólo para crear 2 pedidos de retiro y apagarlas.
+- **Production** intacta.
+
+## PRECEDING UPDATE — T7-F19-C3-B · F19_C3_B_IMPLEMENTED — READY_FOR_REVIEW (2026-12-14)
 
 - **Implementado en la rama funcional (sin promover):**
   - el invitado cancela su pedido y confirma la recepción con los mismos núcleos que la cuenta
