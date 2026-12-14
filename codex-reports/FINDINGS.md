@@ -2,6 +2,13 @@
 
 ## Implementación de F19-C3-A1 (2026-12-14)
 
+- **F-C3-09 — La lectura del cuerpo de las subidas no tenía tope de tiempo (CONFIRMADO en la revisión de ChatGPT;
+  CORREGIDO en la rama, pendiente de CI).** `leerCuerpoAcotado` esperaba indefinidamente y no se verificó ninguna otra capa que
+  lo cortara: una solicitud lenta o detenida retenía una de las 3 ranuras y su reserva. Ahora corta a los 60 s en total
+  o a los 15 s sin datos, y ante la desconexión; libera ranura, reserva y lease, y responde 408. Diseño §14.8.
+- **DC-4 (revisión de ChatGPT).** El aislamiento era informativo: el estado llegaba con el resultado, después de procesar.
+  Ahora es obligatorio y se valida antes de enviar el archivo (§14.8). F-C3-07 queda mitigado por la opción A y Landlock;
+  falta confirmarlo en Railway con la sonda B.
 - **F-C3-08 — Landlock del hijo del procesador sin efecto en Linux (CORREGIDO en la rama, `18397294`, pendiente de
   revisión).** Las sondas DC-4 del CI 49231052759 mostraron Landlock disponible en el kernel del runner pero nunca
   aplicado. La regla de lectura para `/etc/ld.so.cache`, que es un archivo, pedía también READ_DIR y el kernel la rechaza

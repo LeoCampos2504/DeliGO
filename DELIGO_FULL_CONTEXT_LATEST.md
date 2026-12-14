@@ -1,4 +1,17 @@
-## LATEST UPDATE — T7-F19-C3-A1 · F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-A1 · F19_C3_A1_REVIEW_ADJUSTMENTS — READY_FOR_PRE_TESTING_REVIEW (2026-12-14)
+
+- **Revisión de ChatGPT sobre `73136299`** (CI 49307954329 y 49309383293, 173/173). El operador decidió DC-4 opción A y DC-3 sin cambios, con medición en TESTING.
+- **Ajustes en la rama:**
+  - el servidor deja de ser volcable;
+  - el hijo informa su aislamiento antes de recibir archivos y se exige en Linux y en producción;
+  - sin aislamiento: 503 sólo para los adjuntos, con el texto intacto;
+  - tope de lectura de las subidas (F-C3-09);
+  - nunca dos hijos vivos.
+- **Detalle y procedimiento de TESTING:** `codex-reports/T7_F19_C3_DISENO_TECNICO.md` §14.8.
+- **Estado:** sin promover. TESTING `100a1e63` OFF/OFF y Production (`f918a582` sobre `35c3b2d8`) intactos; M80/M81 sin aplicar.
+- **Próximo:** revisión final previa a TESTING y autorización de la promoción con respaldo, sonda B y medición de DC-3.
+
+## PRECEDING UPDATE — T7-F19-C3-A1 · F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW (2026-12-14)
 
 - **Autorización:** operador «T7-F19-C3-A1 — Implementación de la autoridad privada» (ChatGPT `FOUNDATION_REVIEW_PASS`; baseline `ccdfe384`, CI 49218547112 165/165; DC-2 autoriza `@cantoo/pdf-lib` 2.11.1 con el precontrol). Sin Next ni Bun nuevos.
 - **Rama funcional** `codex/t7-f19-c-acceso-invitado`, fast-forward y sin promover: `983ae16b` procesador · `7941c2aa` aislamiento DC-4 · `a9f69d89` autoridad, cuotas y vinculación · `ddbc95f2` rutas de cuenta, Terminal y personal PyR · `26e2167b` worker, retención y cleanup · `d9460a29` consumidores (chat-view, share-target, páginas PyR) · `18397294` corrección de Landlock (F-C3-08) · `be7301dd` sonda DC-4 corregida · commit documental.

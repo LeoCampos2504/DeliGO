@@ -88,7 +88,7 @@ Estado al 2026-11-27 — **distinguir activo de pendiente**:
 | Protección | Estado |
 |---|---|
 | Fast-forward del SHA exacto, sin force (regla de proceso) | **ACTIVA** (regla de esta metodología) |
-| CI `validate` sobre `main`, `testing-codex` y `codex/**` | **PREPARADA** en la rama `codex/t7-metodologia` (cambio sólo del disparador; mismos 81 pasos); entra en vigor en `main`/`testing-codex` con el primer ciclo de T7 |
+| CI `validate` sobre `main`, `testing-codex` y `codex/**` | **ACTIVA** (comprobado el 2026-12-14: corre en cada push de `main`, `testing-codex` y las ramas `codex/**`, p. ej. runs 47382283221, 48718768895 y 49307954329) |
 | Ruleset de GitHub en `main` y `testing-codex`: check obligatorio `validate` (GitHub Actions, app 15368), sin force push, sin eliminación, historia lineal, sin bypass, sin pull request obligatorio | **PENDIENTE** de activación por el operador (Claude no tiene acceso de administración a GitHub sin leer credenciales). Archivo para importar: `.github/rulesets/t7-main-testing-codex-ruleset.json` |
 | Prueba previa del ruleset con fast-forward directo | **PENDIENTE**: ruleset de prueba `.github/rulesets/t7-probe-ruleset.json` sobre `codex/t7-ruleset-probe` (procedimiento abajo) |
 | Railway «Wait for CI» (DeliGO Production y DeliGO Copy) | **PENDIENTE**: no se activa en Production hasta que `main` contenga el workflow con el disparador de `main`; es defensa adicional, no reemplaza la comprobación previa del SHA y su CI |

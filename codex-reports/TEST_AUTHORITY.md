@@ -2,6 +2,25 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C3-A1 — ajustes de la revisión independiente (2026-12-14)
+
+- **Nueva, sumada al CI:** [admision](../src/lib/adjuntos-chat/admision.test.ts) 5/5. Cubre la lectura detenida, el goteo
+  lento, la desconexión y tres solicitudes detenidas; en todos los casos se liberan las ranuras y la reserva.
+- **Ampliadas sin quitar aserciones:**
+  - [procesador](../src/lib/adjuntos-chat/procesador/procesador.test.ts) 22/22:
+    - sin aislamiento, el archivo nunca llega al hijo y se rechaza con `aislamiento`;
+    - sin saludo, rechazo cerrado;
+    - nunca dos hijos vivos;
+    - requisitos por mecanismo.
+
+    El hijo «mentiroso» ahora saluda antes y conserva su aserción `sha256_distinto`.
+  - [subida.integration](../src/lib/adjuntos-chat/subida.integration.test.ts) 12/12. Sin aislamiento responde 503, no
+    procesa, no admite más subidas y la misma clave reanuda después.
+  - [aislamiento](../src/lib/adjuntos-chat/procesador/aislamiento.test.ts): en Linux, el hijo real exige Landlock y el
+    `environ` del padre bloqueado (local en Windows: 1 pasa, 5 omitidas).
+- **Afectadas, en verde:** rutas de adjunto 8/11/19 y contrato A0 15/15.
+- **Herramientas:** tsc 0 errores; eslint 0; diff check limpio.
+
 ## T7-F19-C3-A1 — implementación de la autoridad privada (2026-12-14)
 
 - **Nuevas, sumadas al CI:**

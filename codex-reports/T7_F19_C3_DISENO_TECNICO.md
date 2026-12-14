@@ -3,7 +3,8 @@
 Estado: `F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-14). El diseño (§0–§11) es el final
 aprobado; **C3-A0** (§12) está aprobada. **A1 está implementada** en la rama funcional (§14): procesador, autoridad,
 rutas, worker, retención, cleanup y consumidores. La viabilidad de A1 está en §13 y su base endurecida en
-§13.8–§13.11. DC-3 y DC-4 siguen abiertos (§14.4). B, C y D no están implementadas. Sin despliegues, sin M80 ni M81
+§13.8–§13.11. Ajustes de la revisión independiente en §14.8: DC-4 con la opción A aplicada y aislamiento
+obligatorio antes de procesar; DC-3 se comprueba en TESTING. B, C y D no están implementadas. Sin despliegues, sin M80 ni M81
 aplicadas en Railway y sin cambios de interruptores, pedidos o entornos.
 
 **Historial del documento.**
@@ -2148,7 +2149,7 @@ Opciones (ninguna aplicada; requieren decisión del operador):
 
 | Opción | Alcance | Costo |
 |---|---|---|
-| A. Activar `protegerProcesoPadre()` en el servidor | Sólo código: el padre deja de ser volcable y su `environ` queda ilegible para el hijo aunque falte Landlock. Probado en el CI. | Sin costo de infraestructura. Se pierden los volcados de memoria del servidor. |
+| A. Activar `protegerProcesoPadre()` en el servidor (**autorizada y aplicada**, §14.8) | Sólo código: el padre deja de ser volcable y su `environ` queda ilegible para el hijo aunque falte Landlock. Probado en el CI. | Sin costo de infraestructura. Se pierden los volcados de memoria del servidor. |
 | B. Sonda en TESTING (DeliGO Copy) | Confirmar Landlock, seccomp y el estado del hijo con el kernel real de Railway. | Requiere autorizar la promoción a TESTING; sin costo adicional. |
 | C. Procesador como servicio separado de Railway | Contenedor propio sin secretos en el entorno y sólo red privada: frontera real de proceso y credenciales. | Un servicio adicional facturado por memoria y CPU (del orden del hijo medido: ~100 MB en reposo y hasta ~260 MB por trabajo). Más despliegue y operación. Cambio de infraestructura: no se aplica sin autorización. |
 | D. Otro uid para el hijo | No viable en el contenedor de Railway sin privilegios. | — |
@@ -2173,13 +2174,67 @@ seccomp en Railway.
 
 ### 14.6 Pendiente y fuera de alcance
 
-- DC-3 y DC-4 abiertos: no se promueve sin resolverlos o sin decisión expresa del operador.
+- DC-4: opción A aplicada; falta la sonda B en TESTING. DC-3: medición operativa en TESTING (§14.8).
 - Sin TESTING ni Production. M80 y M81 no están aplicadas en Railway. Secretos e interruptores sin cambios.
 - Pendiente:
   - reconciliación de huérfanos públicos;
   - histórico de F-T7-07;
   - recorrido manual en navegador (requiere TESTING con M80/M81);
   - B, C y D, sin adelantar.
+
+### 14.8 Ajustes de la revisión independiente (2026-12-14)
+
+Revisión de ChatGPT sobre `73136299` (CI 49307954329 y 49309383293, 173/173). Decisiones del operador: DC-4 opción A;
+DC-3 sin servicios nuevos ni cambios de límites, con medición en TESTING.
+
+**DC-4: aislamiento obligatorio antes de procesar.**
+- **Opción A** (`procesador/padre.ts`):
+  - el proceso que lanza al hijo hace PR_SET_DUMPABLE=0 antes del primer lanzamiento y lo verifica con PR_GET_DUMPABLE;
+  - `bun:ffi` se importa en el runtime real, fuera del empaquetado de Next;
+  - si el servidor no corre con Bun, la protección no se aplica y los adjuntos se rechazan.
+- **Saludo del hijo:** al arrancar y antes de recibir bytes, el hijo informa su aislamiento. Es confiable porque precede
+  a todo contenido no confiable. Antes de aislarse, el hijo comprueba la opción A con sus credenciales reales: abre y
+  cierra `/proc/<padre>/environ` sin leerlo y exige EACCES o EPERM.
+- **Requisitos** (`procesador/requisitos.ts`): padre no volcable, linux-x64, no_new_privs, Landlock, seccomp,
+  `environ` del padre bloqueado y sin errores.
+  - Obligatorio en Linux y con NODE_ENV=production; ningún interruptor lo desactiva.
+  - En el desarrollo local en Windows no se exige.
+  - El hijo además se niega a procesar si le falta algo.
+- **Sin aislamiento:**
+  - el archivo no llega al hijo;
+  - la ruta responde 503 `ADJUNTO_NO_DISPONIBLE` y el admitido o pendiente queda reanudable con la misma clave;
+  - durante 60 s no se lanza otro hijo y las subidas responden 503 sin leer el cuerpo ni contar cuota;
+  - el log registra los faltantes, sin contenido;
+  - el texto, las descargas y el resto de DeliGO no dependen del procesador.
+- Nunca hay dos hijos vivos: antes de lanzar uno se espera la salida del anterior (tope de 3 s; si no sale, se rechaza).
+
+**Admisión: tope de tiempo (F-C3-09).**
+- Ni `leerCuerpoAcotado` ni una capa verificable del servidor standalone cortaban una subida lenta, detenida o
+  desconectada, así que una solicitud incompleta podía retener una de las 3 ranuras.
+- Ahora la lectura tiene un tope de 60 s en total y de 15 s sin datos, dentro del lease de 90 s, y se corta si el cliente se
+  desconecta.
+- Al cortar, se cancela el flujo y la ruta rechaza el admitido como `abandono` (lease liberado). Además libera la ranura y la
+  reserva, y responde 408 `ADJUNTO_TIEMPO_AGOTADO`, que el cliente no reintenta.
+
+**DC-3: revisión focalizada, sin cambios de límites.**
+- Admisión acotada a 3 solicitudes por réplica y la cola del pool sólo con solicitudes que tienen ranura.
+- Los 24 MiB son bytes recibidos, no el total: el multipart, el archivo materializado y la trama IPC agregan copias
+  transitorias, hasta unas 4–5 veces el cuerpo por solicitud.
+- Los 300 MiB del hijo son un umbral vigilado por sondeo (SIGKILL), no un límite del sistema operativo.
+
+**Procedimiento compacto para TESTING** (bajo autorización separada; datos ficticios; sólo métricas de Railway y logs
+sin contenido):
+1. **DC-4 (sonda B):**
+   - tras el despliegue, el primer adjunto debe dejar en el log `procesador aislado` con `runtime: bun`,
+     `padreProtegido: true`, Landlock, seccomp, no_new_privs y `entornoPadreBloqueado: true`;
+   - si aparece `sin aislamiento obligatorio`, los adjuntos quedan en 503 y decide el operador.
+2. **DC-3:**
+   - memoria del servicio en reposo y con el hijo en reposo;
+   - pico con una foto de 10 MB y con un PDF de 5 MB;
+   - tres subidas simultáneas;
+   - un archivo rechazado y otro por encima del límite;
+   - liberación al terminar y apagado del hijo a los 60 s;
+   - sin OOM, reinicios ni degradación del resto del servicio.
 
 ### 14.7 Estado
 

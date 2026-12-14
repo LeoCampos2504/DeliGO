@@ -5258,8 +5258,14 @@ Detalle en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`. No reabren D1–D8, P1�
 
 **Decisiones e invariantes de la implementación de A1 (2026-12-14).** Detalle en `T7_F19_C3_DISENO_TECNICO.md` §14.
 - **DC-2 (operador):** `@cantoo/pdf-lib` 2.11.1 exacta, sólo después del precontrol de §13.9; `sharp` 0.35.6 exacta.
-  Next y Bun no se actualizan. **DC-3 y DC-4 siguen abiertos**: no se promueve sin resolverlos o sin decisión expresa
-  del operador. Las opciones de DC-4, con alcance y costo, están en §14.4 y ninguna está aplicada.
+  Next y Bun no se actualizan.
+- **DC-4 (operador, 2026-12-14): opción A** — el servidor deja de ser volcable y se aceptan sin volcados de memoria. No
+  se crea un servicio aparte. La sonda B en TESTING va con una autorización separada.
+- **DC-3 (operador, 2026-12-14):** el procesador sigue dentro del servicio, bajo demanda y con los límites actuales; se
+  mide en TESTING (§14.8).
+- **Aislamiento obligatorio:** en Linux y en producción no se procesa ningún archivo sin el padre no volcable, sin
+  no_new_privs, Landlock y seccomp en el hijo, y sin el `environ` del padre bloqueado. Se valida antes de enviar el
+  archivo. Si falta, los adjuntos responden 503 y el texto sigue funcionando.
 - **El hijo del procesador no es frontera de seguridad** (mismo uid; Bun no es PIE). Su aislamiento (no_new_privs,
   Landlock y seccomp) es defensa en profundidad y cada respuesta informa su estado.
 - **Regla única de destino** (`adjuntos-chat/destino.ts`): la usan el cleanup, el worker y el borrado de cuenta; ningún
