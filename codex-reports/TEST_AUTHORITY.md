@@ -19,6 +19,8 @@
 - Ajustada sin quitar aserciones tras el CI 49215146955: `client-account-deletion-chat.integration` 18/18. El reintento
   del job local fallido repara el destino en la misma ruta en lugar de reescribir la identidad del job, que M81 hace
   inmutable. `chat-historical-cleanup.integration`: 10/10 local.
+- `m81.integration`, tras el CI 49215965221: las reescrituras de marcas usan valores a 72 h; con `new Date()` podían
+  coincidir en el mismo milisegundo con la marca de la base (`46d484ff`).
 - Sin cambios: contrato de íconos con `sharp` 12/12 (no está en el CI).
 - Laboratorio fuera del repositorio, sin ser prueba del proyecto: precontrol del PDF con observador de la
   decodificación, 28 fixtures y 1500 mutaciones con 0 decodificaciones sin medir (`T7_F19_C3_DISENO_TECNICO.md` §13.9).

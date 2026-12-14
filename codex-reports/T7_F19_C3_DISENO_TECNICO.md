@@ -1903,6 +1903,9 @@ Redefine con `CREATE OR REPLACE` tres funciones de trigger de M80 y agrega dos t
   «reparaba» un job público fallido cambiando su `identifier`, algo que M81 prohíbe y que el procesador nunca hace.
   `4401e105` repara el destino en la misma ruta (reemplaza el directorio por un archivo), sin tocar el job ni quitar
   aserciones. Local: 18/18, y `chat-historical-cleanup.integration`, 10/10.
+- Segunda corrida (49215965221, PostgreSQL 16): `m81.integration` reescribía `borradoVerificadoEn` con `new Date()`,
+  que cayó en el mismo milisegundo que la marca de la base. Una escritura igual no es un cambio, y el trigger la acepta
+  con razón. `46d484ff` usa valores a 72 h en las dos comprobaciones de inmutabilidad de marcas (local 7/7).
 - Los inventarios de migraciones T7-F1, T7-F2 y T7-F4 pasan a 81 (`9f743ce9`). La primera corrida local de esos tres
   archivos dio un fallo transitorio (8,8 s con la caché fría); las dos siguientes, 27/27.
 
