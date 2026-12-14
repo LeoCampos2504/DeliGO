@@ -116,7 +116,9 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
     expect(r.escritura).toStartWith("bloqueado")
     expect(r.procPropio).toBe("permitido")
     expect(conexiones).toBe(antes)
-    // Landlock depende del kernel: se informa siempre y, si está disponible, se exige su efecto.
+    // Landlock depende del kernel: se informa siempre y, si está disponible, se exige su efecto. Un fallo al cargar las
+    // reglas (no la ausencia del kernel) es un defecto propio y hace fallar la prueba (CI 49231052759).
+    expect(String((estado as { error?: string | null }).error ?? "")).not.toContain("landlock_regla")
     if (estado.landlock) {
       expect(r.environPadre).toStartWith("bloqueado")
       expect(r.archivoAjeno).toStartWith("bloqueado")
@@ -136,6 +138,7 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
     expect(rp.ok).toBe(true)
     expect(pool.ultimoAislamiento?.noNewPrivs).toBe(true)
     expect(pool.ultimoAislamiento?.seccomp).toBe(true)
+    expect(String(pool.ultimoAislamiento?.error ?? "")).not.toContain("landlock_regla")
   }, 60_000)
 
   test("PR_SET_DUMPABLE=0 en el padre: su environ deja de ser legible aun sin Landlock", async () => {

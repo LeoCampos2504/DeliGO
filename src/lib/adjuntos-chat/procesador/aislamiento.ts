@@ -74,11 +74,16 @@ function aplicarLandlock(ffi: Ffi, libc: Libc, lecturas: string[]): number {
       const cstr = Buffer.from(`${ruta}\0`, "utf8")
       const fd = libc.open(ffi.ptr(cstr), O_PATH | O_CLOEXEC, 0)
       if (fd < 0) continue // ruta inexistente en esta imagen: no se agrega
-      // landlock_path_beneath_attr empaquetada: u64 allowed_access + s32 parent_fd.
-      const regla = Buffer.alloc(12)
-      regla.writeBigUInt64LE(BigInt(LANDLOCK_READ_FILE | LANDLOCK_READ_DIR), 0)
-      regla.writeInt32LE(fd, 8)
-      const r = num(libc.syscall(SYS_LANDLOCK_ADD_RULE, conjunto, 1, BigInt(ffi.ptr(regla)), 0, 0))
+      // landlock_path_beneath_attr empaquetada: u64 allowed_access + s32 parent_fd. Sobre un archivo (no directorio)
+      // Landlock sólo admite derechos de archivo: READ_DIR daría EINVAL (CI 49231052759: /etc/ld.so.cache), así que se
+      // reintenta con READ_FILE solamente. Nunca se amplían los derechos.
+      const agregar = (derechos: number) => {
+        const regla = Buffer.alloc(12)
+        regla.writeBigUInt64LE(BigInt(derechos), 0)
+        regla.writeInt32LE(fd, 8)
+        return num(libc.syscall(SYS_LANDLOCK_ADD_RULE, conjunto, 1, BigInt(ffi.ptr(regla)), 0, 0))
+      }
+      const r = agregar(LANDLOCK_READ_FILE | LANDLOCK_READ_DIR) === 0 ? 0 : agregar(LANDLOCK_READ_FILE)
       libc.close(fd)
       if (r !== 0) throw new Error("landlock_regla")
     }
