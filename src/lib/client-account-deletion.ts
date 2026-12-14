@@ -6,6 +6,9 @@ import {
   queueChatAttachmentDeletionJobs,
   resolveChatAttachmentDeletionTargets,
 } from "@/lib/chat-attachment-deletion"
+import { descartarEn, encolarBorradoEn } from "@/lib/adjuntos-chat/autoridad"
+import { decidirDestinoEvidencia } from "@/lib/adjuntos-chat/destino"
+import { ahoraTx, cargarRetenciones } from "@/lib/adjuntos-chat/evidencia"
 import {
   NEUTRAL_NOTIFICATION_COPY,
   NOTIFICATION_TYPES_WITH_CLIENT_PII,
@@ -146,16 +149,65 @@ export async function deleteClientAccountInTransaction(
   // encolan los jobs de borrado físico durable DENTRO de esta misma
   // transacción: si el account delete hace rollback, ni el Chat cambia ni
   // los jobs llegan a existir.
+  //
+  // T7-F19-C3-A1 (§3.13, DP-3): la regla única de destino decide primero la retención. Los pedidos del Cliente ya
+  // están bloqueados por el pedido.updateMany de arriba. Un mensaje cubierto por una retención vigente o en gracia se
+  // enmascara igual (clienteId = null) pero conserva texto, punteros y adjunto; el cleanup lo termina de borrar
+  // cuando vence la gracia. Lo no cubierto se borra como siempre, y su adjunto privado pasa a eliminando con su job
+  // en esta misma transacción.
+  const mensajesDelCliente = await tx.$queryRaw<
+    Array<{ id: string; pedidoId: string; adjuntoId: string | null; adjuntoEstado: string | null }>
+  >(Prisma.sql`
+    SELECT m."id", m."pedidoId", a."id" AS "adjuntoId", a."estado" AS "adjuntoEstado"
+    FROM "chat_mensajes" m LEFT JOIN "adjuntos_chat" a ON a."mensajeId" = m."id" OR a."mensajeOrigenId" = m."id"
+    WHERE m."clienteId" = ${clienteId} AND m."remitente" = 'cliente'
+    ORDER BY m."id"`)
+  const ahoraEvidencia = await ahoraTx(tx)
+  const retencionesPorPedido = await cargarRetenciones(tx, clientPedidoIds)
+  const retenidos = new Set(
+    mensajesDelCliente
+      .filter(
+        (m) =>
+          decidirDestinoEvidencia({
+            elemento: { clase: "mensaje_retenido", adjuntoIds: m.adjuntoId ? [m.adjuntoId] : [], mensajeIds: [m.id] },
+            pedido: { entregadoFecha: null, canceladoFecha: null },
+            retenciones: retencionesPorPedido.get(m.pedidoId) ?? [],
+            motivo: "cuenta",
+            ahora: ahoraEvidencia,
+          }).destino === "conservar",
+      )
+      .map((m) => m.id),
+  )
+  const idsABorrar = mensajesDelCliente.filter((m) => !retenidos.has(m.id)).map((m) => m.id)
+
   const mensajesConAdjuntoDelCliente = await tx.chatMensaje.findMany({
     where: {
-      clienteId,
-      remitente: "cliente",
+      id: { in: idsABorrar },
       OR: [{ imagenUrl: { not: null } }, { archivoUrl: { not: null } }],
     },
     select: { pedidoId: true, imagenUrl: true, archivoUrl: true },
   })
   const attachmentTargets = mensajesConAdjuntoDelCliente.flatMap(resolveChatAttachmentDeletionTargets)
   await queueChatAttachmentDeletionJobs(tx, attachmentTargets)
+
+  for (const m of mensajesDelCliente) {
+    if (retenidos.has(m.id) || !m.adjuntoId || m.adjuntoEstado !== "vinculado") continue
+    await tx.$executeRaw(Prisma.sql`UPDATE "adjuntos_chat" SET "estado" = 'eliminando' WHERE "id" = ${m.adjuntoId} AND "estado" = 'vinculado'`)
+    await encolarBorradoEn(tx, m.adjuntoId)
+  }
+
+  // Subidas del Cliente en curso sin lease vigente: se cierran ya (las que tienen lease vigente las cierra su propia
+  // revalidación, que no encontrará la sesión ni el Cliente).
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE "adjuntos_chat" SET "estado" = 'rechazado', "motivoRechazo" = 'acceso_revocado', "subidaLeaseToken" = NULL, "subidaLeaseHasta" = NULL
+    WHERE "autorTipo" = 'cliente' AND "autorRef" = ${clienteId} AND "estado" = 'admitido'
+      AND ("subidaLeaseHasta" IS NULL OR "subidaLeaseHasta" <= "fn_c3_ahora_utc"())`)
+  const pendientesDelCliente = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT "id" FROM "adjuntos_chat"
+    WHERE "autorTipo" = 'cliente' AND "autorRef" = ${clienteId} AND "estado" = 'pendiente'
+      AND ("subidaLeaseHasta" IS NULL OR "subidaLeaseHasta" <= "fn_c3_ahora_utc"())
+    ORDER BY "id" FOR UPDATE`)
+  for (const p of pendientesDelCliente) await descartarEn(tx, p.id, null)
 
   // Sanitiza contenido SÓLO de mensajes del propio Cliente (remitente
   // "cliente" — nunca "vendedor", que pertenece a Negocio/PyR y no se toca
@@ -166,7 +218,7 @@ export async function deleteClientAccountInTransaction(
   // sale EXACTAMENTE de las filas que esta sentencia realmente mutó, nunca
   // de una lectura previa que podría divergir bajo concurrencia.
   const sanitizedClientMessages = await tx.chatMensaje.updateManyAndReturn({
-    where: { clienteId, remitente: "cliente" },
+    where: { id: { in: idsABorrar }, clienteId, remitente: "cliente" },
     data: {
       clienteId: null,
       texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT,
@@ -177,6 +229,12 @@ export async function deleteClientAccountInTransaction(
     },
     select: { pedidoId: true },
   })
+  // Retenidos: sólo el enmascarado (la autoría deja de apuntar al Cliente); texto y adjunto se conservan.
+  const maskedRetainedMessages = await tx.chatMensaje.updateManyAndReturn({
+    where: { id: { in: [...retenidos] }, clienteId, remitente: "cliente" },
+    data: { clienteId: null },
+    select: { pedidoId: true },
+  })
 
   // Invalida chatRevision de cada pedido cuyo historial visible cambió por
   // el saneamiento de arriba — nunca de más (no se bumpea un pedido sin
@@ -185,7 +243,7 @@ export async function deleteClientAccountInTransaction(
   // Orden determinístico (ascendente) para reducir el riesgo de deadlock
   // por lock-order inverso frente a otras transactions que también
   // bumpeen múltiples pedidos.
-  const affectedPedidoIds = [...new Set(sanitizedClientMessages.map((m) => m.pedidoId))].sort()
+  const affectedPedidoIds = [...new Set([...sanitizedClientMessages, ...maskedRetainedMessages].map((m) => m.pedidoId))].sort()
   for (const affectedPedidoId of affectedPedidoIds) {
     await tx.pedido.update({
       where: { id: affectedPedidoId },

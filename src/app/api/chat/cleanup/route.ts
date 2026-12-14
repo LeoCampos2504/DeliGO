@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
-import {
-  processPendingChatAttachmentDeletions,
-  queueChatAttachmentDeletionJobs,
-  resolveChatAttachmentDeletionTargets,
-} from "@/lib/chat-attachment-deletion"
+import { processPendingChatAttachmentDeletions } from "@/lib/chat-attachment-deletion"
+import { ejecutarMantenimientoPrivado } from "@/lib/adjuntos-chat/mantenimiento"
+import { borrarMensajesVacios, limpiarHeredadosVencidos } from "@/lib/adjuntos-chat/limpieza"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { purgarEvaluacionesVencidas } from "@/lib/cobertura-servicio"
 import { purgarSesionesInvitadoVacias } from "@/lib/sesion-invitado"
@@ -45,24 +42,6 @@ import { purgarIntentosCompraInvitado } from "@/lib/intento-compra-invitado"
 
 const CLEANUP_DAYS = 10
 
-// P2-T04 MODEL_R: dedupe + deterministic ascending order before issuing
-// multiple `Pedido.chatRevision` bumps in the same transaction — same
-// pattern as `deleteClientAccountInTransaction` (src/lib/client-account-deletion.ts),
-// reducing lock-order-inversion deadlock risk against other transactions
-// that also bump multiple pedidos.
-async function bumpChatRevisionForPedidos(
-  tx: Prisma.TransactionClient,
-  pedidoIds: readonly string[]
-) {
-  const distinctSorted = [...new Set(pedidoIds)].sort()
-  for (const pedidoId of distinctSorted) {
-    await tx.pedido.update({
-      where: { id: pedidoId },
-      data: { chatRevision: { increment: 1 } },
-    })
-  }
-}
-
 // Shared cleanup logic — works with both GET and POST
 async function runCleanup(req: NextRequest) {
   // Simple auth: require a secret to prevent unauthorized calls
@@ -98,113 +77,23 @@ async function runCleanup(req: NextRequest) {
     console.log(`[Chat Cleanup] Cutoff: ${cutoff.toISOString()}`)
 
     // ─────────────────────────────────────────────
-    // Step 1: Find messages older than cutoff that still have files
+    // T7-F19-C3-A1 (§3.10, §3.11, §3.13): retención antes que cualquier borrado. Cada paso decide con la regla única
+    // de destino bajo el bloqueo de sus pedidos, en lotes de 256, y está aislado: un fallo de uno no frena a los demás
+    // ni cambia la respuesta de los pasos históricos. Las respuestas sólo llevan conteos.
     // ─────────────────────────────────────────────
-    // `pedidoId` es indispensable acá (no sólo un campo más): es el mismo
-    // dato que `resolveChatAttachmentDeletionTargets` necesita para
-    // revalidar cada URL contra su pedido real (misma regla que ya usa la
-    // eliminación de cuenta) antes de encolar cualquier job de borrado.
-    const oldMessages = await db.chatMensaje.findMany({
-      where: {
-        fecha: { lt: cutoff },
-        OR: [
-          { imagenUrl: { not: null } },
-          { archivoUrl: { not: null } },
-        ],
-      },
-      select: {
-        id: true,
-        pedidoId: true,
-        imagenUrl: true,
-        archivoUrl: true,
-      },
-    })
-    console.log(`[Chat Cleanup] Found ${oldMessages.length} old messages with files`)
+    const privado = await ejecutarMantenimientoPrivado(req.nextUrl.searchParams.get("reconciliar") === "1")
 
-    // ─────────────────────────────────────────────
-    // Step 2: Encolar los jobs de borrado físico durable y limpiar los
-    // punteros de la DB, atómicamente en una transacción corta — MISMO
-    // orden y mismo mecanismo que ya usa `deleteClientAccountInTransaction`
-    // (src/lib/client-account-deletion.ts): el job se persiste ANTES de que
-    // `imagenUrl`/`archivoUrl` (la única fuente para reconstruir el
-    // identifier) deje de existir. Nunca se llama a Cloudinary/filesystem
-    // dentro de esta transacción — sólo operaciones DB.
-    //
-    // P2-T04 MODEL_R (R-MUT-03): bumpea chatRevision de cada pedido
-    // realmente afectado — el conjunto sale de `oldMessages` (el mismo
-    // preselect de arriba, ya restringido por id en el updateMany de
-    // abajo), nunca de una query separada. Si una fila desapareciera entre
-    // el preselect y este updateMany, el bump sería a lo sumo un
-    // superconjunto seguro (CLEANUP_ATTACHMENT_REVISION_SET=EXACT_OR_SUPERSET_SAFE)
-    // — nunca un falso negativo.
-    // ─────────────────────────────────────────────
-    let queuedTargets = 0
-    if (oldMessages.length > 0) {
-      await db.$transaction(async (tx) => {
-        const targets = oldMessages.flatMap(resolveChatAttachmentDeletionTargets)
-        queuedTargets = targets.length
-        await queueChatAttachmentDeletionJobs(tx, targets)
-        await tx.chatMensaje.updateMany({
-          where: { id: { in: oldMessages.map((msg) => msg.id) } },
-          data: {
-            imagenUrl: null,
-            archivoUrl: null,
-            archivoNombre: null,
-            archivoTipo: null,
-          },
-        })
-        await bumpChatRevisionForPedidos(tx, oldMessages.map((msg) => msg.pedidoId))
-      })
-      console.log(`[Chat Cleanup] Cleared URLs for ${oldMessages.length} messages`)
-    }
-
-    // ─────────────────────────────────────────────
-    // Step 3: Intentar el borrado físico ahora (best-effort, fuera de la
-    // transacción DB) para los jobs recién encolados — si falla, quedan
-    // durables para el próximo ciclo de este mismo cron (Step 0 de arriba),
-    // exactamente el mismo patrón best-effort-post-commit que ya usa
-    // `deleteClientAccount` (src/lib/client-account-deletion.ts).
-    // ─────────────────────────────────────────────
+    // Steps 1-3 (heredados con URL pública, 10 días por mensaje): el job durable se encola ANTES de limpiar los
+    // punteros, en la misma transacción, salvo retención vigente o en gracia; después, intento inmediato del outbox.
+    const historico = await limpiarHeredadosVencidos()
+    console.log(`[Chat Cleanup] Heredados: mensajes=${historico.mensajes} objetos=${historico.objetosEncolados}`)
     const historicalOutboxResult =
-      queuedTargets > 0 ? await processPendingChatAttachmentDeletions() : null
+      historico.objetosEncolados > 0 ? await processPendingChatAttachmentDeletions() : null
     const deletedFiles = historicalOutboxResult?.deleted ?? 0
     const failedFiles = historicalOutboxResult?.failed ?? 0
 
-    // ─────────────────────────────────────────────
-    // Step 4: Delete messages with no content at all (text + files all null) older than cutoff
-    // NOTE: texto is NOT nullable (has @default("")), so we only check for empty string ""
-    //
-    // P2-T04 MODEL_R (R-MUT-04): preselect id+pedidoId FIRST, then delete
-    // restricted to EXACTLY those ids (never a broad re-evaluated
-    // predicate), then bump chatRevision for the distinct pedidos of the
-    // preselected set — all inside one transaction. A row that disappears
-    // between the preselect and the delete only causes a harmless
-    // over-bump (its pedido was already going to be bumped by another row,
-    // or the bump is simply for a set of ids that is a safe superset of
-    // what actually got deleted) — never a false negative
-    // (CLEANUP_DELETE_FALSE_NEGATIVE_REVISION_POSSIBLE=NO): the delete
-    // itself can only ever be a SUBSET of the preselected ids.
-    // ─────────────────────────────────────────────
-    const emptyMessageTargets = await db.chatMensaje.findMany({
-      where: {
-        fecha: { lt: cutoff },
-        texto: "",
-        imagenUrl: null,
-        archivoUrl: null,
-      },
-      select: { id: true, pedidoId: true },
-    })
-
-    let deletedEmptyCount = 0
-    if (emptyMessageTargets.length > 0) {
-      await db.$transaction(async (tx) => {
-        const result = await tx.chatMensaje.deleteMany({
-          where: { id: { in: emptyMessageTargets.map((msg) => msg.id) } },
-        })
-        deletedEmptyCount = result.count
-        await bumpChatRevisionForPedidos(tx, emptyMessageTargets.map((msg) => msg.pedidoId))
-      })
-    }
+    // Step 4: mensajes vacíos viejos, sin adjunto privado (NOT EXISTS, R-01) y sin retención, por lotes.
+    const deletedEmptyCount = await borrarMensajesVacios()
     console.log(`[Chat Cleanup] Deleted ${deletedEmptyCount} empty messages`)
 
     // T7-F18-B/C/D (§16): retención de 180 días de las evaluaciones de
@@ -235,10 +124,11 @@ async function runCleanup(req: NextRequest) {
       success: true,
       outbox: outboxResult,
       cutoff: cutoff.toISOString(),
-      messagesProcessed: oldMessages.length,
+      messagesProcessed: historico.mensajes,
       filesDeleted: deletedFiles,
       filesFailed: failedFiles,
       emptyMessagesDeleted: deletedEmptyCount,
+      adjuntosPrivados: privado,
     })
   } catch (error) {
     // Log the full error so it shows up in Railway logs

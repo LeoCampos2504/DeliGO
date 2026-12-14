@@ -357,6 +357,13 @@ jobs:
       # procesador real): vinculación atómica, idempotencia y reanudación, SHA-256 del objeto, cuotas por operaciones,
       # reservas del pedido, fencing del lease y revalidación transaccional de cuenta, dueño, Terminal y personal PyR.
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/subida.integration.test.ts
+      # T7-F19-C3-A1: regla única de destino (pura) y, sobre el PostgreSQL efímero con M80 y M81, worker privado
+      # (reclamo, borrado confirmado en el proveedor, verificación diferida, fallos con espera, jobs obsoletos),
+      # reconciliación de huérfanos y tardíos, retención por reclamos (reversión antes del reclamo, pérdidas informadas,
+      # renovación, resolución y gracia), migración durable de heredados, acceso auditado de SuperAdmin, cleanup y
+      # borrado de cuenta con evidencias retenidas.
+      - run: bun --no-env-file test src/lib/adjuntos-chat/destino.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/retencion.integration.test.ts
       - name: Chat en vivo (esquema del evento y relay heredado)
         working-directory: mini-services/chat-service
         run: |

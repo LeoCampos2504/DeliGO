@@ -195,7 +195,7 @@ export async function rechazar(adjuntoId: string, token: string, motivo: MotivoR
 }
 
 /** pendiente → descartado con su job de borrado en la misma transacción (el objeto pudo haberse subido). */
-async function descartarEn(tx: Tx, adjuntoId: string, token: string | null): Promise<void> {
+export async function descartarEn(tx: Tx, adjuntoId: string, token: string | null): Promise<void> {
   const n = await tx.$executeRaw(Prisma.sql`
     UPDATE "adjuntos_chat" SET "estado" = 'descartado', "descartadoEn" = "fn_c3_ahora_utc"(),
       "subidaLeaseToken" = NULL, "subidaLeaseHasta" = NULL, "leaseTokenPresentado" = ${token}::uuid
