@@ -29,9 +29,21 @@ import {
 } from "@/components/chat/attachment-preview-modal"
 import { useTerminalLogout } from "@/components/operativo/terminal-logout-button"
 import { startBackgroundTolerantRefresh } from "@/lib/terminal-chat-background-refresh"
+import { enviarAdjuntoPrivado, nuevaClaveIdempotencia } from "@/lib/adjuntos-chat/cliente"
 
 // Mismo tope que la API (texto plano).
 const MAX_TEXTO_LEN = 2000
+
+// T7-F19-C3-A1: clave de idempotencia estable por archivo elegido (un reintento del mismo archivo nunca duplica).
+const clavesPorArchivo = new WeakMap<File, string>()
+function claveDeArchivo(file: File): string {
+  let clave = clavesPorArchivo.get(file)
+  if (!clave) {
+    clave = nuevaClaveIdempotencia()
+    clavesPorArchivo.set(file, clave)
+  }
+  return clave
+}
 
 // P2-T49-R1B: mientras esta pestaña siga MONTADA (no cerrada), reintentar
 // un GET de lectura cada 10s aunque la pestaña esté en background — sin
@@ -288,13 +300,12 @@ export default function OperacionesPyRMensajesPage() {
 
       setUploadingAttachment(true)
       try {
-        const formData = new FormData()
-        formData.append("file", file)
-
-        const res = await fetch(`/api/operaciones/pyr/mensajes/${encodeURIComponent(pedidoId)}/adjunto`, {
-          method: "POST",
-          cache: "no-store",
-          body: formData,
+        // T7-F19-C3-A1: subida privada con clave de idempotencia estable para este archivo; el envío reintenta solo,
+        // con la misma clave, ante error de red, 503 y 409 ADJUNTO_EN_CURSO (nunca duplica el mensaje).
+        const res = await enviarAdjuntoPrivado({
+          url: `/api/operaciones/pyr/mensajes/${encodeURIComponent(pedidoId)}/adjunto`,
+          archivo: file,
+          clave: claveDeArchivo(file),
         })
 
         if (res.status === 401) {
@@ -305,6 +316,10 @@ export default function OperacionesPyRMensajesPage() {
         if (res.status === 403) {
           toast.error("Esta terminal no tiene permiso para realizar esa acción.")
           await refresh()
+          return
+        }
+        if (!res.ok && res.status === 409 && (res.code === "ADJUNTO_EN_CURSO" || res.code === "IDEMPOTENCIA_CONFLICTO")) {
+          toast.error(res.error)
           return
         }
         if (res.status === 409) {
@@ -321,6 +336,10 @@ export default function OperacionesPyRMensajesPage() {
           toast.error("El archivo es muy grande.")
           return
         }
+        if (!res.ok && res.status === 422) {
+          toast.error(res.error)
+          return
+        }
         if (res.status === 400) {
           toast.error("Archivo no válido. Revisá el tipo y probá de nuevo.")
           return
@@ -334,8 +353,7 @@ export default function OperacionesPyRMensajesPage() {
           toast.error("No se pudo enviar el archivo. Intentá de nuevo.")
           return
         }
-        const data = await res.json().catch(() => null)
-        if (!data || !data.ok) {
+        if (!res.ok || !res.data?.ok) {
           toast.error("No se pudo enviar el archivo. Intentá de nuevo.")
           return
         }

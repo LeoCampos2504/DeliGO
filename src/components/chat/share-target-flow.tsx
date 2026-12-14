@@ -12,6 +12,7 @@ import { cn, statusLabel, timeAgo } from "@/lib/utils"
 import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 import { toast } from "sonner"
 import { getPendingShare, deletePendingShare, type PendingShare } from "@/lib/share-target-store"
+import { enviarAdjuntoPrivado, nuevaClaveIdempotencia } from "@/lib/adjuntos-chat/cliente"
 
 // ============================================
 // Bugfix-4C: flujo común de "recibir comprobante compartido desde una app
@@ -85,57 +86,43 @@ async function loadTargets(role: Role): Promise<{ ok: true; targets: ChatTarget[
   return { ok: true, targets }
 }
 
+// T7-F19-C3-A1: clave de idempotencia estable por archivo compartido y pedido destino: un reintento (automático o del
+// usuario) nunca duplica el mensaje.
+const clavesEnvio = new Map<string, string>()
+function claveEnvio(shareToken: string, pedidoId: string): string {
+  const id = `${shareToken}:${pedidoId}`
+  let clave = clavesEnvio.get(id)
+  if (!clave) {
+    clave = nuevaClaveIdempotencia()
+    clavesEnvio.set(id, clave)
+  }
+  return clave
+}
+
 async function sendToTarget(role: Role, pedidoId: string, share: PendingShare): Promise<{ ok: true } | { ok: false; error: string }> {
-  const isPdf = share.type === "application/pdf"
   const file = new File([share.blob], share.name, { type: share.type })
+  const clave = claveEnvio(share.token, pedidoId)
 
   if (role === "operaciones") {
-    const formData = new FormData()
-    formData.append("file", file)
-    const res = await fetch(`/api/operaciones/pyr/mensajes/${encodeURIComponent(pedidoId)}/adjunto`, {
-      method: "POST",
-      cache: "no-store",
-      body: formData,
+    const res = await enviarAdjuntoPrivado({
+      url: `/api/operaciones/pyr/mensajes/${encodeURIComponent(pedidoId)}/adjunto`,
+      archivo: file,
+      clave,
     })
     if (res.ok) return { ok: true }
-    const data = await res.json().catch(() => null)
-    return { ok: false, error: data?.error || "No se pudo enviar el archivo." }
+    return { ok: false, error: res.error || "No se pudo enviar el archivo." }
   }
 
-  // Cliente / Negocio: mismo flujo de dos pasos que ya usa ChatView.
-  const uploadForm = new FormData()
-  uploadForm.append("file", file)
-  uploadForm.append("category", "chat")
-  uploadForm.append("slug", pedidoId)
-  uploadForm.append("type", isPdf ? "file" : "image")
-
-  // F-T7-02: la subida declara la misma familia que el envío del mensaje (el rol de esta PWA: cliente o negocio).
-  // Nunca se reintenta con otra sesión: un 401/403 se muestra tal cual y el archivo sigue disponible para reintentar.
-  const uploadRes = await fetch(`/api/upload?actorFamily=${role}`, { method: "POST", body: uploadForm })
-  if (!uploadRes.ok) {
-    const data = await uploadRes.json().catch(() => null)
-    return { ok: false, error: data?.error || "No se pudo subir el archivo." }
-  }
-  const uploadData = await uploadRes.json().catch(() => null)
-  if (!uploadData?.url) return { ok: false, error: "No se pudo subir el archivo." }
-
-  const body: Record<string, string> = isPdf
-    ? { archivoUrl: uploadData.url, archivoNombre: share.name, archivoTipo: "application/pdf" }
-    : { imagenUrl: uploadData.url }
-
-  // P2-T18-BLOCKER-AUTH2-R13-R2 (F-P2-T18-AUTH02): selector explícito de
-  // familia — mismo transporte ?actorFamily= ya certificado en Fase 2,
-  // requerido para que POST /api/chat/mensajes/[pedidoId] resuelva sin
-  // ambigüedad bajo 2+ cookies de familia coexistiendo.
-  const msgRes = await fetch(`/api/chat/mensajes/${encodeURIComponent(pedidoId)}?actorFamily=${role}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+  // Cliente / Negocio: la misma ruta privada que usa ChatView (subida y vínculo atómico en una sola solicitud; nunca
+  // una URL de almacenamiento). P2-T18-BLOCKER-AUTH2-R13-R2 (F-P2-T18-AUTH02) y F-T7-02: selector explícito de familia
+  // (el rol de esta PWA: cliente o negocio), requerido bajo 2+ cookies de familia. Nunca se reintenta con otra sesión:
+  // un 401/403 se muestra tal cual y el archivo sigue disponible para reintentar con la misma clave.
+  const msgRes = await enviarAdjuntoPrivado({
+    url: `/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjunto?actorFamily=${role}`,
+    archivo: file,
+    clave,
   })
-  if (!msgRes.ok) {
-    const data = await msgRes.json().catch(() => null)
-    return { ok: false, error: data?.error || "No se pudo enviar el mensaje." }
-  }
+  if (!msgRes.ok) return { ok: false, error: msgRes.error || "No se pudo enviar el archivo." }
   return { ok: true }
 }
 

@@ -80,17 +80,38 @@ describe("ChatView — family source is never pathname-derived", () => {
   })
 })
 
+// T7-F19-C3-A1: la subida en dos pasos (/api/upload + URL en el POST del mensaje) fue reemplazada por la ruta privada
+// POST /api/chat/mensajes/[pedidoId]/adjunto (multipart, vínculo atómico). Las aserciones de F-T7-02 se conservan
+// sobre la nueva llamada: mismo selector ?actorFamily=<user.type>, sin familia fija, URL simple sólo sin usuario, y la
+// dependencia de user?.type del callback que sube (ahora sendMessage).
 describe("F-T7-02 — the attachment upload carries the same actorFamily selector", () => {
-  test("POST /api/upload uses ?actorFamily=<user.type> (no fixed family, plain URL only without a user)", () => {
+  test("POST /api/chat/mensajes/[pedidoId]/adjunto uses ?actorFamily=<user.type> (no fixed family, plain URL only without a user)", () => {
     const source = chatViewSource()
-    expect(source).toContain('const uploadUrl = user?.type ? `/api/upload?actorFamily=${user.type}` : "/api/upload"')
-    expect(source).toContain('xhr.open("POST", uploadUrl)')
-    expect(source).not.toContain('xhr.open("POST", "/api/upload")')
+    expect(source).toContain(
+      "const uploadUrl = user?.type\n          ? `/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjunto?actorFamily=${user.type}`\n          : `/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjunto`",
+    )
+    expect(source).toContain("url: uploadUrl,")
+    expect(source).not.toContain("/api/upload")
     expect(source).not.toContain("actorFamily=negocio")
   })
 
   test("the upload callback depends on user?.type", () => {
     const source = chatViewSource()
-    expect(source).toContain("    [pedidoId, user?.type]\n  )")
+    const start = source.indexOf("const sendMessage = useCallback(")
+    const upload = source.indexOf("const uploadUrl = user?.type", start)
+    const deps = source.indexOf(
+      "}, [messageText, pendingAttachment, isSending, isUploading, pedidoId, addMessage, client, isCurrentActor, updateConversationLastMessage, setSending, user?.type])",
+      start,
+    )
+    expect(start).toBeGreaterThan(-1)
+    expect(upload).toBeGreaterThan(start)
+    expect(deps).toBeGreaterThan(upload)
+  })
+
+  test("T7-F19-C3-A1: no storage URL is sent and the idempotency key is stable per chosen attachment", () => {
+    const source = chatViewSource()
+    expect(source).not.toMatch(/body\.(imagenUrl|archivoUrl|archivoNombre|archivoTipo)\s*=/)
+    expect(source).toContain("clave: nuevaClaveIdempotencia(),")
+    expect(source).toContain("clave: attachment.clave,")
   })
 })

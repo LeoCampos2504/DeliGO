@@ -28,10 +28,11 @@ describe("ShareTargetFlow — F-P2-T18-AUTH02 actorFamily selector propagation",
     )
   })
 
+  // T7-F19-C3-A1: el POST del mensaje con URL fue reemplazado por la ruta privada de adjunto (mismo selector).
   test("sendToTarget's mensajes POST carries an explicit actorFamily=<role> selector", () => {
     const source = shareTargetFlowSource()
     expect(source).toContain(
-      "const msgRes = await fetch(`/api/chat/mensajes/${encodeURIComponent(pedidoId)}?actorFamily=${role}`, {",
+      "url: `/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjunto?actorFamily=${role}`,",
     )
   })
 
@@ -45,7 +46,7 @@ describe("ShareTargetFlow — F-P2-T18-AUTH02 actorFamily selector propagation",
 
     const sendToTargetStart = source.indexOf("async function sendToTarget")
     const sendToTargetOperacionesReturn = source.indexOf('if (res.ok) return { ok: true }', sendToTargetStart)
-    const sendToTargetMensajesFetch = source.indexOf("/api/chat/mensajes/${encodeURIComponent(pedidoId)}?actorFamily=", sendToTargetStart)
+    const sendToTargetMensajesFetch = source.indexOf("/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjunto?actorFamily=", sendToTargetStart)
     expect(sendToTargetOperacionesReturn).toBeGreaterThan(-1)
     expect(sendToTargetMensajesFetch).toBeGreaterThan(sendToTargetOperacionesReturn)
   })
@@ -58,14 +59,17 @@ describe("ShareTargetFlow — F-P2-T18-AUTH02 actorFamily selector propagation",
   })
 })
 
+// T7-F19-C3-A1: /api/upload (410 para chat desde A0) fue reemplazado por la ruta privada de adjunto. Se conservan las
+// garantías de F-T7-02 sobre la nueva llamada: selector ?actorFamily=${role}, después de la rama de operaciones, una
+// sola llamada sin reintento con otra sesión, y ninguna URL de almacenamiento.
 describe("F-T7-02 — the shared-file upload carries the role as actorFamily", () => {
-  test("POST /api/upload uses ?actorFamily=${role}, after the operaciones branch returned", () => {
+  test("POST /api/chat/mensajes/[pedidoId]/adjunto uses ?actorFamily=${role}, after the operaciones branch returned", () => {
     const source = shareTargetFlowSource()
-    expect(source).toContain("const uploadRes = await fetch(`/api/upload?actorFamily=${role}`, { method: \"POST\", body: uploadForm })")
-    expect(source).not.toContain('fetch("/api/upload"')
+    expect(source).not.toContain("/api/upload")
     const start = source.indexOf("async function sendToTarget(")
-    const operacionesReturn = source.indexOf("return { ok: false, error: data?.error || \"No se pudo enviar el archivo.\" }", start)
-    const upload = source.indexOf("/api/upload?actorFamily=${role}", start)
+    const operacionesReturn = source.indexOf("return { ok: false, error: res.error || \"No se pudo enviar el archivo.\" }", start)
+    const upload = source.indexOf("/adjunto?actorFamily=${role}", start)
+    expect(operacionesReturn).toBeGreaterThan(-1)
     expect(upload).toBeGreaterThan(operacionesReturn)
   })
 
@@ -74,6 +78,8 @@ describe("F-T7-02 — the shared-file upload carries the role as actorFamily", (
     const start = source.indexOf("async function sendToTarget(")
     const end = source.indexOf("export function ShareTargetFlow")
     const body = source.slice(start, end)
-    expect(body.match(/\/api\/upload/g)?.length).toBe(1)
+    expect(body.match(/\/adjunto\?actorFamily=/g)?.length).toBe(1)
+    expect(body).not.toMatch(/imagenUrl|archivoUrl/)
+    expect(body).toContain("const clave = claveEnvio(share.token, pedidoId)")
   })
 })

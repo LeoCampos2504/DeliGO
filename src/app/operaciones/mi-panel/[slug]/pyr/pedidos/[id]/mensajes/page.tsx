@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge"
 import { Logo } from "@/components/shared/logo"
 import { useOperativoNav } from "@/components/operativo/use-operativo-nav"
 import { cn } from "@/lib/utils"
+import { enviarAdjuntoPrivado, nuevaClaveIdempotencia } from "@/lib/adjuntos-chat/cliente"
 import {
   AttachmentPreviewModal,
   AttachmentUnavailableNotice,
@@ -50,6 +51,17 @@ const MAX_TEXTO_LEN = 2000
 const MAX_IMAGEN_BYTES = 10 * 1024 * 1024
 const MAX_PDF_BYTES = 5 * 1024 * 1024
 const TIPOS_ADJUNTO = new Set(["image/png", "image/jpeg", "image/webp", "application/pdf"])
+
+// T7-F19-C3-A1: clave de idempotencia estable por archivo elegido (un reintento del mismo archivo nunca duplica).
+const clavesPorArchivo = new WeakMap<File, string>()
+function claveDeArchivo(file: File): string {
+  let clave = clavesPorArchivo.get(file)
+  if (!clave) {
+    clave = nuevaClaveIdempotencia()
+    clavesPorArchivo.set(file, clave)
+  }
+  return clave
+}
 const SCROLL_BOTTOM_THRESHOLD_PX = 80
 
 // T7-F19-C3-A0 (§3.7): proyección permitida del adjunto (id opaco + metadatos); `disponible` es false cuando el
@@ -333,14 +345,15 @@ export default function PyRMensajesPage() {
     setSendError(null)
 
     try {
-      const formData = new FormData()
-      formData.append("file", file)
+      // T7-F19-C3-A1: subida privada con clave de idempotencia estable para este archivo; reintenta sola, con la
+      // misma clave, ante error de red, 503 y 409 ADJUNTO_EN_CURSO (nunca duplica el mensaje).
       const query = new URLSearchParams({ slug })
-      const res = await fetch(
-        `/api/operativo/pyr/pedidos/${encodeURIComponent(pedidoId)}/mensajes/adjunto?${query.toString()}`,
-        { method: "POST", cache: "no-store", body: formData }
-      )
-      const data = await res.json().catch(() => ({}))
+      const res = await enviarAdjuntoPrivado({
+        url: `/api/operativo/pyr/pedidos/${encodeURIComponent(pedidoId)}/mensajes/adjunto?${query.toString()}`,
+        archivo: file,
+        clave: claveDeArchivo(file),
+      })
+      const data: Record<string, unknown> = res.data ?? {}
 
       if (data.estado === "area_no_habilitada") {
         redirectToPersonalHomeAfterAreaLoss()
@@ -354,16 +367,20 @@ export default function PyRMensajesPage() {
         setState({ status: "unavailable" })
         return
       }
+      if (!res.ok && (res.status === 409 || res.status === 422)) {
+        setSendError(res.error)
+        return
+      }
       if (res.status === 429) {
         setSendError("Demasiados intentos. Esperá un momento.")
         return
       }
       if (res.status === 413) {
-        setSendError(data.error || "El archivo es muy grande.")
+        setSendError(typeof data.error === "string" ? data.error : "El archivo es muy grande.")
         return
       }
       if (res.status === 400) {
-        setSendError(data.error || "Archivo no válido. Revisá el tipo y probá de nuevo.")
+        setSendError(typeof data.error === "string" ? data.error : "Archivo no válido. Revisá el tipo y probá de nuevo.")
         return
       }
       if (res.status === 503) {

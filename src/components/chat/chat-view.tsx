@@ -33,6 +33,7 @@ import { useAuthStore } from "@/store/auth-store"
 import { cn, formatPrice } from "@/lib/utils"
 import { toast } from "sonner"
 import { useRealtime } from "@/hooks/use-realtime"
+import { enviarAdjuntoPrivado, MENSAJE_FORMATO_NO_ADMITIDO, nuevaClaveIdempotencia, TIPOS_IMAGEN_ADMITIDOS } from "@/lib/adjuntos-chat/cliente"
 import { applyForegroundEpisodeEvent, createForegroundEpisodeState } from "@/lib/chat-polling"
 import {
   ACTIVE_HISTORY_SAFETY_INTERVAL_MS,
@@ -73,13 +74,15 @@ interface ChatViewProps {
   currentEpisodeGeneration: number
 }
 
+// T7-F19-C3-A1: el archivo elegido viaja recién al enviar, a la ruta privada; la clave de idempotencia es estable
+// para este adjunto (un reintento del usuario o automático nunca duplica el mensaje).
 interface PendingAttachment {
   type: "image" | "file"
-  url: string
+  file: File
+  clave: string
   nombre: string
   fileType: string
   preview?: string // Data URL for image preview
-  publicId?: string
 }
 
 // ============================================
@@ -482,72 +485,6 @@ export function ChatView({
     })
   }, [notifyContainerScrolled])
 
-  // Upload file to Cloudinary
-  const uploadFileToCloudinary = useCallback(
-    async (file: File, type: "image" | "file"): Promise<{ url: string; publicId: string } | null> => {
-      setIsUploading(true)
-      setUploadProgress(0)
-
-      try {
-        const formData = new FormData()
-        formData.append("file", file)
-        formData.append("category", "chat")
-        formData.append("slug", pedidoId)
-        formData.append("type", type)
-
-        // F-T7-02: mismo selector explícito de familia que el envío del mensaje (?actorFamily=<tipo real del usuario
-        // de esta sesión>). Sin él, con las cookies de cliente y dueño en el mismo navegador el proxy no elige ninguna
-        // (fail-closed) y la subida respondía 401. El servidor sigue validando el tipo real y la pertenencia al pedido.
-        const uploadUrl = user?.type ? `/api/upload?actorFamily=${user.type}` : "/api/upload"
-
-        // Use XMLHttpRequest for progress tracking
-        const result = await new Promise<{ url: string; publicId: string } | null>(
-          (resolve, reject) => {
-            const xhr = new XMLHttpRequest()
-            xhr.open("POST", uploadUrl)
-
-            xhr.upload.onprogress = (e) => {
-              if (e.lengthComputable) {
-                const pct = Math.round((e.loaded / e.total) * 100)
-                setUploadProgress(pct)
-              }
-            }
-
-            xhr.onload = () => {
-              if (xhr.status >= 200 && xhr.status < 300) {
-                try {
-                  const data = JSON.parse(xhr.responseText)
-                  resolve(data)
-                } catch {
-                  reject(new Error("Error al procesar respuesta"))
-                }
-              } else {
-                try {
-                  const data = JSON.parse(xhr.responseText)
-                  reject(new Error(data.error || "Error al subir archivo"))
-                } catch {
-                  reject(new Error("Error al subir archivo"))
-                }
-              }
-            }
-
-            xhr.onerror = () => reject(new Error("Error de conexión"))
-            xhr.send(formData)
-          }
-        )
-
-        return result
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Error al subir archivo")
-        return null
-      } finally {
-        setIsUploading(false)
-        setUploadProgress(0)
-      }
-    },
-    [pedidoId, user?.type]
-  )
-
   // Handle image selection
   const handleImageSelect = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -561,26 +498,26 @@ export function ChatView({
         toast.error("La imagen es muy grande. Máximo 10MB.")
         return
       }
+      if (!(TIPOS_IMAGEN_ADMITIDOS as readonly string[]).includes(file.type)) {
+        toast.error(MENSAJE_FORMATO_NO_ADMITIDO)
+        return
+      }
 
       // Create preview
       const preview = await readFileAsDataUrl(file)
 
-      // Upload to Cloudinary
-      const result = await uploadFileToCloudinary(file, "image")
-      if (!result) return
-
       setPendingAttachment({
         type: "image",
-        url: result.url,
+        file,
+        clave: nuevaClaveIdempotencia(),
         nombre: file.name,
         fileType: file.type,
         preview,
-        publicId: result.publicId,
       })
 
       inputRef.current?.focus()
     },
-    [uploadFileToCloudinary]
+    []
   )
 
   // Handle PDF selection
@@ -603,21 +540,17 @@ export function ChatView({
         return
       }
 
-      // Upload to Cloudinary
-      const result = await uploadFileToCloudinary(file, "file")
-      if (!result) return
-
       setPendingAttachment({
         type: "file",
-        url: result.url,
+        file,
+        clave: nuevaClaveIdempotencia(),
         nombre: file.name,
         fileType: file.type || "application/pdf",
-        publicId: result.publicId,
       })
 
       inputRef.current?.focus()
     },
-    [uploadFileToCloudinary]
+    []
   )
 
   // Remove pending attachment
@@ -637,20 +570,44 @@ export function ChatView({
     setTelefonoFiltrado(false)
 
     try {
+      if (attachment) {
+        // T7-F19-C3-A1: subida privada y vínculo atómico en una sola solicitud (multipart con el archivo y el texto).
+        // F-T7-02: mismo selector explícito de familia que el resto del chat (?actorFamily=<tipo real del usuario>);
+        // el servidor revalida el tipo real y la pertenencia al pedido. Nunca una URL de almacenamiento.
+        const uploadUrl = user?.type
+          ? `/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjunto?actorFamily=${user.type}`
+          : `/api/chat/mensajes/${encodeURIComponent(pedidoId)}/adjunto`
+        setIsUploading(true)
+        setUploadProgress(0)
+        const enviado = await enviarAdjuntoPrivado({
+          url: uploadUrl,
+          archivo: attachment.file,
+          texto: text || undefined,
+          clave: attachment.clave,
+          onProgress: setUploadProgress,
+        })
+        if (!isCurrentActor()) return
+        if (!enviado.ok) {
+          // El adjunto queda elegido con la misma clave: reintentar nunca duplica el mensaje.
+          toast.error(enviado.error)
+          return
+        }
+        const mensaje = enviado.data?.mensaje as Parameters<typeof addMessage>[1] | undefined
+        if (mensaje) {
+          addMessage(pedidoId, mensaje)
+          updateConversationLastMessage(pedidoId, mensaje)
+        }
+        setMessageText("")
+        setPendingAttachment(null)
+        isAtBottomRef.current = true
+        client.sendStopTyping(pedidoId)
+        return
+      }
+
       const body: Record<string, string> = {}
 
       if (text) {
         body.texto = text
-      }
-
-      if (attachment) {
-        if (attachment.type === "image") {
-          body.imagenUrl = attachment.url
-        } else {
-          body.archivoUrl = attachment.url
-          body.archivoNombre = attachment.nombre
-          body.archivoTipo = attachment.fileType
-        }
       }
 
       // P2-T18-BLOCKER-AUTH2-R13-R2 (F-P2-T18-AUTH02): selector explícito de
@@ -702,6 +659,8 @@ export function ChatView({
     } catch {
       if (isCurrentActor()) toast.error("Error al enviar mensaje")
     } finally {
+      setIsUploading(false)
+      setUploadProgress(0)
       if (isCurrentActor()) setSending(false)
     }
   }, [messageText, pendingAttachment, isSending, isUploading, pedidoId, addMessage, client, isCurrentActor, updateConversationLastMessage, setSending, user?.type])

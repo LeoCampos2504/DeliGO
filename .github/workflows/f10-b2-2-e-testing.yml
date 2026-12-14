@@ -363,6 +363,9 @@ jobs:
       # renovación, resolución y gracia), migración durable de heredados, acceso auditado de SuperAdmin, cleanup y
       # borrado de cuenta con evidencias retenidas.
       - run: bun --no-env-file test src/lib/adjuntos-chat/destino.test.ts
+      # T7-F19-C3-A1: envío de adjuntos desde el navegador (chat-view, share-target y PyR): multipart a las rutas
+      # privadas, misma clave de idempotencia en cada reintento, reintento sólo ante red, 503 y 409 ADJUNTO_EN_CURSO.
+      - run: bun --no-env-file test src/lib/adjuntos-chat/cliente.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/retencion.integration.test.ts
       - name: Chat en vivo (esquema del evento y relay heredado)
         working-directory: mini-services/chat-service
