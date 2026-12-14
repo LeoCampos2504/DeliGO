@@ -1899,6 +1899,10 @@ Redefine con `CREATE OR REPLACE` tres funciones de trigger de M80 y agrega dos t
   quitar aserciones (los jobs se crean con la clave del adjunto y en borrado; la verificación inmediata ahora espera
   el rechazo por plazo).
 - El verificador de sólo lectura `verificarM80` incluye los dos triggers nuevos (16) y tres invariantes más.
+- Primera corrida del CI (49215146955, sobre `f441c451`): falló `client-account-deletion-chat.integration`, que
+  «reparaba» un job público fallido cambiando su `identifier`, algo que M81 prohíbe y que el procesador nunca hace.
+  `4401e105` repara el destino en la misma ruta (reemplaza el directorio por un archivo), sin tocar el job ni quitar
+  aserciones. Local: 18/18, y `chat-historical-cleanup.integration`, 10/10.
 - Los inventarios de migraciones T7-F1, T7-F2 y T7-F4 pasan a 81 (`9f743ce9`). La primera corrida local de esos tres
   archivos dio un fallo transitorio (8,8 s con la caché fría); las dos siguientes, 27/27.
 

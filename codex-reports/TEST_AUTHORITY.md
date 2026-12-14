@@ -16,6 +16,9 @@
   del adjunto y en borrado; la verificación inmediata pasa a esperar el rechazo por plazo).
 - Inventarios de migraciones T7-F1, T7-F2 y T7-F4 con M81 (total 81): 27/27. La primera corrida local dio un fallo
   transitorio con la caché fría (8,8 s); las dos siguientes, en verde.
+- Ajustada sin quitar aserciones tras el CI 49215146955: `client-account-deletion-chat.integration` 18/18. El reintento
+  del job local fallido repara el destino en la misma ruta en lugar de reescribir la identidad del job, que M81 hace
+  inmutable. `chat-historical-cleanup.integration`: 10/10 local.
 - Sin cambios: contrato de íconos con `sharp` 12/12 (no está en el CI).
 - Laboratorio fuera del repositorio, sin ser prueba del proyecto: precontrol del PDF con observador de la
   decodificación, 28 fixtures y 1500 mutaciones con 0 decodificaciones sin medir (`T7_F19_C3_DISENO_TECNICO.md` §13.9).
