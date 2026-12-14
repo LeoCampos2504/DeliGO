@@ -361,13 +361,24 @@ jobs:
       # 0.35.6 bajo el Bun del CI, lista positiva de cargadores, hijo con entorno vacío y tiempo máximo, Bun PIE y
       # lectura de VmRSS; informa (sin afirmar) usuario y legibilidad de /proc del padre como evidencia para DC-4.
       - run: bun --no-env-file test src/lib/adjuntos-chat/plataforma-procesador.test.ts
+      # T7-F19-C3-A1: procesador privado (proceso propio). Observador permanente sobre la variante ES de
+      # @cantoo/pdf-lib (toda decodificación de la carga medida antes por el precontrol), bombas y filtros, contenido
+      # activo, reconstrucción, imágenes sin metadatos, pool (demanda, ocio, reciclado, tiempo, rechazo cerrado) y
+      # empaquetado del hijo con la variante ES y sharp 0.35.6.
+      - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/procesador/procesador.test.ts
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build
       # T7-F19-C3-A1: qué copias de sharp trazó Next en la salida standalone (informativo; A1 incluirá la del procesador).
       - name: sharp en la salida standalone (informe)
         run: |
-          for p in .next/standalone/node_modules/sharp .next/standalone/node_modules/next/node_modules/sharp; do
+          for p in .next/standalone/node_modules/sharp .next/standalone/node_modules/next/node_modules/sharp .next/standalone/procesador-adjuntos/node_modules/sharp; do
             if [ -f "$p/package.json" ]; then echo "$p $(grep -m1 '"version"' "$p/package.json")"; else echo "$p ausente"; fi
           done
+      # T7-F19-C3-A1: el hijo de la salida standalone existe, usa sharp 0.35.6 y procesa una imagen y un PDF con el pool.
+      - name: Procesador en la salida standalone
+        run: |
+          test -f .next/standalone/procesador-adjuntos/hijo.js
+          grep -q '"version": "0.35.6"' .next/standalone/procesador-adjuntos/node_modules/sharp/package.json
+          cd .next/standalone && bun --no-env-file ../../scripts/qa/procesador-standalone-humo.ts
 
