@@ -245,10 +245,11 @@ jobs:
       - run: bun --no-env-file test src/proxy.test.ts
       - run: bun --no-env-file test src/app/api/upload/route.test.ts
       - run: bun --no-env-file test src/components/shared/image-upload.test.tsx
-      # F-T7-01 / F-T7-02: adjuntos de PyR sin disco local en Railway y adjuntos del chat con la familia de sesión explícita.
+      # F-T7-01 / T7-F19-C3-A1: rutas de adjuntos de la Terminal PyR, de la cuenta personal PyR y de la cuenta (Cliente y
+      # dueño) sobre la subida privada: autoridades separadas, revocación durante la subida y sin URLs públicas.
       - run: bun --no-env-file test "src/app/api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.test.ts"
-      # F-T7-01 paridad: adjuntos desde la cuenta operativa personal PyR (ruta y autoridad propias, revalidación).
       - run: bun --no-env-file test "src/app/api/operativo/pyr/pedidos/[id]/mensajes/adjunto/route.test.ts"
+      - run: bun --no-env-file test "src/app/api/chat/mensajes/[pedidoId]/adjunto/route.test.ts"
       # T7-F5: enlace y QR de mesas en la Terminal de Salón y la cuenta personal de Salón (formato del dueño, P0-B,
       # autoridades separadas, sólo lectura). Un paso por archivo: cada suite simula módulos distintos.
       - run: bun --no-env-file test src/lib/mesa-enlace.test.ts

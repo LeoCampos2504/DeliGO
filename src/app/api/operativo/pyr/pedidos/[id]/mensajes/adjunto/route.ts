@@ -4,8 +4,10 @@ import { db } from "@/lib/db"
 import { noStore, resolveOperativoAreaForSlug } from "@/lib/operativo-mozo"
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { safeErrorForLog } from "@/lib/log-safe-error"
-import { MENSAJE_ADJUNTO_NO_DISPONIBLE } from "@/lib/subida-imagen"
-import { crearMensajeAdjuntoPyr, guardarAdjuntoPyr, leerAdjuntoPyr, notificarAdjuntoPyr } from "@/lib/pyr-adjunto"
+import { notificarAdjuntoPyr } from "@/lib/pyr-adjunto"
+import { autoridadPersonal } from "@/lib/adjuntos-chat/actores"
+import { respuestaFalloSubida } from "@/lib/adjuntos-chat/respuesta"
+import { subirAdjuntoChat } from "@/lib/adjuntos-chat/subida"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS_NO_MESA } from "@/lib/order-transitions"
 
 // ============================================
@@ -17,10 +19,10 @@ import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS_NO_MESA } from "@/lib/ord
 // Terminal ni la sesión del dueño; el negocio sale SIEMPRE del contexto seguro (auth.negocio.id). Mismo alcance de
 // pedido que GET/POST de texto: del negocio, no-mesa, activo; fuera de ese alcance → 404 genérico.
 //
-// La validación (tipos, firma real, 10 MB imagen / 5 MB PDF), el guardado persistente (sin disco local en Railway),
-// la creación atómica con lock + chatRevision y el aviso al cliente son los de la Terminal (src/lib/pyr-adjunto.ts).
-// La autorización se REVALIDA después de la subida y antes de persistir: si el empleado perdió el acceso durante la
-// subida, no se crea ningún mensaje. La respuesta nunca incluye la URL de almacenamiento.
+// T7-F19-C3-A1 (§12.4 condición 6): el adjunto es privado, con el mismo flujo que la Terminal y la cuenta
+// (src/lib/adjuntos-chat/subida.ts). La autoridad personal (sesión operativa, cuenta activa, empleado activo del
+// negocio con área efectiva PyR, negocio habilitado y pedido PyR activo) se REVALIDA dentro de cada transacción: si
+// el empleado pierde el acceso durante la subida, no se crea ningún mensaje. Nunca se crea una URL pública.
 
 function badRequest(error = "Solicitud invalida") {
   return noStore(NextResponse.json({ ok: false, error }, { status: 400 }))
@@ -64,30 +66,29 @@ export async function POST(
     const rl = checkRateLimit("upload", `${auth.cuenta.id}:${pedidoId}`)
     if (!rl.allowed) return noStore(rateLimitResponse(rl, "Demasiados intentos. Esperá un momento antes de volver a intentar."))
 
-    const leido = await leerAdjuntoPyr(await req.formData().catch(() => null))
-    if (!leido.ok) return noStore(NextResponse.json({ ok: false, error: leido.error }, { status: leido.status }))
-    const { file, isPdf, texto } = leido
-
-    const guardado = await guardarAdjuntoPyr(file, pedidoId, isPdf)
-    if (!guardado.ok) {
-      if (guardado.motivo === "almacenamiento") {
-        return noStore(NextResponse.json({ ok: false, error: MENSAJE_ADJUNTO_NO_DISPONIBLE }, { status: 503 }))
-      }
-      return noStore(NextResponse.json({ ok: false, error: guardado.motivo === "url" ? "No se pudo procesar el archivo" : "No se pudo subir el archivo" }, { status: 500 }))
+    const token = req.cookies.get(OPERATIONAL_SESSION_COOKIE_NAME)?.value
+    if (!token) return authDenied({ status: 401, state: "sin_sesion" })
+    const autoridad = autoridadPersonal({ token, cuentaId: auth.cuenta.id, empleadoId: auth.empleado.id, negocioId })
+    const r = await subirAdjuntoChat(req, { pedidoId, autoridad })
+    if (!r.ok) {
+      if (r.codigo !== "SIN_ACCESO") return noStore(respuestaFalloSubida(r))
+      // La revalidación transaccional rechazó la subida (ningún mensaje). Se informa como antes: sesión perdida o área
+      // retirada con su estado (401/403); si la autoridad personal sigue vigente, el pedido dejó de estar disponible.
+      const reauth = await resolveOperativoAreaForSlug(req, slug, "pyr")
+      return reauth.ok ? notFound() : authDenied(reauth)
     }
 
-    // Revalidación de la autorización antes de persistir (la subida puede tardar): sesión, empleado, área y negocio.
-    const reauth = await resolveOperativoAreaForSlug(req, slug, "pyr")
-    if (!reauth.ok) return authDenied(reauth)
-    if (reauth.negocio.id !== negocioId || reauth.empleado.id !== auth.empleado.id) return notFound()
+    if (r.nuevo) {
+      const pedido = await db.pedido.findUnique({ where: { id: pedidoId }, select: { clienteId: true, negocioNombre: true } })
+      if (pedido) {
+        await notificarAdjuntoPyr({
+          creado: { mensajeId: r.mensajeId, clienteId: pedido.clienteId, negocioNombre: pedido.negocioNombre },
+          pedidoId, negocioId, texto: r.texto, isPdf: r.tipo === "pdf", etiqueta: "OperativoPyR",
+        })
+      }
+    }
 
-    // Lock transaccional del pedido (de este negocio, no-mesa, activo) + chatRevision en la misma transacción.
-    const created = await crearMensajeAdjuntoPyr({ pedidoId, negocioId, texto, isPdf, url: guardado.url })
-    if (!created) return notFound()
-
-    await notificarAdjuntoPyr({ creado: created, pedidoId, negocioId, texto, isPdf, etiqueta: "OperativoPyR" })
-
-    return noStore(NextResponse.json({ ok: true, mensaje: { id: created.mensajeId } }))
+    return noStore(NextResponse.json({ ok: true, mensaje: { id: r.mensajeId } }))
   } catch (error) {
     console.error("[OperativoPyR] Error al enviar adjunto:", safeErrorForLog(error))
     return noStore(NextResponse.json({ ok: false, error: "Error del servidor" }, { status: 500 }))

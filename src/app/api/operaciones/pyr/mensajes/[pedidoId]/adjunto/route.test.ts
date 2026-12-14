@@ -1,296 +1,208 @@
-// P2-T04 Stage 3B — focal unit tests for the Operaciones PyR attachment
-// route (R-MUT-06 create): must now invalidate Pedido.chatRevision
-// atomically, exactly like the main Chat route already does. No real DB
-// (Prisma), no real Cloudinary/network — every dependency is mocked. F-T7-01: the
-// Cloudinary mock is configurable; the only local file I/O is the development
-// fallback test, which writes under public/uploads/chat/pedido-ft701-dev and
-// removes it afterwards.
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
-import { existsSync, readdirSync, rmSync } from "node:fs"
-import { join } from "node:path"
+// P2-T04 Stage 3B / F-T7-01 / T7-F19-C3-A1 — pruebas focales de la ruta de adjuntos PyR de la Terminal.
+// Desde T7-F19-C3-A1 el adjunto es privado (diseño §12.4 condición 6): la ruta autoriza con la Terminal, filtra el
+// pedido y delega la subida en src/lib/adjuntos-chat/subida.ts. La atomicidad (mensaje + chatRevision + vínculo en
+// una transacción), la revalidación transaccional, la idempotencia y la verificación del objeto están probadas contra
+// PostgreSQL real en src/lib/adjuntos-chat/subida.integration.test.ts; acá sólo el contrato de la ruta, sin base ni
+// red: todo mockeado.
+import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { NextRequest, NextResponse } from "next/server"
-
-// Forces `cloudinaryConfigured=true` inside the route so it never reaches
-// its local-disk fallback path in this test process.
-process.env.CLOUDINARY_CLOUD_NAME = "test-cloud"
-process.env.CLOUDINARY_API_KEY = "test-key"
-process.env.CLOUDINARY_API_SECRET = "test-secret"
-
-type QueryRawLockRow = { clienteId: string | null; negocioNombre: string }
 
 const DEFAULT_CONTEXT = {
   terminal: { id: "terminal-1", nombre: "Terminal Test" },
   negocio: { id: "negocio-1", nombre: "Negocio Test", colorPrincipal: "#000000" },
 }
 
-let authResult: { ok: true; context: typeof DEFAULT_CONTEXT } | { ok: false; response: NextResponse }
-let pedidoFindFirstResult: { id: string } | null
-let pedidoUpdateCalls: Array<Record<string, unknown>>
-let createCallCount: number
-let createShouldThrow: Error | null
-let queryRawLockResult: QueryRawLockRow[]
+type Resultado =
+  | { ok: true; mensajeId: string; nuevo: boolean; texto: string; tipo: "imagen" | "pdf" | null }
+  | { ok: false; status: number; codigo: string; error: string; reintentarEn?: number }
 
-mock.module("@/lib/db", () => {
-  const chatMensaje = {
-    create: async () => {
-      createCallCount += 1
-      if (createShouldThrow) throw createShouldThrow
-      return { id: "msg-server-1" }
+let authResult: { ok: true; context: typeof DEFAULT_CONTEXT } | { ok: false; response: NextResponse }
+let authDespues: typeof authResult | null
+let authLlamadas: number
+let pedidoFindFirstResult: { id: string } | null
+let pedidoFindFirstWhere: Record<string, unknown> | null
+let subidaResultado: Resultado
+let subidaLlamadas: Array<{ pedidoId: string; autoridad: unknown }>
+let autoridadArgs: Array<Record<string, unknown>>
+let notifications: number
+
+mock.module("@/lib/db", () => ({
+  db: {
+    pedido: {
+      findFirst: async (args: { where: Record<string, unknown> }) => {
+        pedidoFindFirstWhere = args.where
+        return pedidoFindFirstResult
+      },
+      findUnique: async () => ({ clienteId: "cliente-1", negocioNombre: "Negocio Test" }),
     },
-  }
-  const pedido = {
-    findFirst: async () => pedidoFindFirstResult,
-    update: async (args: Record<string, unknown>) => {
-      pedidoUpdateCalls.push(args)
-      return {}
-    },
-  }
-  const queryRaw = async (_strings: TemplateStringsArray, ..._values: unknown[]) => queryRawLockResult
-  const db = {
-    pedido,
-    chatMensaje,
     cliente: { findUnique: async () => ({ pushSubscription: null }) },
-    $queryRaw: queryRaw,
-    $transaction: async (fn: (tx: { chatMensaje: typeof chatMensaje; pedido: typeof pedido; $queryRaw: typeof queryRaw }) => Promise<unknown>) =>
-      fn({ chatMensaje, pedido, $queryRaw: queryRaw }),
-  }
-  return { db }
-})
+  },
+}))
 
 mock.module("@/lib/operaciones-terminal-access", () => ({
-  requireOperacionesScope: async () => authResult,
+  requireOperacionesScope: async () => {
+    authLlamadas += 1
+    return authLlamadas > 1 && authDespues ? authDespues : authResult
+  },
 }))
 
 mock.module("@/lib/push", () => ({
-  createNotification: async () => {},
+  createNotification: async () => {
+    notifications += 1
+  },
   chatMessageNotification: () => ({ title: "t", body: "b" }),
 }))
 
-// `mock.module` is process-global (not scoped per file) in bun:test — this
-// route only calls `checkRateLimit`, but the shape includes `rateLimitResponse`
-// too so that whichever PyR test file loads first in a combined run leaves a
-// mock compatible with the operativo/pyr route, which does need it.
+// `mock.module` es global al proceso en bun:test: la forma incluye `rateLimitResponse` para la ruta personal.
 mock.module("@/lib/rate-limit", () => ({
   checkRateLimit: () => ({ allowed: true, remaining: 10, resetAt: Date.now() + 1000 }),
-  rateLimitResponse: (result: { retryAfterMs?: number }, message?: string) =>
-    NextResponse.json({ ok: false, error: message || "Demasiados intentos" }, { status: 429 }),
+  rateLimitResponse: (_r: unknown, message?: string) => NextResponse.json({ ok: false, error: message || "Demasiados intentos" }, { status: 429 }),
 }))
 
-mock.module("@/lib/resource-url", () => ({
-  validateChatImageUrl: (value: unknown) => ({ ok: true, value: typeof value === "string" ? value : "" }),
-  validateChatPdfUrl: (value: unknown) => ({ ok: true, value: typeof value === "string" ? value : "" }),
-}))
-
-// F-T7-01: Cloudinary configurable por prueba ("ok" | "null" = la librería devuelve null | "throw").
-let cloudinaryMode: "ok" | "null" | "throw" = "ok"
-let cloudinaryNames: string[] = []
-mock.module("@/lib/cloudinary", () => ({
-  uploadImage: async (file: File) => {
-    cloudinaryNames.push(file.name)
-    if (cloudinaryMode === "throw") throw new Error("cloudinary caído")
-    return cloudinaryMode === "null" ? null : { url: "https://res.cloudinary.test/chat/pedido-1/photo.jpg", publicId: "chat/pedido-1/photo" }
+mock.module("@/lib/adjuntos-chat/actores", () => ({
+  autoridadTerminal: (args: Record<string, unknown>) => {
+    autoridadArgs.push({ familia: "terminal", ...args })
+    return { autorTipo: "pyr_terminal", autorRef: args.terminalId }
   },
-  uploadFile: async (file: File) => {
-    cloudinaryNames.push(file.name)
-    if (cloudinaryMode === "throw") throw new Error("cloudinary caído")
-    return cloudinaryMode === "null" ? null : { url: "https://res.cloudinary.test/chat/pedido-1/comprobante.pdf", publicId: "chat/pedido-1/comprobante" }
+  autoridadPersonal: (args: Record<string, unknown>) => {
+    autoridadArgs.push({ familia: "personal", ...args })
+    return { autorTipo: "pyr_personal", autorRef: args.empleadoId }
+  },
+  autoridadCuenta: (args: Record<string, unknown>) => {
+    autoridadArgs.push({ familia: "cuenta", ...args })
+    return { autorTipo: args.userType, autorRef: args.userId }
+  },
+}))
+
+mock.module("@/lib/adjuntos-chat/subida", () => ({
+  subirAdjuntoChat: async (_req: Request, p: { pedidoId: string; autoridad: unknown }) => {
+    subidaLlamadas.push(p)
+    return subidaResultado
   },
 }))
 
 const { POST } = await import("./route")
 
-// Minimal real PNG signature so `hasAllowedSignature` accepts it.
-const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
-
-function buildPngFile(): File {
-  return new File([PNG_SIGNATURE], "photo.png", { type: "image/png" })
-}
-
-function buildPostRequest(pedidoId = "pedido-1", file: File = buildPngFile()) {
-  const formData = new FormData()
-  formData.set("file", file)
-  return new NextRequest(`http://localhost/api/operaciones/pyr/mensajes/${pedidoId}/adjunto`, {
-    method: "POST",
-    body: formData,
-  })
-}
-function callPost(pedidoId = "pedido-1", file?: File) {
-  return POST(buildPostRequest(pedidoId, file), { params: Promise.resolve({ pedidoId }) })
+function callPost(pedidoId = "pedido-1", cookie: string | null = "token-terminal") {
+  const form = new FormData()
+  form.set("file", new File([new Uint8Array([0xff, 0xd8, 0xff])], "foto.jpg"))
+  const headers: Record<string, string> = { "idempotency-key": "6f1c3a0e-6a4b-4c1e-9d2f-2b9e8c7a1d00" }
+  if (cookie) headers.cookie = `deligo_operaciones_terminal=${cookie}`
+  const req = new NextRequest(`http://localhost/api/operaciones/pyr/mensajes/${pedidoId}/adjunto`, { method: "POST", body: form, headers })
+  return POST(req, { params: Promise.resolve({ pedidoId }) })
 }
 
 beforeEach(() => {
-  cloudinaryMode = "ok"
-  cloudinaryNames = []
-  delete process.env.RAILWAY_ENVIRONMENT_ID
-  process.env.CLOUDINARY_CLOUD_NAME = "test-cloud"
   authResult = { ok: true, context: DEFAULT_CONTEXT }
+  authDespues = null
+  authLlamadas = 0
   pedidoFindFirstResult = { id: "pedido-1" }
-  pedidoUpdateCalls = []
-  createCallCount = 0
-  createShouldThrow = null
-  queryRawLockResult = [{ clienteId: "cliente-1", negocioNombre: "Negocio Test" }]
+  pedidoFindFirstWhere = null
+  subidaResultado = { ok: true, mensajeId: "msg-server-1", nuevo: true, texto: "", tipo: "imagen" }
+  subidaLlamadas = []
+  autoridadArgs = []
+  notifications = 0
 })
 
-describe("Operaciones PyR adjunto — P2-T04 Stage 3B chatRevision invalidation", () => {
-  test("PYR-REV-07: successful attachment create bumps Pedido.chatRevision by exactly 1, same transaction as the create", async () => {
+describe("Terminal PyR adjunto — contrato de la ruta", () => {
+  test("PYR-REV-10: éxito → 200 con sólo el id del mensaje (sin URL ni revisiones), no-store y un aviso", async () => {
     const res = await callPost()
-    const body = await res.json()
     expect(res.status).toBe(200)
-    expect(body.ok).toBe(true)
-    expect(createCallCount).toBe(1)
-    expect(pedidoUpdateCalls).toHaveLength(1)
-    expect(pedidoUpdateCalls[0]).toEqual({
-      where: { id: "pedido-1" },
-      data: { chatRevision: { increment: 1 } },
-    })
+    expect(await res.json()).toEqual({ ok: true, mensaje: { id: "msg-server-1" } })
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store")
+    expect(subidaLlamadas).toHaveLength(1)
+    expect(notifications).toBe(1)
   })
 
-  test("PYR-REV-08: a create failure inside the transaction is never reported as a successful persisted message, and never bumps the revision", async () => {
-    createShouldThrow = new Error("simulated DB failure")
+  test("la autoridad de la subida es la Terminal del contexto seguro con el hash de su cookie", async () => {
+    await callPost()
+    expect(autoridadArgs).toHaveLength(1)
+    const a = autoridadArgs[0]
+    expect(a.familia).toBe("terminal")
+    expect(a.terminalId).toBe("terminal-1")
+    expect(a.negocioId).toBe("negocio-1")
+    expect(a.tokenHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(a.tokenHash).not.toBe("token-terminal")
+    expect(pedidoFindFirstWhere).toMatchObject({ id: "pedido-1", negocioId: "negocio-1", metodoEntrega: { not: "mesa" } })
+  })
+
+  test("replay de la misma clave → 200 con el mismo mensaje y sin un segundo aviso", async () => {
+    subidaResultado = { ok: true, mensajeId: "msg-server-1", nuevo: false, texto: "", tipo: null }
     const res = await callPost()
-    const body = await res.json()
-    expect(res.status).toBe(500)
-    expect(body.ok).toBe(false)
-    expect(pedidoUpdateCalls).toHaveLength(0)
+    expect(await res.json()).toEqual({ ok: true, mensaje: { id: "msg-server-1" } })
+    expect(notifications).toBe(0)
   })
 
-  test("PYR-REV-09: authorization/file restrictions unchanged — an unsupported file type is rejected before any DB mutation", async () => {
-    const badFile = new File([new Uint8Array([1, 2, 3, 4])], "malware.exe", { type: "application/octet-stream" })
-    const res = await callPost("pedido-1", badFile)
-    expect(res.status).toBe(400)
-    expect(createCallCount).toBe(0)
-    expect(pedidoUpdateCalls).toHaveLength(0)
-  })
-
-  test("an authorization failure produces zero ChatMensaje mutation and zero revision bump", async () => {
+  test("fallo de autorización → 403 sin subida", async () => {
     authResult = { ok: false, response: NextResponse.json({ ok: false }, { status: 403 }) }
+    expect((await callPost()).status).toBe(403)
+    expect(subidaLlamadas).toHaveLength(0)
+  })
+
+  test("pedido ajeno o inactivo → 409 antes de leer el cuerpo", async () => {
+    pedidoFindFirstResult = null
+    expect((await callPost()).status).toBe(409)
+    expect(subidaLlamadas).toHaveLength(0)
+  })
+
+  test("sin cookie de la Terminal → 401 sin subida", async () => {
+    expect((await callPost("pedido-1", null)).status).toBe(401)
+    expect(subidaLlamadas).toHaveLength(0)
+  })
+
+  test("revocación o pedido no disponible durante la subida → 409 genérico, sin aviso", async () => {
+    subidaResultado = { ok: false, status: 403, codigo: "SIN_ACCESO", error: "Sin acceso a este chat." }
+    const res = await callPost()
+    expect(res.status).toBe(409)
+    expect(notifications).toBe(0)
+  })
+
+  test("Terminal revocada durante la subida → la respuesta de acceso de la Terminal, sin aviso", async () => {
+    subidaResultado = { ok: false, status: 403, codigo: "SIN_ACCESO", error: "Sin acceso a este chat." }
+    authDespues = { ok: false, response: NextResponse.json({ ok: false }, { status: 403 }) }
     const res = await callPost()
     expect(res.status).toBe(403)
-    expect(createCallCount).toBe(0)
-    expect(pedidoUpdateCalls).toHaveLength(0)
+    expect(authLlamadas).toBe(2)
+    expect(notifications).toBe(0)
   })
 
-  test("PYR-REV-10: response contract unchanged — no chatRevision/historyRevision leaked into the response", async () => {
+  test("almacén privado no disponible → 503 con código y Retry-After, sin aviso", async () => {
+    subidaResultado = { ok: false, status: 503, codigo: "ADJUNTO_NO_DISPONIBLE", error: "x", reintentarEn: 5 }
     const res = await callPost()
-    const body = await res.json()
-    expect(body).toEqual({ ok: true, mensaje: { id: "msg-server-1" } })
-  })
-
-  test("pedido inactive at lock time (409) never bumps the revision", async () => {
-    queryRawLockResult = []
-    const res = await callPost()
-    expect(res.status).toBe(409)
-    expect(pedidoUpdateCalls).toHaveLength(0)
-  })
-})
-
-// ============================================
-// F-T7-01 — almacenamiento persistente de los adjuntos de PyR
-// ============================================
-const PDF_HEADER = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34])
-const dirLocal = (pedidoId: string) => join(process.cwd(), "public", "uploads", "chat", pedidoId)
-
-describe("F-T7-01 — en Railway nunca se guarda un adjunto en el disco del contenedor", () => {
-  afterEach(() => {
-    delete process.env.RAILWAY_ENVIRONMENT_ID
-  })
-
-  test("Cloudinary devuelve null → 503 explícito, ningún mensaje, ninguna revisión, ningún archivo local", async () => {
-    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
-    cloudinaryMode = "null"
-    const res = await callPost("pedido-ft701-null")
-    const body = await res.json()
     expect(res.status).toBe(503)
-    expect(body).toEqual({ ok: false, error: "No se pudo guardar el archivo: el almacenamiento de archivos no está disponible. Probá de nuevo en unos minutos." })
+    expect(res.headers.get("Retry-After")).toBe("5")
     expect(res.headers.get("Cache-Control")).toBe("private, no-store")
-    expect(createCallCount).toBe(0)
-    expect(pedidoUpdateCalls).toHaveLength(0)
-    expect(existsSync(dirLocal("pedido-ft701-null"))).toBe(false)
+    expect((await res.json()).code).toBe("ADJUNTO_NO_DISPONIBLE")
+    expect(notifications).toBe(0)
   })
 
-  test("Cloudinary falla con un error → 503, sin mensaje ni archivo local", async () => {
-    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
-    cloudinaryMode = "throw"
-    const res = await callPost("pedido-ft701-throw")
-    expect(res.status).toBe(503)
-    expect(createCallCount).toBe(0)
-    expect(existsSync(dirLocal("pedido-ft701-throw"))).toBe(false)
-  })
-
-  test("Cloudinary sin configurar → 503 (sin llamar a la librería), sin mensaje ni archivo local", async () => {
-    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
-    delete process.env.CLOUDINARY_CLOUD_NAME
-    const res = await callPost("pedido-ft701-sincfg")
-    expect(res.status).toBe(503)
-    expect(cloudinaryNames).toHaveLength(0)
-    expect(createCallCount).toBe(0)
-    expect(existsSync(dirLocal("pedido-ft701-sincfg"))).toBe(false)
-  })
-
-  test("PDF en Railway con Cloudinary disponible → se guarda en la nube y se registra UN mensaje", async () => {
-    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
-    const res = await callPost("pedido-1", new File([PDF_HEADER], "comprobante.pdf", { type: "application/pdf" }))
-    expect(res.status).toBe(200)
-    expect(cloudinaryNames).toEqual(["comprobante.pdf"])
-    expect(createCallCount).toBe(1)
-    expect(pedidoUpdateCalls).toHaveLength(1)
-  })
-
-  test("reintento tras un fallo: el fallo no deja mensaje; el reintento exitoso registra exactamente uno", async () => {
-    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
-    cloudinaryMode = "null"
-    expect((await callPost()).status).toBe(503)
-    expect(createCallCount).toBe(0)
-    cloudinaryMode = "ok"
-    expect((await callPost()).status).toBe(200)
-    expect(createCallCount).toBe(1)
-    expect(pedidoUpdateCalls).toHaveLength(1)
-  })
-
-  test("archivo válido sin extensión en el nombre → sube con la extensión de su tipo (antes caía al disco local)", async () => {
-    process.env.RAILWAY_ENVIRONMENT_ID = "env-test"
-    const res = await callPost("pedido-1", new File([PNG_SIGNATURE], "captura", { type: "image/png" }))
-    expect(res.status).toBe(200)
-    expect(cloudinaryNames).toEqual(["captura.png"])
+  test("archivo no admitido, demasiado grande o cuota → se propaga el estado de la subida", async () => {
+    for (const [status, codigo] of [[422, "ADJUNTO_NO_ADMITIDO"], [413, "ADJUNTO_DEMASIADO_GRANDE"], [429, "ADJUNTO_CUOTA"]] as const) {
+      subidaResultado = { ok: false, status, codigo, error: "x" }
+      const res = await callPost()
+      expect(res.status).toBe(status)
+      expect((await res.json()).code).toBe(codigo)
+    }
+    expect(notifications).toBe(0)
   })
 })
 
-describe("F-T7-01 — controles de archivo y de acceso sin cambios", () => {
-  test("más grande que el máximo → 413 antes de subir nada", async () => {
-    const grande = new File([PNG_SIGNATURE, new Uint8Array(10 * 1024 * 1024)], "grande.png", { type: "image/png" })
-    const res = await callPost("pedido-1", grande)
-    expect(res.status).toBe(413)
-    expect(cloudinaryNames).toHaveLength(0)
-    expect(createCallCount).toBe(0)
-  })
+describe("Terminal PyR adjunto — sin URLs públicas", () => {
+  const codigo = (rel: string) =>
+    readFileSync(resolve(process.cwd(), rel), "utf8")
+      .split(/\r?\n/)
+      .filter((l) => !l.trim().startsWith("//"))
+      .join("\n")
 
-  test("contenido que no coincide con el tipo declarado → 400 antes de subir nada", async () => {
-    const falso = new File([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])], "falso.pdf", { type: "application/pdf" })
-    const res = await callPost("pedido-1", falso)
-    expect(res.status).toBe(400)
-    expect(cloudinaryNames).toHaveLength(0)
-  })
-
-  test("pedido ajeno o inactivo → 409 antes de subir nada", async () => {
-    pedidoFindFirstResult = null
-    const res = await callPost()
-    expect(res.status).toBe(409)
-    expect(cloudinaryNames).toHaveLength(0)
-    expect(createCallCount).toBe(0)
-  })
-})
-
-describe("F-T7-01 — el respaldo local sigue disponible sólo en desarrollo", () => {
-  const id = "pedido-ft701-dev"
-  afterEach(() => {
-    rmSync(dirLocal(id), { recursive: true, force: true })
-  })
-
-  test("sin Railway y con Cloudinary caído → se guarda en /uploads/chat/<pedido> y se registra el mensaje", async () => {
-    cloudinaryMode = "null"
-    const res = await callPost(id)
-    expect(res.status).toBe(200)
-    expect(createCallCount).toBe(1)
-    expect(readdirSync(dirLocal(id))).toHaveLength(1)
+  test("la ruta y la lógica compartida no usan el guardado público, Cloudinary ni el disco local", () => {
+    for (const rel of ["src/app/api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.ts", "src/lib/pyr-adjunto.ts"]) {
+      const src = codigo(rel)
+      for (const prohibido of ["guardarArchivo", "subida-imagen", "@/lib/cloudinary", "validateChatImageUrl", "imagenUrl", "archivoUrl", "public/uploads"]) {
+        expect(src).not.toContain(prohibido)
+      }
+    }
+    expect(codigo("src/app/api/operaciones/pyr/mensajes/[pedidoId]/adjunto/route.ts")).toContain("subirAdjuntoChat(")
   })
 })
