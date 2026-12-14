@@ -353,7 +353,17 @@ jobs:
         run: |
           bun --no-env-file install --frozen-lockfile
           node --test test/*.test.js
+      # T7-F19-C3-A1: plataforma del procesamiento privado en Linux x64 (proceso propio: sharp.block es global). sharp
+      # 0.35.6 bajo el Bun del CI, lista positiva de cargadores, hijo con entorno vacío y tiempo máximo, Bun PIE y
+      # lectura de VmRSS; informa (sin afirmar) usuario y legibilidad de /proc del padre como evidencia para DC-4.
+      - run: bun --no-env-file test src/lib/adjuntos-chat/plataforma-procesador.test.ts
       - name: Typecheck completo
         run: bunx tsc --noEmit --incremental false --pretty false
       - run: bun --no-env-file run build
+      # T7-F19-C3-A1: qué copias de sharp trazó Next en la salida standalone (informativo; A1 incluirá la del procesador).
+      - name: sharp en la salida standalone (informe)
+        run: |
+          for p in .next/standalone/node_modules/sharp .next/standalone/node_modules/next/node_modules/sharp; do
+            if [ -f "$p/package.json" ]; then echo "$p $(grep -m1 '"version"' "$p/package.json")"; else echo "$p ausente"; fi
+          done
 
