@@ -21,6 +21,8 @@
   inmutable. `chat-historical-cleanup.integration`: 10/10 local.
 - `m81.integration`, tras el CI 49215965221: las reescrituras de marcas usan valores a 72 h; con `new Date()` podían
   coincidir en el mismo milisegundo con la marca de la base (`46d484ff`).
+- Plataforma, tras el CI 49216703397: el tipo ELF de Bun queda como evidencia registrada, no como aserción. En el
+  runner, Bun 1.2.22 es `ET_EXEC`, no PIE (F-C3-07). `VmRSS` sigue afirmado (`e60b7e13`).
 - Sin cambios: contrato de íconos con `sharp` 12/12 (no está en el CI).
 - Laboratorio fuera del repositorio, sin ser prueba del proyecto: precontrol del PDF con observador de la
   decodificación, 28 fixtures y 1500 mutaciones con 0 decodificaciones sin medir (`T7_F19_C3_DISENO_TECNICO.md` §13.9).

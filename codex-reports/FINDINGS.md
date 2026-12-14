@@ -17,6 +17,12 @@
   optimizador de imágenes; `bun audit` sigue marcando los tres avisos por esa ruta. El proyecto no usa `next/image`
   ni orígenes remotos, así que esa copia no procesa entrada de terceros. Se cierra al actualizar Next (16.5.x pide
   `^0.35.6`), fuera de A1 y sin autorización todavía. El CI informa qué copias quedan en la salida standalone.
+- **F-C3-07 — El binario de Bun en Linux x64 no es PIE (ABIERTO, residual declarado de A1).** El CI 49216703397
+  (ubuntu, Bun 1.2.22) leyó ELF `e_type` 2 (`ET_EXEC`) en `process.execPath`. Los avisos de `sharp` recomiendan
+  ejecutables PIE para que ASLR cubra también el ejecutable. No es un defecto del proyecto ni se corrige con
+  dependencias: depende del binario de Bun que use Railway (Railpack), que se confirma en la sonda de TESTING. La
+  prueba de plataforma lo registra en cada corrida sin afirmarlo (`e60b7e13`). Entra en la decisión de DC-4 (aceptar el
+  residual declarado o diferir el PDF).
 - **F-C3-06 — `@cantoo/pdf-lib` decodifica `ObjStm` y xref de flujo sin tope durante la carga (RESUELTO EN DISEÑO,
   se implementa con A1).** Una bomba de 1 GiB en un `ObjStm` llegaba a 2,15 GB de RSS (incumple H3). Solución:
   precontrol previo a la carga con el analizador público de la propia biblioteca y `zlib` con `maxOutputLength`,

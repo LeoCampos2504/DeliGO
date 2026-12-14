@@ -1906,6 +1906,9 @@ Redefine con `CREATE OR REPLACE` tres funciones de trigger de M80 y agrega dos t
 - Segunda corrida (49215965221, PostgreSQL 16): `m81.integration` reescribía `borradoVerificadoEn` con `new Date()`,
   que cayó en el mismo milisegundo que la marca de la base. Una escritura igual no es un cambio, y el trigger la acepta
   con razón. `46d484ff` usa valores a 72 h en las dos comprobaciones de inmutabilidad de marcas (local 7/7).
+- Tercera corrida (49216703397): M81 en verde. La prueba de plataforma afirmaba que Bun es PIE y en Linux no lo es
+  (F-C3-07). `e60b7e13` lo registra como evidencia sin afirmarlo y corrige un error de tipos de la prueba del reintento del
+  outbox.
 - Los inventarios de migraciones T7-F1, T7-F2 y T7-F4 pasan a 81 (`9f743ce9`). La primera corrida local de esos tres
   archivos dio un fallo transitorio (8,8 s con la caché fría); las dos siguientes, 27/27.
 
@@ -2016,6 +2019,10 @@ tras un período sin trabajos (con 2 s para la prueba). Se hicieron 10 arranques
   adjuntos en curso, a cambio de unos 0,5 s más en la primera subida después de un período inactivo.
 - Reciclado cada 200 trabajos.
 - La vigilancia de RSS y tiempo del padre sigue, como segunda barrera.
+
+**Evidencia de Linux x64 (CI 49216703397, Bun 1.2.22).** El binario de Bun es `ET_EXEC`, **no PIE** (F-C3-07): ASLR
+no cubre el ejecutable. Es un residual más de DC-4, a confirmar con el Bun de Railway. La prueba de plataforma lo
+registra en cada corrida sin afirmarlo (`e60b7e13`).
 
 **Lo que esto no es.** El hijo no es una frontera de seguridad: corre con el mismo usuario y en el mismo contenedor
 (§13.3). Aísla fallos y recursos, no privilegios. **DC-3 y DC-4 siguen pendientes** hasta la evidencia del entorno
