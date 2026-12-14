@@ -5255,3 +5255,16 @@ Detalle en `codex-reports/T7_F19_C3_DISENO_TECNICO.md`. No reabren D1–D8, P1�
 - **Verificación diferida:** las marcas las pone la base, una sola vez, y `verificadoEn` sólo después de
   `completadoEn + 24 h`.
 - **Procesador PDF de A1 (diseño, §13.9):** nada se decodifica en la carga sin medición previa con tope.
+
+**Decisiones e invariantes de la implementación de A1 (2026-12-14).** Detalle en `T7_F19_C3_DISENO_TECNICO.md` §14.
+- **DC-2 (operador):** `@cantoo/pdf-lib` 2.11.1 exacta, sólo después del precontrol de §13.9; `sharp` 0.35.6 exacta.
+  Next y Bun no se actualizan. **DC-3 y DC-4 siguen abiertos**: no se promueve sin resolverlos o sin decisión expresa
+  del operador. Las opciones de DC-4, con alcance y costo, están en §14.4 y ninguna está aplicada.
+- **El hijo del procesador no es frontera de seguridad** (mismo uid; Bun no es PIE). Su aislamiento (no_new_privs,
+  Landlock y seccomp) es defensa en profundidad y cada respuesta informa su estado.
+- **Regla única de destino** (`adjuntos-chat/destino.ts`): la usan el cleanup, el worker y el borrado de cuenta; ningún
+  otro camino decide borrar evidencias.
+- **Borrado en el proveedor:** `completadoEn` sólo después de confirmar que el objeto no existe; `verificadoEn` sólo
+  tras repetir esa comprobación pasado el plazo. La base protege los estados, pero no sustituye esa comprobación.
+- **Idempotencia del cliente:** una clave estable por adjunto elegido; los reintentos automáticos usan la misma clave y
+  nunca otra sesión.

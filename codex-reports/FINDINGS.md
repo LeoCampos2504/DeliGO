@@ -1,5 +1,19 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Implementación de F19-C3-A1 (2026-12-14)
+
+- **F-C3-08 — Landlock del hijo del procesador sin efecto en Linux (CORREGIDO en la rama, `18397294`, pendiente de
+  revisión).** Las sondas DC-4 del CI 49231052759 mostraron Landlock disponible en el kernel del runner pero nunca
+  aplicado. La regla de lectura para `/etc/ld.so.cache`, que es un archivo, pedía también READ_DIR y el kernel la rechaza
+  con EINVAL (`landlock_regla`). Por eso el hijo aislado seguía leyendo `/proc/<padre>/environ` y archivos ajenos;
+  seccomp y no_new_privs sí estaban activos. Corrección: sobre un archivo se usa sólo READ_FILE, nunca se amplían los
+  derechos, y las pruebas fallan ante un error de carga de reglas. CI 49232289861: Landlock activo (ABI 8) y `environ`
+  del padre bloqueado en el hijo aislado. La sonda del archivo ajeno se corrigió en `be7301dd`: el archivo estaba en el
+  directorio permitido del hijo. CI 49307954329 en verde con el aislamiento completo. Falta confirmar el kernel de Railway (DC-4, opción B).
+- **F-C3-07 (actualización).** Sigue abierto y entra en DC-4 (§14.4). `PR_SET_DUMPABLE=0` en el padre bloquea su
+  `environ` por sí solo (EACCES en el CI) y está preparado, pero no activado.
+- **Pendientes registrados, no adelantados:** reconciliación de objetos públicos huérfanos y el histórico de F-T7-07.
+
 ## Endurecimiento de la base de F19-C3-A1 (2026-12-14)
 
 - **F-C3-05 — Outbox privado de M80: huecos G-1, G-2 y G-3 (CERRADO en la rama funcional por M81, pendiente de

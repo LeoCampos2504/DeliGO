@@ -2,6 +2,51 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C3-A1 — implementación de la autoridad privada (2026-12-14)
+
+- **Nuevas, sumadas al CI:**
+  - [retencion.integration](../src/lib/adjuntos-chat/retencion.integration.test.ts) 10/10 sobre PostgreSQL 18 efímero
+    con M80 y M81. Cubre el worker (reclamo, borrado confirmado, fallo y espera, verificación diferida, reversión
+    antes del reclamo, jobs obsoletos), la reconciliación de huérfanos y tardíos, la retención (reversión, pérdidas
+    informadas, renovación, resolución y gracia), la migración de heredados, el acceso auditado de SuperAdmin, el
+    cleanup y el borrado de cuenta con evidencias retenidas.
+  - [destino](../src/lib/adjuntos-chat/destino.test.ts) 10/10: la regla única, pura.
+  - [cliente](../src/lib/adjuntos-chat/cliente.test.ts) 4/4: clave estable y reintentos.
+  - De los commits anteriores del bloque: [subida.integration](../src/lib/adjuntos-chat/subida.integration.test.ts)
+    11/11, procesador, aislamiento DC-4 y la ruta de adjunto de cuenta 8/8.
+- **Reescritas sobre el contrato privado, conservando la garantía original** (mapeo):
+  - **Rutas de adjunto PyR, Terminal 11 y personal 19.** Se conservan:
+    - la separación de autoridades;
+    - la revocación durante la subida;
+    - el alcance del pedido;
+    - `no-store`;
+    - la ausencia de URL públicas.
+
+    El guardado público que verificaban ya no existe: atomicidad, idempotencia y revalidación pasan a
+    `subida.integration`.
+  - **[chat-view](../src/components/chat/chat-view.test.tsx), F-T7-02.** El selector `?actorFamily=<user.type>`, sin
+    familia fija y con la dependencia de `user?.type`, se afirma ahora sobre
+    `/api/chat/mensajes/[pedidoId]/adjunto` en lugar de `/api/upload`. Se agrega: ninguna URL en el cuerpo y clave
+    estable.
+  - **[share-target](../src/components/chat/share-target-flow.test.tsx), AUTH02 y F-T7-02.** El selector
+    `?actorFamily=${role}` y su posición después de la rama de operaciones se afirman sobre la ruta privada. Se
+    mantiene una sola llamada, sin reintento con otra sesión.
+  - **[aislamiento](../src/lib/adjuntos-chat/procesador/aislamiento.test.ts), endurecido.** Un error de carga de reglas
+    Landlock hace fallar la prueba (F-C3-08).
+- **Regresión local en verde:**
+  - m80 21/21, m81 7/7;
+  - chat-historical-cleanup.integration 10/10 (no está en el CI);
+  - client-account-deletion-chat.integration 18/18;
+  - contrato A0 10/10;
+  - contratos estáticos que recorren rutas 293/293.
+- **Limitación local conocida:** chat-consumer-static-contract da 42/43 por CRLF de `chat-history-resync.ts`, sin
+  cambios.
+- **Herramientas:** tsc 0 errores; eslint sin errores en lo tocado; diff check limpio.
+- **CI en verde por bloque:** 49224699591 (procesador), 49225644762 (DC-4), 49227140293 (autoridad), 49228075956
+  (rutas), 49231052759 (worker y retención), 49231947151 (consumidores) y 49307954329 (`be7301dd`, aislamiento DC-4 completo). 49232289861
+  (`18397294`) falló sólo porque la sonda leía el archivo ajeno dentro del directorio permitido del hijo; `be7301dd` lo
+  mueve fuera, con la misma aserción.
+
 ## T7-F19-C3-A1 — endurecimiento de la base (2026-12-14)
 
 - **CI en verde: 49217764789 sobre `b39021a8`**, después de tres corridas fallidas corregidas sin quitar aserciones

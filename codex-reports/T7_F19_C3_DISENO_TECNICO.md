@@ -1,10 +1,10 @@
 # T7-F19-C3 · Diseño técnico detallado: acciones, chat y adjuntos privados
 
-Estado: `F19_C3_A1_FOUNDATION_HARDENED — READY_FOR_REVIEW` (2026-12-14). El diseño (§0–§11) es el final
-aprobado para implementar; **C3-A0 está implementada** en la rama funcional (§12) y aprobada por la revisión
-independiente. La viabilidad técnica de A1 está en §13, aprobada condicionalmente. La base de A1 quedó endurecida en
-§13.8–§13.11: `sharp` 0.35.6, M81 y el precontrol del PDF. A1, B, C y D siguen sin implementar. Sin despliegues, sin
-M80 ni M81 aplicadas en Railway y sin cambios de interruptores, pedidos o entornos.
+Estado: `F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-14). El diseño (§0–§11) es el final
+aprobado; **C3-A0** (§12) está aprobada. **A1 está implementada** en la rama funcional (§14): procesador, autoridad,
+rutas, worker, retención, cleanup y consumidores. La viabilidad de A1 está en §13 y su base endurecida en
+§13.8–§13.11. DC-3 y DC-4 siguen abiertos (§14.4). B, C y D no están implementadas. Sin despliegues, sin M80 ni M81
+aplicadas en Railway y sin cambios de interruptores, pedidos o entornos.
 
 **Historial del documento.**
 - 2026-12-11, versión preliminar (`F19_C3_DESIGN_READY_FOR_REVIEW`).
@@ -18,6 +18,8 @@ M80 ni M81 aplicadas en Railway y sin cambios de interruptores, pedidos o entorn
 - 2026-12-13, viabilidad técnica de A1 (§13).
 - Revisión de ChatGPT: viabilidad aprobada condicionalmente (`sharp` 0.35.6, G-1/G-2/G-3 y el tope de `ObjStm`).
 - 2026-12-14, endurecimiento de la base de A1 (§13.8–§13.11); la autoría invitada de C se renumera a M82.
+- Revisión de ChatGPT de la base: `FOUNDATION_REVIEW_PASS` (CI 49218547112, 165/165); DC-2 autoriza `@cantoo/pdf-lib` 2.11.1.
+- 2026-12-14, implementación de A1 (§14).
 
 **Baseline.** Rama funcional `codex/t7-f19-c-acceso-invitado` = `63caa546`. TESTING = `100a1e63` (CI 153/153, 79
 migraciones, OFF/OFF). Production = `35c3b2d8`, intacta. C1, C2, iconografía y F-ICO-1 cerrados.
@@ -2043,3 +2045,142 @@ real:
   §13.9. DC-3 y DC-4 siguen pendientes.
 - La dependencia de PDF no se instaló; la autoridad completa de A1 no está implementada.
 - Sin promoción ni despliegue; M80 y M81 no están aplicadas en Railway; interruptores y Production sin cambios.
+
+---
+
+## 14. Implementación de A1 (2026-12-14)
+
+Autorización del operador «T7-F19-C3-A1 — Implementación de la autoridad privada». La revisión de ChatGPT de la base
+fue `FOUNDATION_REVIEW_PASS`. Baseline `ccdfe384` (CI 49218547112, 165/165). DC-2 autorizó `@cantoo/pdf-lib` 2.11.1
+exacta, sólo con el precontrol de §13.9. No se actualizaron Next ni Bun, y el laboratorio de §13 se reutilizó sin
+repetir la viabilidad.
+
+### 14.1 Commits (rama funcional, push fast-forward, sin promoción)
+
+| Commit | Bloque |
+|---|---|
+| `983ae16b` | Procesador. Precontrol del PDF antes de cargar; presupuesto acumulado de 50 MB con sublímite de carga de 8 MB; reconstrucción por lista positiva con verificación del resultado; límites estructurales durante el análisis; `sharp` 0.35.6 con lista positiva JPEG/PNG/WebP, recodificación y sin metadatos; rechazo cerrado. Pool: un proceso por réplica, inicio bajo demanda, apagado a los 60 s sin trabajos y reciclado cada 200. El observador se prueba sobre la variante ES que importa Bun y que usa el bundle. |
+| `7941c2aa` | DC-4: aislamiento del hijo con no_new_privs, Landlock y seccomp TSYNC, sin cambios de infraestructura. `PR_SET_DUMPABLE` del padre queda preparado pero no activado. |
+| `a9f69d89` | Autoridad. Admisión acotada antes de materializar el cuerpo; T0/T1/T2 con bloqueos; cuotas por operaciones reales; reservas de memoria, almacenamiento e histórico; idempotencia por actor, pedido y contenido; fencing del lease; subida privada con `overwrite:false`; verificación SHA-256; revalidación transaccional. |
+| `ddbc95f2` | Rutas de subida: cuenta (Cliente y dueño), Terminal y personal PyR. Se elimina el guardado público de PyR. |
+| `26e2167b` | Worker, retención y cleanup (§14.2). |
+| `d9460a29` | Consumidores: chat-view, share-target y las páginas PyR (§14.3). |
+| `18397294` | DC-4: corrección de las reglas Landlock sobre archivos (§14.4). |
+| `be7301dd` | DC-4: la sonda del archivo ajeno pasa a un directorio fuera de las rutas permitidas (§14.4). |
+
+### 14.2 Worker, retención y cleanup (M80 y M81, sin migraciones nuevas)
+
+- **Regla única de destino** (`destino.ts`), la misma para el cleanup y para el borrado de cuenta:
+  1. la retención va primero, vigente o dentro de sus 30 días de gracia;
+  2. el borrado de cuenta y el fin de un mensaje retenido se aplican de inmediato;
+  3. si no, el plazo de §3.11: privado = mín(vinculadoEn + 30 d, cierre + 10 d); heredado = 10 d por el mensaje.
+
+  Nunca se borra antes del fin de una retención que lo cubrió más 30 días.
+- **Worker privado** (`borrado.ts`):
+  - Reclamo bajo el bloqueo del pedido, volviendo a evaluar la retención. Si una retención entró antes del reclamo, se revierte a vinculado y se cancela el job.
+  - Un job obsoleto (adjunto ya vinculado) se cancela sin reclamo, y un rechazo de la base no frena el lote.
+  - Usa la identidad exacta del job. El borrado se confirma en el proveedor (`exists() == false`) antes de `completadoEn`.
+  - Pasadas 24 h se repite el borrado y la comprobación antes de `verificadoEn` y `borradoVerificadoEn`.
+  - Reintentos con espera creciente; a los 20 intentos el job queda agotado.
+- **Reconciliación**: recorre el prefijo privado. Los objetos con más de 24 h sin adjunto se encolan como huérfanos, también si reaparecen después de un job verificado. Un objeto que reaparece tras el borrado verificado de su adjunto se vuelve a borrar.
+- **Retención de SuperAdmin** (`retencion.ts` y `/api/superadmin/retenciones/**`): crear, renovar y resolver.
+  - El vencimiento es obligatorio (de 1 a 90 días) y `desde`/`hasta` salen de un único instante.
+  - Al crear se revierte lo que estaba en eliminando sin reclamo. Lo ya reclamado se informa y se audita como pérdida, nunca se pierde en silencio.
+  - Al crear también se genera el paso 1 de los heredados cubiertos.
+- **Acceso auditado**: lista y descarga sólo con un motivo de acceso y sólo mientras la retención está en efecto (después, 404). La descarga siempre va como attachment, con integridad verificada, y `AuditLog` no guarda contenido.
+- **Migración durable de heredados** (`heredados.ts`):
+  - toma del lease;
+  - descarga con el validador existente;
+  - copia privada sin recodificar y verificada por SHA-256;
+  - vínculo y limpieza de las URL en una sola transacción, con job del objeto público.
+
+  Si la retención termina antes, la copia queda descartada con su job y el mensaje vuelve a la regla de 10 días.
+- **Cleanup** (`/api/chat/cleanup`):
+  - mantenimiento privado en pasos aislados, que reportan sólo conteos;
+  - heredados y mensajes vacíos por lotes de 256 bajo el bloqueo de los pedidos, con `NOT EXISTS` de adjunto y de elemento de retención;
+  - reconciliación semanal o con `?reconciliar=1`.
+- **Borrado de cuenta**:
+  - un mensaje cubierto sólo se enmascara (`clienteId = null`), conservando texto y adjunto; se termina al vencer la gracia (`finalizarMensajesDeCuentasEliminadas`);
+  - un adjunto privado no cubierto pasa a eliminando con su job en la misma transacción;
+  - las subidas en curso del Cliente se cierran.
+
+### 14.3 Consumidores
+
+Un helper de navegador (`adjuntos-chat/cliente.ts`) envía multipart a las rutas privadas.
+- La clave de idempotencia es estable por adjunto elegido.
+- Reintenta con la misma clave sólo ante error de red, 503 (respetando `Retry-After`) y 409 `ADJUNTO_EN_CURSO`.
+- Informa 422, 413, 429, 401 y 403 tal cual.
+
+ChatView y share-target (Cliente/dueño) usan `POST /api/chat/mensajes/[pedidoId]/adjunto?actorFamily=<familia>`; las
+páginas PyR usan sus rutas. Desaparecen `/api/upload` del chat y las URL en el cuerpo del mensaje, y se mantiene el
+rechazo de URL públicas nuevas (410).
+
+### 14.4 DC-4: evidencia del CI y opciones
+
+El CI 49231052759 (Linux x64, Bun 1.2.22) registró cuatro sondas:
+
+| Sonda | Resultado |
+|---|---|
+| Control sin aislamiento | Lee el `environ` del padre y archivos ajenos, escribe, hace exec, manda señales y abre TCP. |
+| Aislado | no_new_privs y seccomp activos: escritura, exec, señales al padre (EPERM) y TCP (ECONNREFUSED) bloqueados. **Landlock no quedó activo**: `landlock_regla`, porque READ_DIR sobre `/etc/ld.so.cache` (un archivo) da EINVAL. Por eso el `environ` del padre y los archivos ajenos seguían legibles. |
+| Padre no volcable | `PR_SET_DUMPABLE=0` en el padre bloquea por sí solo su `environ` (EACCES). |
+| Hijo real del procesador | Procesa imagen y PDF aislado, con el mismo estado que la sonda aislada. |
+
+`18397294` corrige la regla: sobre un archivo se usa sólo READ_FILE y nunca se amplían los derechos. Desde ese commit
+las pruebas fallan ante un error de carga de reglas (la ausencia de Landlock en el kernel se sigue informando sin
+fallar).
+
+En el CI 49232289861, Landlock quedó **activo** (ABI 8):
+- el `environ` del padre queda bloqueado (EACCES) dentro del hijo aislado;
+- el hijo real del procesador procesa imagen y PDF con no_new_privs, Landlock y seccomp, sin error.
+
+Esa corrida falló sólo por un defecto de la propia sonda: el archivo «ajeno» estaba dentro del directorio del hijo, que
+Landlock permite por diseño. `be7301dd` lo mueve a un directorio fuera de toda ruta permitida, con la misma aserción.
+
+CI 49307954329 (`be7301dd`, en verde), hijo aislado en el runner:
+- `environ` del padre y archivo ajeno bloqueados (EACCES);
+- escritura, exec y señales bloqueadas (EPERM);
+- TCP bloqueado (ECONNREFUSED).
+
+La opción A y Landlock bloquean el `environ` cada uno por su cuenta. Falta confirmar el kernel de Railway (opción B).
+
+Opciones (ninguna aplicada; requieren decisión del operador):
+
+| Opción | Alcance | Costo |
+|---|---|---|
+| A. Activar `protegerProcesoPadre()` en el servidor | Sólo código: el padre deja de ser volcable y su `environ` queda ilegible para el hijo aunque falte Landlock. Probado en el CI. | Sin costo de infraestructura. Se pierden los volcados de memoria del servidor. |
+| B. Sonda en TESTING (DeliGO Copy) | Confirmar Landlock, seccomp y el estado del hijo con el kernel real de Railway. | Requiere autorizar la promoción a TESTING; sin costo adicional. |
+| C. Procesador como servicio separado de Railway | Contenedor propio sin secretos en el entorno y sólo red privada: frontera real de proceso y credenciales. | Un servicio adicional facturado por memoria y CPU (del orden del hijo medido: ~100 MB en reposo y hasta ~260 MB por trabajo). Más despliegue y operación. Cambio de infraestructura: no se aplica sin autorización. |
+| D. Otro uid para el hijo | No viable en el contenedor de Railway sin privilegios. | — |
+
+Recomendación técnica: A + B ahora (sin infraestructura), y C sólo si la sonda de TESTING muestra que falta Landlock o
+seccomp en Railway.
+
+### 14.5 Validación local (PostgreSQL 18 efímero con M80 y M81)
+
+- **Pruebas nuevas**: `retencion.integration` 10/10, `destino` 10/10 y `cliente` 4/4.
+- **Afectadas, todas en verde**:
+  - subida.integration 11/11, m80 21/21, m81 7/7;
+  - chat-historical-cleanup.integration 10/10, client-account-deletion-chat.integration 18/18;
+  - contrato A0 10/10;
+  - rutas de adjunto: cuenta 8/8, Terminal 11/11, personal 19/19;
+  - chat-view 11/11, share-target 6/6;
+  - contratos estáticos que recorren rutas 293/293.
+- **Herramientas**: tsc 0 errores; eslint sin errores en lo tocado; diff check limpio.
+- **Limitación local**: `chat-consumer-static-contract` da 42/43 por CRLF en `chat-history-resync.ts` (sin cambios; ya registrado en A0).
+- **Autoridad**: el CI de cada push, que también corre el build standalone. En verde: 49224699591, 49225644762, 49227140293,
+  49228075956, 49231052759, 49231947151 y 49307954329 (`be7301dd`). 49232289861 falló sólo por la sonda del archivo ajeno.
+
+### 14.6 Pendiente y fuera de alcance
+
+- DC-3 y DC-4 abiertos: no se promueve sin resolverlos o sin decisión expresa del operador.
+- Sin TESTING ni Production. M80 y M81 no están aplicadas en Railway. Secretos e interruptores sin cambios.
+- Pendiente:
+  - reconciliación de huérfanos públicos;
+  - histórico de F-T7-07;
+  - recorrido manual en navegador (requiere TESTING con M80/M81);
+  - B, C y D, sin adelantar.
+
+### 14.7 Estado
+
+`F19_C3_A1_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW`.
