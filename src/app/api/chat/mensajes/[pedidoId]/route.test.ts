@@ -213,10 +213,12 @@ describe("POST /api/chat/mensajes/[pedidoId] — P2 server-authoritative publish
       texto: body.mensaje.texto,
       leido: body.mensaje.leido,
       fecha: body.mensaje.fecha,
+      // T7-F19-C3-C: autoría histórica (false en la cuenta).
+      autorInvitado: false,
       adjunto: null,
     })
-    expect(Object.keys(event.payload)).toEqual(["id", "pedidoId", "remitente", "texto", "fecha", "leido", "adjunto"])
-    expect(Object.keys(body.mensaje)).toEqual(["id", "pedidoId", "remitente", "texto", "fecha", "leido", "adjunto"])
+    expect(Object.keys(event.payload)).toEqual(["id", "pedidoId", "remitente", "texto", "fecha", "leido", "autorInvitado", "adjunto"])
+    expect(Object.keys(body.mensaje)).toEqual(["id", "pedidoId", "remitente", "texto", "fecha", "leido", "autorInvitado", "adjunto"])
     for (const forbidden of ["imagenUrl", "archivoUrl", "archivoNombre", "archivoTipo", "clienteId"]) {
       expect(Object.keys(event.payload)).not.toContain(forbidden)
       expect(Object.keys(body.mensaje)).not.toContain(forbidden)

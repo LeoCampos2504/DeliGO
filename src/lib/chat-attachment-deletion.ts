@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { cloudinary, extractPublicId } from "@/lib/cloudinary"
 import { validateChatImageUrl, validateChatPdfUrl } from "@/lib/resource-url"
+import { mensajeChatEnmascarado } from "@/lib/adjuntos-chat/enmascarado"
 
 // ============================================
 // 19-B0.2D1 — Sentinel centralizado de texto de Chat
@@ -25,6 +26,9 @@ export const DELETED_CLIENT_CHAT_MESSAGE_TEXT = "Mensaje no disponible"
 // inconsistencia futura entre el estado de DB y lo esperado. Nunca se
 // aplica a mensajes de cuentas activas (`clienteId` real) ni a mensajes de
 // `remitente !== "cliente"`.
+//
+// T7-F19-C3-C (M82, diseño §5.2): la decisión usa la regla única de `adjuntos-chat/enmascarado.ts` (marca explícita
+// o compatibilidad anterior a M82; un mensaje invitado sin vincular queda visible).
 export function sanitizeDeletedClientChatMessageForRead<
   T extends {
     remitente: string
@@ -34,9 +38,11 @@ export function sanitizeDeletedClientChatMessageForRead<
     archivoUrl: string | null
     archivoNombre?: string | null
     archivoTipo?: string | null
+    autorInvitado?: boolean | null
+    enmascaradoEn?: Date | string | null
   },
 >(mensaje: T): T {
-  if (mensaje.remitente !== "cliente" || mensaje.clienteId !== null) return mensaje
+  if (!mensajeChatEnmascarado(mensaje)) return mensaje
   return {
     ...mensaje,
     texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT,

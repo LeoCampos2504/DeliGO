@@ -93,6 +93,8 @@ export async function limpiarHeredadosVencidos(): Promise<{ mensajes: number; ob
 }
 
 /**
+ * T7-F19-C3-C: nunca toma un mensaje invitado sin enmascarar (autorInvitado sin enmascaradoEn): es visible, no de una
+ * cuenta eliminada (misma regla que la lectura, §5.2).
  * Mensajes de cuentas Cliente eliminadas (remitente cliente sin clienteId) que conservaron contenido por una retención
  * (o por haberse eliminado antes de 19-B0.2D1): sin retención en efecto, texto constante, objetos encolados y adjunto
  * privado a eliminando. Para la lectura ya estaban enmascarados: no cambia lo que ve ninguna audiencia.
@@ -104,6 +106,7 @@ export async function finalizarMensajesDeCuentasEliminadas(): Promise<{ mensajes
       db.$queryRaw(Prisma.sql`
         SELECT m."id", m."pedidoId" FROM "chat_mensajes" m
         WHERE m."remitente" = 'cliente' AND m."clienteId" IS NULL
+          AND (m."enmascaradoEn" IS NOT NULL OR NOT m."autorInvitado")
           AND (m."texto" <> ${DELETED_CLIENT_CHAT_MESSAGE_TEXT} OR m."imagenUrl" IS NOT NULL OR m."archivoUrl" IS NOT NULL
             OR EXISTS (SELECT 1 FROM "adjuntos_chat" a WHERE a."mensajeId" = m."id" AND a."estado" = 'vinculado'))
           AND NOT "fn_c3_cubierto"(m."pedidoId", m."id", NULL)
@@ -115,6 +118,7 @@ export async function finalizarMensajesDeCuentasEliminadas(): Promise<{ mensajes
       const filas = await tx.$queryRaw<MensajeLimpieza[]>(Prisma.sql`
         SELECT ${SELECT_MENSAJE} FROM "chat_mensajes" m ${JOIN_ADJUNTO}
         WHERE m."id" IN (${Prisma.join(ids)}) AND m."remitente" = 'cliente' AND m."clienteId" IS NULL
+          AND (m."enmascaradoEn" IS NOT NULL OR NOT m."autorInvitado")
         ORDER BY m."id" FOR UPDATE OF m`)
       const aFinalizar = filas.filter(
         (m) =>

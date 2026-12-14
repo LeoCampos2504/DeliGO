@@ -226,13 +226,15 @@ export async function deleteClientAccountInTransaction(
       archivoUrl: null,
       archivoNombre: null,
       archivoTipo: null,
+      // T7-F19-C3-C (M82, §5.2): marca explícita; enmascara también un mensaje con autoría invitada vinculado.
+      enmascaradoEn: ahoraEvidencia,
     },
     select: { pedidoId: true },
   })
   // Retenidos: sólo el enmascarado (la autoría deja de apuntar al Cliente); texto y adjunto se conservan.
   const maskedRetainedMessages = await tx.chatMensaje.updateManyAndReturn({
     where: { id: { in: [...retenidos] }, clienteId, remitente: "cliente" },
-    data: { clienteId: null },
+    data: { clienteId: null, enmascaradoEn: ahoraEvidencia },
     select: { pedidoId: true },
   })
 

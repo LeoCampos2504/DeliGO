@@ -8,6 +8,7 @@
 // cada familia: el id de adjuntos_chat para los privados y `h_<mensajeId>` para los heredados (URL pública vieja).
 
 import { sanitizeDeletedClientChatMessageForRead } from "@/lib/chat-attachment-deletion"
+import { mensajeChatEnmascarado } from "./enmascarado"
 
 export const PREFIJO_ADJUNTO_HEREDADO = "h_"
 
@@ -53,6 +54,9 @@ export const MENSAJE_FUENTE_SELECT = {
   archivoUrl: true,
   archivoNombre: true,
   archivoTipo: true,
+  // T7-F19-C3-C (M82): autoría invitada y enmascarado explícito (regla única de §5.2).
+  autorInvitado: true,
+  enmascaradoEn: true,
   adjunto: { select: ADJUNTO_PROYECCION_SELECT },
 } as const
 
@@ -78,6 +82,8 @@ export interface MensajeFuente {
   archivoUrl: string | null
   archivoNombre: string | null
   archivoTipo: string | null
+  autorInvitado?: boolean | null
+  enmascaradoEn?: Date | string | null
   adjunto?: AdjuntoFuente | null
 }
 
@@ -86,9 +92,9 @@ export interface MensajeFuente {
  * autoridad única del enmascarado sigue siendo sanitizeDeletedClientChatMessageForRead.
  */
 export function mensajeEnmascarado(
-  m: Pick<MensajeFuente, "remitente" | "clienteId" | "texto" | "imagenUrl" | "archivoUrl">,
+  m: Pick<MensajeFuente, "remitente" | "clienteId" | "autorInvitado" | "enmascaradoEn">,
 ): boolean {
-  return sanitizeDeletedClientChatMessageForRead(m) !== m
+  return mensajeChatEnmascarado(m)
 }
 
 function fechaIso(fecha: Date | string): string {
@@ -164,10 +170,12 @@ export interface MensajeChatProyectado {
   texto: string
   fecha: string
   leido: boolean
+  /** T7-F19-C3-C: el mensaje lo escribió un comprador invitado (autoría histórica). */
+  autorInvitado: boolean
   adjunto: AdjuntoProyectado | null
 }
 
-export const CLAVES_MENSAJE_CHAT = ["id", "pedidoId", "remitente", "texto", "fecha", "leido", "adjunto"] as const
+export const CLAVES_MENSAJE_CHAT = ["id", "pedidoId", "remitente", "texto", "fecha", "leido", "autorInvitado", "adjunto"] as const
 
 export function proyectarMensajeChat(m: MensajeFuente): MensajeChatProyectado {
   return {
@@ -177,6 +185,7 @@ export function proyectarMensajeChat(m: MensajeFuente): MensajeChatProyectado {
     texto: textoVisible(m),
     fecha: fechaIso(m.fecha),
     leido: m.leido === true,
+    autorInvitado: m.autorInvitado === true,
     adjunto: proyectarAdjunto(m),
   }
 }
@@ -187,10 +196,11 @@ export interface MensajePyrTerminalProyectado {
   remitente: "cliente" | "vendedor"
   texto: string | null
   fecha: string
+  autorInvitado: boolean
   adjunto: AdjuntoProyectado | null
 }
 
-export const CLAVES_MENSAJE_PYR_TERMINAL = ["id", "remitente", "texto", "fecha", "adjunto"] as const
+export const CLAVES_MENSAJE_PYR_TERMINAL = ["id", "remitente", "texto", "fecha", "autorInvitado", "adjunto"] as const
 
 export function proyectarMensajePyrTerminal(m: MensajeFuente): MensajePyrTerminalProyectado {
   const texto = textoVisible(m)
@@ -199,6 +209,7 @@ export function proyectarMensajePyrTerminal(m: MensajeFuente): MensajePyrTermina
     remitente: m.remitente === "cliente" ? "cliente" : "vendedor",
     texto: texto ? texto : null,
     fecha: fechaIso(m.fecha),
+    autorInvitado: m.autorInvitado === true,
     adjunto: proyectarAdjunto(m),
   }
 }
@@ -209,10 +220,11 @@ export interface MensajePyrPersonalProyectado {
   emisor: "cliente" | "negocio"
   contenido: string | null
   fecha: string
+  autorInvitado: boolean
   adjunto: AdjuntoProyectado | null
 }
 
-export const CLAVES_MENSAJE_PYR_PERSONAL = ["id", "emisor", "contenido", "fecha", "adjunto"] as const
+export const CLAVES_MENSAJE_PYR_PERSONAL = ["id", "emisor", "contenido", "fecha", "autorInvitado", "adjunto"] as const
 
 export function proyectarMensajePyrPersonal(m: MensajeFuente): MensajePyrPersonalProyectado {
   const texto = textoVisible(m)
@@ -221,6 +233,7 @@ export function proyectarMensajePyrPersonal(m: MensajeFuente): MensajePyrPersona
     emisor: m.remitente === "cliente" ? "cliente" : "negocio",
     contenido: texto ? texto : null,
     fecha: fechaIso(m.fecha),
+    autorInvitado: m.autorInvitado === true,
     adjunto: proyectarAdjunto(m),
   }
 }

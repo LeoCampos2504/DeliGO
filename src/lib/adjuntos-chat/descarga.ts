@@ -55,6 +55,9 @@ const MENSAJE_VISIBILIDAD_SELECT = {
   archivoUrl: true,
   archivoNombre: true,
   archivoTipo: true,
+  // T7-F19-C3-C (M82): sin estas columnas un mensaje invitado se trataría como de una cuenta eliminada.
+  autorInvitado: true,
+  enmascaradoEn: true,
 } as const
 
 const NO_ENCONTRADO = { ok: false, motivo: "no_encontrado" } as const
@@ -172,6 +175,8 @@ async function descargarHeredado(
     archivoUrl: string | null
     archivoNombre: string | null
     archivoTipo: string | null
+    autorInvitado: boolean
+    enmascaradoEn: Date | null
     pedidoId: string
     fecha: Date
     leido: boolean

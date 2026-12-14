@@ -2225,7 +2225,20 @@ model ChatMensaje {
   adjuntoHeredado    AdjuntoChat?        @relation("AdjuntoChatMensajeOrigen")
   retencionElementos RetencionElemento[]
 
+  // T7-F19-C3-C (M82): autoría invitada histórica e inmutable, enmascarado explícito e idempotencia del texto.
+  // autorInvitado sólo con remitente = cliente (CHECK). enmascaradoEn: marca explícita de mensaje no disponible
+  // (borrado de cuenta y, en el futuro, la sanitización de C7). autorTipo/autorRef identifican al autor real para los
+  // límites del invitado; claveIdempotencia/huellaIdempotencia deduplican reintentos de texto. Índice único parcial
+  // (pedidoId, autorTipo, autorRef, claveIdempotencia) WHERE claveIdempotencia IS NOT NULL: sólo en la migración.
+  autorInvitado      Boolean             @default(false)
+  enmascaradoEn      DateTime?
+  autorTipo          String?
+  autorRef           String?
+  claveIdempotencia  String?             @db.Uuid
+  huellaIdempotencia String?             @db.Char(64)
+
   @@index([pedidoId, fecha])
+  @@index([autorTipo, autorRef, fecha])
   @@map("chat_mensajes")
 }
 
