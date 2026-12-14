@@ -17,7 +17,13 @@ import { PoolProcesador } from "./pool"
 
 const LINUX = process.platform === "linux" && process.arch === "x64"
 const dir = mkdtempSync(join(tmpdir(), "deligo-aislamiento-"))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+// El archivo «ajeno» vive FUERA del directorio del hijo (que Landlock permite leer: ahí están la sonda y sus módulos).
+// CI 49232289861: con Landlock ya activo, el archivo dentro de `dir` seguía legible por estar en una ruta permitida.
+const dirAjeno = mkdtempSync(join(tmpdir(), "deligo-ajeno-"))
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true })
+  rmSync(dirAjeno, { recursive: true, force: true })
+})
 const MODULO = join(import.meta.dir, "aislamiento.ts").replaceAll("\\", "/")
 
 type Sonda = Record<string, unknown>
@@ -83,7 +89,7 @@ describe.skipIf(!LINUX)("aislamiento efectivo del hijo (Linux x64)", () => {
   let servidor: Server
   let puerto = 0
   let conexiones = 0
-  const secreto = join(dir, "ajeno.txt")
+  const secreto = join(dirAjeno, "ajeno.txt")
 
   test("preparación: servidor TCP local y archivo ajeno ficticio", async () => {
     writeFileSync(secreto, "contenido ficticio")
