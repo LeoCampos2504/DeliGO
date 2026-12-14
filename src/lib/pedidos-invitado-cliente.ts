@@ -61,11 +61,13 @@ export interface ResumenInvitadoCliente {
   novedadesTotal: number
   novedades: string[]
   novedadesCompletas: boolean
+  /** T7-F19-C3-C: mensajes sin leer del negocio o del repartidor en pedidos activos (0 si no vino). */
+  chatNoLeidos: number
   /** `Date.now()` al iniciar la solicitud (regla de depuración de avisos). */
   solicitadoEn: number
 }
 
-export type PedidoListadoInvitado = ResumenPedidoInvitado & { cambioSinRevisar: boolean }
+export type PedidoListadoInvitado = ResumenPedidoInvitado & { cambioSinRevisar: boolean; chatNoLeidos?: number }
 
 export interface PrimeraPaginaInvitado {
   ambito: string | null
@@ -81,7 +83,9 @@ export interface PaginaSeccionInvitado {
   siguiente: string | null
 }
 
-export type DetalleInvitadoCliente = DetallePedidoInvitado & { cambioSinRevisar: boolean; ambito: string | null; noDisponible?: undefined }
+export type DetalleInvitadoCliente = DetallePedidoInvitado & {
+  cambioSinRevisar: boolean; ambito: string | null; chatNoLeidos?: number; noDisponible?: undefined
+}
 
 /** Detalle cuyo acceso se confirmó perdido: reemplaza en caché a los datos privados anteriores. */
 export interface DetalleNoDisponibleInvitado { noDisponible: true; id: string }
@@ -171,6 +175,7 @@ export async function consultarResumenInvitado(queryClient: QueryClient, generac
     novedadesTotal: typeof crudo.novedadesTotal === "number" ? crudo.novedadesTotal : 0,
     novedades: Array.isArray(crudo.novedades) ? crudo.novedades.filter((x): x is string => typeof x === "string") : [],
     novedadesCompletas: crudo.novedadesCompletas === true,
+    chatNoLeidos: typeof crudo.chatNoLeidos === "number" && crudo.chatNoLeidos > 0 ? crudo.chatNoLeidos : 0,
     solicitadoEn,
   }
   const datos = aplicarIdentidad(queryClient, generacion, ["resumen"], resumen.ambito, resumen)

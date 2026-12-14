@@ -13,6 +13,7 @@ import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 import { toast } from "sonner"
 import { getPendingShare, deletePendingShare, type PendingShare } from "@/lib/share-target-store"
 import { enviarAdjuntoPrivado, nuevaClaveIdempotencia } from "@/lib/adjuntos-chat/cliente"
+import { enviarAdjuntoInvitado } from "@/lib/chat-invitado-cliente"
 
 // ============================================
 // Bugfix-4C: flujo común de "recibir comprobante compartido desde una app
@@ -22,6 +23,11 @@ import { enviarAdjuntoPrivado, nuevaClaveIdempotencia } from "@/lib/adjuntos-cha
 // chat/pedido exacto y confirme explícitamente. El archivo compartido vive
 // solo en IndexedDB del navegador (ver src/lib/share-target-store.ts y el
 // handler duplicado en public/sw.js) hasta ese momento.
+//
+// T7-F19-C3-C: en la PWA Cliente también se ofrecen los pedidos invitados
+// activos de este navegador (sección «Pedidos como invitado»), con o sin
+// cuenta. Se envían por la ruta privada invitada (cookie invitada, nunca la de
+// cuenta); la familia de cada destino es fija y nunca se reintenta con la otra.
 
 type Role = "cliente" | "negocio" | "operaciones"
 
@@ -30,6 +36,8 @@ interface ChatTarget {
   label: string
   sublabel: string
   estado: string
+  /** T7-F19-C3-C: pedido invitado de este navegador (ruta invitada). */
+  invitado?: boolean
 }
 
 type Phase =
@@ -41,7 +49,7 @@ type Phase =
   | { kind: "no-session" }
   | { kind: "error" }
   | { kind: "sending"; share: PendingShare; pedidoId: string }
-  | { kind: "sent"; pedidoId: string }
+  | { kind: "sent"; pedidoId: string; invitado?: boolean }
 
 const MAX_TARGETS = 50
 
@@ -66,9 +74,14 @@ async function loadTargets(role: Role): Promise<{ ok: true; targets: ChatTarget[
   // requerido para que /api/chat/conversaciones resuelva sin ambigüedad
   // bajo 2+ cookies de familia coexistiendo. `role` es "cliente"/"negocio"
   // en este punto (la rama "operaciones" ya retornó arriba).
+  const pendientesInvitado = role === "cliente" ? loadGuestTargets() : Promise.resolve<ChatTarget[] | null>([])
   const res = await fetch(`/api/chat/conversaciones?actorFamily=${role}`, { cache: "no-store" })
-  if (res.status === 401) return { ok: false, noSession: true }
-  if (!res.ok) return { ok: false, noSession: false }
+  const invitados = await pendientesInvitado
+  // Sin cuenta (o con error de la cuenta) se ofrecen igual los pedidos invitados, si los hay.
+  if (!res.ok) {
+    if (invitados && invitados.length > 0) return { ok: true, targets: invitados.slice(0, MAX_TARGETS) }
+    return res.status === 401 ? { ok: false, noSession: true } : { ok: false, noSession: false }
+  }
   const data = await res.json().catch(() => null)
   if (!data || !Array.isArray(data.conversations)) return { ok: false, noSession: false }
   const targets: ChatTarget[] = data.conversations.slice(0, MAX_TARGETS).map((c: {
@@ -83,7 +96,27 @@ async function loadTargets(role: Role): Promise<{ ok: true; targets: ChatTarget[
     sublabel: `${statusLabel(c.estado)} · ${timeAgo(new Date(c.fecha))}`,
     estado: c.estado,
   }))
-  return { ok: true, targets }
+  return { ok: true, targets: [...targets, ...(invitados ?? [])].slice(0, MAX_TARGETS) }
+}
+
+// T7-F19-C3-C: pedidos invitados ACTIVOS de este navegador (primera página del listado invitado; sólo la cookie
+// invitada). null si no se pudieron leer: no bloquea los chats de la cuenta.
+async function loadGuestTargets(): Promise<ChatTarget[] | null> {
+  try {
+    const res = await fetch("/api/invitado/pedidos", { cache: "no-store", credentials: "same-origin" })
+    if (!res.ok) return null
+    const data = await res.json().catch(() => null) as { activos?: unknown } | null
+    if (!data || !Array.isArray(data.activos)) return null
+    return (data.activos as Array<{ id: string; negocioNombre: string; codigo: string; estado: string; fecha: string }>).map((p) => ({
+      pedidoId: p.id,
+      label: `${p.negocioNombre} (invitado)`,
+      sublabel: `#${p.codigo} · ${statusLabel(p.estado)} · ${timeAgo(new Date(p.fecha))}`,
+      estado: p.estado,
+      invitado: true,
+    }))
+  } catch {
+    return null
+  }
 }
 
 // T7-F19-C3-A1: clave de idempotencia estable por archivo compartido y pedido destino: un reintento (automático o del
@@ -99,9 +132,16 @@ function claveEnvio(shareToken: string, pedidoId: string): string {
   return clave
 }
 
-async function sendToTarget(role: Role, pedidoId: string, share: PendingShare): Promise<{ ok: true } | { ok: false; error: string }> {
+async function sendToTarget(role: Role, target: ChatTarget, share: PendingShare): Promise<{ ok: true } | { ok: false; error: string }> {
+  const pedidoId = target.pedidoId
   const file = new File([share.blob], share.name, { type: share.type })
   const clave = claveEnvio(share.token, pedidoId)
+
+  if (role === "cliente" && target.invitado) {
+    const res = await enviarAdjuntoInvitado({ pedidoId, archivo: file, clave })
+    if (res.ok) return { ok: true }
+    return { ok: false, error: res.mensaje }
+  }
 
   if (role === "operaciones") {
     const res = await enviarAdjuntoPrivado({
@@ -180,10 +220,12 @@ export function ShareTargetFlow({ role }: { role: Role }) {
   const handleConfirm = async () => {
     if (phase.kind !== "ready" || !selectedPedidoId) return
     const { share } = phase
+    const target = phase.targets.find((t) => t.pedidoId === selectedPedidoId)
+    if (!target) return
     setPhase({ kind: "sending", share, pedidoId: selectedPedidoId })
 
     try {
-      const result = await sendToTarget(role, selectedPedidoId, share)
+      const result = await sendToTarget(role, target, share)
       if (!result.ok) {
         toast.error(result.error)
         setPhase({ kind: "ready", share, targets: (phase as Extract<Phase, { kind: "ready" }>).targets })
@@ -191,15 +233,18 @@ export function ShareTargetFlow({ role }: { role: Role }) {
       }
       await deletePendingShare(share.token)
       toast.success("Comprobante enviado")
-      setPhase({ kind: "sent", pedidoId: selectedPedidoId })
+      setPhase({ kind: "sent", pedidoId: selectedPedidoId, invitado: target.invitado === true })
     } catch {
       toast.error("No se pudo enviar el archivo. Intentá de nuevo.")
       setPhase({ kind: "ready", share, targets: (phase as Extract<Phase, { kind: "ready" }>).targets })
     }
   }
 
-  const goToChat = (pedidoId: string) => {
-    if (role === "operaciones") {
+  const goToChat = (pedidoId: string, invitado = false) => {
+    if (invitado) {
+      // T7-F19-C3-C: el chat invitado se abre desde el detalle del pedido en «Mis pedidos».
+      router.push("/cliente/mis-pedidos?pestana=invitado")
+    } else if (role === "operaciones") {
       router.push(`/operaciones/pyr/mensajes/${pedidoId}`)
     } else {
       // Bugfix-4A: el ChatProvider global ya sabe abrir el chat exacto
@@ -317,7 +362,7 @@ export function ShareTargetFlow({ role }: { role: Role }) {
               <CheckCircle2 className="h-7 w-7" />
             </div>
             <p className="text-sm font-semibold">Comprobante enviado</p>
-            <Button className="rounded-xl gap-2 font-semibold" onClick={() => goToChat(phase.pedidoId)}>
+            <Button className="rounded-xl gap-2 font-semibold" onClick={() => goToChat(phase.pedidoId, phase.invitado === true)}>
               Ir al chat
             </Button>
           </div>

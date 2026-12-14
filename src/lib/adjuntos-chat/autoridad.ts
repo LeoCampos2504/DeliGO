@@ -22,6 +22,8 @@ export const RESERVA_INICIAL_BYTES = 10 * 1024 * 1024
 type Cuotas = { minutoPedido: number; diaPedido: number; diaActor: number | null; diaNegocio: number | null }
 export const CUOTAS: Record<AutoridadSubida["autorTipo"], Cuotas> = {
   cliente: { minutoPedido: 5, diaPedido: 30, diaActor: 60, diaNegocio: null },
+  // T7-F19-C3-C (§3.9.2): pilotos que F19-D calibra.
+  invitado: { minutoPedido: 5, diaPedido: 20, diaActor: 40, diaNegocio: null },
   negocio: { minutoPedido: 10, diaPedido: 60, diaActor: null, diaNegocio: 200 },
   pyr_terminal: { minutoPedido: 10, diaPedido: 60, diaActor: null, diaNegocio: 200 },
   pyr_personal: { minutoPedido: 10, diaPedido: 60, diaActor: null, diaNegocio: 200 },
@@ -67,14 +69,14 @@ export function calcularHuella(p: { autorTipo: string; autorRef: string; pedidoI
   return h.digest("hex")
 }
 
-async function bloquearPedido(tx: Tx, pedidoId: string): Promise<PedidoBloqueado | null> {
+export async function bloquearPedido(tx: Tx, pedidoId: string): Promise<PedidoBloqueado | null> {
   const filas = await tx.$queryRaw<PedidoBloqueado[]>(Prisma.sql`
     SELECT "id", "negocioId", "clienteId", "estado", "metodoEntrega", "negocioNombre", "clienteNombre"
     FROM "pedidos" WHERE "id" = ${pedidoId} FOR UPDATE`)
   return filas[0] ?? null
 }
 
-async function bloquearLimites(tx: Tx, autoridad: AutoridadSubida): Promise<void> {
+export async function bloquearLimites(tx: Tx, autoridad: AutoridadSubida): Promise<void> {
   const filas: Array<[string, string]> = []
   if (autoridad.negocioId) filas.push(["negocio", autoridad.negocioId])
   if (!(autoridad.autorTipo === "negocio" && autoridad.autorRef === autoridad.negocioId)) filas.push([autoridad.autorTipo, autoridad.autorRef])
@@ -284,10 +286,13 @@ export async function t2(p: { autoridad: AutoridadSubida; pedidoId: string; adju
     const fila = await leerFila(tx, Prisma.sql`"id" = ${adjuntoId}`)
     if (!fila || fila.estado !== "pendiente" || !fila.leaseVigente) return { tipo: "lease_perdido" } as const
     const mensajeId = randomUUID()
+    // T7-F19-C3-C (M82): autor real del mensaje y autoría invitada histórica.
     await tx.$executeRaw(Prisma.sql`
-      INSERT INTO "chat_mensajes" ("id", "pedidoId", "remitente", "texto", "leido", "fecha", "clienteId")
+      INSERT INTO "chat_mensajes" ("id", "pedidoId", "remitente", "texto", "leido", "fecha", "clienteId",
+        "autorInvitado", "autorTipo", "autorRef")
       VALUES (${mensajeId}, ${pedidoId}, ${autoridad.remitente}, ${texto}, false, "fn_c3_ahora_utc"(),
-        ${autoridad.autorTipo === "cliente" ? autoridad.autorRef : null})`)
+        ${autoridad.autorTipo === "cliente" ? autoridad.autorRef : null},
+        ${autoridad.autorTipo === "invitado"}, ${autoridad.autorTipo}, ${autoridad.autorRef})`)
     const n = await tx.$executeRaw(Prisma.sql`
       UPDATE "adjuntos_chat" SET "estado" = 'vinculado', "mensajeId" = ${mensajeId}, "subidoEn" = "fn_c3_ahora_utc"(),
         "vinculadoEn" = "fn_c3_ahora_utc"(), "subidaLeaseToken" = NULL, "subidaLeaseHasta" = NULL,

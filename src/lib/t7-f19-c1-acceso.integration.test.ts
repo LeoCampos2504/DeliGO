@@ -324,7 +324,8 @@ test("proyección con lista explícita de campos: sin teléfono, notas, ids inte
   expect(Object.keys(body).sort()).toEqual(["accesoHasta", "activo", "alias", "canceladoFecha", "canceladoMotivo", "canceladoPor",
     "clienteConfirmaRecibido", "codigo", "colorPrincipal", "direccion", "entregadoFecha", "estado", "fecha", "id", "items", "logoUrl",
     "metodoEntrega", "metodoPago", "negocioNombre", "negocioSlug", "precioDelivery", "referencia",
-    "tarifaServicio", "toleranciaCancelacion", "total", "totalProductos", "ubicacionLocal", "ambito", "cambioSinRevisar"].sort())
+    "tarifaServicio", "toleranciaCancelacion", "total", "totalProductos", "ubicacionLocal", "ambito", "cambioSinRevisar",
+    "chatNoLeidos"].sort())
   expect(body).toMatchObject({ id: p["a-camino"], codigo: p["a-camino"].slice(-6), alias: "Alias a-camino", total: 150,
     totalProductos: 120, precioDelivery: 20, tarifaServicio: 10, direccion: "Calle Falsa 123",
     ubicacionLocal: null, accesoHasta: null, cambioSinRevisar: true })

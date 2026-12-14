@@ -19,6 +19,13 @@ function filterPhoneNumbers(text: string): string {
   return text.replace(PHONE_PATTERN, "[***]")
 }
 
+/** T7-F19-C3-C: el mismo saneado y filtro de teléfonos del chat de texto, con la marca de filtrado. */
+export function sanearTextoChat(crudo: string): { texto: string; telefonoFiltrado: boolean } {
+  const escapado = sanitizeHtml(crudo)
+  const texto = filterPhoneNumbers(escapado)
+  return { texto, telefonoFiltrado: texto !== escapado }
+}
+
 export const CUERPO_MAX_BYTES = 10.5 * 1024 * 1024
 export const MEMORIA_MAX_BYTES = 24 * 1024 * 1024
 export const EN_CURSO_MAX = 3

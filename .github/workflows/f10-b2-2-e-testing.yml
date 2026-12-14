@@ -359,6 +359,14 @@ jobs:
       # job privado. G-2: reclamo frente a reversión, con dos transacciones reales en los dos órdenes. G-3: purga sólo
       # con el borrado verificado y verificación sólo pasado el plazo diferido.
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/m81.integration.test.ts
+      # T7-F19-C3-C (M82): chat del comprador invitado. Reglas puras (enmascarado §5.2, huella, revisión, saneado,
+      # proyección con autoría, sondeo) y contrato estático de rutas y UI; sobre el PostgreSQL efímero, M82 (CHECK,
+      # índice único parcial, trigger de inmutabilidad, compatibilidad y verificador) y el chat invitado con compras
+      # OFF: lectura y marca de leídos, texto idempotente y con límites, adjunto privado y descarga, 404 uniforme,
+      # revocación bajo bloqueo, chat cerrado, avisos sin cuenta de origen, no leídos y limpieza sin tocar invitados.
+      - run: bun --no-env-file test src/lib/t7-f19-c3-c-chat.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/m82.integration.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c3-c-chat.integration.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/client-account-deletion-chat.integration.test.ts
       # T7-F19-C3-A1: autoridad privada de adjuntos sobre el PostgreSQL efímero con M80 y M81 (almacén en memoria,
       # procesador real): vinculación atómica, idempotencia y reanudación, SHA-256 del objeto, cuotas por operaciones,

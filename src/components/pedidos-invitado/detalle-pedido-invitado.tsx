@@ -13,6 +13,8 @@ import { Separator } from "@/components/ui/separator"
 import { LineaTiempoPedido } from "@/components/pedidos/linea-tiempo-pedido"
 import { itemsDesdeInvitado, ListaItemsPedido } from "@/components/pedidos/lista-items-pedido"
 import { useDetalleInvitado, useGeneracionInvitado } from "@/hooks/use-pedidos-invitado"
+import { useDocumentoVisibleInvitado } from "@/hooks/use-documento-visible-invitado"
+import { ChatPedidoInvitado } from "./chat-invitado"
 import {
   accionPedidoInvitado, avisarCambioPedidosInvitado, claveInvitado, puedeCancelarInvitado, puedeConfirmarInvitado,
   type AccionPedidoInvitado, type DetalleInvitadoCliente, marcaRevisionInvitado, marcarRevisadoInvitado, MAXIMO_INTENTOS_REVISION,
@@ -30,6 +32,8 @@ import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 // vigente, con el detalle renderizado y la pestaña visible (`marcaRevisionInvitado`): nunca desde
 // datos conservados tras un error ni desde una pestaña oculta. Al volver la visibilidad se reevalúa.
 // Una marca por generación, ámbito, pedido y estado; como máximo dos intentos y sin temporizadores.
+// T7-F19-C3-C: «Chat con el negocio» con los mensajes sin leer (también con compras invitadas OFF y en pedidos
+// cerrados dentro de la ventana, para releer la conversación; la hoja indica si el chat quedó cerrado).
 
 function AccionesPedidoInvitado({ data, alPerderAcceso }: { data: DetalleInvitadoCliente; alPerderAcceso: () => void }) {
   const queryClient = useQueryClient()
@@ -106,16 +110,6 @@ function AccionesPedidoInvitado({ data, alPerderAcceso }: { data: DetalleInvitad
   )
 }
 
-function useDocumentoVisible() {
-  const [visible, setVisible] = useState(() => typeof document !== "undefined" && document.visibilityState === "visible")
-  useEffect(() => {
-    const alCambiar = () => setVisible(document.visibilityState === "visible")
-    alCambiar()
-    document.addEventListener("visibilitychange", alCambiar)
-    return () => document.removeEventListener("visibilitychange", alCambiar)
-  }, [])
-  return visible
-}
 
 export function DetallePedidoInvitadoVista({ id }: { id: string }) {
   const queryClient = useQueryClient()
@@ -123,7 +117,7 @@ export function DetallePedidoInvitadoVista({ id }: { id: string }) {
   const identidad = useIdentidadInvitado()
   const consulta = useDetalleInvitado(id)
   const { data: respuesta, error, isPending, refetch, isFetching } = consulta
-  const visible = useDocumentoVisible()
+  const visible = useDocumentoVisibleInvitado()
   const [articulo, setArticulo] = useState<HTMLElement | null>(null)
   const intentos = useRef(new Map<string, number>())
   const sinAcceso = !!respuesta?.noDisponible
@@ -212,6 +206,10 @@ export function DetallePedidoInvitadoVista({ id }: { id: string }) {
       )}
 
       <AccionesPedidoInvitado data={data} alPerderAcceso={perderAcceso} />
+
+      {data.metodoEntrega !== "mesa" && (
+        <ChatPedidoInvitado pedidoId={data.id} noLeidos={data.chatNoLeidos ?? 0} alPerderAcceso={perderAcceso} />
+      )}
 
       {esDomicilio && data.direccion && (
         <p className="text-xs text-muted-foreground">

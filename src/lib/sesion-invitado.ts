@@ -196,13 +196,15 @@ export async function marcarEstadoRevisadoInvitado(
 // de los bloqueos. Una revocación o un cierre de sesión concurrentes esperan al final de la acción;
 // si ganaron antes, la acción ve el permiso caído. Sin permiso → false (el llamador responde 404).
 export async function bloquearAccesoPedidoInvitado(
-  tx: Prisma.TransactionClient, req: NextRequest, pedidoId: string, ahora = new Date(),
+  tx: Prisma.TransactionClient, req: NextRequest, pedidoId: string, ahora = new Date(), sesionEsperadaId?: string,
 ): Promise<boolean> {
   const tokenHash = hashCookie(req)
   const filtro = pedidoAccesibleInvitado(req, ahora)
   if (!tokenHash || !filtro) return false
   const sesion = await tx.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
   if (!sesion) return false
+  // T7-F19-C3-C: el autor registrado (autorRef) debe ser la misma sesión que se revalida.
+  if (sesionEsperadaId !== undefined && sesion.id !== sesionEsperadaId) return false
   await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR SHARE`
   await tx.$queryRaw`SELECT "pedidoId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "sesionId" = ${sesion.id} FOR SHARE`
   const visible = await tx.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { id: true } })

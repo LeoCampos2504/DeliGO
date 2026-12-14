@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { ChevronRight, Loader2, RefreshCw } from "lucide-react"
+import { ChevronRight, Loader2, MessageCircle, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useMasPedidosInvitado, usePrimeraPaginaInvitado } from "@/hooks/use-pedidos-invitado"
 import type { PedidoListadoInvitado } from "@/lib/pedidos-invitado-cliente"
@@ -21,7 +21,7 @@ function TarjetaPedido({ pedido, onAbrir }: { pedido: PedidoListadoInvitado; onA
         type="button"
         onClick={() => onAbrir(pedido.id)}
         className="w-full flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-left hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={`${pedido.negocioNombre}, pedido ${pedido.codigo}, ${statusLabel(pedido.estado)}${pedido.cambioSinRevisar ? ", con novedades" : ""}`}
+        aria-label={`${pedido.negocioNombre}, pedido ${pedido.codigo}, ${statusLabel(pedido.estado)}${pedido.cambioSinRevisar ? ", con novedades" : ""}${(pedido.chatNoLeidos ?? 0) > 0 ? `, ${pedido.chatNoLeidos} mensajes sin leer` : ""}`}
       >
         <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
           <EstadoPedidoIcono estado={pedido.estado} className="h-[18px] w-[18px]" />
@@ -33,6 +33,12 @@ function TarjetaPedido({ pedido, onAbrir }: { pedido: PedidoListadoInvitado; onA
             #{pedido.codigo} · {statusLabel(pedido.estado)} · {timeAgo(new Date(pedido.fecha))}
           </span>
         </span>
+        {(pedido.chatNoLeidos ?? 0) > 0 && (
+          <span aria-hidden="true" data-indicador="mensajes" className="h-5 min-w-5 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center gap-0.5 shrink-0">
+            <MessageCircle className="h-2.5 w-2.5" />
+            {(pedido.chatNoLeidos ?? 0) > 99 ? "99+" : pedido.chatNoLeidos}
+          </span>
+        )}
         <span className="text-sm font-bold shrink-0">{formatPrice(pedido.total)}</span>
         <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
       </button>

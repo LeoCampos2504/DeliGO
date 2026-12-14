@@ -121,7 +121,8 @@ export function etiquetaBurbujaMisPedidos({ activos, activosTruncado = false, no
   const partes = [activosTruncado
     ? `${activos} o más pedidos activos`
     : `${activos} ${activos === 1 ? "pedido activo" : "pedidos activos"}`]
-  if (conCuenta) partes.push(`${noLeidos} ${noLeidos === 1 ? "mensaje sin leer" : "mensajes sin leer"}`)
+  // T7-F19-C3-C: sin cuenta, los mensajes sin leer del chat invitado se anuncian sólo si hay alguno.
+  if (conCuenta || noLeidos > 0) partes.push(`${noLeidos} ${noLeidos === 1 ? "mensaje sin leer" : "mensajes sin leer"}`)
   if (novedades > 0) partes.push(`${novedades} ${novedades === 1 ? "pedido como invitado con novedades" : "pedidos como invitado con novedades"}`)
   return `Mis pedidos: ${partes.join(", ")}`
 }
@@ -337,9 +338,11 @@ export function BurbujaMisPedidos() {
   const activosTruncado = conCuenta && cuenta.data?.truncado === true
   const activos = pedidosCuenta.length + (datos?.activos ?? 0)
   const novedades = datos?.novedadesTotal ?? 0
+  // T7-F19-C3-C: el indicador de mensajes suma los no leídos del chat invitado (llegan en el resumen ya sondeado).
+  const noLeidosTotal = noLeidos + (datos?.chatNoLeidos ?? 0)
   const disponible = conCuenta || (conInvitado && (!otroRol || esRutaCatalogoNegocio(pathname)))
   const visible = disponible && !enSeccion && !bloqueada
-  const etiqueta = etiquetaBurbujaMisPedidos({ activos, activosTruncado, noLeidos, novedades, conCuenta })
+  const etiqueta = etiquetaBurbujaMisPedidos({ activos, activosTruncado, noLeidos: noLeidosTotal, novedades, conCuenta })
 
   return (
     <>
@@ -364,10 +367,10 @@ export function BurbujaMisPedidos() {
               {cantidadPedidos(activos, activosTruncado)}
             </span>
           )}
-          {noLeidos > 0 && (
+          {noLeidosTotal > 0 && (
             <span aria-hidden="true" data-indicador="mensajes" className="absolute -top-2 -right-1 h-5 min-w-5 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center gap-0.5 border-2 border-background">
               <MessageCircle className="h-2.5 w-2.5" />
-              {formatoCantidad(noLeidos)}
+              {formatoCantidad(noLeidosTotal)}
             </span>
           )}
           {novedades > 0 && (

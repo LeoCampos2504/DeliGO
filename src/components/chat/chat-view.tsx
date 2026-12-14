@@ -1039,7 +1039,8 @@ function adjuntoDescargaHref(pedidoId: string, adjuntoId: string, familia?: stri
 // ============================================
 // Message Bubble
 // ============================================
-function MessageBubble({
+// T7-F19-C3-C: exportada para el chat del comprador invitado (misma burbuja; la ruta de descarga la decide quien llama).
+export function MessageBubble({
   message,
   isMine,
   showSender,

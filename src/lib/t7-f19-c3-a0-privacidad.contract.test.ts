@@ -16,6 +16,8 @@ const RUTAS_LECTURA_CHAT = [
   "src/app/api/chat/mensajes/[pedidoId]/route.ts",
   "src/app/api/operaciones/pyr/mensajes/[pedidoId]/route.ts",
   "src/app/api/operativo/pyr/pedidos/[id]/mensajes/route.ts",
+  // T7-F19-C3-C: lectura del chat del comprador invitado.
+  "src/lib/chat-invitado.ts",
 ]
 
 const RUTAS_DESCARGA = [
@@ -24,6 +26,8 @@ const RUTAS_DESCARGA = [
   "src/app/api/operativo/pyr/pedidos/[id]/mensajes/adjuntos/[adjuntoId]/route.ts",
   "src/app/api/operaciones/pyr/mensajes/[pedidoId]/[messageId]/adjunto/route.ts",
   "src/app/api/operativo/pyr/pedidos/[id]/mensajes/[messageId]/adjunto/route.ts",
+  // T7-F19-C3-C: descarga del comprador invitado.
+  "src/app/api/invitado/pedidos/[id]/chat/adjuntos/[adjuntoId]/route.ts",
 ]
 
 describe("T7-F19-C3-A0 — proyecciones con campos permitidos", () => {

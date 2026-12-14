@@ -37,10 +37,34 @@ export interface ResumenInvitado {
   novedadesTotal: number
   novedades: string[]
   novedadesCompletas: boolean
+  /** T7-F19-C3-C: mensajes del negocio o del repartidor sin leer en los pedidos autorizados no terminados. */
+  chatNoLeidos: number
 }
 
 export const RESUMEN_INVITADO_VACIO: ResumenInvitado = {
-  ambito: null, hayPedidos: false, activos: 0, novedadesTotal: 0, novedades: [], novedadesCompletas: true,
+  ambito: null, hayPedidos: false, activos: 0, novedadesTotal: 0, novedades: [], novedadesCompletas: true, chatNoLeidos: 0,
+}
+
+/** T7-F19-C3-C: remitentes cuyos mensajes cuentan como no leídos para el comprador (igual que la cuenta). */
+const REMITENTES_NO_LEIDOS = ["vendedor", "repartidor"]
+
+/**
+ * T7-F19-C3-C: mensajes sin leer por pedido, entre los ids dados y dentro del predicado del llamador (en su misma
+ * transacción). Sólo pedidos no terminados: un chat cerrado no pide atención.
+ */
+export async function chatNoLeidosPorPedidoInvitado(
+  tx: Pick<Prisma.TransactionClient, "chatMensaje">, filtro: Prisma.PedidoWhereInput, ids: string[],
+): Promise<Map<string, number>> {
+  if (ids.length === 0) return new Map()
+  const grupos = await tx.chatMensaje.groupBy({
+    by: ["pedidoId"],
+    where: {
+      pedidoId: { in: ids }, remitente: { in: REMITENTES_NO_LEIDOS }, leido: false,
+      pedido: { AND: [filtro, { estado: { notIn: [...TERMINAL_ESTADOS] } }] },
+    },
+    _count: { _all: true },
+  })
+  return new Map(grupos.map((g) => [g.pedidoId, g._count._all]))
 }
 
 const LECTURA_CONSISTENTE = {
@@ -59,13 +83,20 @@ export async function leerResumenInvitado(
     const sesion = await sesionDeCredencialInvitado(tx, req)
     if (!sesion) return RESUMEN_INVITADO_VACIO
     const conNovedad = { AND: [filtro, novedad] }
-    const [total, activos, novedadesTotal, filas] = [
+    const [total, activos, novedadesTotal, filas, chatNoLeidos] = [
       await tx.pedido.count({ where: filtro }),
       await tx.pedido.count({ where: { AND: [filtro, { estado: { notIn: [...TERMINAL_ESTADOS] } }] } }),
       await tx.pedido.count({ where: conNovedad }),
       await tx.pedido.findMany({
         where: conNovedad, select: { id: true, estado: true },
         orderBy: [{ fecha: "desc" }, { id: "desc" }], take: LIMITE_CLAVES_NOVEDAD,
+      }),
+      // T7-F19-C3-C: en la misma instantánea y con el mismo predicado; sin consulta nueva del cliente.
+      await tx.chatMensaje.count({
+        where: {
+          remitente: { in: REMITENTES_NO_LEIDOS }, leido: false,
+          pedido: { AND: [filtro, { estado: { notIn: [...TERMINAL_ESTADOS] } }] },
+        },
       }),
     ]
     return {
@@ -75,6 +106,7 @@ export async function leerResumenInvitado(
       novedadesTotal,
       novedades: filas.map((fila) => claveNovedadInvitado(sesion.id, fila.id, fila.estado)),
       novedadesCompletas: novedadesTotal <= filas.length,
+      chatNoLeidos,
     }
   }, LECTURA_CONSISTENTE)
 }

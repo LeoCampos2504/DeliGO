@@ -4,7 +4,7 @@ import { db } from "@/lib/db"
 import { filtroPedidosComprador, idPedidoConsultable, PEDIDO_INVITADO_NO_DISPONIBLE } from "@/lib/acceso-comprador-pedido"
 import { invitadoJson } from "@/lib/invitado-http"
 import { safeErrorForLog } from "@/lib/log-safe-error"
-import { ambitoInvitado, idsConNovedadInvitado } from "@/lib/novedades-invitado"
+import { ambitoInvitado, chatNoLeidosPorPedidoInvitado, idsConNovedadInvitado } from "@/lib/novedades-invitado"
 import { DETALLE_PEDIDO_INVITADO_SELECT, proyectarDetalleInvitado } from "@/lib/pedido-comprador-proyeccion"
 import { sesionDeCredencialInvitado } from "@/lib/sesion-invitado"
 
@@ -27,7 +27,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       if (!fila) return null
       const pendientes = await idsConNovedadInvitado(tx, req, filtro, [fila.id])
       const sesion = await sesionDeCredencialInvitado(tx, req)
-      return { ...proyectarDetalleInvitado(fila), cambioSinRevisar: pendientes.has(fila.id), ambito: sesion ? ambitoInvitado(sesion.id) : null }
+      // T7-F19-C3-C: mensajes sin leer del chat, en la misma instantánea (sin consulta nueva del cliente).
+      const noLeidos = await chatNoLeidosPorPedidoInvitado(tx, filtro, [fila.id])
+      return {
+        ...proyectarDetalleInvitado(fila), cambioSinRevisar: pendientes.has(fila.id),
+        ambito: sesion ? ambitoInvitado(sesion.id) : null, chatNoLeidos: noLeidos.get(fila.id) ?? 0,
+      }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 5000, timeout: 10000 })
     return detalle ? invitadoJson(detalle) : noDisponible()
   } catch (error) {

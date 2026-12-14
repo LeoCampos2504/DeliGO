@@ -18,10 +18,10 @@ export async function mensajeProyectado(mensajeId: string): Promise<MensajeChatP
   return m ? proyectarMensajeChat(m) : null
 }
 
-/** Evento realtime y avisos push del adjunto nuevo enviado desde una cuenta (Cliente o dueño). */
-export async function avisarAdjuntoCuenta(p: { mensaje: MensajeChatProyectado; userType: "cliente" | "negocio"; texto: string; tipo: "imagen" | "pdf" | null }) {
-  const { mensaje, userType } = p
-  await publishRealtimeEvent({
+type PedidoAviso = { clienteId: string | null; negocioId: string | null; clienteNombre: string; metodoEntrega: string }
+
+function publicarMensaje(mensaje: MensajeChatProyectado) {
+  return publishRealtimeEvent({
     version: 1,
     type: "chat.message.created",
     eventId: mensaje.id,
@@ -29,6 +29,63 @@ export async function avisarAdjuntoCuenta(p: { mensaje: MensajeChatProyectado; u
     occurredAt: mensaje.fecha,
     payload: mensaje,
   })
+}
+
+/**
+ * Aviso al negocio (y fan-out PyR fuera de mesa) de un mensaje del comprador. `sourceClienteId`: la cuenta emisora;
+ * null para el invitado (T7-F19-C3-C: el aviso no se asocia a ninguna cuenta y su cuerpo usa el alias del snapshot).
+ */
+async function avisarNegocioMensajeComprador(pedido: PedidoAviso, mensaje: MensajeChatProyectado, preview: string, sourceClienteId: string | null) {
+  if (!pedido.negocioId) return
+  const reservedPushEndpoints = new Set<string>()
+  const negocio = await db.negocio.findUnique({ where: { id: pedido.negocioId }, select: { pushSubscription: true } })
+  const payload = chatMessageNotification(mensaje.pedidoId, pedido.clienteNombre, preview, mensaje.id)
+  await createNotification({
+    userId: pedido.negocioId,
+    userType: "negocio",
+    tipo: "chat",
+    titulo: payload.title,
+    cuerpo: payload.body,
+    pedidoId: mensaje.pedidoId,
+    negocioId: pedido.negocioId,
+    sourceClienteId,
+    pushSubscription: negocio?.pushSubscription ?? null,
+    pushPayload: payload,
+    cleanupExpired: { model: "negocio", id: pedido.negocioId },
+    reservedPushEndpoints,
+  })
+  if (pedido.metodoEntrega !== "mesa") {
+    await notifyPyrChatMessage({
+      pedidoId: mensaje.pedidoId,
+      negocioId: pedido.negocioId,
+      senderName: pedido.clienteNombre,
+      messagePreview: preview,
+      reservedPushEndpoints,
+    }).catch((e) => console.error("[Push] Falló el aviso PyR de un mensaje:", safeErrorForLog(e)))
+  }
+}
+
+/**
+ * T7-F19-C3-C: evento realtime y avisos de un mensaje nuevo del comprador invitado (texto o adjunto). Mismo destino
+ * que la cuenta (negocio y PyR) sin cuenta de origen. Best-effort: nunca cambia la respuesta confirmada.
+ */
+export async function avisarMensajeInvitado(p: { mensaje: MensajeChatProyectado; preview: string }) {
+  await publicarMensaje(p.mensaje)
+  try {
+    const pedido = await db.pedido.findUnique({
+      where: { id: p.mensaje.pedidoId },
+      select: { clienteId: true, negocioId: true, clienteNombre: true, metodoEntrega: true },
+    })
+    if (pedido) await avisarNegocioMensajeComprador(pedido, p.mensaje, p.preview, null)
+  } catch (e) {
+    console.error("[Push] Falló el aviso de un mensaje invitado:", safeErrorForLog(e))
+  }
+}
+
+/** Evento realtime y avisos push del adjunto nuevo enviado desde una cuenta (Cliente o dueño). */
+export async function avisarAdjuntoCuenta(p: { mensaje: MensajeChatProyectado; userType: "cliente" | "negocio"; texto: string; tipo: "imagen" | "pdf" | null }) {
+  const { mensaje, userType } = p
+  await publicarMensaje(mensaje)
   try {
     const pedido = await db.pedido.findUnique({
       where: { id: mensaje.pedidoId },
@@ -37,32 +94,7 @@ export async function avisarAdjuntoCuenta(p: { mensaje: MensajeChatProyectado; u
     if (!pedido) return
     const preview = vistaPreviaAdjunto(p.texto, p.tipo)
     if (userType === "cliente" && pedido.negocioId) {
-      const reservedPushEndpoints = new Set<string>()
-      const negocio = await db.negocio.findUnique({ where: { id: pedido.negocioId }, select: { pushSubscription: true } })
-      const payload = chatMessageNotification(mensaje.pedidoId, pedido.clienteNombre, preview, mensaje.id)
-      await createNotification({
-        userId: pedido.negocioId,
-        userType: "negocio",
-        tipo: "chat",
-        titulo: payload.title,
-        cuerpo: payload.body,
-        pedidoId: mensaje.pedidoId,
-        negocioId: pedido.negocioId,
-        sourceClienteId: pedido.clienteId,
-        pushSubscription: negocio?.pushSubscription ?? null,
-        pushPayload: payload,
-        cleanupExpired: { model: "negocio", id: pedido.negocioId },
-        reservedPushEndpoints,
-      })
-      if (pedido.metodoEntrega !== "mesa") {
-        await notifyPyrChatMessage({
-          pedidoId: mensaje.pedidoId,
-          negocioId: pedido.negocioId,
-          senderName: pedido.clienteNombre,
-          messagePreview: preview,
-          reservedPushEndpoints,
-        }).catch((e) => console.error("[Push] Falló el aviso PyR de un adjunto:", safeErrorForLog(e)))
-      }
+      await avisarNegocioMensajeComprador(pedido, mensaje, preview, pedido.clienteId)
     } else if (userType === "negocio" && pedido.clienteId) {
       const cliente = await db.cliente.findUnique({ where: { id: pedido.clienteId }, select: { pushSubscription: true } })
       const payload = chatMessageNotification(mensaje.pedidoId, pedido.negocioNombre, preview, mensaje.id)

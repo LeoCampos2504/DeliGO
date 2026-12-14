@@ -9,9 +9,11 @@ import { hashSessionToken, OPERATIONAL_SESSION_USER_TYPE } from "@/lib/auth"
 import { resolveAreaOperativaEfectiva } from "@/lib/area-operativa"
 import { parseStoredGrant } from "@/lib/operaciones-terminal-permissions"
 import { PYR_ACTIVE_ESTADOS_NO_MESA } from "@/lib/order-transitions"
+import { bloquearAccesoPedidoInvitado } from "@/lib/sesion-invitado"
+import type { NextRequest } from "next/server"
 
 export type Tx = Prisma.TransactionClient
-export type AutorTipoSubida = "cliente" | "negocio" | "pyr_terminal" | "pyr_personal"
+export type AutorTipoSubida = "cliente" | "invitado" | "negocio" | "pyr_terminal" | "pyr_personal"
 
 export type PedidoBloqueado = {
   id: string
@@ -31,6 +33,11 @@ export type AutoridadSubida = {
   remitente: "cliente" | "vendedor"
   /** Bloquea y comprueba las filas de autoridad; false si el acceso ya no existe. */
   revalidar(tx: Tx, pedido: PedidoBloqueado): Promise<boolean>
+  /**
+   * T7-F19-C3-C: sólo el acceso de lectura (sin exigir chat abierto). Permite distinguir «chat cerrado» de «sin
+   * acceso» sin revelar pedidos ajenos. Las familias que no lo definen responden siempre «sin acceso».
+   */
+  revalidarLectura?(tx: Tx, pedido: PedidoBloqueado): Promise<boolean>
 }
 
 const ESTADOS_PYR = new Set<string>(PYR_ACTIVE_ESTADOS_NO_MESA)
@@ -93,6 +100,29 @@ export function autoridadCuenta(p: { token: string; userId: string; userType: "c
       if (!(await negocioCompartido(tx, p.userId, "ninguno"))) return false
       return sesionCuenta(tx, p.token, p.userId, "negocio")
     },
+  }
+}
+
+/**
+ * T7-F19-C3-C: comprador invitado (cookie invitada, resolver de C1). Autor = la sesión invitada. Bajo el bloqueo del
+ * pedido revalida la misma sesión y su permiso vigente (sesión y acceso FOR SHARE, ventana y familia de C1), igual que
+ * las acciones de C3-B. Escribe mientras el pedido no sea terminal; lee durante toda la ventana de acceso.
+ */
+export function autoridadInvitado(p: { req: NextRequest; sesionId: string }): AutoridadSubida {
+  const acceso = (tx: Tx, pedido: PedidoBloqueado) =>
+    pedido.clienteId === null && pedido.metodoEntrega !== "mesa"
+      ? bloquearAccesoPedidoInvitado(tx, p.req, pedido.id, new Date(), p.sesionId)
+      : Promise.resolve(false)
+  return {
+    autorTipo: "invitado",
+    autorRef: p.sesionId,
+    negocioId: null,
+    remitente: "cliente",
+    async revalidar(tx, pedido) {
+      if (!chatCuentaEscribible(pedido)) return false
+      return acceso(tx, pedido)
+    },
+    revalidarLectura: acceso,
   }
 }
 

@@ -5,7 +5,7 @@ import { invitadoJson } from "@/lib/invitado-http"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { decodificarCursorListado, type SeccionListadoInvitado } from "@/lib/pedido-comprador-proyeccion"
 import { leerListadoInvitado, LISTADO_INVITADO_VACIO, type SolicitudListadoInvitado } from "@/lib/pedidos-invitado-listado"
-import { ambitoInvitado, idsConNovedadInvitado } from "@/lib/novedades-invitado"
+import { ambitoInvitado, chatNoLeidosPorPedidoInvitado, idsConNovedadInvitado } from "@/lib/novedades-invitado"
 import { sesionDeCredencialInvitado } from "@/lib/sesion-invitado"
 
 // T7-F19-C1: pedidos del invitado actual. Sólo lectura: no emite, renueva ni revoca la sesión y no
@@ -41,6 +41,7 @@ export async function GET(req: NextRequest) {
     }
     const listado = await leerListadoInvitado(db, filtro, pedida, {
       marcarNovedades: (tx, ids) => idsConNovedadInvitado(tx, req, filtro, ids),
+      contarNoLeidos: (tx, ids) => chatNoLeidosPorPedidoInvitado(tx, filtro, ids),
       leerAmbito: async (tx) => {
         const sesion = await sesionDeCredencialInvitado(tx, req)
         return sesion ? ambitoInvitado(sesion.id) : null

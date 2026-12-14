@@ -126,7 +126,7 @@ beforeEach(async () => {
 })
 
 test("sin cookie invitada el resumen es vacío; la cuenta sola no habilita nada", async () => {
-  const vacio = { ambito: null, hayPedidos: false, activos: 0, novedadesTotal: 0, novedades: [], novedadesCompletas: true }
+  const vacio = { ambito: null, hayPedidos: false, activos: 0, novedadesTotal: 0, novedades: [], novedadesCompletas: true, chatNoLeidos: 0 }
   expect(await resumen([])).toEqual(vacio)
   expect(await resumen([cuenta])).toEqual(vacio)
   expect(await resumen([`${INVITADO_COOKIE}=${"x".repeat(43)}`])).toEqual(vacio)

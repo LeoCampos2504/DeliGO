@@ -21,8 +21,11 @@ type PaginaSeccion = { pedidos: ResumenPedidoInvitado[]; siguiente: string | nul
 
 export type SolicitudListadoInvitado = { seccion: "inicio" } | { seccion: SeccionListadoInvitado; cursor: CursorListadoInvitado }
 
-/** T7-F19-C2: cada resumen del listado indica si su estado vigente todavía no fue revisado por la sesión. */
-export type ResumenListadoInvitado = ResumenPedidoInvitado & { cambioSinRevisar: boolean }
+/**
+ * T7-F19-C2: cada resumen del listado indica si su estado vigente todavía no fue revisado por la sesión.
+ * T7-F19-C3-C: y cuántos mensajes del negocio o del repartidor tiene sin leer (0 en pedidos terminados).
+ */
+export type ResumenListadoInvitado = ResumenPedidoInvitado & { cambioSinRevisar: boolean; chatNoLeidos: number }
 
 export type RespuestaListadoInvitado =
   | { activos: ResumenListadoInvitado[]; siguienteActivos: string | null; recientes: ResumenListadoInvitado[]; siguienteRecientes: string | null }
@@ -31,6 +34,9 @@ export type RespuestaListadoInvitado =
 
 /** Devuelve, dentro de la misma transacción, los ids con novedad pendiente. */
 export type MarcadorNovedades = (tx: Pick<Prisma.TransactionClient, "pedido">, ids: string[]) => Promise<Set<string>>
+
+/** T7-F19-C3-C: devuelve, dentro de la misma transacción, los mensajes sin leer por pedido. */
+export type ContadorNoLeidos = (tx: Prisma.TransactionClient, ids: string[]) => Promise<Map<string, number>>
 
 type LectorPedidos = Pick<Prisma.TransactionClient, "pedido">
 
@@ -69,6 +75,7 @@ export interface OpcionesListadoInvitado {
   /** Sólo para pruebas: se ejecuta después de leer el ámbito y antes de leer los pedidos. */
   trasAmbito?: () => Promise<void>
   marcarNovedades?: MarcadorNovedades
+  contarNoLeidos?: ContadorNoLeidos
   leerAmbito?: LectorAmbito
 }
 
@@ -83,7 +90,7 @@ export async function leerListadoInvitado(
   solicitud: SolicitudListadoInvitado,
   opciones: OpcionesListadoInvitado = {},
 ): Promise<RespuestaListadoInvitado & { ambito?: string | null }> {
-  const { entreConsultas, trasAmbito, marcarNovedades, leerAmbito } = opciones
+  const { entreConsultas, trasAmbito, marcarNovedades, contarNoLeidos, leerAmbito } = opciones
   return db.$transaction(
     async (tx) => {
       await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY")
@@ -99,7 +106,10 @@ export async function leerListadoInvitado(
       const conMarca = async (...paginas: PaginaSeccion[]) => {
         const ids = paginas.flatMap((pagina) => pagina.pedidos.map((pedido) => pedido.id))
         const pendientes = marcarNovedades ? await marcarNovedades(tx, ids) : new Set<string>()
-        return paginas.map((pagina) => pagina.pedidos.map((pedido) => ({ ...pedido, cambioSinRevisar: pendientes.has(pedido.id) })))
+        const noLeidos = contarNoLeidos ? await contarNoLeidos(tx, ids) : new Map<string, number>()
+        return paginas.map((pagina) => pagina.pedidos.map((pedido) => ({
+          ...pedido, cambioSinRevisar: pendientes.has(pedido.id), chatNoLeidos: noLeidos.get(pedido.id) ?? 0,
+        })))
       }
       if (solicitud.seccion === "activos") {
         const pagina = await leerSeccion(tx, filtro, "activos", solicitud.cursor)
