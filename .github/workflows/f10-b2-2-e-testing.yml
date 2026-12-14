@@ -347,6 +347,10 @@ jobs:
       - run: bun --no-env-file test "src/app/api/operaciones/pyr/mensajes/[pedidoId]/route.test.ts"
       - run: bun --no-env-file test "src/app/api/operativo/pyr/pedidos/[id]/mensajes/route.test.ts"
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/m80.integration.test.ts
+      # T7-F19-C3-A1 (M81): regresiones permanentes de F-C3-05 sobre el PostgreSQL efímero. G-1: identidad exacta del
+      # job privado. G-2: reclamo frente a reversión, con dos transacciones reales en los dos órdenes. G-3: purga sólo
+      # con el borrado verificado y verificación sólo pasado el plazo diferido.
+      - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/m81.integration.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/client-account-deletion-chat.integration.test.ts
       - name: Chat en vivo (esquema del evento y relay heredado)
         working-directory: mini-services/chat-service

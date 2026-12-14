@@ -4,6 +4,7 @@
 // Comprueba, sin escribir nada, que M80 quedó completa (tablas, triggers habilitados, restricciones validadas) y que
 // los datos cumplen las invariantes que las restricciones no pueden expresar solas. Se usa en el test de integración
 // y está pensado para correr después de aplicar M80 en una base persistente (TESTING), antes de habilitar A1.
+// Incluye el endurecimiento del outbox privado de M81 (C3-A1, F-C3-05), que se publica junto con M80.
 // Cada invariante es una consulta que debe devolver 0 filas; los conteos por estado son informativos.
 
 export interface LectorSql {
@@ -33,6 +34,9 @@ export const TRIGGERS_M80 = [
   ["retenciones_elementos", "c3_retencion_elemento_eliminar_fila"],
   ["chat_attachment_deletion_jobs", "c3_job_actualizar"],
   ["chat_attachment_deletion_jobs", "c3_job_eliminar_fila"],
+  // M81
+  ["chat_attachment_deletion_jobs", "c3_job_insertar"],
+  ["adjuntos_chat", "c3_adjunto_borrado_clave"],
 ] as const
 
 /** Invariantes de datos: cada consulta devuelve las filas que las violan (deben ser 0). */
@@ -79,6 +83,23 @@ export const INVARIANTES_M80: ReadonlyArray<{ nombre: string; sql: string }> = [
     nombre: "job_privado_con_proveedor_publico",
     sql: `SELECT j."id" FROM "chat_attachment_deletion_jobs" j
           WHERE j."adjuntoId" IS NOT NULL AND j."provider" <> 'cloudinary_privado'`,
+  },
+  // M81: identidad exacta del job privado y un único job por adjunto.
+  {
+    nombre: "job_privado_con_clave_distinta_del_adjunto",
+    sql: `SELECT j."id" FROM "chat_attachment_deletion_jobs" j JOIN "adjuntos_chat" a ON a."id" = j."adjuntoId"
+          WHERE j."identifier" IS DISTINCT FROM a."storageKey" OR j."resourceType" <> 'raw'`,
+  },
+  {
+    nombre: "job_huerfano_con_clave_de_adjunto",
+    sql: `SELECT j."id" FROM "chat_attachment_deletion_jobs" j
+          WHERE j."provider" = 'cloudinary_privado' AND j."adjuntoId" IS NULL
+            AND EXISTS (SELECT 1 FROM "adjuntos_chat" a WHERE a."storageKey" = j."identifier")`,
+  },
+  {
+    nombre: "adjunto_con_mas_de_un_job",
+    sql: `SELECT j."adjuntoId" FROM "chat_attachment_deletion_jobs" j WHERE j."adjuntoId" IS NOT NULL
+          GROUP BY j."adjuntoId" HAVING COUNT(*) > 1`,
   },
 ]
 

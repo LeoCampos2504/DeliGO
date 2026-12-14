@@ -6,6 +6,8 @@
 // irreversible del borrado, compatibilidad con los caminos existentes (versión anterior) y el verificador de sólo
 // lectura. Incluye la carrera retención ↔ borrado con dos transacciones reales. Sólo corre contra la base efímera
 // del CI (o un clúster local efímero con las mismas variables); nunca contra una base persistente.
+// Corre con M81 aplicada (C3-A1): el job privado usa la storageKey de su adjunto y nace con el adjunto en borrado, y
+// la verificación exige el plazo diferido. Las regresiones de M81 están en m81.integration.test.ts.
 
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { randomUUID } from "crypto"
@@ -118,9 +120,11 @@ async function vinculado(pedidoId: string, mensajeId: string) {
   return id
 }
 
+/** Job privado del objeto del adjunto (M81: identifier = storageKey y adjunto en eliminando o descartado). */
 async function jobPara(adjuntoId: string) {
+  const { storageKey } = await db.adjuntoChat.findUniqueOrThrow({ where: { id: adjuntoId }, select: { storageKey: true } })
   const job = await db.chatAttachmentDeletionJob.create({
-    data: { provider: "cloudinary_privado", resourceType: "raw", identifier: `chat-adjuntos/${adjuntoId}`, adjuntoId },
+    data: { provider: "cloudinary_privado", resourceType: "raw", identifier: storageKey ?? "", adjuntoId },
   })
   return job.id
 }
@@ -169,7 +173,7 @@ beforeAll(async () => {
 })
 
 describe("M80 — estructura", () => {
-  it("tablas, 14 triggers habilitados y restricciones validadas; verificador en verde sin datos nuevos", async () => {
+  it("tablas, 16 triggers habilitados (M80 y M81) y restricciones validadas; verificador en verde sin datos nuevos", async () => {
     const r = await verificarM80(db)
     expect(r.tablasFaltantes).toEqual([])
     expect(r.triggersFaltantesODeshabilitados).toEqual([])
@@ -320,20 +324,24 @@ describe("M80 — descartado → eliminado sin mensaje (condición 1) y punto ir
     await db.adjuntoChat.update({ where: { id }, data: { estado: "eliminado", eliminadoEn: new Date() } })
     const fila = await db.adjuntoChat.findUniqueOrThrow({ where: { id } })
     expect([fila.estado, fila.mensajeId, fila.vinculadoEn]).toEqual(["eliminado", null, null])
-    // Un job privado reclamado no se borra antes de verificar; después sí.
+    // Un job privado reclamado no se borra antes de verificar. M81: tampoco se verifica antes del plazo diferido, ni
+    // el adjunto marca el borrado verificado sin su job verificado (el ciclo completo, con el plazo, está en M81).
     await falla(db.chatAttachmentDeletionJob.delete({ where: { id: job } }), "DELIGO_C3_JOB_SIN_VERIFICAR")
-    await db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { completadoEn: new Date(), verificarDespuesDe: new Date() } })
-    await db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { verificadoEn: new Date() } })
-    await db.adjuntoChat.update({ where: { id }, data: { borradoVerificadoEn: new Date() } })
+    await db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { completadoEn: new Date() } })
+    await falla(db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { verificadoEn: new Date() } }), "DELIGO_C3_VERIFICACION_PREMATURA")
+    await falla(db.adjuntoChat.update({ where: { id }, data: { borradoVerificadoEn: new Date() } }), "DELIGO_C3_BORRADO_SIN_VERIFICAR")
+    await falla(db.adjuntoChat.delete({ where: { id } }), "DELIGO_C3_BORRADO_SIN_VERIFICAR")
   })
 
   it("eliminando → vinculado sólo antes del reclamo; el reclamo es irreversible y exige estado borrable", async () => {
     const m = await mensaje(pedidoA)
     const id = await vinculado(pedidoA, m)
-    const job = await jobPara(id)
-    await falla(db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { reclamadoEn: new Date() } }), "DELIGO_C3_RECLAMO_ESTADO_INVALIDO")
+    // M81: el job nace sólo con el adjunto en borrado; si se revierte a vinculado queda sin reclamar y no se reclama.
+    await falla(jobPara(id), "DELIGO_C3_JOB_ADJUNTO_NO_BORRABLE")
     await db.adjuntoChat.update({ where: { id }, data: { estado: "eliminando" } })
+    const job = await jobPara(id)
     await db.adjuntoChat.update({ where: { id }, data: { estado: "vinculado" } })
+    await falla(db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { reclamadoEn: new Date() } }), "DELIGO_C3_RECLAMO_ESTADO_INVALIDO")
     await db.adjuntoChat.update({ where: { id }, data: { estado: "eliminando" } })
     await db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { reclamadoEn: new Date() } })
     await falla(db.adjuntoChat.update({ where: { id }, data: { estado: "vinculado" } }), "DELIGO_C3_BORRADO_YA_RECLAMADO")
@@ -459,8 +467,8 @@ describe("M80 — retención coherente mensaje ↔ adjunto (condición 8)", () =
     const pedido = await crearPedido("ret3")
     const m = await mensaje(pedido)
     const a = await vinculado(pedido, m)
-    const job = await jobPara(a)
     await db.adjuntoChat.update({ where: { id: a }, data: { estado: "eliminando" } })
+    const job = await jobPara(a)
     const r = await retencion(pedido)
     await db.retencionElemento.create({ data: { retencionId: r, pedidoId: pedido, mensajeId: m } })
     await falla(db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { reclamadoEn: new Date() } }), "DELIGO_C3_EVIDENCIA_RETENIDA")
@@ -554,6 +562,9 @@ describe("M80 — compatibilidad con la versión anterior", () => {
       eliminado_sin_reclamo_de_borrado: 0,
       borrado_reclamado_de_adjunto_no_borrable: 0,
       job_privado_con_proveedor_publico: 0,
+      job_privado_con_clave_distinta_del_adjunto: 0,
+      job_huerfano_con_clave_de_adjunto: 0,
+      adjunto_con_mas_de_un_job: 0,
     })
     expect(r.ok).toBe(true)
     expect(r.adjuntosPorEstado.vinculado).toBeGreaterThan(0)

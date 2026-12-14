@@ -2256,7 +2256,10 @@ model ChatAttachmentDeletionJob {
   agotadoEn          DateTime?
   adjunto            AdjuntoChat? @relation(fields: [adjuntoId], references: [id], onDelete: Restrict)
 
+  // M81 (C3-A1): identidad inmutable; un job privado apunta exactamente a la storageKey de su adjunto (o a una clave
+  // huérfana), uno por adjunto; reclamo, completado y verificación diferida con marcas fijadas por la base.
   @@unique([provider, resourceType, identifier])
+  @@unique([adjuntoId])
   @@index([adjuntoId])
   @@map("chat_attachment_deletion_jobs")
 }
@@ -2304,7 +2307,8 @@ model AdjuntoChat {
   mensajeOrigen ChatMensaje?                @relation("AdjuntoChatMensajeOrigen", fields: [mensajeOrigenId], references: [id], onDelete: Restrict)
   retenciones   RetencionElemento[]
   operaciones   OperacionAdjuntoChat[]
-  jobsBorrado   ChatAttachmentDeletionJob[]
+  // M81: un único job de borrado por adjunto (índice único chat_attachment_deletion_jobs_adjuntoId_key).
+  jobBorrado    ChatAttachmentDeletionJob?
 
   @@unique([id, pedidoId])
   @@unique([pedidoId, autorTipo, autorRef, idempotencyKey])
