@@ -325,7 +325,9 @@ describe("M81 — G-3 purga y verificación diferida", () => {
     expect(Math.abs((completado.completadoEn?.getTime() ?? 0) - ahora)).toBeLessThan(5 * MIN)
     expect((completado.verificarDespuesDe?.getTime() ?? 0) - (completado.completadoEn?.getTime() ?? 0)).toBe(24 * HORA)
     await falla(db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { verificadoEn: new Date() } }), "DELIGO_C3_VERIFICACION_PREMATURA")
-    await falla(db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { completadoEn: new Date() } }), "DELIGO_C3_JOB_MARCA_INMUTABLE")
+    // Valores claramente distintos: reescribir una marca con el mismo valor no es un cambio (en el CI, `new Date()` puede
+    // caer en el mismo milisegundo que la marca de la base).
+    await falla(db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { completadoEn: new Date(Date.now() + 72 * HORA) } }), "DELIGO_C3_JOB_MARCA_INMUTABLE")
     // Pasado el plazo: verificación, borrado verificado del adjunto (fijo), baja del job y purga de la fila.
     await simularPlazoCumplido(job)
     await db.chatAttachmentDeletionJob.update({ where: { id: job }, data: { verificadoEn: new Date(0) } })
@@ -333,7 +335,7 @@ describe("M81 — G-3 purga y verificación diferida", () => {
     expect(Math.abs((verificado.verificadoEn?.getTime() ?? 0) - Date.now())).toBeLessThan(5 * MIN)
     await falla(db.adjuntoChat.delete({ where: { id: d.id } }), "DELIGO_C3_BORRADO_SIN_VERIFICAR")
     await db.adjuntoChat.update({ where: { id: d.id }, data: { borradoVerificadoEn: new Date(0) } })
-    await falla(db.adjuntoChat.update({ where: { id: d.id }, data: { borradoVerificadoEn: new Date() } }), "DELIGO_C3_BORRADO_VERIFICADO_INMUTABLE")
+    await falla(db.adjuntoChat.update({ where: { id: d.id }, data: { borradoVerificadoEn: new Date(Date.now() + 72 * HORA) } }), "DELIGO_C3_BORRADO_VERIFICADO_INMUTABLE")
     await falla(db.adjuntoChat.delete({ where: { id: d.id } }), "chat_attachment_deletion_jobs_adjuntoId_fkey")
     await db.chatAttachmentDeletionJob.delete({ where: { id: job } })
     await db.adjuntoChat.delete({ where: { id: d.id } })
