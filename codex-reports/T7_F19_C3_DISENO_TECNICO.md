@@ -1,8 +1,8 @@
 # T7-F19-C3 · Diseño técnico detallado: acciones, chat y adjuntos privados
 
-Estado: `F19_C3_A0_IMPLEMENTED — READY_FOR_INDEPENDENT_REVIEW` (2026-12-13). El diseño (§0–§11) es el final
-aprobado para implementar; **C3-A0 está implementada** en la rama funcional (§12). A1, B, C y D siguen sin
-implementar. Sin despliegues, sin M80 aplicada en Railway y sin cambios de interruptores, pedidos o entornos.
+Estado: `F19_C3_A1_TECHNICAL_FEASIBILITY — READY_FOR_REVIEW` (2026-12-13). El diseño (§0–§11) es el final
+aprobado para implementar; **C3-A0 está implementada** en la rama funcional (§12) y aprobada por la revisión
+independiente; la viabilidad técnica de A1 está en §13. A1, B, C y D siguen sin implementar. Sin despliegues, sin M80 aplicada en Railway y sin cambios de interruptores, pedidos o entornos.
 
 **Historial del documento.**
 - 2026-12-11, versión preliminar (`F19_C3_DESIGN_READY_FOR_REVIEW`).
@@ -12,6 +12,8 @@ implementar. Sin despliegues, sin M80 aplicada en Railway y sin cambios de inter
 - 2026-12-11, versión final (`846eab71`, CI 153/153): H1–H6 resueltos (§0.1).
 - ChatGPT aprobó implementar A0 con nueve condiciones técnicas de aceptación.
 - 2026-12-13, implementación de C3-A0 y resolución de esas condiciones (§12).
+- Revisión independiente de ChatGPT sobre `3ac67f05` (CI 49178149315, 162/162): A0 aprobada.
+- 2026-12-13, viabilidad técnica de A1 (§13).
 
 **Baseline.** Rama funcional `codex/t7-f19-c-acceso-invitado` = `63caa546`. TESTING = `100a1e63` (CI 153/153, 79
 migraciones, OFF/OFF). Production = `35c3b2d8`, intacta. C1, C2, iconografía y F-ICO-1 cerrados.
@@ -1505,8 +1507,8 @@ triggers de protección de evidencias.
 
 ## 11. Próximo paso
 
-Revisión independiente de la implementación de C3-A0 (§12). Después, autorización para implementar C3-A1 en la rama
-funcional. A0 y A1 se publican juntos (DP-4): A0 nunca se promueve sola.
+Revisión de la viabilidad técnica de A1 (§13) y decisión sobre DC-2 y DC-4. Después, autorización para implementar
+C3-A1 en la rama funcional. A0 y A1 se publican juntos (DP-4): A0 nunca se promueve sola.
 
 ---
 
@@ -1661,3 +1663,185 @@ corre con sus propias dependencias (`bun install --frozen-lockfile` en `mini-ser
   M80, conviene regenerar su cliente.
 - **Verificador.** `verificarM80` es de sólo lectura y debe quedar en verde después de aplicar M80 en TESTING, antes
   de habilitar A1.
+
+---
+
+## 13. Viabilidad técnica de A1 (2026-12-13)
+
+Estado: `F19_C3_A1_TECHNICAL_FEASIBILITY — READY_FOR_REVIEW`. Baseline `3ac67f05`.
+
+Pruebas aisladas y descartables, fuera del repositorio, con fixtures ficticios y sin secretos:
+- un prototipo del hijo de §3.3–§3.5;
+- una app Next 16.1.3 mínima con salida standalone;
+- PostgreSQL 18.6 efímero local.
+
+No se instaló ninguna dependencia en el proyecto ni cambió el lockfile. La autoridad completa de A1 no está
+implementada.
+
+**Entorno:** Windows 11 x64 y Bun 1.3.14. Esta máquina no tiene Linux (ni WSL ni Docker): lo de Linux x64 queda para
+el paso de CI de §8.3 y la prueba técnica en TESTING.
+
+### 13.1 Compatibilidad comprobada
+
+| Tema | Resultado |
+|---|---|
+| `sharp` bajo Bun | Carga y procesa bajo Bun 1.3.14 (binario win32): **0.34.5**, la versión del lockfile, y **0.35.6** |
+| `sharp` en standalone | Next ya incluye `sharp` y `@img` en `.next/standalone` (optimizador de imágenes; visto en un build local anterior, 0.34.5) |
+| Hijo en el build | App Next 16.1.3 con `outputFileTracingIncludes`: el script del hijo y su cierre de dependencias (`sharp`, `@img`, la biblioteca de PDF y sus dependencias) quedaron en la salida standalone, unos 29 MB más. `bun server.js` levantó el hijo desde la salida y procesó una foto de 12 MP (215 ms) y un PDF (58 ms). Sin cambiar el comando de arranque, Railpack ni paquetes del sistema |
+| Raíz de trazado | En el laboratorio, Next tomó como raíz una carpeta superior con otro lockfile y anidó la salida. En el repo la raíz es la del proyecto; igual conviene fijar `outputFileTracingRoot` al agregar los includes |
+| Avisos de `sharp` | **`bun audit` marca `sharp 0.34.5` con 3 avisos altos** (F-C3-04): libvips (GHSA-f88m-g3jw-g9cj, corregido en 0.35.0), libheif/AVIF (GHSA-rgj7-g3m4-5g8c, 0.35.4) y librsvg/SVG (GHSA-wq5f-xc86-pv6w, 0.35.5). Con 0.35.6 (libvips 8.18.8): sin avisos. **A1 requiere `sharp` 0.35.6** |
+| Cargadores de imagen | `sharp.block({ operation: ["VipsForeignLoad"] })` más `unblock` de `VipsForeignLoadJpeg`, `VipsForeignLoadPng` y `VipsForeignLoadWebp`. Así sólo cargan esos tres formatos; GIF, SVG, TIFF y AVIF fallan antes de decodificarse (verificado). Una lista de bloqueo por nombres es frágil: el cargador GIF se llama `VipsForeignLoadNsgif`, y la primera prueba lo dejó pasar hasta la comprobación de formato |
+| Neutralización de imagen | La salida no tiene EXIF, GPS, XMP, IPTC ni ICC. La foto con orientación 6 sale rotada y a 2560 px. Con transparencia sale WebP. La bomba de 400 MP, el GIF y el SVG se rechazan |
+
+### 13.2 Biblioteca de PDF (DP-1, §3.4.1)
+
+| Criterio | `@cantoo/pdf-lib` **2.11.1** | Observación |
+|---|---|---|
+| 1 Mantenimiento | Cumple | 122 versiones desde 2021; 2.11.1 del 2026-09-15 y ritmo mensual. `pdf-lib` 1.17.1 no se actualiza desde 2022. `@pdfme/pdf-lib` 6.2.8 está activa, pero publica casi sólo versiones `-dev` dentro del monorepo de pdfme |
+| 2 Licencia | Cumple | MIT; transitivas MIT y 0BSD. MuPDF es AGPL (descartada) |
+| 3 Modelo de objetos y decodificación | **Parcial** | Ver la explicación debajo de esta tabla |
+| 4 Documento nuevo por lista positiva | Cumple | Ver la explicación debajo de esta tabla |
+| 5 JavaScript puro | Cumple | Sin código nativo |
+| 6 Malformados | Cumple con contención | 1500 mutaciones (bytes cambiados, truncado, duplicado y borrado): sin cuelgues ni cortes; máximo 419 ms y 191 MB. 10 terminan en una excepción no clasificada, que se responde como rechazo genérico |
+| 7 Bun y standalone | Cumple en Windows | Linux x64 queda para el paso de CI de §8.3 |
+| 8 Tamaño y dependencias | Cumple | 31 MB sin comprimir (8,9 MB trazados en standalone). Dependencias: `tslib` (ya en el lockfile), `fflate`, `culori`, `node-html-better-parser` y `html-entities` |
+
+**Criterio 3.** Acceso completo a xref, objetos indirectos y `ObjStm` ya expandidos, y a los flujos crudos.
+- Los flujos que se copian se miden con `zlib` nativo y `maxOutputLength`, dentro del presupuesto de 50 MB: una
+  bomba de 1 GiB en el contenido de una página se rechaza en 44 ms.
+- **El analizador descomprime `ObjStm` y los flujos xref sin tope.** Una bomba de 1 GiB en un `ObjStm` llegó a
+  2,15 GB y 6 s sin vigilancia.
+- Contención efectiva, como prevé §3.4: la vigilancia de RSS del hijo, que la cortó a los 655 ms con 350 MB
+  (sondeo cada 250 ms).
+
+**Criterio 4.** Probado con un PDF de Chrome (70 KB, fuentes TrueType incrustadas, un enlace), uno de 4,1 MB y
+8 páginas, uno con `ObjStm` y uno con anotaciones y formulario:
+- texto idéntico (extraído con `pdfjs-dist`), mismas páginas y anotaciones en 0;
+- render sin diferencias, salvo el campo de formulario eliminado (0,44 % de píxeles);
+- la comprobación del resultado sólo admite claves de la lista positiva, sin nombres prohibidos.
+
+El PDF con JavaScript, `Launch`, adjunto embebido y `OpenAction` se rechaza en el paso 2.
+
+**Recomendación (DC-2): `@cantoo/pdf-lib` 2.11.1 con versión exacta.**
+- `@pdfme/pdf-lib` dio los mismos resultados funcionales y tiempos parecidos, pero su forma de publicación es menos
+  previsible.
+- `pdfjs-dist` no va al runtime: trae un binario nativo opcional (`@napi-rs/canvas`). Sirve sólo como herramienta
+  de prueba de legibilidad, si se autoriza como dependencia de desarrollo.
+- `qpdf` no hace falta (DC-1 no aplica).
+
+### 13.3 Aislamiento del hijo (§3.5)
+
+| Superficie | Comprobado | Pendiente |
+|---|---|---|
+| Entorno propio | Con `env` explícito, el hijo no ve las variables del padre (verificado con una ficticia). Windows agrega variables del sistema | Confirmar en Linux que sólo queda `PATH` |
+| Entorno del padre (`/proc/<pid>/environ`) | No verificable en Windows | Ver la explicación debajo de esta tabla (DC-4) |
+| Filesystem y red | El hijo recibe y devuelve bytes por `stdin`/`stdout`. El prototipo sólo importa `sharp`, `node:crypto`, `node:zlib` y la biblioteca de PDF | Es una propiedad del código (prueba estática de imports), no un bloqueo del sistema operativo |
+| Tiempo | `Bun.spawn` con `timeout` y `killSignal: "SIGKILL"`: un bucle infinito terminó a los 1035 ms | — |
+| Memoria | La vigilancia del RSS por el padre cortó la bomba `ObjStm` | En Linux, leer `VmRSS` de `/proc/<pid>/status` cada 50 ms. `RLIMIT_AS` no se probó: la reserva virtual de JavaScriptCore probablemente lo vuelva inviable |
+| Binario PIE | — | Los avisos de `sharp` recomiendan ejecutables PIE. Verificar en CI que el binario de Bun lo sea (`readelf -h`: `Type: DYN`) |
+
+**Entorno del padre.** No es verificable en Windows.
+- `Bun.spawn` no ofrece `uid`/`gid` ni límites `rlimit`. Un usuario separado exigiría que el contenedor corra como
+  root y lanzar el hijo con `setpriv` o `runuser`.
+- El padre no volcable se puede marcar con `prctl(PR_SET_DUMPABLE, 0)` vía `bun:ffi`. Si el hijo corre con el mismo
+  usuario root, no protege.
+- **Probable residual (DC-4).** Se confirma con una sonda de sólo lectura en la prueba técnica de A1 en TESTING,
+  con autorización de esa etapa: `id -u`, `prctl` y la lectura de `/proc/<padre>/environ` desde el hijo.
+
+### 13.4 Mediciones locales (§3.6, §8.3)
+
+Un hijo de larga vida con 20 trabajos seguidos por fixture, `sharp` 0.35.6 y `@cantoo/pdf-lib`. La CPU es la del
+hijo por trabajo; el RSS, el del proceso hijo completo (con unos 101 MB de base: Bun, `sharp` y la biblioteca
+cargados).
+
+| Fixture | CPU p50 / p95 | Tiempo del hijo | RSS máximo del hijo | Presupuesto |
+|---|---|---|---|---|
+| Foto 12 MP, JPEG 6,6 MB (ruido: peor caso) | 313 / 375 ms | ≈ 210 ms | 263 MB | CPU ≤ 1,5 s y RSS ≤ 300 MB: cumple con poco margen de RSS |
+| Foto WebP 3,3 MB | 360 / 422 ms | ≈ 300 ms | 163 MB | Cumple |
+| Captura PNG 1170×2532 | 281 / 298 ms | ≈ 280 ms | 124 MB | Cumple |
+| PDF de Chrome 4,1 MB, 8 páginas | 235 / 359 ms | ≈ 240 ms | 239 MB | CPU ≤ 2 s: cumple |
+| PDF de Chrome 68 KB | ≈ 0–16 ms | ≈ 31 ms | — | Cumple |
+| 100 trabajos en el mismo hijo | — | — | 276 MB | Sin crecimiento sostenido |
+
+**Por trabajo, desde el padre (p95):**
+- hasta 705 ms con `sharp` 0.34.5 y 488 ms con 0.35.6;
+- incluyen la transferencia y la vigilancia por `tasklist` (cada sondeo bloquea al padre unos 100 ms).
+
+**No medido:** la latencia total con `put` y transacciones, y la línea base de Railway. Quedan para la prueba en
+TESTING de §8.3.
+
+**Limitaciones.**
+- Las mediciones son en Windows, no en Linux; el RSS es el working set de `tasklist`.
+- Las fotos son sintéticas, y los PDF son de Chromium y de `pdf-lib`: no hay escaneados ni de bancos reales.
+
+Con el margen de RSS de la foto de 12 MP, DC-3 no corresponde por ahora. Si Linux supera los 300 MB, se baja el tope
+de entrada o se aplica la regla de §3.6.
+
+### 13.5 Autoridades de M80 para A1
+
+| Necesidad de A1 | M80 | Estado |
+|---|---|---|
+| Cuotas por operaciones reales, incluidos replays | `operaciones_adjunto_chat` (`admision`/`replay`, `bytesLeidos`, índices por actor y pedido) y `limites_actor` para serializar | Suficiente |
+| Reservas de memoria y almacenamiento | `bytesReservados` hasta `borradoVerificadoEn` e índice por autor | Suficiente |
+| Fencing del lease | Trigger (A0: 21/21) | Suficiente |
+| Vinculación transaccional | `pendiente → vinculado` con token, mismo pedido, `subidoEn` y mensaje único | Suficiente. **Condición:** A1 graba `pendiente` con `storageKey` **antes** del `put`, para que todo objeto tenga fila |
+| Worker privado y verificación diferida | Columnas del outbox, reclamo irreversible y job reclamado no borrable sin verificar | **Huecos G-1, G-2 y G-3** (debajo de esta tabla) |
+| Objetos tardíos | `storageKey` única, y `descartado` conserva la clave | Suficiente con la condición anterior, más G-1 para los jobs de huérfanos |
+| Retención y borrado de cuenta | `fn_c3_cubierto`, protección de mensajes y FK `RESTRICT` | Suficiente. El destino lo resuelve A1 (§12.4.5) |
+| Migración durable de heredados | `pendiente` con `mensajeOrigenId` único y vínculo sólo a su mensaje | Suficiente |
+
+Los huecos que pidió revisar el operador se probaron con transacciones reales en PostgreSQL 18.6 efímero (F-C3-05).
+
+- **G-1. Identidad del job.** M80 acepta:
+  - un job de un adjunto con la `storageKey` **de otro adjunto**;
+  - un segundo job para el mismo adjunto;
+  - un job para un adjunto vinculado (no en borrado);
+  - un job privado sin adjunto con cualquier clave;
+  - cambiar el `identifier` después de creado el job.
+
+  El helper `jobPara` de la integración ya usa una clave distinta de la del adjunto, y M80 lo acepta.
+- **G-2. Reclamo frente a reversión.** El trigger del reclamo lee el adjunto sin bloquear su fila. Con el reclamo y
+  la reversión `eliminando → vinculado` concurrentes, en los dos órdenes, ambos se confirman: queda un adjunto
+  `vinculado` con su borrado reclamado. El worker borraría el objeto de un adjunto vigente.
+- **G-3. Purga antes de verificar.** Se puede borrar la fila de un `descartado` sin job ni borrado verificado, y su
+  objeto queda sin rastro. `verificadoEn` se acepta antes de `verificarDespuesDe`.
+
+  Lo que sí se rechaza:
+  - borrar un job reclamado sin verificar;
+  - borrar un adjunto que todavía tiene job;
+  - `verificadoEn` sin `completadoEn`.
+
+**Corrección propuesta.** Una migración aditiva de A1, publicada con A0+A1, en lugar de reescribir M80 ya revisada:
+
+1. Un trigger de INSERT del outbox:
+   - un job privado con adjunto exige `identifier = storageKey` y el adjunto en `eliminando` o `descartado`;
+   - un job privado sin adjunto exige una clave `chat-adjuntos/…` que ningún adjunto tenga.
+
+   Además: `provider`, `resourceType` e `identifier` inmutables, e índice único parcial por `adjuntoId`.
+2. El reclamo bloquea la fila del adjunto (`FOR UPDATE`) después del pedido. El worker sigue el orden pedido →
+   adjunto → job.
+3. La purga de `descartado` y `eliminado` exige `borradoVerificadoEn`. `verificadoEn` exige haber pasado
+   `verificarDespuesDe`, y `borradoVerificadoEn` exige el job verificado.
+4. Se corrige `jobPara` en la integración (endurece la prueba, no la debilita). Se agregan las tres sondas como
+   pruebas de integración.
+
+Se conservan todos los requisitos de §12.4.
+
+### 13.6 Dependencias y cambios de infraestructura para A1
+
+| Cambio | Detalle | Requiere |
+|---|---|---|
+| `@cantoo/pdf-lib` | Versión exacta 2.11.1 | DC-2 |
+| `sharp` | `^0.34.3` (lockfile 0.34.5) → 0.35.6. Next 16.1.3 declara `sharp ^0.34.4` y conservará su propia copia 0.34.5 para el optimizador | DC-2 (cambio del lockfile) |
+| `next.config.ts` | `outputFileTracingIncludes` para las rutas de subida (hijo y su cierre de dependencias) y `outputFileTracingRoot` | Implementación de A1 |
+| CI | Paso de §8.3 sobre `.next/standalone` en Linux: el hijo procesa una imagen y un PDF, sólo cargan JPEG/PNG/WebP, Bun es PIE y el entorno del hijo queda vacío | Implementación de A1 |
+| Railway | Sin cambios de imagen, Railpack, comando ni paquetes del sistema. La sonda de aislamiento y las mediciones de §8.3 se hacen en TESTING | Autorización de esa etapa |
+
+### 13.7 Decisiones condicionales
+
+- **DC-1:** no corresponde, porque una biblioteca JavaScript cumple.
+- **DC-2 (corresponde):** autorizar `@cantoo/pdf-lib` 2.11.1 y `sharp` 0.35.6, con el cambio de `bun.lock`.
+- **DC-3:** no corresponde con las mediciones locales. Se reevalúa con las de Linux y TESTING.
+- **DC-4 (probable):** si la sonda en TESTING confirma que el hijo comparte usuario con el padre y que `/proc` del
+  padre es legible, aceptar el residual declarado (PDF en JavaScript puro, cargadores de imagen por lista positiva,
+  `sharp` al día y entorno vacío) o diferir el PDF.
