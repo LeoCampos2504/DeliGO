@@ -2335,3 +2335,7 @@ Interruptor de compras invitadas OFF y pedidos invitados QA ya existentes.
 | B4 | Doble toque o dos pestañas sobre «Confirmar recepción» | Un solo efecto y un solo aviso |
 | B5 | Pedido de otro navegador, o tras cerrar la sesión invitada | 404 «Este pedido ya no está disponible» |
 | B6 | Regresión de la cuenta: cancelar y confirmar desde «Mis pedidos» de una cuenta | Igual que antes |
+
+**Resultado (2026-12-14):** certificada 6/6 por el operador, con deuda 1050 → 1150 → 1250 (una tarifa por
+confirmación) y sin 5xx. Detalle y limitaciones en
+[T7_F19_C3_B_CERTIFICACION_TESTING.md](T7_F19_C3_B_CERTIFICACION_TESTING.md).

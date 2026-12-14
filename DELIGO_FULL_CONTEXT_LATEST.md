@@ -1,4 +1,14 @@
-## LATEST UPDATE — T7-F19-C3-B · F19_C3_B_DEPLOYED_IN_TESTING — CERTIFICATION_PENDING (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-B · F19_C3_B_CERTIFIED_IN_TESTING_OFF (2026-12-14)
+
+- **Certificación del operador 6/6** con compras invitadas OFF (encendidas sólo para crear 2 pedidos desde la
+  interfaz). Logs de Railway: cancelar 200, confirmar 200, otro navegador 404, cuenta PUT 200 ×2, sin 5xx.
+- **Deuda del negocio QA:** 1050 → 1150 → 1250, una tarifa por confirmación; diferencia 0.
+- **Limitaciones:** B6 sin consulta SQL propia; la concurrencia y F-C3-01 sólo por el CI.
+- **Detalle y alcance de C3-C (con M82):** [certificación](codex-reports/T7_F19_C3_B_CERTIFICACION_TESTING.md).
+- **TESTING** `f8fee4e8` (DeliGO Copy `87b5b5e2`), 81 migraciones, OFF/OFF. **Production** intacta.
+- **Próximo:** autorización para implementar C3-C. Después C3-D, F19-D, T7-F17 y T7-F6.
+
+## PRECEDING UPDATE — T7-F19-C3-B · F19_C3_B_DEPLOYED_IN_TESTING — CERTIFICATION_PENDING (2026-12-14)
 
 - **TESTING:**
   - `testing-codex` = `f8fee4e8`, CI 49376454830 verde;

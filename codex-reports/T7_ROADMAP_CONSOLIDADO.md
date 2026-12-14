@@ -31,7 +31,7 @@ documentos de autoridad; un estado documental antiguo no se toma como prueba por
 | **T7-F16 Alertas de reposición** | **PROPUESTA — pendiente de priorización** (= C4) |
 | **T7-F17 Delivery propio simplificado desde el negocio** | **NUEVA — pendiente de diseño**; prioridad: después de las principales funcionalidades comerciales y ANTES de T7-F6 y T7-F7 |
 | **T7-F18 Cobertura geográfica y visibilidad de negocios** | **CERRADA Y CERTIFICADA EN PRODUCTION EN OFF** (2026-12-04, SHA 35c3b2d8, tag prod-2026-12-04-35c3b2d8). B/C/D + P5: TESTING 46/46, CI main 138/138, SQL posdespliegue PASS, 75 migraciones. T7-F18-A cerró previamente en 4361ac67 con 31/31. GPS-01 pendiente antes de ENFORCE. Limpieza de TESTING diferida. Detalle en [COMPLETED_TASKS.md](COMPLETED_TASKS.md) y [diseño técnico](T7_F18_BCD_DISENO_TECNICO.md). |
-| **T7-F19 Pedidos como invitado (= CLIENTE-1)** | **F19-A certificada en TESTING OFF (`d058f253`); F19-B certificada en TESTING OFF con evidencia mixta (`cd3dc50a`, 2026-12-09); F19-C1 y F19-C2 certificadas en TESTING OFF (2026-12-09 y 2026-12-10; TESTING en `100a1e63`); F19-C3-A0 y A1 certificadas en TESTING OFF (`d387ff75`, M80/M81, 2026-12-14, [certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md), [diseño C3](T7_F19_C3_DISENO_TECNICO.md) §12–§14.9); F19-C3-B implementada en la rama funcional, sin promover (2026-12-14, diseño §15).** El checkout reutiliza la autoridad de pedidos y de cobertura F18. Sin Production. C3-B pendiente de CI y certificación; C3-C, C3-D y F19-D pendientes; F-T7-22 sigue abierto. Ver [diseño y fases](T7_F19_DISENO_PEDIDOS_INVITADO.md) y [certificación F19-B](T7_F19_B_CERTIFICACION_TESTING.md). |
+| **T7-F19 Pedidos como invitado (= CLIENTE-1)** | **F19-A certificada en TESTING OFF (`d058f253`); F19-B certificada en TESTING OFF con evidencia mixta (`cd3dc50a`, 2026-12-09); F19-C1 y F19-C2 certificadas en TESTING OFF (2026-12-09 y 2026-12-10; TESTING en `100a1e63`); F19-C3-A0 y A1 certificadas en TESTING OFF (`d387ff75`, M80/M81, 2026-12-14, [certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md), [diseño C3](T7_F19_C3_DISENO_TECNICO.md) §12–§14.9); F19-C3-B certificada en TESTING OFF (`f8fee4e8`, 6/6, 2026-12-14, [certificación](T7_F19_C3_B_CERTIFICACION_TESTING.md)).** El checkout reutiliza la autoridad de pedidos y de cobertura F18. Sin Production. C3-C (chat invitado, M82; alcance en la certificación de C3-B §7), C3-D y F19-D pendientes; F-T7-22 sigue abierto. Ver [diseño y fases](T7_F19_DISENO_PEDIDOS_INVITADO.md) y [certificación F19-B](T7_F19_B_CERTIFICACION_TESTING.md). |
 
 ### Alcance registrado de las etapas nuevas (requisitos del operador, sin diseño todavía)
 
@@ -221,7 +221,7 @@ antecedente.** Objetivo inmediato: ofrecer DeliGO a restaurantes, emprendimiento
 que gestionan pedidos y entregas desde su propio teléfono. Se conservan todos los demás pendientes y decisiones
 comerciales (S1/S2, GPS-01, C4, propuestas de §2). Esta actualización no autoriza implementar otras etapas.
 
-1. Finalizar **T7-F19** (C3-B en curso; después C3-C, C3-D y F19-D).
+1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; siguen C3-C con M82, C3-D y F19-D).
 2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
 3. **T7-F6** correcciones de notificaciones, incluido **F-C3-11** (avisos 403 de push).
 4. Hallazgos **UI-01 a UI-05**.

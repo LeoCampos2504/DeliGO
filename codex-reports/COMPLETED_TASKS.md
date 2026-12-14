@@ -1,5 +1,17 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C3-B — acciones del comprador invitado certificadas en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-14)
+
+- **Estado:** `F19_C3_B_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Certificación](T7_F19_C3_B_CERTIFICACION_TESTING.md).
+- **Despliegue:** `testing-codex` = `f8fee4e8`, DeliGO Copy `87b5b5e2` SUCCESS. CI 49374632329 y 49376454830. Sin
+  migraciones (81).
+- **Operador 6/6:** cancelar con compras OFF, sin botón fuera de tolerancia, confirmar, doble toque, acceso ajeno 404 y
+  regresión de la cuenta.
+- **Claude:** logs HTTP de la ventana (200, 200, 404, 200 ×2; sin 5xx).
+- **Finanzas:** deuda 1050 → 1150 → 1250, una tarifa por confirmación.
+- **Limitaciones:** B6 sin consulta SQL propia; concurrencia y F-C3-01 sólo por el CI.
+- **Interruptores:** OFF/OFF. **Production:** sin cambios en `35c3b2d8`.
+
 ## T7-F19-C3-A0+A1 — adjuntos privados del chat certificados en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-14)
 
 - **Estado:** `F19_C3_A1_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md).

@@ -17,7 +17,21 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-B PROMOVIDA A TESTING · F19_C3_B_DEPLOYED_IN_TESTING — CERTIFICATION_PENDING (2026-12-14)
+=== LATEST HANDOFF — T7-F19-C3-B CERTIFICADA EN TESTING · F19_C3_B_CERTIFIED_IN_TESTING_OFF (2026-12-14)
+
+AUTORIZACION=operador: preparación mínima autorizada (compras invitadas encendidas sólo para crear 2 pedidos desde la interfaz, cobertura OFF, sin SQL) y cierre «Certificación manual C3-B completada, 6/6» · sin Production, despliegues ni cambios de código
+CERTIFICACION=operador 6/6 · B1 …mnf68b cancelado con compras OFF (POST cancelar 200, 20:06:51Z) · B2 aprobado (la alarma sobre …16cwmb en «Aceptado» fue confusión entre tiempo de entrega y tolerancia; sin defecto) · B3/B4 …16cwmb confirmado (POST confirmar 200, 20:23:47Z; un solo POST) · B5 404 desde otro navegador (20:24:51Z) · B6 cuenta: canceló …cxko7 y confirmó …xkhbr (PUT 200 ×2) · logs 19:59–20:35Z sin 5xx
+FINANZAS=deuda del negocio QA 1050 → 1150 (confirmación invitada) → 1250 (confirmación de la cuenta); diferencia 0 · consulta final 20:31:45Z: 81 migraciones, invitados false, avisos invitados sin cuenta de origen
+LIMITACIONES=B6 sin consulta SQL propia (el script consultaba la cuenta QA anterior): se acredita por observación, HTTP y saldo agregado · concurrencia de B4 y entrelazado F-C3-01 sólo cubiertos por el CI · 409 fuera de tolerancia sólo por el CI
+DETALLE=codex-reports/T7_F19_C3_B_CERTIFICACION_TESTING.md (§7: alcance concreto de C3-C, preparado y no implementado; requiere M82 con respaldo y ensayo)
+HALLAZGOS=F-C3-01 corrección certificada en TESTING · F-C3-11 sigue abierto (T7-F6) · sin hallazgos nuevos
+GIT=rama funcional = punta de este commit de documentación (sólo docs sobre f8fee4e8) · testing-codex f8fee4e8 · main 35c3b2d8
+TESTING=DeliGO Copy 87b5b5e2 sobre f8fee4e8, 81 migraciones, OFF/OFF
+PRODUCCION=intacta (35c3b2d8); A0+A1 y C3-B NO promovidas
+PRIORIDAD=terminar F19 (C3-C → C3-D → F19-D) → T7-F17 → T7-F6
+PROXIMO=revisión del cierre y autorización del operador para implementar C3-C (incluye M82)
+
+=== PRECEDING HANDOFF — T7-F19-C3-B PROMOVIDA A TESTING · F19_C3_B_DEPLOYED_IN_TESTING — CERTIFICATION_PENDING (2026-12-14)
 
 AUTORIZACION=operador «T7-F19-C3-B — Promoción a TESTING» (ChatGPT: INDEPENDENT_REVIEW_PASS de f8fee4e8, CI 49374632329 179/179) · sin respaldo ni ensayo (sin cambios de esquema) · sin Production ni C3-C
 DESPLIEGUE=testing-codex d387ff75..f8fee4e8 (fast-forward) · CI 49376454830 verde · DeliGO Copy 87b5b5e2 SUCCESS, 81 migraciones, «No pending migrations», Ready · chat en vivo caf8083f y Review Moderation Expiry e984cd91 SUCCESS; Mesa Occupancy Cron SKIPPED · OFF/OFF leído sin sesión · humo: cancelar sin sesión 404, otro origen 403

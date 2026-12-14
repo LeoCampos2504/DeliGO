@@ -82,8 +82,8 @@
 
 ## Diseño técnico final de F19-C3 (2026-12-11)
 
-- **F-C3-01 — Interbloqueo posible entre la confirmación de recepción y la ubicación del repartidor (CORREGIDO EN LA
-  RAMA con C3-B el 2026-12-14, pendiente de CI y certificación: reintento acotado de 3 intentos ante 40P01/40001 en el
+- **F-C3-01 — Interbloqueo posible entre la confirmación de recepción y la ubicación del repartidor (CORREGIDO Y
+  CERTIFICADO EN TESTING con C3-B el 2026-12-14; el entrelazado real sólo está probado en el CI: reintento acotado de 3 intentos ante 40P01/40001 en el
   núcleo compartido, para la cuenta y el invitado; prueba de integración con dos conexiones que fuerzan el
   entrelazado; la ruta de ubicación no se modificó. Preexistente, encontrado en la revisión del diseño).** `PUT /api/cliente/pedidos/[id]`
   (`confirmar`) toma la fila del pedido con su CAS y luego actualiza `negocios.deudaTarifa`; `POST
@@ -91,7 +91,7 @@
   confirmable. Con ambas en curso, PostgreSQL aborta una con `40P01`: sin efectos parciales, pero la confirmación
   de la cuenta responde 500. Resolución diseñada para C3-B: reintento acotado del núcleo de confirmación ante
   `40P01`/`40001` y prueba de integración con entrelazado forzado (`T7_F19_C3_DISENO_TECNICO.md` §4.2). Cambiar el
-  orden de la ruta de ubicación queda como endurecimiento futuro. NO IMPLEMENTADO.
+  orden de la ruta de ubicación queda como endurecimiento futuro, sin implementar.
 
 ## Iconografía del cliente en TESTING (2026-12-11)
 
