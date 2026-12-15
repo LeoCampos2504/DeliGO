@@ -1,4 +1,18 @@
-## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+## LATEST UPDATE — T7-F19-C3-D · F19_C3_D_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
+
+- **C3-D implementada en la rama funcional:** el texto de la cuenta (cliente y dueño), de la Terminal y del personal
+  PyR escribe con el núcleo compartido (`crearMensajeChat`) y su autoridad, con sus contratos HTTP, saneado, límites y
+  respuestas. Autoría privada en los mensajes nuevos; histórico intacto. Sin migraciones.
+- **Decisiones del operador:** realtime para los mensajes de la Terminal y del personal PyR (texto y adjuntos nuevos,
+  después del commit) y seis estados activos canónicos de PyR (suma aceptado y esperando_repartidor).
+- **Orden de bloqueo:** sin ciclo nuevo con el marcado de leídos; F-C3-17 (orden mixto preexistente con la limpieza)
+  registrado sin cambiar.
+- **Pruebas:** focalizadas en verde localmente; integración nueva sobre PostgreSQL sólo en el CI. Detalle y matriz
+  MD-1 a MD-5 en [diseño C3 §17](codex-reports/T7_F19_C3_DISENO_TECNICO.md).
+- **Siguiente:** revisión independiente y autorización para promover. TESTING sigue en `15acee70`; **Production**
+  intacta.
+
+## PRECEDING UPDATE — T7-F19-C3-C · F19_C3_C_CERTIFIED_IN_TESTING_OFF (2026-12-15)
 
 - **C3-C certificada en TESTING OFF** sobre `15acee70`: MC3-11 a MC3-14 aprobadas. MC3-13 se aprobó en la
   repetición: el primer cierre de sesión se ejecutó en otra ventana y revocó otra sesión, sin defecto.

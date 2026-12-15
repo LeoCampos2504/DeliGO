@@ -21,6 +21,8 @@
   1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C certificada en TESTING OFF el 2026-12-15
      sobre `15acee70`, con M82; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
      PyR adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente.
+     **C3-D implementada en la rama funcional el 2026-12-15** (realtime de PyR y seis estados canónicos de PyR;
+     diseño C3 §17), pendiente de revisión y promoción. F-C3-17 (orden de bloqueo preexistente) registrado.
      **Antes de Production:** resolver F-C3-12. **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en
      vivo) corregido y certificado (`15acee70`). Pendientes menores: F-C3-15 (no leídos) y F-C3-16 (mensaje de compra
      invitada con cookie de cuenta).

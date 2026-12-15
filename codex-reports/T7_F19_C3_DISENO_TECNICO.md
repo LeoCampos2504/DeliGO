@@ -2507,3 +2507,91 @@ Pruebas de los ajustes:
 
 Un contrato de C2 prohíbe el identificador `abrirChat` en el código invitado: la prop nueva se llama
 `abrirHojaChat`.
+
+## 17. Implementación de C3-D (2026-12-15)
+
+Plan aprobado por el operador tras la revisión independiente, con dos decisiones: realtime para los mensajes de la
+Terminal y del personal PyR, y adopción de los seis estados activos canónicos de PyR. Sin migraciones (M82 ya admite
+la autoría de todas las familias). Rama funcional; sin promover.
+
+### 17.1 Qué se implementó
+
+- **Núcleo compartido para el texto de las tres familias.** `src/app/api/chat/mensajes/[pedidoId]/route.ts` (cliente y
+  dueño), `src/app/api/operaciones/pyr/mensajes/[pedidoId]/route.ts` (Terminal) y
+  `src/app/api/operativo/pyr/pedidos/[id]/mensajes/route.ts` (personal) escriben sólo con `crearMensajeChat` y su
+  autoridad (`autoridadCuenta`, `autoridadTerminal`, `autoridadPersonal`), sin clave de idempotencia ni límites del
+  núcleo: cada una conserva sus comprobaciones previas, su límite en memoria y sus respuestas. Ya no queda ningún
+  `chatMensaje.create` en el código de producción.
+- **Saneado único.** Las tres rutas usan `sanearTextoChat` (`admision.ts`) y dejan sus copias locales del escape de HTML
+  y del filtro de teléfonos (el patrón era idéntico carácter por carácter).
+- **Mapeo de resultados.** Cuenta: `cerrado` → 400 «No se puede chatear en un pedido finalizado» (el de siempre),
+  `sin_acceso` → 403 «Sin acceso a este chat». Terminal: rechazo del núcleo → se revalida el acceso; revocada o sin
+  scope → su respuesta (401/403); vigente → 409 genérico. Personal: igual, con 401/403 con estado o 404 genérico. Un
+  resultado imposible sin clave ni límites (`conflicto`, `limite`) termina en 500.
+- **`revalidarLectura` de la cuenta** (`actores.ts`): distingue «chat cerrado» de «sin acceso» para el 400. Lee la
+  sesión sin bloquear (`sesionCuenta(..., false)`), así que no agrega bloqueos sobre sesiones ni clientes después del
+  pedido. Sólo la usa `crearMensajeChat`; las subidas de A1 no cambian.
+- **Autoría privada.** Los mensajes nuevos guardan `autorTipo`/`autorRef`: cliente → su id (y `clienteId`), dueño → el
+  negocio, Terminal → la terminal, personal → la cuenta operativa. `MENSAJE_FUENTE_SELECT` no los selecciona; ninguna
+  respuesta ni evento los expone. El histórico (autoría NULL) no se toca; el trigger de M82 impide cambiarla.
+- **Realtime de PyR (decisión 1).** `avisos.publicarMensajeConfirmado(mensajeId)` relee el mensaje con la proyección
+  permitida y lo publica con el contrato de la cuenta (`chat.message.created`, eventId = id del mensaje). Se llama una
+  sola vez, después del commit, para el texto de la Terminal y del personal y para sus adjuntos nuevos (no en un replay).
+  Best-effort: nunca lanza ni cambia la respuesta. Los avisos push no cambian.
+- **Estados canónicos (decisión 2, cambio intencional).** El texto de la Terminal y del personal admitía los cuatro
+  estados literales `recibido`, `preparando`, `en_camino`, `listo_para_retirar`; ahora admite los seis de
+  `PYR_ACTIVE_ESTADOS_NO_MESA` (se suman `aceptado` y `esperando_repartidor`), igual que su GET, el listado y sus
+  adjuntos. Cubierto por el contrato estático y por la integración (los seis estados, en las dos familias).
+
+### 17.2 Orden de bloqueo (punto 4 de la revisión)
+
+- `crearMensajeChat` bloquea el pedido FOR UPDATE, revalida la autoridad (FOR SHARE) e inserta una fila nueva: no toca
+  filas existentes de `chat_mensajes`. El GET de la cuenta y los GET de PyR bloquean filas de mensajes (marcado de
+  leídos) y después el pedido. No hay ciclo entre ambos: el GET espera al envío o el envío espera al GET. La integración
+  lo ejerce con envíos y marcados concurrentes (cuenta y Terminal): todos 200, sin abortos.
+- Antes de C3-D el envío de la cuenta tampoco bloqueaba el pedido primero; C3-D no agrega ningún orden nuevo con filas
+  de mensajes.
+- Se encontró un orden mixto **preexistente** que C3-D no cambia: los GET con marcado de leídos y la eliminación de
+  cuenta van mensajes → pedido, y la limpieza de mensajes de cuentas eliminadas (`limpieza.ts`) va pedido → mensajes.
+  Pasar sólo el GET a pedido → mensajes crearía un ciclo nuevo con la eliminación de cuenta. Queda registrado como
+  **F-C3-17** con una propuesta conjunta; no se modificó.
+
+### 17.3 Pruebas
+
+- **Locales (sin base):** rutas de la cuenta 27/27, Terminal 13/13, personal 12/12, adjuntos PyR 13/13 y 21/21,
+  adjuntos de la cuenta 8/8, contrato C3-D 11/11, contrato A0 10/10, C3-C 16/16, contrato realtime 6/6, publicación
+  7/7, transiciones PyR 13/13. TypeScript con código de salida 0; ESLint de lo tocado y `git diff --check` limpios.
+  Las fallas locales de `chat-consumer-static-contract` (finales de línea CRLF de esta copia) y de
+  `client-account-deletion.test.ts` (F-C3-12) son las ya conocidas y no tocan archivos de C3-D.
+- **Pruebas de rutas adaptadas:** un sustituto del núcleo con la misma forma de resultado reproduce su transacción
+  sobre los mocks, así que H, I, PYR-REV-01/02/11 siguen comprobando creación y revisión en una transacción; se suman
+  delegación con la autoridad correcta, saneado, mapeo de cada resultado y la publicación realtime. Ninguna prueba se
+  quitó. Dos contratos cambiaron a propósito: C3-C ya no exige que las rutas eviten el núcleo (conserva el aislamiento
+  del invitado) y A0 exige la relectura con la proyección. El mock canónico de `@/lib/auth` suma `hashSessionToken` y
+  `OPERATIONAL_SESSION_USER_TYPE`.
+- **Integración nueva sobre PostgreSQL, sólo en el CI** (`t7-f19-c3-d-chat.integration.test.ts`, rutas reales): autoría
+  y chatRevision de cliente y dueño con el histórico intacto; Terminal y personal en los seis estados; fuera de alcance
+  (terminado, otro negocio, mesa) con 400/403/409/404 y sin mensaje; revocación de sesión, Terminal y área PyR y
+  finalización del pedido entre la comprobación previa y el bloqueo, con dos conexiones; envíos y marcados de leídos
+  concurrentes; eliminación de cuenta sobre mensajes del núcleo (enmascarado, autoría inmutable, texto neutro para el
+  negocio); verificador de M82 con invariantes en 0. Dos pasos nuevos en el workflow.
+
+### 17.4 Matriz breve de certificación manual en TESTING (MD-1 a MD-5)
+
+Compras invitadas y cobertura OFF; sin migración, sin respaldo.
+
+| # | Prueba | Resultado esperado |
+|---|---|---|
+| MD-1 | El cliente escribe en un pedido activo de su cuenta, con el chat del negocio abierto | Aparece en vivo en el negocio; aviso al negocio |
+| MD-2 | El dueño responde | Aparece en vivo en el cliente; aviso al cliente |
+| MD-3 | La Terminal PyR responde, también en un pedido «Aceptado» | Aparece en vivo en el cliente (nuevo); aviso al cliente |
+| MD-4 | El personal PyR responde, también en «Esperando repartidor» | Igual que MD-3 |
+| MD-5 | Pedido entregado: intentar escribir desde los tres | Cuenta 400 «finalizado»; Terminal 409; personal 404; ningún mensaje |
+
+Evidencia: logs de chat en vivo con `result=published` para cada mensaje, ningún 5xx, y una consulta de sólo lectura
+con la autoría de los mensajes nuevos (sin texto) y las invariantes de M82 en 0.
+
+### 17.5 Estado
+
+Implementada en la rama funcional, pendiente de la revisión independiente y de la autorización para promover. F-C3-12
+sigue siendo obligatorio antes de Production; F-C3-15 y F-C3-16 siguen registrados, sin implementar.

@@ -17,7 +17,19 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-C CERTIFICADA EN TESTING OFF · F19_C3_C_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+=== LATEST HANDOFF — T7-F19-C3-D IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C3_D_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
+
+AUTORIZACION=operador: implementar C3-D según el plan aprobado (realtime de Terminal y personal PyR después del commit; seis estados activos canónicos de PyR), pruebas focalizadas, tipos, lint, documentación, commits y push fast-forward sólo a la rama funcional · integración PostgreSQL y suite completa en el CI · sin promover, sin Production ni main, OFF/OFF
+IMPLEMENTADO=texto de la cuenta (cliente y dueño), Terminal y personal PyR con crearMensajeChat y su autoridad (sin clave ni límites del núcleo; contratos HTTP, saneado, límites y respuestas conservados) · saneado único sanearTextoChat · revalidarLectura de la cuenta sin bloqueo (400 «finalizado» bajo el bloqueo) · autorTipo/autorRef privados en los mensajes nuevos, histórico intacto · realtime PyR (texto y adjuntos nuevos) con avisos.publicarMensajeConfirmado · estados PyR: de 4 literales a PYR_ACTIVE_ESTADOS_NO_MESA (suma aceptado y esperando_repartidor) · sin migraciones
+ORDEN_DE_BLOQUEO=el núcleo no toca filas existentes de mensajes: sin ciclo con los GET que marcan leídos (verificado con concurrencia en la integración) · F-C3-17: orden mixto preexistente GET/eliminación de cuenta (mensajes→pedido) vs limpieza (pedido→mensajes), registrado sin cambiar
+PRUEBAS_LOCALES=rutas cuenta 27/27, Terminal 13/13, personal 12/12, adjuntos PyR 13/13 y 21/21, adjuntos cuenta 8/8, contrato C3-D 11/11, A0 10/10, C3-C 16/16, realtime 6/6 y 7/7, transiciones PyR 13/13 · tsc 0 · eslint 0 · diff-check limpio · integración nueva t7-f19-c3-d-chat.integration.test.ts sólo en el CI
+DETALLE=codex-reports/T7_F19_C3_DISENO_TECNICO.md §17 (implementación, orden de bloqueo, pruebas, matriz MD-1 a MD-5)
+GIT=rama funcional = commits de C3-D (código y documentación) · testing-codex 15acee70 · main 35c3b2d8
+TESTING=15acee70, 82 migraciones, OFF/OFF · PRODUCCION=intacta (35c3b2d8); antes de Production: F-C3-12 y la versión de PostgreSQL de Production
+PENDIENTES=F-C3-15, F-C3-16 (sin implementar) · F-C3-17 (registrado)
+PROXIMO=CI verde de la candidata → revisión independiente → autorización para promover a testing-codex y certificar MD-1 a MD-5
+
+=== PRECEDING HANDOFF — T7-F19-C3-C CERTIFICADA EN TESTING OFF · F19_C3_C_CERTIFIED_IN_TESTING_OFF (2026-12-15)
 
 AUTORIZACION=operador: cierre documental definitivo de C3-C en un único commit y push a la rama funcional · presentar el plan técnico de C3-D sin implementarlo · sin Production ni main
 CERTIFICACION=MC3-11..14 aprobadas sobre 15acee70 (MC3-11 tras F-C3-14; MC3-13 en la repetición de 03:55Z: el primer DELETE revocó la sesión de otra ventana, la de g37hvz) · Postdeploy M82 aprobado · evidencia SQL final 03:57:56Z aprobada: 82 migraciones, OFF/OFF, 24 mensajes, 4 adjuntos vinculados, invariantes de autoría 0, accesos revocados de c69uc8/kxxxnf/g37hvz · 14 eventos realtime publicados y 0 rechazos desde 03:17Z · sin 5xx
