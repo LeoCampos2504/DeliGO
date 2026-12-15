@@ -146,3 +146,11 @@ es la autoridad.
 
 **Pendiente:** promoción a TESTING (autorización del operador) y repetir MC3-11 desde el paso de mensajes en vivo,
 comprobando en los logs de chat en vivo `result=published` para cada mensaje.
+
+**Revisión independiente (2026-12-15):** aprobada; pidió incorporar el contrato cruzado al CI antes de promover.
+`20fac01c` lo agrega como paso propio del workflow (`bun --no-env-file test src/lib/realtime-chat-evento-contrato.test.ts`).
+Su CI 49451703364 falló sólo en el paso «Chat en vivo (esquema del evento y relay heredado)», las pruebas propias del
+servicio, que no cambiaron desde `2bf76fac` (CI 49450638789 verde). Sin acceso al log del paso (requiere permisos de
+administrador); localmente, con las dependencias del lockfile, esas pruebas dieron 104/104 sobre `20fac01c`. Usan
+esperas de red reales (1,5–2,5 s), así que se trata como fallo transitorio no reproducido: se promueve sólo con una
+corrida verde posterior.
