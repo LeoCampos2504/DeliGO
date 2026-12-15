@@ -1,5 +1,16 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Promoción de F19-C3-C a TESTING (2026-12-14)
+
+- **F-C3-13 — Las herramientas locales PostgreSQL 18.6 no restauran un respaldo del servidor 18.7 (CONFIRMADO;
+  RESUELTO el 2026-12-14).** TESTING corre 18.7, que incluye el commit «Introduce attribute versioning to prevent unsafe
+  deforming» (CVE-2026-6460): el pg_dump 18.6 volcó 64 sentencias `ALTER COLUMN … SET (pg_attver=…)` sobre las tablas de
+  M80/M81 y el servidor local 18.6 las rechazó en el ensayo de M82. Corrección: PostgreSQL 18.7-2 de EDB en
+  `tools\pgsql18.7` (firmas válidas, 18.6 conservada) y el script de M82 exige herramientas de la misma versión mayor y
+  menor igual o posterior al servidor; nueva fase Ensayo que reutiliza el respaldo. Ensayo repetido PASS sin quitar
+  sentencias. **Antes de Production:** comprobar la versión del servidor de Production antes de su respaldo.
+  Detalle: [T7_F19_C3_C_CERTIFICACION_TESTING.md §3](T7_F19_C3_C_CERTIFICACION_TESTING.md).
+
 ## Implementación de F19-C3-C (2026-12-14)
 
 - **F-C3-12 — `client-account-deletion.test.ts` falla localmente desde A1 (REGISTRADO, sin corregir; no bloquea

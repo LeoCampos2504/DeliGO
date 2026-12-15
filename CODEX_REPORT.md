@@ -17,7 +17,19 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-C AJUSTES DE LA REVISIÓN INDEPENDIENTE · F19_C3_C_REVIEW_ADJUSTED_PENDING_PROMOTION (2026-12-14)
+=== LATEST HANDOFF — T7-F19-C3-C PROMOVIDA A TESTING CON M82 · F19_C3_C_PROMOTED_TO_TESTING_OFF_PENDING_CERTIFICATION (2026-12-14)
+
+AUTORIZACION=operador: promover exclusivamente c1a0f580 a testing-codex por fast-forward y aplicar M82 en TESTING, con el ensayo m82-f19-c3-c-ensayo-20261214T220323Z como referencia · sin compras invitadas, cobertura, main ni Production
+RESPALDO_Y_ENSAYO=respaldo deligo-testing-pre-t7-f19-c3-c-m82-20261214T215235Z.dump (SHA-256 ba84fa46…e7d01e, intacto) · primer ensayo FAIL por pg_attver (servidor TESTING 18.7, herramientas locales 18.6; F-C3-13) · PostgreSQL 18.7-2 de EDB en tools\pgsql18.7 (firmas válidas; 18.6 conservada) · nueva -Fase Ensayo reutiliza el respaldo · ensayo PASS: 81→82, datos y catálogo históricos idénticos, verificador M82 PASS
+DESPLIEGUE=testing-codex f8fee4e8..c1a0f580 (fast-forward) · CI testing-codex 49404664627 success · DeliGO Copy 49b84c04 SUCCESS: «82 migrations found», M82 aplicada 22:08:25Z, Ready · chat en vivo, Review Moderation Expiry y Mesa Occupancy Cron SUCCESS · OFF/OFF · humo sin sesión: chat invitado y descarga 404, otro origen 403 · sin 5xx
+PREPARADO=Postdeploy (respaldar-y-verificar-m82-f19-c3-c-testing.ps1 -Fase Postdeploy, con conciliación de huellas por columnas de fecha; correr ANTES de las pruebas) · matriz MC3-11 a MC3-14 (F19-C3-C-MATRIZ-CERTIFICACION-TESTING.txt) · consultar-preparacion-f19-c3-c-testing.ps1 (sólo lectura)
+ROADMAP=EXP-IOS-ATAJOS registrado inmediatamente después de T7-F17 (máximo una hora inicial; no bloquea Production ni el roadmap comercial; sin autorización de implementación)
+DETALLE=codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md
+GIT=testing-codex c1a0f580 · rama funcional = este commit de documentación sobre c1a0f580 · main 35c3b2d8
+TESTING=c1a0f580, 82 migraciones, OFF/OFF · PRODUCCION=intacta (35c3b2d8); antes de Production: C3-D, F-C3-12 y comprobar la versión de PostgreSQL de Production antes de su respaldo
+PROXIMO=el operador corre el Postdeploy; después MC3-11 a MC3-14 (si no hay pedido invitado no terminal, ventana breve de compras invitadas que decide el operador) y evidencia final con -InicioUtc
+
+=== PRECEDING HANDOFF — T7-F19-C3-C AJUSTES DE LA REVISIÓN INDEPENDIENTE · F19_C3_C_REVIEW_ADJUSTED_PENDING_PROMOTION (2026-12-14)
 
 AUTORIZACION=operador: revisión independiente de d36fe239 (CI 182/182) con 4 ajustes antes de promover · aceptados TIMESTAMP(3), 400 para texto extenso y hoja invitada propia con MessageBubble · commits y push fast-forward sólo en la rama funcional · preparar el conteo de sólo lectura de chat_mensajes en TESTING · sin M82, promoción ni Production
 AJUSTES=a0bbe674: compartir comprobante con secciones «Pedidos de tu cuenta» / «Pedidos como invitado» y tope por familia; «Ir al chat» invitado abre ESE pedido (/cliente/mis-pedidos?pestana=invitado&chatInvitado=<id>, consumido una vez) · el camino barato `unchanged` informa `abierto` (un cambio de estado no sube chatRevision; el compositor quedaba abierto en un pedido terminado) y el cliente sólo cierra, nunca reabre

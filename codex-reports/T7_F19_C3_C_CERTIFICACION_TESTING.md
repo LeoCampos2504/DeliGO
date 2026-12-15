@@ -1,0 +1,108 @@
+# T7-F19-C3-C — Promoción a TESTING y certificación (chat del invitado, M82)
+
+Estado: **PROMOTED_TO_TESTING_OFF — CERTIFICACIÓN MANUAL PENDIENTE** (2026-12-14). Diseño e implementación:
+[T7_F19_C3_DISENO_TECNICO.md §16](T7_F19_C3_DISENO_TECNICO.md). Evidencia fuera del repositorio:
+`C:\Leo Campos\Trabajo\deligo-testing-backups\`.
+
+## 1. Autorización
+
+Operador, 2026-12-14: promover exclusivamente `c1a0f580` a `testing-codex` por fast-forward y aplicar M82 en TESTING,
+con el ensayo aprobado `m82-f19-c3-c-ensayo-20261214T220323Z` como referencia. Sin compras invitadas ni cobertura, sin
+`main` ni Production, sin repetir suites locales. Documentar la incompatibilidad PostgreSQL 18.6/18.7 y registrar el
+experimento de Atajos de iPhone.
+
+## 2. Respaldo previo y ensayo
+
+| Paso | Resultado |
+|---|---|
+| Conteo de sólo lectura (`m82-f19-c3-c-conteo-20261214T215116Z`) | 81 migraciones, OFF/OFF, M82 ausente; `chat_mensajes` 69 filas, 0 de comprador sin cuenta |
+| Respaldo (`deligo-testing-pre-t7-f19-c3-c-m82-20261214T215235Z.dump`) | 1.782.390 bytes, SHA-256 `ba84fa46…e7d01e`, 118 tablas con datos, inventario y lectura completa PASS |
+| Ensayo dentro de la fase Respaldo | **FAIL** en la restauración local: `unrecognized parameter "pg_attver"` (§3) |
+| Ensayo repetido con `-Fase Ensayo` (`m82-f19-c3-c-ensayo-20261214T220323Z`) | **PASS** con PostgreSQL local 18.7, reutilizando el mismo respaldo |
+
+Ensayo PASS: restauración completa; 81 → 82 migraciones, sólo M82 aplicada (2,95 s, 0 fallidas); datos históricos de
+las 118 tablas y catálogo histórico (3661 elementos) **idénticos** antes y después de M82; 15 objetos nuevos; verificador
+de M82 PASS (columnas 6/6, CHECK validados 4/4, índices válidos 2/2, trigger activo, 5 invariantes en 0); OFF/OFF;
+SHA-256 del respaldo igual antes, durante y después.
+
+## 3. Incompatibilidad PostgreSQL 18.6 / 18.7 (F-C3-13, resuelta)
+
+- **Versiones:** servidor TESTING **18.7** (Debian 18.7-1.pgdg13+5, según la cabecera del respaldo); herramientas
+  locales (`tools\pgsql18`: psql, pg_dump, pg_restore, postgres, initdb) **18.6**.
+- **Causa:** el commit de PostgreSQL «Introduce attribute versioning to prevent unsafe deforming» (CVE-2026-6460,
+  aplicado hasta la versión 14) agrega `pg_attver` a las columnas. Según su mensaje, un pg_dump sin el cambio vuelca esos
+  valores como `ALTER COLUMN … SET (pg_attver=…)`; un servidor sin el cambio los rechaza y uno con el cambio los ignora.
+  El respaldo trae 64 de esas sentencias, todas sobre las tablas de M80/M81; el servidor local 18.6 falló al restaurar.
+- **Corrección:**
+  - PostgreSQL 18.7-2 de EDB (`postgresql-18.7-2-windows-x64-binaries.zip`, 389.514.869 bytes, SHA-256 de la
+    descarga `74f3740a…cd60a79`) en `C:\Leo Campos\Trabajo\tools\pgsql18.7`. Los 67 ejecutables y bibliotecas tienen
+    firma Authenticode válida de EnterpriseDB Corporation (la única excepción es `libcurl.lib`, biblioteca estática que
+    no admite firma); todos los binarios usados informan 18.7. `tools\pgsql18` (18.6) queda intacta.
+  - El script `respaldar-y-verificar-m82-f19-c3-c-testing.ps1` usa `tools\pgsql18.7` y exige que todas las herramientas
+    locales tengan la misma versión, la misma versión mayor que el servidor y una menor igual o posterior; si no, se
+    detiene antes de volcar (Respaldo) o de restaurar (Ensayo). Nueva fase `-Fase Ensayo -Referencia <carpeta>`:
+    reutiliza un respaldo cuyo volcado, inventario y lectura fueron PASS (verifica SHA-256, tamaño, inventario y versión
+    de origen) y repite sólo el ensayo, sin conectarse a TESTING. Ninguna sentencia SQL se elimina ni se ignora.
+  - Además: `tar` de Windows con ruta explícita y el script guardado con BOM para PowerShell 5.1.
+- **Regla vigente:** antes de un respaldo o ensayo sobre una base persistente, comparar la versión del servidor con la
+  de las herramientas locales. **Production** registró 18.6 en sus últimos respaldos: comprobar su versión antes del
+  respaldo previo a la promoción de C3; si ya es 18.7, usar `tools\pgsql18.7`.
+
+## 4. Comprobaciones previas a la promoción (2026-12-14, 22:03–22:06Z)
+
+- Identidad: entorno TESTING `f37d0c49-…`, servicio Postgres `4271f29d-…` (resumen del respaldo); DeliGO Copy en
+  `87b5b5e2` (`f8fee4e8`, «81 migrations found», «No pending migrations»).
+- Respaldo vigente: SHA-256 `ba84fa46…e7d01e` igual inmediatamente antes del push.
+- Sin cambios de esquema posteriores al respaldo: `testing-codex` seguía en `f8fee4e8` (el mismo baseline del
+  respaldo) y no hubo despliegues entre el respaldo (21:53Z) y la promoción; `git diff f8fee4e8 c1a0f580 -- prisma`
+  sólo agrega M82 y su reflejo en `schema.prisma`.
+- Interruptores: `{"habilitados":false}` y `{"modo":"OFF"}` leídos sin sesión.
+
+## 5. Promoción y despliegue
+
+| Control | Resultado |
+|---|---|
+| Git | `testing-codex` `f8fee4e8` → `c1a0f580d1808051da67a7a0ad7293811f6f6af4` (fast-forward, sin force, 22:06Z); `main` `35c3b2d8` sin cambios |
+| CI `testing-codex` | run 49404664627 success (`c1a0f580`) |
+| DeliGO Copy | `49b84c04-e7da-4b0a-8c0f-029897843265` SUCCESS, commitHash `c1a0f580` |
+| Migración | «82 migrations found» · «Applying migration `20261214200000_t7_f19_c3_c_chat_invitado`» · «All migrations have been successfully applied.» (22:08:25Z) |
+| Checksum de M82 | `281df8db…3d13214` verificado contra Git en el ensayo; el Postdeploy lo compara con `_prisma_migrations` |
+| Arranque | Next.js 16.1.3 «Ready in 76ms» (22:08:43Z) |
+| Otros servicios | chat en vivo `f1aa44b9` SUCCESS · Review Moderation Expiry `7d456035` SUCCESS · Mesa Occupancy Cron `5a7ff05f` SUCCESS (esta vez construyó; en C3-B quedó SKIPPED) |
+| Logs | sin errores después del arranque; tráfico HTTP 22:08–22:13Z sólo el humo propio, sin 5xx |
+| Humo (sin sesión) | `/` 307 · `/cliente` 200 · interruptores OFF/OFF · chat invitado GET/POST y descarga de adjunto con mismo origen → 404 `PEDIDO_NO_DISPONIBLE` · sin Fetch Metadata u otro origen → 403 |
+
+## 6. Postdeploy y conciliación de huellas (preparado; lo corre el operador)
+
+`respaldar-y-verificar-m82-f19-c3-c-testing.ps1 -Fase Postdeploy -Referencia <carpeta del ensayo>`: identidad, 82
+migraciones, checksum de M82 en la base, verificador de M82, catálogo histórico idéntico al respaldo, objetos nuevos
+idénticos al ensayo y huellas de las 118 tablas frente a la lectura previa al respaldo (M82 excluida: columnas nuevas de
+`chat_mensajes` y su fila de `_prisma_migrations`).
+
+Conciliación agregada (sólo lectura, misma transacción): para cada tabla cuya huella cambió, cada columna de fecha
+informa cuántas filas tienen una fecha igual o posterior a la lectura previa al respaldo (21:52:35Z) y hasta 50 ids
+(`conciliacion-huellas.txt`). No decide legitimidad: los cambios se cruzan con los logs HTTP de Railway y sus actores;
+un cambio sin fecha posterior o sin tráfico que lo explique queda como hallazgo. El Postdeploy debe correrse **antes**
+de las pruebas manuales. Acepta que la rama funcional esté adelantada sólo con documentación (`codex-reports/` y `.md`
+de la raíz); `testing-codex` tiene que ser exactamente `c1a0f580`.
+
+## 7. Certificación manual MC3-11 a MC3-14 (preparada)
+
+Instrucciones: `F19-C3-C-MATRIZ-CERTIFICACION-TESTING.txt`. Inventario y evidencia de sólo lectura:
+`consultar-preparacion-f19-c3-c-testing.ps1` (+ `F19-C3-C-PREPARACION-TESTING.sql`, validada sobre el esquema del
+respaldo con M82 en un clúster 18.7 desechable), sin texto de mensajes ni nombres de archivo.
+
+| # | Caso | Esperado |
+|---|---|---|
+| MC3-11 | Invitado y negocio se escriben, con imagen y PDF; el negocio responde con la hoja cerrada | Mensajes en los dos lados; indicador de no leídos que se limpia al abrir; un aviso por mensaje; SQL: autoría invitada, `clienteId` nulo |
+| MC3-12 | Compartir un comprobante desde Android (PWA cliente instalada) | El pedido aparece en «Pedidos como invitado»; «Ir al chat» abre ese pedido; mensaje con autoría invitada |
+| MC3-13 | Cerrar la sesión invitada (`DELETE /api/invitado/sesion`, 204) y reintentar chat y descarga | 404 «Este pedido ya no está disponible» |
+| MC3-14 | Cuenta e invitado en dos pestañas | Sin mezcla de chats ni de indicadores; el chat de la cuenta igual que antes |
+
+Preparación: si no hay un pedido invitado no terminal con acceso vigente (16cwmb está entregado y mnf68b cancelado),
+hace falta una ventana breve de compras invitadas que decide el operador; la cobertura sigue OFF.
+
+## 8. Pendiente
+
+Postdeploy y su conciliación · MC3-11 a MC3-14 · revisión independiente del cierre. Production intacta; antes de
+Production siguen C3-D (adopción del núcleo por la cuenta y PyR) y F-C3-12.

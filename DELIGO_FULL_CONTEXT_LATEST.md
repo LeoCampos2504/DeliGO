@@ -1,4 +1,17 @@
-## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_REVIEW_ADJUSTED_PENDING_PROMOTION (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_PROMOTED_TO_TESTING_OFF_PENDING_CERTIFICATION (2026-12-14)
+
+- **Promovida a TESTING:** `testing-codex` `f8fee4e8` → `c1a0f580` por fast-forward; CI 49404664627 verde; DeliGO
+  Copy `49b84c04` SUCCESS con **M82 aplicada** (82 migraciones); OFF/OFF; humo sin sesión 404/403, sin 5xx.
+- **Respaldo y ensayo:** el respaldo previo a M82 sigue intacto. El primer ensayo falló porque TESTING corre
+  PostgreSQL 18.7 (`pg_attver`, CVE-2026-6460) y las herramientas locales eran 18.6 (**F-C3-13**). Se instaló 18.7-2 de
+  EDB en `tools\pgsql18.7` y el ensayo repetido sobre el mismo respaldo dio PASS.
+- **Preparado:** Postdeploy con conciliación de huellas (correr antes de las pruebas), matriz MC3-11 a MC3-14 y
+  consulta de sólo lectura. Detalle en [T7_F19_C3_C_CERTIFICACION_TESTING.md](codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md).
+- **Roadmap:** experimento **EXP-IOS-ATAJOS** (compartir comprobantes desde iPhone con Atajos) inmediatamente
+  después de T7-F17, con una hora inicial como máximo y sin bloquear Production.
+- **Production** intacta. Antes de Production: C3-D, F-C3-12 y comprobar su versión de PostgreSQL antes del respaldo.
+
+## PRECEDING UPDATE — T7-F19-C3-C · F19_C3_C_REVIEW_ADJUSTED_PENDING_PROMOTION (2026-12-14)
 
 - **Revisión independiente** de `d36fe239` (CI 182/182): aceptados TIMESTAMP(3), 400 para el texto extenso y la hoja
   invitada propia.

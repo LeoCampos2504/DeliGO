@@ -221,11 +221,14 @@ antecedente.** Objetivo inmediato: ofrecer DeliGO a restaurantes, emprendimiento
 que gestionan pedidos y entregas desde su propio teléfono. Se conservan todos los demás pendientes y decisiones
 comerciales (S1/S2, GPS-01, C4, propuestas de §2). Esta actualización no autoriza implementar otras etapas.
 
-1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C con M82 implementada en la rama
-   funcional el 2026-12-14, sin promover; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de PyR
+1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C promovida a TESTING el 2026-12-14 con
+   M82 aplicada, `c1a0f580`, certificación MC3-11 a MC3-14 pendiente; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de PyR
    adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente. **Antes
    de Production:** resolver F-C3-12.
 2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
+   - **Inmediatamente después: EXP-IOS-ATAJOS (operador, 2026-12-14).** Experimento para compartir comprobantes desde
+     iPhone mediante Atajos de iOS (el compartir de C3-C usa Web Share Target, que sólo existe en Android). Esfuerzo
+     inicial máximo: una hora; no bloquea Production ni el roadmap comercial; sin autorización de implementación.
 3. **T7-F6** correcciones de notificaciones, incluido **F-C3-11** (avisos 403 de push).
 4. Hallazgos **UI-01 a UI-05**.
 5. **T7-F8** normalización de buscadores.

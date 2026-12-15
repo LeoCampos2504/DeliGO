@@ -1,5 +1,21 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C3-C guest chat (M82) — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor) · CERTIFICATION PENDING
+
+```text
+AUTHORIZATION=operator «Autorizo promover exclusivamente la candidata c1a0f580 a testing-codex mediante fast-forward y aplicar M82 en TESTING» after ChatGPT review of d36fe239 and the adjustments a0bbe674/c1a0f580 (branch CI 49400100777)
+PRE=backup deligo-testing-pre-t7-f19-c3-c-m82-20261214T215235Z.dump (SHA-256 ba84fa46…e7d01e, unchanged before the push) · rehearsal m82-f19-c3-c-ensayo-20261214T220323Z PASS with local PostgreSQL 18.7 (18.6 tools could not restore a dump from the 18.7 server: pg_attver, F-C3-13) · no deploys between backup and promotion
+GIT=testing-codex f8fee4e8 → c1a0f580d1808051da67a7a0ad7293811f6f6af4 (fast-forward, no force) 2026-12-14T22:06Z · prisma/ delta = M82 only · main 35c3b2d8 unchanged
+CI=testing-codex run 49404664627 success
+RAILWAY_TESTING=DeliGO Copy 49b84c04-e7da-4b0a-8c0f-029897843265 SUCCESS (commitHash c1a0f580; «82 migrations found» · «Applying migration `20261214200000_t7_f19_c3_c_chat_invitado`» · «All migrations have been successfully applied.» 22:08:25Z; Ready 22:08:43Z) · chat en vivo f1aa44b9 SUCCESS · Review Moderation Expiry 7d456035 SUCCESS · Mesa Occupancy Cron 5a7ff05f SUCCESS
+MIGRATIONS=82 (M82 applied at boot); postdeploy verifier prepared, run by the operator
+SWITCHES=OFF/OFF (anonymous reads: coverage {"modo":"OFF"}, guests {"habilitados":false})
+SMOKE=no session, same origin: guest chat GET/POST and attachment download → 404 PEDIDO_NO_DISPONIBLE · without Fetch Metadata / other origin → 403 · no 5xx 22:08–22:13Z
+MANUAL=MC3-11..14 prepared (deligo-testing-backups\F19-C3-C-MATRIZ-CERTIFICACION-TESTING.txt) + read-only query consultar-preparacion-f19-c3-c-testing.ps1
+DETAIL=codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md
+PRODUCTION=untouched (main 35c3b2d8)
+```
+
 ## T7-F19-C3-B guest order actions — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor) · CERTIFICATION PENDING
 
 ```text

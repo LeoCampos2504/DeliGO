@@ -18,11 +18,15 @@
   emprendimientos gastronómicos y comercios pequeños que gestionan pedidos y entregas desde su propio teléfono. Orden
   aprobado (reemplaza los órdenes anteriores; se conservan todos los demás pendientes y decisiones comerciales; esta
   actualización no autoriza implementar otras etapas):
-  1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C con M82 implementada en la rama
-     funcional el 2026-12-14, sin promover; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
+  1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C promovida a TESTING el 2026-12-14
+     con M82 aplicada, `c1a0f580`, certificación MC3-11 a MC3-14 pendiente; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
      PyR adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente.
      **Antes de Production:** resolver F-C3-12.
   2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
+     - **Inmediatamente después: experimento EXP-IOS-ATAJOS (operador, 2026-12-14).** Compartir comprobantes desde
+       iPhone mediante Atajos de iOS (Safari no admite Web Share Target, así que el compartir de C3-C sólo funciona en
+       Android). Esfuerzo inicial máximo: una hora. No bloquea Production ni el roadmap comercial; no está autorizado
+       implementarlo todavía.
   3. **T7-F6** correcciones de notificaciones, incluido **F-C3-11** (avisos 403 de push).
   4. Hallazgos **UI-01 a UI-05**.
   5. **T7-F8** normalización de buscadores.
@@ -36,7 +40,7 @@
   13. **T7-F16** alertas de reposición.
   14. **T7-F7** seguimiento GPS avanzado.
 
-- **Prioridad vigente (operador, 2026-12-10).** F19-B y F19-C1 certificadas en TESTING OFF. F19-C2 certificada en TESTING OFF con evidencia mixta (`8d399e96`, 2026-12-10; [certificación](T7_F19_C2_CERTIFICACION_TESTING.md)); iconografía del cliente con Lucide certificada visualmente 6/6 en TESTING y F-ICO-1 cerrado (`100a1e63`, 2026-12-11). Sigue el resto de F19-C (C3: diseño técnico final el 2026-12-11, [T7_F19_C3_DISENO_TECNICO.md](T7_F19_C3_DISENO_TECNICO.md), con H1–H6 resueltos; C3-A0 implementada en la rama funcional el 2026-12-13 (§12) y aprobada por la revisión independiente; **C3-A0+A1 certificadas en TESTING OFF el 2026-12-14 (`d387ff75`, M80/M81 aplicadas, 7/7; F-C3-10 corregido; [certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md)). C3-B (acciones del invitado: cancelar y confirmar recepción) certificada en TESTING OFF el 2026-12-14 (`f8fee4e8`, 6/6; [certificación](T7_F19_C3_B_CERTIFICACION_TESTING.md), con el alcance de C3-C en §7). C3-C (chat del invitado, M82) implementada en la rama funcional el 2026-12-14 (`d7f3b2b3`, diseño §16), sin promover y con M82 sin aplicar;** D sin implementar), luego F19-D, según autorización expresa. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
+- **Prioridad vigente (operador, 2026-12-10).** F19-B y F19-C1 certificadas en TESTING OFF. F19-C2 certificada en TESTING OFF con evidencia mixta (`8d399e96`, 2026-12-10; [certificación](T7_F19_C2_CERTIFICACION_TESTING.md)); iconografía del cliente con Lucide certificada visualmente 6/6 en TESTING y F-ICO-1 cerrado (`100a1e63`, 2026-12-11). Sigue el resto de F19-C (C3: diseño técnico final el 2026-12-11, [T7_F19_C3_DISENO_TECNICO.md](T7_F19_C3_DISENO_TECNICO.md), con H1–H6 resueltos; C3-A0 implementada en la rama funcional el 2026-12-13 (§12) y aprobada por la revisión independiente; **C3-A0+A1 certificadas en TESTING OFF el 2026-12-14 (`d387ff75`, M80/M81 aplicadas, 7/7; F-C3-10 corregido; [certificación](T7_F19_C3_A1_CERTIFICACION_TESTING.md)). C3-B (acciones del invitado: cancelar y confirmar recepción) certificada en TESTING OFF el 2026-12-14 (`f8fee4e8`, 6/6; [certificación](T7_F19_C3_B_CERTIFICACION_TESTING.md), con el alcance de C3-C en §7). C3-C (chat del invitado, M82) implementada el 2026-12-14 (`d7f3b2b3`, diseño §16) y promovida a TESTING el 2026-12-14 (`c1a0f580`, M82 aplicada; [promoción](T7_F19_C3_C_CERTIFICACION_TESTING.md)), certificación manual pendiente;** D sin implementar), luego F19-D, según autorización expresa. Después siguen los hallazgos UI-01–UI-05, T7-F8 y el orden
   establecido. GPS-01 requiere comprobación física antes de ENFORCE. La limpieza de negocios antiguos de TESTING
   queda diferida. La dirección de entrega se conserva sin edición desde el carrito según decisión del operador.
 

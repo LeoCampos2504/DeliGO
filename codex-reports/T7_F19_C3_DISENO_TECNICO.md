@@ -2468,8 +2468,10 @@ pedido desde la interfaz.
 
 ### 16.7 Estado
 
-Implementada en la rama funcional; pendiente de la revisión independiente. Promover exige autorización: conteo,
-respaldo y ensayo de M82 y fast-forward de `testing-codex`. Production intacta.
+Implementada, revisada y promovida a TESTING el 2026-12-14 (`c1a0f580`, M82 aplicada en el despliegue `49b84c04`);
+certificación manual MC3-11 a MC3-14 pendiente. Respaldo, ensayo (incluida la incompatibilidad PostgreSQL 18.6/18.7,
+F-C3-13), despliegue y matriz: [T7_F19_C3_C_CERTIFICACION_TESTING.md](T7_F19_C3_C_CERTIFICACION_TESTING.md).
+Production intacta.
 
 ### 16.8 Ajustes de la revisión independiente (2026-12-14)
 
