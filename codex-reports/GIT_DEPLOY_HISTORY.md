@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C3-D shared chat core for account and PyR text — TESTING deploy, 2026-12-15 (Claude executor) · CERTIFICATION PENDING
+
+```text
+AUTHORIZATION=operator after the independent review of 23a09780 (CI 49462909821, 185/185): fast-forward to testing-codex, verify CI and Railway, prepare MD-1..MD-5
+COMMITS=ce79a623 feat (shared core for account, Terminal and personal PyR text; PyR realtime; six canonical PyR states) · 23a09780 docs
+GIT=testing-codex 15acee70 → 23a097801737588cd0a7e1de1231359b617f5e44 (fast-forward, no force) 2026-12-15T04:37Z · prisma/ delta = none · main 35c3b2d8 unchanged
+CI=testing-codex run 49464465329 success
+RAILWAY_TESTING=DeliGO Copy 0c006d3d-36ab-41b4-9b31-a6387f7c49da SUCCESS («82 migrations found», «No pending migrations to apply.», Ready 04:39:01Z) · chat en vivo 6a81f243 SUCCESS · Review Moderation Expiry 425614b8 SUCCESS · Mesa Occupancy Cron SKIPPED
+MIGRATIONS=82 · SWITCHES=OFF/OFF (guests {"habilitados":false}, coverage {"modo":"OFF"}) · no errors or 5xx after boot
+MANUAL=MD-1..MD-5 prepared (deligo-testing-backups\F19-C3-D-MATRIZ-CERTIFICACION-TESTING.txt; MD-3/MD-4 include one PyR attachment each)
+DETAIL=codex-reports/T7_F19_C3_DISENO_TECNICO.md §17.6
+PRODUCTION=untouched (main 35c3b2d8)
+```
+
 ## T7-F19-C3-C fix F-C3-14 (chat realtime event keys) — TESTING deploy, 2026-12-15 (Claude executor) · MC3-11 TO RESUME
 
 ```text

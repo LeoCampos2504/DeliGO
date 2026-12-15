@@ -2584,14 +2584,31 @@ Compras invitadas y cobertura OFF; sin migración, sin respaldo.
 |---|---|---|
 | MD-1 | El cliente escribe en un pedido activo de su cuenta, con el chat del negocio abierto | Aparece en vivo en el negocio; aviso al negocio |
 | MD-2 | El dueño responde | Aparece en vivo en el cliente; aviso al cliente |
-| MD-3 | La Terminal PyR responde, también en un pedido «Aceptado» | Aparece en vivo en el cliente (nuevo); aviso al cliente |
-| MD-4 | El personal PyR responde, también en «Esperando repartidor» | Igual que MD-3 |
+| MD-3 | La Terminal PyR responde con texto y con un adjunto, también en un pedido «Aceptado» | Texto y adjunto aparecen en vivo en el cliente, una sola vez cada uno (nuevo); aviso al cliente |
+| MD-4 | El personal PyR responde con texto y con un adjunto, también en «Esperando repartidor» | Igual que MD-3 |
 | MD-5 | Pedido entregado: intentar escribir desde los tres | Cuenta 400 «finalizado»; Terminal 409; personal 404; ningún mensaje |
 
 Evidencia: logs de chat en vivo con `result=published` para cada mensaje, ningún 5xx, y una consulta de sólo lectura
 con la autoría de los mensajes nuevos (sin texto) y las invariantes de M82 en 0.
 
-### 17.5 Estado
+### 17.5 Idempotencia: alcance
 
-Implementada en la rama funcional, pendiente de la revisión independiente y de la autorización para promover. F-C3-12
+La protección contra reintentos duplicados de los adjuntos (clave `Idempotency-Key` de A1: el mismo envío devuelve el
+mismo mensaje y no se vuelve a publicar) **no** se extiende al texto. El texto de la cuenta, de la Terminal y del
+personal PyR sigue sin clave de idempotencia (`clave: null`), como antes de C3-D: un reintento del cliente crea otro
+mensaje. Sólo el texto invitado usa la clave del núcleo. Darle idempotencia al texto de la cuenta y de PyR sería un
+cambio de contrato aparte (el cliente tendría que enviar la clave), no autorizado.
+
+### 17.6 Promoción a TESTING (2026-12-15)
+
+Revisión independiente aprobada (CI 49462909821, 185/185). `testing-codex` avanzó por fast-forward de `15acee70` a
+`23a09780` a las 04:37Z, sin cambios en `prisma/`. CI de `testing-codex` 49464465329 en verde. DeliGO Copy `0c006d3d` SUCCESS («82 migrations
+found», «No pending migrations to apply.», listo 04:39:01Z); chat en vivo `6a81f243` y Review Moderation Expiry
+SUCCESS; Mesa Occupancy Cron SKIPPED. OFF/OFF; sin errores ni 5xx después del arranque. Certificación MD-1 a MD-5
+preparada; resultado en §17.7. F-C3-17 queda
+como obligatorio antes de Production; F19-C4 no empieza hasta certificar C3-D.
+
+### 17.7 Estado
+
+Desplegada en TESTING (`23a09780`), pendiente de la certificación manual MD-1 a MD-5. F-C3-12
 sigue siendo obligatorio antes de Production; F-C3-15 y F-C3-16 siguen registrados, sin implementar.

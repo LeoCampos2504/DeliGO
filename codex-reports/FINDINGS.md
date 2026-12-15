@@ -3,7 +3,7 @@
 ## Promoción de F19-C3-C a TESTING (2026-12-14)
 
 - **F-C3-17 — Orden de bloqueo mixto entre el marcado de leídos y la limpieza de mensajes (ABIERTO, preexistente;
-  2026-12-15).** Los GET con marcado de leídos (cuenta y PyR) y la eliminación de cuenta bloquean mensajes → pedido; la
+  2026-12-15; OBLIGATORIO ANTES DE PRODUCTION por decisión del operador: resolución conjunta del orden de bloqueo).** Los GET con marcado de leídos (cuenta y PyR) y la eliminación de cuenta bloquean mensajes → pedido; la
   limpieza de mensajes de cuentas eliminadas (`limpieza.ts`, por lotes) bloquea pedidos → mensajes. Un GET del negocio
   sobre un pedido viejo de una cuenta eliminada, simultáneo con la limpieza, puede terminar en un deadlock que
   PostgreSQL detecta y aborta (el GET responde 500 una vez; la limpieza reintenta en su próxima corrida). C3-D no

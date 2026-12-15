@@ -17,7 +17,18 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-D IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C3_D_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
+=== LATEST HANDOFF — T7-F19-C3-D EN TESTING · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+
+AUTORIZACION=operador tras la revisión independiente de 23a09780 (CI 49462909821, 185/185): fast-forward a testing-codex, verificar CI y Railway, preparar MD-1..MD-5 (MD-3/MD-4 con un adjunto PyR cada una)
+GIT=testing-codex 15acee70 → 23a09780 (fast-forward, 04:37Z, sin cambios en prisma/) · main 35c3b2d8 · rama funcional = 23a09780 + documentación de la promoción
+CI=testing-codex 49464465329 success
+RAILWAY=DeliGO Copy 0c006d3d SUCCESS (82 migraciones, ninguna pendiente) · chat en vivo 6a81f243 SUCCESS · OFF/OFF · sin 5xx
+MANUAL=deligo-testing-backups\F19-C3-D-MATRIZ-CERTIFICACION-TESTING.txt · evidencia SQL con consultar-preparacion-f19-c3-c-testing.ps1 -InicioUtc
+F-C3-17=obligatorio antes de Production (resolución conjunta del orden de bloqueo) · F-C3-12 antes de Production · idempotencia: sólo adjuntos y texto invitado; el texto de cuenta y PyR sigue sin clave (diseño §17.5)
+F19-C4=no empieza hasta certificar C3-D
+PROXIMO=operador ejecuta MD-1..MD-5 → Claude concilia logs y SQL → cierre de C3-D
+
+=== PRECEDING HANDOFF — T7-F19-C3-D IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C3_D_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
 
 AUTORIZACION=operador: implementar C3-D según el plan aprobado (realtime de Terminal y personal PyR después del commit; seis estados activos canónicos de PyR), pruebas focalizadas, tipos, lint, documentación, commits y push fast-forward sólo a la rama funcional · integración PostgreSQL y suite completa en el CI · sin promover, sin Production ni main, OFF/OFF
 IMPLEMENTADO=texto de la cuenta (cliente y dueño), Terminal y personal PyR con crearMensajeChat y su autoridad (sin clave ni límites del núcleo; contratos HTTP, saneado, límites y respuestas conservados) · saneado único sanearTextoChat · revalidarLectura de la cuenta sin bloqueo (400 «finalizado» bajo el bloqueo) · autorTipo/autorRef privados en los mensajes nuevos, histórico intacto · realtime PyR (texto y adjuntos nuevos) con avisos.publicarMensajeConfirmado · estados PyR: de 4 literales a PYR_ACTIVE_ESTADOS_NO_MESA (suma aceptado y esperando_repartidor) · sin migraciones

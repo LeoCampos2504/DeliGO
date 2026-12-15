@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F19-C3-D · F19_C3_D_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
+## LATEST UPDATE — T7-F19-C3-D · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+
+- Revisión independiente aprobada; `testing-codex` en `23a09780` (fast-forward, CI 49464465329 verde). DeliGO Copy
+  `0c006d3d` SUCCESS con 82 migraciones; OFF/OFF; sin 5xx. **Production** intacta (`35c3b2d8`).
+- Certificación MD-1 a MD-5 preparada (MD-3 y MD-4 incluyen un adjunto PyR).
+- F-C3-17 queda obligatorio antes de Production, junto con F-C3-12. La idempotencia de adjuntos no cubre el texto de
+  cuenta y PyR (diseño C3 §17.5). F19-C4 espera la certificación de C3-D.
+
+## PRECEDING UPDATE — T7-F19-C3-D · F19_C3_D_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
 
 - **C3-D implementada en la rama funcional:** el texto de la cuenta (cliente y dueño), de la Terminal y del personal
   PyR escribe con el núcleo compartido (`crearMensajeChat`) y su autoridad, con sus contratos HTTP, saneado, límites y
