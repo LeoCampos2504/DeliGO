@@ -111,6 +111,10 @@ describe("chat-service secure socket foundation", () => {
   })
 
   test("disconnects an already-connected socket when the actor token expires", async () => {
+    // exp tiene resolución de segundos (iat truncado + 1 s): firmado al final de un segundo, el token podía vencer a
+    // los pocos milisegundos, antes de completar la conexión (TOKEN_EXPIRED). Se firma al comienzo de un segundo para
+    // que la conexión se establezca con el token vigente y después se compruebe la expulsión por vencimiento.
+    await wait(1000 - (Date.now() % 1000) + 20)
     const token = await signedToken("socket-actor", {
       sub: "cliente-expiring",
       userType: "cliente",
