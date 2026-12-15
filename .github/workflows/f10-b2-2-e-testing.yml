@@ -350,6 +350,10 @@ jobs:
       # enmascarado sobre el PostgreSQL efímero; y el esquema del chat en vivo con sus propias dependencias.
       - run: bun --no-env-file test src/lib/adjuntos-chat/adjuntos-chat.test.ts src/lib/private-evidence-storage-descarga.test.ts src/lib/private-evidence-storage.test.ts src/lib/t7-f19-c3-a0-privacidad.contract.test.ts src/lib/chat-attachment-deletion.test.ts src/lib/chat-store.test.ts src/lib/chat-history-resync.test.ts src/lib/realtime-manager.test.ts
       - run: bun --no-env-file test src/lib/realtime-publish.test.ts
+      # T7-F19-C3-C (F-C3-14): contrato cruzado web ↔ chat en vivo. El cuerpo que realmente publica publishRealtimeEvent
+      # pasa por el validador real del servicio (claves exactas); en TESTING el servicio rechazó todos los mensajes
+      # cuando la proyección ganó un campo. Regresión permanente.
+      - run: bun --no-env-file test src/lib/realtime-chat-evento-contrato.test.ts
       - run: bun --no-env-file test "src/app/api/chat/mensajes/[pedidoId]/route.test.ts"
       - run: bun --no-env-file test "src/app/api/chat/mensajes/[pedidoId]/adjuntos/[adjuntoId]/route.test.ts"
       - run: bun --no-env-file test "src/app/api/operaciones/pyr/mensajes/[pedidoId]/route.test.ts"
