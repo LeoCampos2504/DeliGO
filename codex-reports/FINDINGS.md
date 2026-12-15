@@ -2,6 +2,17 @@
 
 ## Promoción de F19-C3-C a TESTING (2026-12-14)
 
+- **F-C3-14 — El servicio de chat en vivo rechazaba todos los mensajes publicados desde C3-C (CONFIRMADO; CORREGIDO
+  en la rama funcional `984fa198`, pendiente de promover).** Visto en MC3-11 (pedido invitado 3g6wxq): el negocio en
+  PC y el cliente registrado en el celular sólo veían los mensajes nuevos al reabrir el chat. Causa: C3-C agregó
+  `autorInvitado` a la proyección HTTP del mensaje y esa proyección se publicaba tal cual; el servicio valida
+  `chat.message.created` con claves exactas y respondió `SCHEMA_UNKNOWN_FIELD` a los 10 eventos de la prueba
+  (logs de chat en vivo; el último `result=published` de un mensaje fue a las 21:58Z, antes del despliegue de
+  `c1a0f580`). El invitado no se vio afectado porque consulta por sondeo. Los avisos push y la escritura en vivo siguen
+  caminos propios y funcionaban. Corrección: `publishRealtimeEvent` rearma el evento con las claves del contrato A0;
+  prueba de contrato cruzado que pasa el cuerpo publicado por el validador real del servicio. Se corrigió también el
+  indicador «escribiendo…», que quedaba cortado debajo del historial. Detalle:
+  [T7_F19_C3_C_CERTIFICACION_TESTING.md §9](T7_F19_C3_C_CERTIFICACION_TESTING.md).
 - **F-C3-13 — Las herramientas locales PostgreSQL 18.6 no restauran un respaldo del servidor 18.7 (CONFIRMADO;
   RESUELTO el 2026-12-14).** TESTING corre 18.7, que incluye el commit «Introduce attribute versioning to prevent unsafe
   deforming» (CVE-2026-6460): el pg_dump 18.6 volcó 64 sentencias `ALTER COLUMN … SET (pg_attver=…)` sobre las tablas de

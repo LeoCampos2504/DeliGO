@@ -224,7 +224,11 @@ comerciales (S1/S2, GPS-01, C4, propuestas de §2). Esta actualización no autor
 1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C promovida a TESTING el 2026-12-14 con
    M82 aplicada, `c1a0f580`, certificación MC3-11 a MC3-14 pendiente; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de PyR
    adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente. **Antes
-   de Production:** resolver F-C3-12.
+   de Production:** resolver F-C3-12. **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en vivo)
+   corregido en `984fa198`, pendiente de promover y de repetir MC3-11.
+   - **F19-C4 (registrado 2026-12-14, sin autorizar; distinto de C4 alertas de reposición):** mensajes en vivo y
+     «escribiendo…» para el comprador invitado, que hoy consulta cada 10 s con la hoja abierta. Requiere diseñar la
+     credencial realtime de la sesión invitada sin mezclarla con las cuentas.
 2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
    - **Inmediatamente después: EXP-IOS-ATAJOS (operador, 2026-12-14).** Experimento para compartir comprobantes desde
      iPhone mediante Atajos de iOS (el compartir de C3-C usa Web Share Target, que sólo existe en Android). Esfuerzo

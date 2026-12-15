@@ -1,4 +1,18 @@
-## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_PROMOTED_TO_TESTING_OFF_PENDING_CERTIFICATION (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_MC3_11_FIX_PENDING_PROMOTION (2026-12-14)
+
+- **MC3-11 (pedido invitado 3g6wxq):** con el chat abierto, el negocio en PC y el cliente registrado no veían los
+  mensajes nuevos hasta reabrir.
+- **Causa (F-C3-14, logs de chat en vivo):** desde `c1a0f580` el servicio rechazaba cada `chat.message.created` con
+  `SCHEMA_UNKNOWN_FIELD`, porque la proyección publicada ganó `autorInvitado` en C3-C y el servicio valida claves
+  exactas. El invitado no se vio afectado porque consulta por sondeo.
+- **Corrección `984fa198` (rama funcional):** el evento se rearma con las claves A0 en `publishRealtimeEvent`, con
+  contrato cruzado contra el validador real del servicio. «Escribiendo…» ya no queda cortado: el historial baja sólo
+  si el usuario estaba al final.
+- **F19-C4** registrado: mensajes en vivo y «escribiendo…» para el invitado, sin autorizar.
+- **TESTING** sigue en `c1a0f580`; falta promover la corrección y repetir MC3-11. **Production** intacta. Detalle en
+  [T7_F19_C3_C_CERTIFICACION_TESTING.md §9](codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md).
+
+## PRECEDING UPDATE — T7-F19-C3-C · F19_C3_C_PROMOTED_TO_TESTING_OFF_PENDING_CERTIFICATION (2026-12-14)
 
 - **Promovida a TESTING:** `testing-codex` `f8fee4e8` → `c1a0f580` por fast-forward; CI 49404664627 verde; DeliGO
   Copy `49b84c04` SUCCESS con **M82 aplicada** (82 migraciones); OFF/OFF; humo sin sesión 404/403, sin 5xx.

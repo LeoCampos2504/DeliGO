@@ -106,3 +106,43 @@ hace falta una ventana breve de compras invitadas que decide el operador; la cob
 
 Postdeploy y su conciliación · MC3-11 a MC3-14 · revisión independiente del cierre. Production intacta; antes de
 Production siguen C3-D (adopción del núcleo por la cuenta y PyR) y F-C3-12.
+
+## 9. MC3-11: mensajes en vivo y «escribiendo…» (F-C3-14, 2026-12-14)
+
+**Observado por el operador** (pedido invitado 3g6wxq): (1) el negocio en PC, con el chat abierto, no veía los
+mensajes nuevos hasta salir y volver a entrar; con el chat cerrado sí llegaban los avisos; (2) el cliente registrado
+en el celular tampoco los veía al instante; (3) en PC, «Escribiendo…» quedaba cortado debajo del historial; (4) el
+invitado recibía bien los mensajes, pero sin animación de escritura.
+
+**Causa raíz de (1) y (2), confirmada en los logs del servicio chat en vivo:** cada `chat.message.created` publicado
+después del despliegue de `c1a0f580` fue rechazado con `internal_publish_rejected category=SCHEMA_UNKNOWN_FIELD`
+(10 de 10 entre 02:38 y 02:44Z del 15/12; ningún `result=published` de mensajes). Antes, con `f8fee4e8`, se
+publicaban (último a las 21:58Z). C3-C agregó `autorInvitado` a `MensajeChatProyectado`, que también era el payload del
+evento, y `internal-publish-schema.js` rechaza cualquier clave fuera del contrato A0. No era un problema de
+suscripción, autorización de la sala ni del store: las conexiones y la escritura en vivo funcionaban (los sockets se
+conectaban y «escribiendo…» llegaba). Los mensajes aparecían al reabrir o con la recuperación de seguridad del
+historial. El invitado no usa realtime: su hoja consulta cada 10 s, por eso no se vio afectado.
+
+**Correcciones (`984fa198`, rama funcional):**
+- `publishRealtimeEvent` rearma `chat.message.created` campo por campo con las claves A0
+  (`CLAVES_EVENTO_MENSAJE_CHAT`), en el único punto por el que pasan todas las publicaciones (texto de la cuenta,
+  adjuntos y mensajes invitados). La respuesta HTTP conserva `autorInvitado`; la UI de la cuenta no lo usa en el
+  evento. El servicio de chat no cambia y su validación estricta se mantiene.
+- Nueva prueba de contrato cruzado (`realtime-chat-evento-contrato.test.ts`): el cuerpo que realmente sale de
+  `publishRealtimeEvent` pasa por el validador real del servicio, con texto y comprobante invitados, texto de cuenta y
+  de negocio, y adjunto heredado; además comprueba que el servicio sigue rechazando claves desconocidas. Esta prueba
+  faltaba: el fixture de `realtime-publish.test.ts` se había ampliado con `autorInvitado` y ocultó la deriva.
+- (3) `ChatView`: al aparecer el indicador, el historial baja al final sólo si el usuario ya estaba al final
+  (umbral existente de 100 px); si está leyendo mensajes anteriores no se mueve. Mismo componente en escritorio y
+  móvil.
+- Sin aumento del sondeo, sin cambios en la autorización de salas, en los avisos ni en los adjuntos privados.
+
+**(4) Registrado como F19-C4:** realtime y escritura en vivo para el invitado (ver roadmap). No se implementa ahora.
+
+**Pruebas locales:** contrato cruzado 6/6 · `realtime-publish` 7/7 · ruta del chat de la cuenta, contrato de
+privacidad A0 y `ChatView` estático, todos en verde · tipos 0 errores · ESLint y `git diff --check` limpios. Un contrato
+estático de `chat-history-resync.ts` falla sólo en esta copia local por finales de línea CRLF (archivo no tocado); el CI
+es la autoridad.
+
+**Pendiente:** promoción a TESTING (autorización del operador) y repetir MC3-11 desde el paso de mensajes en vivo,
+comprobando en los logs de chat en vivo `result=published` para cada mensaje.

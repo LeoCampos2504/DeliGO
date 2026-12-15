@@ -17,7 +17,19 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-C PROMOVIDA A TESTING CON M82 · F19_C3_C_PROMOTED_TO_TESTING_OFF_PENDING_CERTIFICATION (2026-12-14)
+=== LATEST HANDOFF — T7-F19-C3-C CORRECCIÓN MC3-11 (F-C3-14) · F19_C3_C_MC3_11_FIX_PENDING_PROMOTION (2026-12-14)
+
+AUTORIZACION=operador: investigar en MC3-11 (pedido invitado 3g6wxq) por qué el negocio en PC y el cliente registrado no ven los mensajes nuevos con el chat abierto, corregir el recorte de «Escribiendo…», registrar realtime/escritura del invitado para F19-C4 · pruebas focalizadas, commit y push sólo en la rama funcional · sin promover ni Production
+CAUSA=logs de chat en vivo: los 10 chat.message.created publicados tras c1a0f580 fueron rechazados con SCHEMA_UNKNOWN_FIELD (antes se publicaban; último 21:58Z) · C3-C agregó autorInvitado a la proyección HTTP, que era también el payload del evento, y el servicio valida claves exactas · sockets, salas y escritura en vivo funcionaban · el invitado consulta por sondeo y no se vio afectado
+CORRECCION=984fa198: publishRealtimeEvent rearma el evento con las claves A0 (CLAVES_EVENTO_MENSAJE_CHAT) · contrato cruzado con el validador real del servicio · ChatView baja al final al aparecer «escribiendo…» sólo si el usuario ya estaba al final · servicio de chat, sondeo, salas, avisos y adjuntos sin cambios
+REGISTRADO=F-C3-14 (FINDINGS) · F19-C4: realtime y «escribiendo…» para el invitado, sin autorizar (nombre distinto de C4 alertas de reposición)
+PRUEBAS=contrato cruzado 6/6 · realtime-publish 7/7 · ruta del chat de la cuenta, privacidad A0 y ChatView estático en verde · tsc 0 · eslint y diff-check limpios · un contrato de chat-history-resync falla sólo localmente por CRLF en un archivo no tocado · CI de la punta en Actions
+DETALLE=codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md §9
+GIT=rama funcional = este commit de documentación sobre 984fa198 · testing-codex c1a0f580 · main 35c3b2d8
+TESTING=c1a0f580 (sin la corrección), 82 migraciones, OFF/OFF · PRODUCCION=intacta (35c3b2d8)
+PROXIMO=revisión independiente y autorización para promover 984fa198 (sin migraciones); después repetir MC3-11 desde los mensajes en vivo y seguir con MC3-12 a MC3-14
+
+=== PRECEDING HANDOFF — T7-F19-C3-C PROMOVIDA A TESTING CON M82 · F19_C3_C_PROMOTED_TO_TESTING_OFF_PENDING_CERTIFICATION (2026-12-14)
 
 AUTORIZACION=operador: promover exclusivamente c1a0f580 a testing-codex por fast-forward y aplicar M82 en TESTING, con el ensayo m82-f19-c3-c-ensayo-20261214T220323Z como referencia · sin compras invitadas, cobertura, main ni Production
 RESPALDO_Y_ENSAYO=respaldo deligo-testing-pre-t7-f19-c3-c-m82-20261214T215235Z.dump (SHA-256 ba84fa46…e7d01e, intacto) · primer ensayo FAIL por pg_attver (servidor TESTING 18.7, herramientas locales 18.6; F-C3-13) · PostgreSQL 18.7-2 de EDB en tools\pgsql18.7 (firmas válidas; 18.6 conservada) · nueva -Fase Ensayo reutiliza el respaldo · ensayo PASS: 81→82, datos y catálogo históricos idénticos, verificador M82 PASS
