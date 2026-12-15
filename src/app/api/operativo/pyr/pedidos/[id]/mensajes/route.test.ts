@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from "next/server"
 type QueryRawLockRow = { clienteId: string | null; negocioNombre: string }
 
 let authResult:
-  | { ok: true; negocio: { id: string }; cuenta: { id: string } }
+  | { ok: true; negocio: { id: string }; cuenta: { id: string }; empleado: { id: string } }
   | { ok: false; status: number; state: string; clearSession?: boolean }
 let pedidoFindFirstResult: { id: string; estado: string; metodoEntrega: string; clienteNombre: string } | null
 let chatMensajesRecord: Array<{
@@ -61,11 +61,19 @@ mock.module("@/lib/db", () => {
     $transaction: async (fn: (tx: { chatMensaje: typeof chatMensaje; pedido: typeof pedido; $queryRaw: typeof queryRaw }) => Promise<unknown>) =>
       fn({ chatMensaje, pedido, $queryRaw: queryRaw }),
   }
+  dbRef = db
   return { db }
 })
 
+// La primera llamada autoriza la solicitud; la segunda es la revalidación del POST cuando el núcleo rechaza
+// (reauthResult, si se define, simula una sesión perdida o un área retirada entre ambas).
+let authCalls: number
+let reauthResult: { ok: false; status: number; state: string; clearSession?: boolean } | null
 mock.module("@/lib/operativo-mozo", () => ({
-  resolveOperativoAreaForSlug: async () => authResult,
+  resolveOperativoAreaForSlug: async () => {
+    authCalls += 1
+    return authCalls > 1 && reauthResult ? reauthResult : authResult
+  },
   noStore: (response: NextResponse) => response,
 }))
 
@@ -92,6 +100,32 @@ mock.module("@/lib/log-safe-error", () => ({
   safeErrorForLog: (e: unknown) => e,
 }))
 
+// T7-F19-C3-D: la ruta escribe con el núcleo compartido (crearMensajeChat con autoridadPersonal). Este sustituto tiene
+// la misma forma de resultado y reproduce su única transacción sobre los mocks de arriba (pedido bloqueado → create +
+// chatRevision + 1; sin fila bloqueada → sin_acceso), para conservar las comprobaciones de P2-T04 sobre la ruta. El
+// núcleo real (bloqueo, revalidación de la autoridad bajo el bloqueo, estados canónicos de PyR, autoría privada) se
+// verifica sobre PostgreSQL en src/lib/t7-f19-c3-d-chat.integration.test.ts.
+let dbRef: any
+let nucleoCalls: Array<{ autoridad: { autorTipo: string; autorRef: string; remitente: string; negocioId: string | null }; pedidoId: string; texto: string; clave: string | null; limites: unknown }>
+let publicados: string[]
+mock.module("@/lib/adjuntos-chat/mensajes", () => ({
+  crearMensajeChat: async (p: (typeof nucleoCalls)[number]) => {
+    nucleoCalls.push(p)
+    return dbRef.$transaction(async (tx: any) => {
+      const locked = await tx.$queryRaw`SELECT "clienteId", "negocioNombre" FROM "pedidos" FOR UPDATE`
+      if (locked.length === 0) return { tipo: "sin_acceso" }
+      const creado = await tx.chatMensaje.create({ data: { pedidoId: p.pedidoId, remitente: p.autoridad.remitente, texto: p.texto } })
+      await tx.pedido.update({ where: { id: p.pedidoId }, data: { chatRevision: { increment: 1 } } })
+      return { tipo: "ok", mensajeId: creado.id, nuevo: true, pedido: { clienteId: locked[0].clienteId, negocioNombre: locked[0].negocioNombre } }
+    })
+  },
+}))
+mock.module("@/lib/adjuntos-chat/avisos", () => ({
+  publicarMensajeConfirmado: async (id: string) => {
+    publicados.push(id)
+  },
+}))
+
 const { GET, POST } = await import("./route")
 
 function buildGetRequest(pedidoId = "pedido-1", slug = "negocio-slug") {
@@ -101,19 +135,25 @@ function callGet(pedidoId = "pedido-1", slug?: string) {
   return GET(buildGetRequest(pedidoId, slug), { params: Promise.resolve({ id: pedidoId }) })
 }
 
-function buildPostRequest(pedidoId = "pedido-1", body: Record<string, unknown> = { mensaje: "hola" }, slug = "negocio-slug") {
+// Cookie de la sesión operativa personal (OPERATIONAL_SESSION_COOKIE_NAME de src/lib/auth.ts): la autoridad del núcleo
+// revalida esa sesión bajo el bloqueo.
+function buildPostRequest(pedidoId = "pedido-1", body: Record<string, unknown> = { mensaje: "hola" }, slug = "negocio-slug", conCookie = true) {
   return new NextRequest(`http://localhost/api/operativo/pyr/pedidos/${pedidoId}/mensajes?slug=${slug}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(conCookie ? { cookie: "deligo_operativo_session=token-operativo" } : {}) },
     body: JSON.stringify(body),
   })
 }
-function callPost(pedidoId = "pedido-1", body?: Record<string, unknown>) {
-  return POST(buildPostRequest(pedidoId, body), { params: Promise.resolve({ id: pedidoId }) })
+function callPost(pedidoId = "pedido-1", body?: Record<string, unknown>, conCookie = true) {
+  return POST(buildPostRequest(pedidoId, body, "negocio-slug", conCookie), { params: Promise.resolve({ id: pedidoId }) })
 }
 
 beforeEach(() => {
-  authResult = { ok: true, negocio: { id: "negocio-1" }, cuenta: { id: "cuenta-1" } }
+  authResult = { ok: true, negocio: { id: "negocio-1" }, cuenta: { id: "cuenta-1" }, empleado: { id: "empleado-1" } }
+  authCalls = 0
+  reauthResult = null
+  nucleoCalls = []
+  publicados = []
   pedidoFindFirstResult = { id: "pedido-1", estado: "recibido", metodoEntrega: "domicilio", clienteNombre: "Cliente Test" }
   chatMensajesRecord = [
     { id: "m1", remitente: "cliente", texto: "hola", imagenUrl: null, archivoUrl: null, archivoNombre: null, archivoTipo: null, fecha: FIXED_DATE, leido: false },
@@ -191,5 +231,45 @@ describe("Operativo PyR mensajes — P2-T04 Stage 3B chatRevision invalidation",
     const res = await callPost()
     expect(res.status).toBe(404)
     expect(pedidoUpdateCalls).toHaveLength(0)
+  })
+})
+
+describe("Operativo PyR mensajes — T7-F19-C3-D núcleo compartido y realtime", () => {
+  test("C3-D: the POST writes only through the shared core with the personal authority, no key, no core limits, sanitized text", async () => {
+    const res = await callPost("pedido-1", { mensaje: "  <i>listo</i> 11 4444 5555  " })
+    expect(res.status).toBe(200)
+    expect(nucleoCalls).toHaveLength(1)
+    const { autoridad, ...resto } = nucleoCalls[0]
+    expect([autoridad.autorTipo, autoridad.autorRef, autoridad.remitente, autoridad.negocioId]).toEqual(["pyr_personal", "cuenta-1", "vendedor", "negocio-1"])
+    expect(resto).toEqual({ pedidoId: "pedido-1", texto: "&lt;i&gt;listo&lt;/i&gt; [***]", clave: null, limites: null })
+  })
+
+  test("C3-D: a confirmed message is published in realtime exactly once, after the commit, with its id", async () => {
+    const res = await callPost()
+    expect(await res.json()).toEqual({ ok: true, mensaje: { id: "msg-server-1" } })
+    expect(publicados).toEqual(["msg-server-1"])
+  })
+
+  test("C3-D: rejected by the core with the personal authority still valid → generic 404, nothing created, bumped or published", async () => {
+    queryRawLockResult = []
+    const res = await callPost()
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ ok: false, error: "Pedido no disponible" })
+    expect([createCallCount, pedidoUpdateCalls.length, publicados.length]).toEqual([0, 0, 0])
+  })
+
+  test("C3-D: rejected by the core because the area was withdrawn → its 403 with state, nothing published", async () => {
+    queryRawLockResult = []
+    reauthResult = { ok: false, status: 403, state: "area_no_habilitada" }
+    const res = await callPost()
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ ok: false, estado: "area_no_habilitada", error: "Acceso no disponible" })
+    expect(publicados).toHaveLength(0)
+  })
+
+  test("C3-D: without the operational session cookie the POST answers 401 and never reaches the core", async () => {
+    const res = await callPost("pedido-1", { mensaje: "hola" }, false)
+    expect(res.status).toBe(401)
+    expect(nucleoCalls).toHaveLength(0)
   })
 })

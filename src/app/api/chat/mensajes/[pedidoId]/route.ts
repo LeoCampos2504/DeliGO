@@ -8,24 +8,11 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 import { publishRealtimeEvent } from "@/lib/realtime-publish"
 import { verifyChatAccess } from "@/lib/chat-acceso-cuenta"
 import { MENSAJE_FUENTE_SELECT, proyectarMensajeChat } from "@/lib/adjuntos-chat/proyeccion"
+import { autoridadCuenta } from "@/lib/adjuntos-chat/actores"
+import { mensajeProyectado } from "@/lib/adjuntos-chat/avisos"
+import { crearMensajeChat } from "@/lib/adjuntos-chat/mensajes"
+import { sanearTextoChat } from "@/lib/adjuntos-chat/admision"
 
-// Phone number filtering regex (Argentine phone patterns)
-const PHONE_PATTERN = /(?:(?:\+?54|0)?(?:11|[2-9]\d{2,4})[\s\-]?\d{4,}[\s\-]?\d{0,4})|(?:whatsapp\.com|wa\.me|\/send\?phone)/gi
-
-function filterPhoneNumbers(text: string): { filtered: string; hadPhone: boolean } {
-  const filtered = text.replace(PHONE_PATTERN, "[***]")
-  return { filtered, hadPhone: filtered !== text }
-}
-
-// Simple HTML sanitization
-function sanitizeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;")
-}
 
 function hasBodyValue(value: unknown): boolean {
   return value !== undefined && value !== null && !(typeof value === "string" && value.trim() === "")
@@ -299,38 +286,34 @@ export async function POST(
       )
     }
 
-    // Sanitize and filter text
-    const filterResult = filterPhoneNumbers(sanitizeHtml(textoRecibido))
-    const texto = filterResult.filtered
-    const telefonoFiltrado = filterResult.hadPhone
+    // Escape de HTML y filtro de teléfonos (T7-F19-C3-D: el saneado único del chat, mismas reglas que antes).
+    const { texto, telefonoFiltrado } = sanearTextoChat(textoRecibido)
 
-    // Determine remitente
-    const remitente = userType === "cliente" ? "cliente" : "vendedor"
-
-    // Create message + bump chatRevision atomically (P2-T04 MODEL_R,
-    // R-MUT-01): if the create fails, the revision never advances; if the
-    // increment fails, the message never persists — same transaction, same
-    // commit. Never added to the realtime payload (see
-    // CHAT_REALTIME_REVISION_PAYLOAD_CHANGED=NO) — publish/push below are
-    // unchanged and still run strictly after this commits.
-    const mensaje = await db.$transaction(async (tx) => {
-      const created = await tx.chatMensaje.create({
-        data: {
-          pedidoId,
-          remitente,
-          texto,
-          leido: false,
-          fecha: new Date(),
-          clienteId: userType === "cliente" ? userId : null,
-        },
-        select: MENSAJE_FUENTE_SELECT,
-      })
-      await tx.pedido.update({
-        where: { id: pedidoId },
-        data: { chatRevision: { increment: 1 } },
-      })
-      return proyectarMensajeChat(created)
+    // T7-F19-C3-D: núcleo compartido de mensajes (el mismo del invitado). Bajo el bloqueo del pedido revalida la sesión
+    // y la autoría de la cuenta, inserta el mensaje (autorTipo/autorRef, nunca proyectados) y sube chatRevision en la
+    // MISMA transacción (P2-T04 MODEL_R, R-MUT-01): si la inserción falla la revisión no avanza, y viceversa. Sin clave
+    // de idempotencia ni límites del núcleo: la cuenta conserva su límite en memoria. La revisión nunca va en el
+    // payload realtime (CHAT_REALTIME_REVISION_PAYLOAD_CHANGED=NO); publish y push siguen estrictamente después del
+    // commit. Un pedido que terminó entre la comprobación previa y el bloqueo responde el mismo 400 de siempre.
+    const resultado = await crearMensajeChat({
+      autoridad: autoridadCuenta({ token, userId, userType: userType as "cliente" | "negocio" }),
+      pedidoId,
+      texto,
+      clave: null,
+      limites: null,
     })
+    switch (resultado.tipo) {
+      case "ok":
+        break
+      case "cerrado":
+        return NextResponse.json({ error: "No se puede chatear en un pedido finalizado" }, { status: 400 })
+      case "sin_acceso":
+        return NextResponse.json({ error: "Sin acceso a este chat" }, { status: 403 })
+      default:
+        throw new Error("Resultado inesperado del núcleo de mensajes")
+    }
+    const mensaje = await mensajeProyectado(resultado.mensajeId)
+    if (!mensaje) throw new Error("Mensaje confirmado no encontrado")
 
     // Server-authoritative realtime broadcast: the message is already
     // persisted at this point, so a publish failure/timeout never turns an

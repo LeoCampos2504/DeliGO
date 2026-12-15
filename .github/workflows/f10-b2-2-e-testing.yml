@@ -372,6 +372,13 @@ jobs:
       - run: bun --no-env-file test --timeout 120000 src/lib/adjuntos-chat/m82.integration.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c3-c-chat.integration.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/client-account-deletion-chat.integration.test.ts
+      # T7-F19-C3-D: el texto de la cuenta (cliente y dueño), de la Terminal y del personal PyR escribe con el núcleo
+      # compartido. Contrato estático (sin chatMensaje.create ni saneado propio, estados canónicos de PyR, realtime PyR
+      # después del commit, autoría no proyectada) y, sobre el PostgreSQL efímero con M82, las rutas reales: autoría
+      # privada y chatRevision, seis estados PyR, fuera de alcance, revocación y finalización bajo el bloqueo con dos
+      # conexiones, envíos y marcados de leídos concurrentes, eliminación de cuenta y verificador de M82.
+      - run: bun --no-env-file test src/lib/t7-f19-c3-d-chat.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c3-d-chat.integration.test.ts
       # T7-F19-C3-A1: autoridad privada de adjuntos sobre el PostgreSQL efímero con M80 y M81 (almacén en memoria,
       # procesador real): vinculación atómica, idempotencia y reanudación, SHA-256 del objeto, cuotas por operaciones,
       # reservas del pedido, fencing del lease y revalidación transaccional de cuenta, dueño, Terminal y personal PyR.

@@ -64,12 +64,25 @@ mock.module("@/lib/db", () => {
     $transaction: async (fn: (tx: { chatMensaje: typeof chatMensaje; pedido: typeof pedido; $queryRaw: typeof queryRaw }) => Promise<unknown>) =>
       fn({ chatMensaje, pedido, $queryRaw: queryRaw }),
   }
+  dbRef = db
   return { db }
 })
 
+// La primera llamada autoriza la solicitud; la segunda es la revalidación del POST cuando el núcleo rechaza
+// (reauthResult, si se define, simula una Terminal revocada entre ambas).
+let authCalls: number
+let reauthResult: { ok: false; response: NextResponse } | null
+let scopeCalls: number
+let reauthSinScope: boolean
 mock.module("@/lib/operaciones-terminal-access", () => ({
-  requireOperacionesScope: async () => authResult,
-  hasTerminalScope: () => hasScopeResult,
+  requireOperacionesScope: async () => {
+    authCalls += 1
+    return authCalls > 1 && reauthResult ? reauthResult : authResult
+  },
+  hasTerminalScope: () => {
+    scopeCalls += 1
+    return scopeCalls > 1 && reauthSinScope ? false : hasScopeResult
+  },
 }))
 
 mock.module("@/lib/push", () => ({
@@ -87,6 +100,32 @@ mock.module("@/lib/rate-limit", () => ({
     NextResponse.json({ ok: false, error: message || "Demasiados intentos" }, { status: 429 }),
 }))
 
+// T7-F19-C3-D: la ruta escribe con el núcleo compartido (crearMensajeChat con autoridadTerminal). Este sustituto tiene la
+// misma forma de resultado y reproduce su única transacción sobre los mocks de arriba (pedido bloqueado → create +
+// chatRevision + 1; sin fila bloqueada → sin_acceso), para conservar las comprobaciones de P2-T04 sobre la ruta. El
+// núcleo real (bloqueo, revalidación de la autoridad bajo el bloqueo, estados canónicos de PyR, autoría privada) se
+// verifica sobre PostgreSQL en src/lib/t7-f19-c3-d-chat.integration.test.ts.
+let dbRef: any
+let nucleoCalls: Array<{ autoridad: { autorTipo: string; autorRef: string; remitente: string; negocioId: string | null }; pedidoId: string; texto: string; clave: string | null; limites: unknown }>
+let publicados: string[]
+mock.module("@/lib/adjuntos-chat/mensajes", () => ({
+  crearMensajeChat: async (p: (typeof nucleoCalls)[number]) => {
+    nucleoCalls.push(p)
+    return dbRef.$transaction(async (tx: any) => {
+      const locked = await tx.$queryRaw`SELECT "clienteId", "negocioNombre" FROM "pedidos" FOR UPDATE`
+      if (locked.length === 0) return { tipo: "sin_acceso" }
+      const creado = await tx.chatMensaje.create({ data: { pedidoId: p.pedidoId, remitente: p.autoridad.remitente, texto: p.texto } })
+      await tx.pedido.update({ where: { id: p.pedidoId }, data: { chatRevision: { increment: 1 } } })
+      return { tipo: "ok", mensajeId: creado.id, nuevo: true, pedido: { clienteId: locked[0].clienteId, negocioNombre: locked[0].negocioNombre } }
+    })
+  },
+}))
+mock.module("@/lib/adjuntos-chat/avisos", () => ({
+  publicarMensajeConfirmado: async (id: string) => {
+    publicados.push(id)
+  },
+}))
+
 const { GET, POST } = await import("./route")
 
 function buildGetRequest(pedidoId = "pedido-1") {
@@ -96,15 +135,17 @@ function callGet(pedidoId = "pedido-1") {
   return GET(buildGetRequest(pedidoId), { params: Promise.resolve({ pedidoId }) })
 }
 
-function buildPostRequest(pedidoId = "pedido-1", body: Record<string, unknown> = { texto: "hola" }) {
+// Cookie de sesión de la Terminal (TERMINAL_SESSION_COOKIE_NAME de src/lib/operaciones-terminal-auth.ts, literal para no
+// cargar ese módulo antes de los mocks): la autoridad del núcleo revalida su hash bajo el bloqueo.
+function buildPostRequest(pedidoId = "pedido-1", body: Record<string, unknown> = { texto: "hola" }, conCookie = true) {
   return new NextRequest(`http://localhost/api/operaciones/pyr/mensajes/${pedidoId}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(conCookie ? { cookie: "deligo_operaciones_terminal=token-crudo" } : {}) },
     body: JSON.stringify(body),
   })
 }
-function callPost(pedidoId = "pedido-1", body?: Record<string, unknown>) {
-  return POST(buildPostRequest(pedidoId, body), { params: Promise.resolve({ pedidoId }) })
+function callPost(pedidoId = "pedido-1", body?: Record<string, unknown>, conCookie = true) {
+  return POST(buildPostRequest(pedidoId, body, conCookie), { params: Promise.resolve({ pedidoId }) })
 }
 
 beforeEach(() => {
@@ -119,6 +160,12 @@ beforeEach(() => {
   createCallCount = 0
   createShouldThrow = null
   queryRawLockResult = [{ clienteId: "cliente-1", negocioNombre: "Negocio Test" }]
+  authCalls = 0
+  reauthResult = null
+  scopeCalls = 0
+  reauthSinScope = false
+  nucleoCalls = []
+  publicados = []
 })
 
 describe("Operaciones PyR mensajes — P2-T04 Stage 3B chatRevision invalidation", () => {
@@ -188,5 +235,51 @@ describe("Operaciones PyR mensajes — P2-T04 Stage 3B chatRevision invalidation
     const res = await callPost()
     expect(res.status).toBe(409)
     expect(pedidoUpdateCalls).toHaveLength(0)
+  })
+})
+
+describe("Operaciones PyR mensajes — T7-F19-C3-D núcleo compartido y realtime", () => {
+  test("C3-D: the POST writes only through the shared core with the Terminal authority, no key, no core limits, sanitized text", async () => {
+    const res = await callPost("pedido-1", { texto: "  <i>listo</i> 11 4444 5555  " })
+    expect(res.status).toBe(200)
+    expect(nucleoCalls).toHaveLength(1)
+    const { autoridad, ...resto } = nucleoCalls[0]
+    expect([autoridad.autorTipo, autoridad.autorRef, autoridad.remitente, autoridad.negocioId]).toEqual(["pyr_terminal", "terminal-1", "vendedor", "negocio-1"])
+    expect(resto).toEqual({ pedidoId: "pedido-1", texto: "&lt;i&gt;listo&lt;/i&gt; [***]", clave: null, limites: null })
+  })
+
+  test("C3-D: a confirmed message is published in realtime exactly once, after the commit, with its id", async () => {
+    const res = await callPost()
+    expect(await res.json()).toEqual({ ok: true, mensaje: { id: "msg-server-1" } })
+    expect(publicados).toEqual(["msg-server-1"])
+  })
+
+  test("C3-D: rejected by the core with the Terminal still valid → generic 409, nothing created, bumped or published", async () => {
+    queryRawLockResult = []
+    const res = await callPost()
+    expect(res.status).toBe(409)
+    expect([createCallCount, pedidoUpdateCalls.length, publicados.length]).toEqual([0, 0, 0])
+  })
+
+  test("C3-D: rejected by the core because the Terminal was revoked → its own access response, nothing published", async () => {
+    queryRawLockResult = []
+    reauthResult = { ok: false, response: NextResponse.json({ ok: false, error: "Terminal revocada" }, { status: 401 }) }
+    const res = await callPost()
+    expect(res.status).toBe(401)
+    expect(publicados).toHaveLength(0)
+  })
+
+  test("C3-D: rejected by the core and the Terminal lost the reply scope → 403, nothing published", async () => {
+    queryRawLockResult = []
+    reauthSinScope = true
+    const res = await callPost()
+    expect(res.status).toBe(403)
+    expect(publicados).toHaveLength(0)
+  })
+
+  test("C3-D: without the Terminal session cookie the POST answers 401 and never reaches the core", async () => {
+    const res = await callPost("pedido-1", { texto: "hola" }, false)
+    expect(res.status).toBe(401)
+    expect(nucleoCalls).toHaveLength(0)
   })
 })

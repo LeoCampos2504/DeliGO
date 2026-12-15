@@ -7,7 +7,8 @@
 //   huella → conflicto. Huella = SHA-256 de campos con longitud ("deligo:texto:v1", autor, pedido, texto saneado NFC).
 // - Límites por actor (sólo para quien los declara, hoy el invitado): contados bajo la fila de limites_actor sobre los
 //   mensajes del mismo autor.
-// Hoy lo usan las rutas invitadas; la cuenta, la Terminal y el personal PyR conservan sus rutas de texto.
+// Lo usan el texto invitado y, desde T7-F19-C3-D, el texto de la cuenta (cliente y dueño), de la Terminal y del personal
+// PyR, cada uno con su autoridad, sin clave ni límites del núcleo (conservan sus límites y contratos HTTP).
 import { createHash, randomUUID } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"

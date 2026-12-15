@@ -42,8 +42,15 @@ describe("T7-F19-C3-A0 — proyecciones con campos permitidos", () => {
 
   test("el evento realtime del chat lleva la proyección, nunca el modelo esparcido", () => {
     const ruta = codigo(leer("src/app/api/chat/mensajes/[pedidoId]/route.ts"))
-    expect(ruta).toContain("return proyectarMensajeChat(created)")
+    // T7-F19-C3-D: el mensaje confirmado por el núcleo compartido se relee con la proyección permitida (la misma del GET)
+    // y esa proyección es el payload; la Terminal y el personal PyR publican por el mismo camino (avisos.ts).
+    expect(ruta).toContain("const mensaje = await mensajeProyectado(resultado.mensajeId)")
     expect(ruta).toContain("payload: mensaje,")
+    const avisos = codigo(leer("src/lib/adjuntos-chat/avisos.ts"))
+    expect(avisos).toContain("return m ? proyectarMensajeChat(m) : null")
+    expect(avisos).toContain("const mensaje = await mensajeProyectado(mensajeId)")
+    expect(avisos).toContain("if (mensaje) await publicarMensaje(mensaje)")
+    expect(avisos).toContain("payload: mensaje,")
     expect(ruta).not.toMatch(/payload:\s*\{\s*\.\.\./)
     const publicador = codigo(leer("src/lib/realtime-publish.ts"))
     // T7-F19-C3-C (MC3-11): el payload sale de la proyección y, además, se rearma con las claves exactas del contrato

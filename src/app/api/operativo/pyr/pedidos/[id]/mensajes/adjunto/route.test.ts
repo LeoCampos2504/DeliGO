@@ -26,6 +26,7 @@ let pedidoFindFirstResult: { id: string } | null
 let pedidoFindFirstWhere: Record<string, unknown> | null
 let rateLimitKeys: string[]
 let notifications: number
+let publicados: string[]
 let subidaResultado: Resultado
 let subidaLlamadas: Array<{ pedidoId: string; autoridad: unknown }>
 let autoridadArgs: Array<Record<string, unknown>>
@@ -85,6 +86,13 @@ mock.module("@/lib/adjuntos-chat/actores", () => ({
   },
 }))
 
+// T7-F19-C3-D: el mensaje nuevo se publica en realtime después del commit (avisos.publicarMensajeConfirmado).
+mock.module("@/lib/adjuntos-chat/avisos", () => ({
+  publicarMensajeConfirmado: async (id: string) => {
+    publicados.push(id)
+  },
+}))
+
 mock.module("@/lib/adjuntos-chat/subida", () => ({
   subirAdjuntoChat: async (_req: Request, p: { pedidoId: string; autoridad: unknown }) => {
     subidaLlamadas.push(p)
@@ -113,6 +121,7 @@ beforeEach(() => {
   pedidoFindFirstWhere = null
   rateLimitKeys = []
   notifications = 0
+  publicados = []
   subidaResultado = { ok: true, mensajeId: "msg-personal-1", nuevo: true, texto: "", tipo: "imagen" }
   subidaLlamadas = []
   autoridadArgs = []
@@ -138,6 +147,20 @@ describe("F-T7-01 paridad — envío exitoso desde la cuenta personal PyR", () =
   test("el alcance del pedido es el del negocio del contexto seguro, no-mesa y activo", async () => {
     await post()
     expect(pedidoFindFirstWhere).toMatchObject({ id: "pedido-1", negocioId: "negocio-1", metodoEntrega: { not: "mesa" } })
+  })
+
+  test("C3-D: un adjunto nuevo se publica en realtime una sola vez con el id del mensaje; el replay no publica", async () => {
+    await post()
+    expect(publicados).toEqual(["msg-personal-1"])
+    subidaResultado = { ok: true, mensajeId: "msg-personal-1", nuevo: false, texto: "", tipo: null }
+    await post()
+    expect(publicados).toEqual(["msg-personal-1"])
+  })
+
+  test("C3-D: una subida rechazada no publica", async () => {
+    subidaResultado = { ok: false, status: 409, codigo: "SIN_ACCESO", error: "x" }
+    await post()
+    expect(publicados).toEqual([])
   })
 
   test("replay de la misma clave → el mismo mensaje y sin un segundo aviso", async () => {

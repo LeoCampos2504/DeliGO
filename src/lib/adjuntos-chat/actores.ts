@@ -47,13 +47,14 @@ async function existe(tx: Tx, consulta: Prisma.Sql): Promise<boolean> {
   return filas.length > 0
 }
 
-async function sesionCuenta(tx: Tx, token: string, userId: string, userType: string): Promise<boolean> {
+/** `bloquear`: FOR SHARE para autorizar una escritura; sin bloqueo sólo para elegir la respuesta (revalidarLectura). */
+async function sesionCuenta(tx: Tx, token: string, userId: string, userType: string, bloquear = true): Promise<boolean> {
   const hash = hashSessionToken(token)
   return existe(tx, Prisma.sql`
     SELECT 1 AS ok FROM "sesiones"
     WHERE "token" IN (${hash}, ${token}) AND "userId" = ${userId} AND "userType" = ${userType}
       AND "expiresAt" > (now() AT TIME ZONE 'UTC')
-    FOR SHARE`)
+    ${bloquear ? Prisma.sql`FOR SHARE` : Prisma.empty}`)
 }
 
 async function negocioCompartido(tx: Tx, negocioId: string, extra: "ninguno" | "terminal" | "personal"): Promise<boolean> {
@@ -75,7 +76,12 @@ function chatPyrEscribible(p: PedidoBloqueado, negocioId: string): boolean {
   return p.negocioId === negocioId && p.metodoEntrega !== "mesa" && ESTADOS_PYR.has(p.estado)
 }
 
-/** Cliente o dueño con sesión de cuenta (misma regla que verifyChatAccess y el POST de texto). */
+/**
+ * Cliente o dueño con sesión de cuenta (misma regla que verifyChatAccess y el POST de texto).
+ * T7-F19-C3-D: `revalidarLectura` distingue «chat cerrado» (pedido terminal propio, sesión vigente) de «sin acceso»
+ * para la respuesta 400 que la cuenta ya daba. Lee sin bloquear: no autoriza ninguna escritura y no agrega bloqueos
+ * sobre sesiones ni clientes después del pedido.
+ */
 export function autoridadCuenta(p: { token: string; userId: string; userType: "cliente" | "negocio" }): AutoridadSubida {
   if (p.userType === "cliente") {
     return {
@@ -88,6 +94,10 @@ export function autoridadCuenta(p: { token: string; userId: string; userType: "c
         if (!(await sesionCuenta(tx, p.token, p.userId, "cliente"))) return false
         return existe(tx, Prisma.sql`SELECT 1 AS ok FROM "clientes" WHERE "id" = ${p.userId} FOR SHARE`)
       },
+      async revalidarLectura(tx, pedido) {
+        if (pedido.metodoEntrega === "mesa" || pedido.clienteId !== p.userId) return false
+        return sesionCuenta(tx, p.token, p.userId, "cliente", false)
+      },
     }
   }
   return {
@@ -99,6 +109,10 @@ export function autoridadCuenta(p: { token: string; userId: string; userType: "c
       if (!chatCuentaEscribible(pedido) || pedido.negocioId !== p.userId) return false
       if (!(await negocioCompartido(tx, p.userId, "ninguno"))) return false
       return sesionCuenta(tx, p.token, p.userId, "negocio")
+    },
+    async revalidarLectura(tx, pedido) {
+      if (pedido.metodoEntrega === "mesa" || pedido.negocioId !== p.userId) return false
+      return sesionCuenta(tx, p.token, p.userId, "negocio", false)
     },
   }
 }

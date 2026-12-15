@@ -27,6 +27,7 @@ let subidaResultado: Resultado
 let subidaLlamadas: Array<{ pedidoId: string; autoridad: unknown }>
 let autoridadArgs: Array<Record<string, unknown>>
 let notifications: number
+let publicados: string[]
 
 mock.module("@/lib/db", () => ({
   db: {
@@ -76,6 +77,13 @@ mock.module("@/lib/adjuntos-chat/actores", () => ({
   },
 }))
 
+// T7-F19-C3-D: el mensaje nuevo se publica en realtime después del commit (avisos.publicarMensajeConfirmado).
+mock.module("@/lib/adjuntos-chat/avisos", () => ({
+  publicarMensajeConfirmado: async (id: string) => {
+    publicados.push(id)
+  },
+}))
+
 mock.module("@/lib/adjuntos-chat/subida", () => ({
   subirAdjuntoChat: async (_req: Request, p: { pedidoId: string; autoridad: unknown }) => {
     subidaLlamadas.push(p)
@@ -104,6 +112,7 @@ beforeEach(() => {
   subidaLlamadas = []
   autoridadArgs = []
   notifications = 0
+  publicados = []
 })
 
 describe("Terminal PyR adjunto — contrato de la ruta", () => {
@@ -126,6 +135,20 @@ describe("Terminal PyR adjunto — contrato de la ruta", () => {
     expect(a.tokenHash).toMatch(/^[0-9a-f]{64}$/)
     expect(a.tokenHash).not.toBe("token-terminal")
     expect(pedidoFindFirstWhere).toMatchObject({ id: "pedido-1", negocioId: "negocio-1", metodoEntrega: { not: "mesa" } })
+  })
+
+  test("C3-D: un adjunto nuevo se publica en realtime una sola vez con el id del mensaje; el replay no publica", async () => {
+    await callPost()
+    expect(publicados).toEqual(["msg-server-1"])
+    subidaResultado = { ok: true, mensajeId: "msg-server-1", nuevo: false, texto: "", tipo: null }
+    await callPost()
+    expect(publicados).toEqual(["msg-server-1"])
+  })
+
+  test("C3-D: una subida rechazada no publica", async () => {
+    subidaResultado = { ok: false, status: 409, codigo: "SIN_ACCESO", error: "x" }
+    await callPost()
+    expect(publicados).toEqual([])
   })
 
   test("replay de la misma clave → 200 con el mismo mensaje y sin un segundo aviso", async () => {

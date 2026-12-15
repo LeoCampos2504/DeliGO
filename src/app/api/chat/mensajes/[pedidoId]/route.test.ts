@@ -28,6 +28,10 @@ let pedidoUpdateCalls: Array<Record<string, unknown>>
 let chatMensajesRecord: Array<Record<string, unknown>>
 let findManyCallCount: number
 let markReadUpdateCount: number
+let dbRef: any
+let nucleoCalls: Array<{ autoridad: { autorTipo: string; autorRef: string; remitente: string }; pedidoId: string; texto: string; clave: string | null; limites: unknown }>
+let nucleoResultado: { tipo: "cerrado" | "sin_acceso" } | null
+let ultimoCreado: Record<string, unknown> | null
 
 const FIXED_DATE = new Date("2026-08-18T00:00:00.000Z")
 
@@ -85,6 +89,7 @@ mock.module("@/lib/db", () => {
     $transaction: async (fn: (tx: { chatMensaje: typeof chatMensaje; pedido: typeof pedido }) => Promise<unknown>) =>
       fn({ chatMensaje, pedido }),
   }
+  dbRef = db
   return { db }
 })
 
@@ -135,6 +140,44 @@ mock.module("@/lib/realtime-publish", () => ({
   },
 }))
 
+// T7-F19-C3-D: la ruta escribe con el núcleo compartido (crearMensajeChat). Este sustituto tiene la misma forma de
+// resultado y reproduce su única transacción sobre los mocks de arriba (create + chatRevision + 1), para conservar las
+// comprobaciones de P2-T04 sobre la ruta. El núcleo real (bloqueo del pedido, revalidación de la autoridad bajo el
+// bloqueo, autoría privada) se verifica sobre PostgreSQL en src/lib/t7-f19-c3-d-chat.integration.test.ts.
+mock.module("@/lib/adjuntos-chat/mensajes", () => ({
+  crearMensajeChat: async (p: (typeof nucleoCalls)[number]) => {
+    nucleoCalls.push(p)
+    if (nucleoResultado) return nucleoResultado
+    return dbRef.$transaction(async (tx: any) => {
+      const creado = await tx.chatMensaje.create({
+        data: {
+          pedidoId: p.pedidoId,
+          remitente: p.autoridad.remitente,
+          texto: p.texto,
+          leido: false,
+          clienteId: p.autoridad.autorTipo === "cliente" ? p.autoridad.autorRef : null,
+          imagenUrl: null,
+          archivoUrl: null,
+          archivoNombre: null,
+          archivoTipo: null,
+        },
+      })
+      await tx.pedido.update({ where: { id: p.pedidoId }, data: { chatRevision: { increment: 1 } } })
+      ultimoCreado = creado
+      return { tipo: "ok", mensajeId: creado.id, nuevo: true, pedido: {} }
+    })
+  },
+}))
+
+// La proyección real (la misma del GET y del evento) del mensaje que el sustituto acaba de crear.
+mock.module("@/lib/adjuntos-chat/avisos", () => ({
+  mensajeProyectado: async (id: string) => {
+    if (!ultimoCreado || ultimoCreado.id !== id) return null
+    const { proyectarMensajeChat } = await import("@/lib/adjuntos-chat/proyeccion")
+    return proyectarMensajeChat(ultimoCreado as never)
+  },
+}))
+
 const { POST, GET } = await import("./route")
 
 function buildRequest(body: Record<string, unknown> = { texto: "hola" }) {
@@ -174,6 +217,9 @@ beforeEach(() => {
   chatMensajesRecord = []
   findManyCallCount = 0
   markReadUpdateCount = 0
+  nucleoCalls = []
+  nucleoResultado = null
+  ultimoCreado = null
 })
 
 describe("POST /api/chat/mensajes/[pedidoId] — P2 server-authoritative publish", () => {
@@ -316,6 +362,57 @@ describe("POST /api/chat/mensajes/[pedidoId] — P2 server-authoritative publish
     const event = publishCalls[0] as { payload: Record<string, unknown> }
     expect(Object.keys(event.payload)).not.toContain("chatRevision")
     expect(Object.keys(event.payload)).not.toContain("historyRevision")
+  })
+
+  test("C3-D: the POST writes only through the shared core — account authority (cliente), no idempotency key, no core limits, sanitized text", async () => {
+    const res = await callRoute("pedido-1", { texto: "<b>hola</b> 11 4444 5555" })
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(nucleoCalls).toHaveLength(1)
+    const llamada = nucleoCalls[0]
+    expect({ autorTipo: llamada.autoridad.autorTipo, autorRef: llamada.autoridad.autorRef, remitente: llamada.autoridad.remitente })
+      .toEqual({ autorTipo: "cliente", autorRef: "cliente-1", remitente: "cliente" })
+    expect([llamada.pedidoId, llamada.clave, llamada.limites]).toEqual(["pedido-1", null, null])
+    expect(llamada.texto).toBe("&lt;b&gt;hola&lt;/b&gt; [***]")
+    expect(body.telefonoFiltrado).toBe(true)
+    expect(body.mensaje.texto).toBe("&lt;b&gt;hola&lt;/b&gt; [***]")
+  })
+
+  test("C3-D: the owner (negocio session) writes through the shared core as remitente vendedor", async () => {
+    authMockState.sessionResult = { userId: "negocio-1", userType: "negocio" }
+    const res = await callRoute()
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body.mensaje.remitente).toBe("vendedor")
+    expect(nucleoCalls.map((c) => [c.autoridad.autorTipo, c.autoridad.autorRef, c.autoridad.remitente])).toEqual([["negocio", "negocio-1", "vendedor"]])
+  })
+
+  test("C3-D: a pedido that finished between the access check and the lock keeps the 400 finalizado contract — no publish", async () => {
+    nucleoResultado = { tipo: "cerrado" }
+    const res = await callRoute()
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: "No se puede chatear en un pedido finalizado" })
+    expect(nucleoCalls).toHaveLength(1)
+    expect(createCallCount).toBe(0)
+    expect(pedidoUpdateCalls).toHaveLength(0)
+    expect(publishCalls).toHaveLength(0)
+  })
+
+  test("C3-D: authority revoked under the lock (session or ownership) answers 403 without creating, bumping or publishing", async () => {
+    nucleoResultado = { tipo: "sin_acceso" }
+    const res = await callRoute()
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: "Sin acceso a este chat" })
+    expect(createCallCount).toBe(0)
+    expect(pedidoUpdateCalls).toHaveLength(0)
+    expect(publishCalls).toHaveLength(0)
+  })
+
+  test("C3-D: a terminal pedido rejected by the pre-check never reaches the shared core", async () => {
+    pedidoRecord = { ...DEFAULT_PEDIDO, estado: "entregado" }
+    const res = await callRoute()
+    expect(res.status).toBe(400)
+    expect(nucleoCalls).toHaveLength(0)
   })
 
   test("ordering: the HTTP response does not resolve before the awaited publish call resolves", async () => {

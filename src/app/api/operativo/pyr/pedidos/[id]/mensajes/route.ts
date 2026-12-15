@@ -7,6 +7,10 @@ import { createNotification, chatMessageNotification } from "@/lib/push"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS_NO_MESA } from "@/lib/order-transitions"
 import { MENSAJE_FUENTE_SELECT, proyectarMensajePyrPersonal } from "@/lib/adjuntos-chat/proyeccion"
+import { autoridadPersonal } from "@/lib/adjuntos-chat/actores"
+import { sanearTextoChat } from "@/lib/adjuntos-chat/admision"
+import { publicarMensajeConfirmado } from "@/lib/adjuntos-chat/avisos"
+import { crearMensajeChat } from "@/lib/adjuntos-chat/mensajes"
 
 // ============================================
 // DeliGO Operaciones - PyR personal: mensajes de un pedido activo
@@ -31,14 +35,11 @@ import { MENSAJE_FUENTE_SELECT, proyectarMensajePyrPersonal } from "@/lib/adjunt
 // Terminal Operativa - no es un valor nuevo de negocio). Reutiliza EXACTAMENTE, sin
 // reimplementar: el rate limit "chat" existente (src/lib/rate-limit.ts), la notificacion
 // push existente al cliente (chatMessageNotification/createNotification de src/lib/push.ts)
-// y las mismas reglas de saneamiento de texto plano (escape HTML + filtro de telefonos) ya
-// usadas por el chat de cuenta completa y por la Terminal Operativa PyR - duplicadas aqui
-// localmente porque son funciones privadas de esos modulos, no exportadas, siguiendo la
-// misma convencion ya usada en este proyecto (ver src/app/api/chat/mensajes/[pedidoId]/route.ts
-// y src/app/api/operaciones/pyr/mensajes/[pedidoId]/route.ts). Sin actualizacion optimista:
-// la transicion de estado del pedido se revalida ATOMICAMENTE (SELECT ... FOR UPDATE) en la
-// misma transaccion que crea el mensaje, igual que ya hace la Terminal Operativa, para que
-// un pedido que se finaliza entre la lectura y la escritura no permita crear un mensaje.
+// y el saneado unico del chat (sanearTextoChat: escape HTML + filtro de telefonos). T7-F19-C3-D:
+// la escritura pasa por el nucleo compartido de mensajes (crearMensajeChat con autoridadPersonal),
+// que bloquea el pedido y revalida la autoridad bajo ese bloqueo en la misma transaccion que crea
+// el mensaje; un pedido que se finaliza entre la lectura y la escritura no permite crear un mensaje.
+// Despues del commit publica el evento realtime con la proyeccion permitida.
 
 // Limite fijo y seguro de mensajes devueltos (sin paginacion de cliente en esta etapa).
 // Mismo valor que ya usa la Terminal Operativa PyR para esta misma conversacion.
@@ -49,30 +50,22 @@ const MENSAJES_LIMIT = 200
 // reutiliza el mismo valor para el personal PyR, por ser la misma conversacion.
 const MAX_TEXTO_LEN = 2000
 
-// Mismas reglas de texto plano que el chat existente (escape HTML + filtro de telefonos
-// argentinos), replicadas localmente porque son funciones privadas de esos modulos.
-const PHONE_PATTERN =
-  /(?:(?:\+?54|0)?(?:11|[2-9]\d{2,4})[\s\-]?\d{4,}[\s\-]?\d{0,4})|(?:whatsapp\.com|wa\.me|\/send\?phone)/gi
-
-function sanitizeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;")
-}
-
-function filterPhoneNumbers(text: string): string {
-  return text.replace(PHONE_PATTERN, "[***]")
-}
-
 function badRequest(error = "Solicitud invalida") {
   return noStore(NextResponse.json({ ok: false, error }, { status: 400 }))
 }
 
 function notFound() {
   return noStore(NextResponse.json({ ok: false, error: "Pedido no disponible" }, { status: 404 }))
+}
+
+// Misma respuesta de acceso que el GET (401 sin sesión, 403 con su estado) para la revalidación del POST.
+function authDenied(auth: { status: number; state: string; clearSession?: boolean }) {
+  const response = NextResponse.json(
+    { ok: false, estado: auth.state, error: auth.status === 401 ? "No autenticado" : "Acceso no disponible" },
+    { status: auth.status }
+  )
+  if (auth.clearSession) response.cookies.delete(OPERATIONAL_SESSION_COOKIE_NAME)
+  return noStore(response)
 }
 
 // GET - Lee la conversacion de un pedido PyR activo no-mesa (solo lectura).
@@ -215,7 +208,8 @@ export async function POST(
     if (!trimmed) return badRequest("El mensaje no puede estar vacio")
     if (trimmed.length > MAX_TEXTO_LEN) return badRequest("El mensaje es demasiado largo")
 
-    const texto = filterPhoneNumbers(sanitizeHtml(trimmed))
+    // Escape de HTML + filtro de telefonos (T7-F19-C3-D: el saneado unico del chat, mismas reglas).
+    const { texto } = sanearTextoChat(trimmed)
     if (!texto) return badRequest("El mensaje no puede estar vacio")
 
     // Rate limit reutilizando el tipo existente "chat" (30/min), clave por cuenta personal
@@ -226,47 +220,35 @@ export async function POST(
       return noStore(rateLimitResponse(rl, "Estas enviando mensajes muy rapido. Espera un momento."))
     }
 
-    // Creacion ATOMICA respecto del estado del pedido (mismo patron que la Terminal
-    // Operativa PyR): se bloquea la fila del pedido con SELECT ... FOR UPDATE acotada a
-    // negocio + no-mesa + estado activo, y el mensaje se crea dentro de la MISMA
-    // transaccion. pedidoId/negocioId van parametrizados (tagged template); los
-    // estados/'mesa' son literales fijos del codigo, nunca datos del cliente.
-    const created = await db.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ clienteId: string | null; negocioNombre: string }>>`
-        SELECT "clienteId", "negocioNombre"
-        FROM "pedidos"
-        WHERE "id" = ${pedidoId}
-          AND "negocioId" = ${negocioId}
-          AND "metodoEntrega" <> 'mesa'
-          AND "estado" IN ('recibido', 'preparando', 'en_camino', 'listo_para_retirar')
-        FOR UPDATE
-      `
-      if (locked.length === 0) return null
+    const token = req.cookies.get(OPERATIONAL_SESSION_COOKIE_NAME)?.value
+    if (!token) return authDenied({ status: 401, state: "sin_sesion" })
 
-      const mensaje = await tx.chatMensaje.create({
-        data: {
-          pedidoId,
-          remitente: "vendedor",
-          texto,
-          leido: false,
-          fecha: new Date(),
-          clienteId: null,
-        },
-        select: { id: true },
-      })
-      // P2-T04 Stage 3B (R-MUT-06): mismo lock/transaccion que ya crea el mensaje — si el
-      // create falla, el bump nunca corre; si el bump fallara, Postgres revierte el create
-      // tambien (misma transaccion).
-      await tx.pedido.update({
-        where: { id: pedidoId },
-        data: { chatRevision: { increment: 1 } },
-      })
-      return { mensajeId: mensaje.id, clienteId: locked[0].clienteId, negocioNombre: locked[0].negocioNombre }
+    // T7-F19-C3-D: creacion con el nucleo compartido de mensajes (el mismo del invitado, la cuenta y la Terminal).
+    // Bloquea el pedido FOR UPDATE y, bajo ese bloqueo, revalida la cuenta personal (sesion operativa vigente, cuenta
+    // activa, empleado activo del negocio con area efectiva pyr, negocio aprobado con empleados activos) y el pedido
+    // (del negocio, no-mesa, en uno de los estados activos canonicos de PyR, PYR_ACTIVE_ESTADOS_NO_MESA); inserta el
+    // mensaje y sube chatRevision en la MISMA transaccion (P2-T04 R-MUT-06). Cambio intencional de C3-D: los estados
+    // admitidos pasan de los cuatro literales anteriores a los seis canonicos (se suman aceptado y
+    // esperando_repartidor), igual que el GET, el listado y los adjuntos del personal PyR.
+    const resultado = await crearMensajeChat({
+      autoridad: autoridadPersonal({ token, cuentaId: auth.cuenta.id, empleadoId: auth.empleado.id, negocioId }),
+      pedidoId,
+      texto,
+      clave: null,
+      limites: null,
     })
+    if (resultado.tipo !== "ok") {
+      if (resultado.tipo !== "sin_acceso" && resultado.tipo !== "cerrado") throw new Error("Resultado inesperado del nucleo de mensajes")
+      // Ningun mensaje. Sesion perdida o area retirada → su respuesta de acceso (401/403); si la autoridad personal
+      // sigue vigente, el pedido inexistente / ajeno / de mesa / finalizado responde el 404 generico de siempre.
+      const reauth = await resolveOperativoAreaForSlug(req, slug, "pyr")
+      return reauth.ok ? notFound() : authDenied(reauth)
+    }
+    const created = { mensajeId: resultado.mensajeId, clienteId: resultado.pedido.clienteId, negocioNombre: resultado.pedido.negocioNombre }
 
-    // Pedido inexistente / ajeno / de mesa / ya finalizado en el momento del bloqueo -> 404
-    // generico, sin distinguir motivo.
-    if (!created) return notFound()
+    // T7-F19-C3-D: evento realtime despues del commit, con la proyeccion permitida y el contrato de la cuenta
+    // (best-effort: nunca cambia la respuesta confirmada).
+    await publicarMensajeConfirmado(created.mensajeId)
 
     // Notificacion al cliente reutilizando EXACTAMENTE el mismo flujo de chat existente
     // (best-effort, nunca bloquea la respuesta ya confirmada).

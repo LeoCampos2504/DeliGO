@@ -32,6 +32,20 @@ function publicarMensaje(mensaje: MensajeChatProyectado) {
 }
 
 /**
+ * T7-F19-C3-D: evento realtime de un mensaje ya confirmado de la Terminal o del personal PyR (texto o adjunto), con la
+ * proyección permitida y el mismo contrato que la cuenta (eventId = id del mensaje: el servicio deduplica). Se llama
+ * una sola vez, después del commit y sólo para un mensaje nuevo. Best-effort: nunca lanza ni cambia la respuesta.
+ */
+export async function publicarMensajeConfirmado(mensajeId: string): Promise<void> {
+  try {
+    const mensaje = await mensajeProyectado(mensajeId)
+    if (mensaje) await publicarMensaje(mensaje)
+  } catch (error) {
+    console.error("[Realtime] Falló la publicación de un mensaje confirmado:", safeErrorForLog(error))
+  }
+}
+
+/**
  * Aviso al negocio (y fan-out PyR fuera de mesa) de un mensaje del comprador. `sourceClienteId`: la cuenta emisora;
  * null para el invitado (T7-F19-C3-C: el aviso no se asocia a ninguna cuenta y su cuerpo usa el alias del snapshot).
  */

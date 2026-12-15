@@ -5,6 +5,11 @@ import { createNotification, chatMessageNotification } from "@/lib/push"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS } from "@/lib/order-transitions"
 import { MENSAJE_FUENTE_SELECT, proyectarMensajePyrTerminal } from "@/lib/adjuntos-chat/proyeccion"
+import { sha256Hex, TERMINAL_SESSION_COOKIE_NAME } from "@/lib/operaciones-terminal-auth"
+import { autoridadTerminal } from "@/lib/adjuntos-chat/actores"
+import { sanearTextoChat } from "@/lib/adjuntos-chat/admision"
+import { publicarMensajeConfirmado } from "@/lib/adjuntos-chat/avisos"
+import { crearMensajeChat } from "@/lib/adjuntos-chat/mensajes"
 
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" }
 
@@ -19,24 +24,6 @@ const MENSAJES_LIMIT = 200
 // nuevo para la Terminal Operativa. Documentado en CODEX_REPORT.
 const MAX_TEXTO_LEN = 2000
 
-// Mismas reglas de texto plano que el chat actual (replicadas localmente porque son privadas
-// del módulo legacy y no se pueden importar sin tocar archivos fuera de alcance).
-const PHONE_PATTERN =
-  /(?:(?:\+?54|0)?(?:11|[2-9]\d{2,4})[\s\-]?\d{4,}[\s\-]?\d{0,4})|(?:whatsapp\.com|wa\.me|\/send\?phone)/gi
-
-function sanitizeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;")
-}
-
-function filterPhoneNumbers(text: string): string {
-  return text.replace(PHONE_PATTERN, "[***]")
-}
-
 function badRequest(error = "Solicitud inválida") {
   return NextResponse.json({ ok: false, error }, { status: 400, headers: NO_STORE_HEADERS })
 }
@@ -50,6 +37,10 @@ function forbidden() {
 
 function conflict() {
   return NextResponse.json({ ok: false, error: UNAVAILABLE_MESSAGE }, { status: 409, headers: NO_STORE_HEADERS })
+}
+
+function unauthenticated() {
+  return NextResponse.json({ ok: false, error: "No autenticado" }, { status: 401, headers: NO_STORE_HEADERS })
 }
 
 function tooManyRequests() {
@@ -175,58 +166,45 @@ export async function POST(
     if (!trimmed) return badRequest("El mensaje no puede estar vacío")
     if (trimmed.length > MAX_TEXTO_LEN) return badRequest("El mensaje es demasiado largo")
 
-    // Texto plano: escape de HTML + filtro de teléfonos (mismas reglas que el chat actual).
-    const texto = filterPhoneNumbers(sanitizeHtml(trimmed))
+    // Texto plano: escape de HTML + filtro de teléfonos (T7-F19-C3-D: el saneado único del chat, mismas reglas).
+    const { texto } = sanearTextoChat(trimmed)
     if (!texto) return badRequest("El mensaje no puede estar vacío")
 
     // Rate limit reutilizando el tipo existente `chat`, con clave por terminal + pedido.
     const rl = checkRateLimit("chat", `${ctx.terminal.id}:${pedidoId}`)
     if (!rl.allowed) return tooManyRequests()
 
-    // Creación ATÓMICA respecto del estado del pedido (provider PostgreSQL). Se bloquea la
-    // fila del pedido con `SELECT … FOR UPDATE` acotado a negocio + no-mesa + estado activo, y
-    // el mensaje se crea dentro de la MISMA transacción:
-    //   - Si una transición de estado ganó antes (pedido entregado/cancelado), el SELECT no
-    //     devuelve filas → 409 y NO se crea mensaje.
-    //   - Si gana el POST, la fila queda bloqueada y la transición de estado espera al commit;
-    //     el mensaje se crea con el pedido aún activo. Nunca se crea tras finalizar el pedido.
-    // `pedidoId` y `negocioId` van parametrizados (tagged template); los estados/'mesa' son
-    // literales fijos del código, no datos del cliente. No es un `findFirst + create` simple.
-    const created = await db.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ clienteId: string | null; negocioNombre: string }>>`
-        SELECT "clienteId", "negocioNombre"
-        FROM "pedidos"
-        WHERE "id" = ${pedidoId}
-          AND "negocioId" = ${negocioId}
-          AND "metodoEntrega" <> 'mesa'
-          AND "estado" IN ('recibido', 'preparando', 'en_camino', 'listo_para_retirar')
-        FOR UPDATE
-      `
-      if (locked.length === 0) return null
+    const tokenCrudo = req.cookies.get(TERMINAL_SESSION_COOKIE_NAME)?.value
+    if (!tokenCrudo) return unauthenticated()
 
-      const mensaje = await tx.chatMensaje.create({
-        data: {
-          pedidoId,
-          remitente: "vendedor",
-          texto,
-          leido: false,
-          fecha: new Date(),
-          clienteId: null,
-        },
-        select: { id: true },
-      })
-      // P2-T04 Stage 3B (R-MUT-06): mismo lock/transacción que ya crea el mensaje — si el
-      // create falla, el bump nunca corre; si el bump fallara, Postgres revierte el create
-      // también (misma transacción).
-      await tx.pedido.update({
-        where: { id: pedidoId },
-        data: { chatRevision: { increment: 1 } },
-      })
-      return { mensajeId: mensaje.id, clienteId: locked[0].clienteId, negocioNombre: locked[0].negocioNombre }
+    // T7-F19-C3-D: creación con el núcleo compartido de mensajes (el mismo del invitado y de la cuenta). Bloquea el
+    // pedido FOR UPDATE y, bajo ese bloqueo, revalida la Terminal (activa, no revocada, scope pyr.mensajes.responder,
+    // sesión vigente, negocio aprobado) y el pedido (del negocio, no-mesa, en uno de los estados activos canónicos de
+    // PyR, PYR_ACTIVE_ESTADOS_NO_MESA); inserta el mensaje y sube chatRevision en la MISMA transacción (P2-T04 R-MUT-06).
+    // Una transición de estado que ganó antes deja el pedido fuera de los estados activos → ningún mensaje; si gana el
+    // POST, la transición espera al commit. Cambio intencional de C3-D: los estados admitidos pasan de los cuatro
+    // literales anteriores a los seis canónicos (se suman aceptado y esperando_repartidor), igual que el GET y los
+    // adjuntos de esta misma Terminal.
+    const resultado = await crearMensajeChat({
+      autoridad: autoridadTerminal({ tokenHash: sha256Hex(tokenCrudo), terminalId: ctx.terminal.id, negocioId }),
+      pedidoId,
+      texto,
+      clave: null,
+      limites: null,
     })
+    if (resultado.tipo !== "ok") {
+      if (resultado.tipo !== "sin_acceso" && resultado.tipo !== "cerrado") throw new Error("Resultado inesperado del núcleo de mensajes")
+      // Ningún mensaje. Terminal revocada o sin scope → su respuesta de acceso; si sigue vigente, el pedido
+      // inexistente / ajeno / de mesa / finalizado responde el 409 genérico de siempre, sin distinguir el motivo.
+      const reauth = await requireOperacionesScope(req, "pyr.mensajes.responder")
+      if (!reauth.ok) return reauth.response
+      return hasTerminalScope(reauth.context, "pyr.mensajes.responder") ? conflict() : forbidden()
+    }
+    const created = { mensajeId: resultado.mensajeId, clienteId: resultado.pedido.clienteId, negocioNombre: resultado.pedido.negocioNombre }
 
-    // Pedido inexistente / ajeno / mesa / finalizado al momento del bloqueo → 409 genérico.
-    if (!created) return conflict()
+    // T7-F19-C3-D: evento realtime después del commit, con la proyección permitida y el contrato de la cuenta
+    // (best-effort: nunca cambia la respuesta confirmada).
+    await publicarMensajeConfirmado(created.mensajeId)
 
     // Notificación al cliente reutilizando el flujo de chat existente (best-effort), SOLO
     // después de confirmar la creación del mensaje.

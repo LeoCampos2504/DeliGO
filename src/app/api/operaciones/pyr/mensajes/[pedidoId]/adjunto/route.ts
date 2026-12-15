@@ -7,6 +7,7 @@ import { sha256Hex, TERMINAL_SESSION_COOKIE_NAME } from "@/lib/operaciones-termi
 import { autoridadTerminal } from "@/lib/adjuntos-chat/actores"
 import { respuestaFalloSubida } from "@/lib/adjuntos-chat/respuesta"
 import { subirAdjuntoChat } from "@/lib/adjuntos-chat/subida"
+import { publicarMensajeConfirmado } from "@/lib/adjuntos-chat/avisos"
 import { PYR_ACTIVE_ESTADOS_NO_MESA as ESTADOS_ACTIVOS } from "@/lib/order-transitions"
 
 // ============================================
@@ -70,6 +71,8 @@ export async function POST(
     }
 
     if (r.nuevo) {
+      // T7-F19-C3-D: evento realtime después del commit (proyección permitida, contrato de la cuenta; best-effort).
+      await publicarMensajeConfirmado(r.mensajeId)
       const pedido = await db.pedido.findUnique({ where: { id: pedidoId }, select: { clienteId: true, negocioNombre: true } })
       if (pedido) {
         await notificarAdjuntoPyr({

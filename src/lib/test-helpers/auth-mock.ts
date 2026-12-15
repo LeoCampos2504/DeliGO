@@ -33,6 +33,7 @@
 //     still observes the CURRENTLY-running file's configured scenario —
 //     the winning closure is always reading live, current state, never a
 //     stale snapshot private to whichever file happened to "win".
+import { createHash } from "crypto"
 import { mock } from "bun:test"
 
 export interface AuthMockState {
@@ -164,6 +165,10 @@ function buildAuthMockModule() {
     createSessionWithClient: async () => "unused-in-auth-mock",
     createOperationalSession: async () => "unused-in-auth-mock",
     hashPassword: async () => "unused-in-auth-mock",
+    // T7-F19-C3-D: la ruta de chat de la cuenta importa las autoridades del núcleo compartido (adjuntos-chat/actores),
+    // que usan estas dos exportaciones. Mismos valores que src/lib/auth.ts; ninguna prueba con este mock las ejerce.
+    hashSessionToken: (token: string) => createHash("sha256").update(token).digest("hex"),
+    OPERATIONAL_SESSION_USER_TYPE: "cuenta_operativa",
   }
 }
 

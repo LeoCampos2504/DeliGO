@@ -151,13 +151,16 @@ describe("contrato estático de las rutas invitadas", () => {
     expect(codigo(leer("src/lib/sesion-invitado.ts"))).toContain("if (sesionEsperadaId !== undefined && sesion.id !== sesionEsperadaId) return false")
   })
 
-  test("la cuenta, la Terminal y el personal PyR conservan sus rutas de texto (sin el núcleo invitado)", () => {
+  // T7-F19-C3-D cambió este contrato a propósito: las tres rutas adoptan el núcleo compartido (crearMensajeChat), lo que
+  // exige t7-f19-c3-d-chat.test.ts. Lo que se conserva acá es el aislamiento: ninguna usa la autoridad ni el chat
+  // invitado.
+  test("la cuenta, la Terminal y el personal PyR no usan la autoridad ni el chat invitado", () => {
     for (const rel of [
       "src/app/api/chat/mensajes/[pedidoId]/route.ts",
       "src/app/api/operaciones/pyr/mensajes/[pedidoId]/route.ts",
       "src/app/api/operativo/pyr/pedidos/[id]/mensajes/route.ts",
     ]) {
-      expect([rel, /crearMensajeChat|autoridadInvitado|chat-invitado/.test(codigo(leer(rel)))]).toEqual([rel, false])
+      expect([rel, /autoridadInvitado|chat-invitado|sesion-invitado/.test(codigo(leer(rel)))]).toEqual([rel, false])
     }
   })
 
