@@ -17,7 +17,17 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-C CORRECCIÓN F-C3-14 PROMOVIDA A TESTING · F19_C3_C_FIX_IN_TESTING_MC3_11_TO_RESUME (2026-12-15)
+=== LATEST HANDOFF — T7-F19-C3-C CERTIFICADA EN TESTING OFF · F19_C3_C_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+
+AUTORIZACION=operador: cierre documental definitivo de C3-C en un único commit y push a la rama funcional · presentar el plan técnico de C3-D sin implementarlo · sin Production ni main
+CERTIFICACION=MC3-11..14 aprobadas sobre 15acee70 (MC3-11 tras F-C3-14; MC3-13 en la repetición de 03:55Z: el primer DELETE revocó la sesión de otra ventana, la de g37hvz) · Postdeploy M82 aprobado · evidencia SQL final 03:57:56Z aprobada: 82 migraciones, OFF/OFF, 24 mensajes, 4 adjuntos vinculados, invariantes de autoría 0, accesos revocados de c69uc8/kxxxnf/g37hvz · 14 eventos realtime publicados y 0 rechazos desde 03:17Z · sin 5xx
+PENDIENTES=F-C3-15 (no leídos tras salir del chat) · F-C3-16 (mensaje genérico de compra invitada con cookie de cuenta; causa exacta por confirmar)
+DETALLE=codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md §10
+GIT=rama funcional = este commit de documentación · testing-codex 15acee70 · main 35c3b2d8
+TESTING=15acee70, 82 migraciones, OFF/OFF · PRODUCCION=intacta (35c3b2d8); antes de Production: C3-D, F-C3-12 y la versión de PostgreSQL de Production
+PROXIMO=revisión del plan técnico de C3-D (adopción del núcleo de mensajes por el texto de la cuenta y de PyR); implementarlo requiere autorización
+
+=== PRECEDING HANDOFF — T7-F19-C3-C CORRECCIÓN F-C3-14 PROMOVIDA A TESTING · F19_C3_C_FIX_IN_TESTING_MC3_11_TO_RESUME (2026-12-15)
 
 AUTORIZACION=operador: revisión independiente aprobada; agregar realtime-chat-evento-contrato.test.ts al CI, commit/push de la rama funcional y, con su CI verde, fast-forward de testing-codex · sin migraciones, respaldo ni ensayo · sin main ni Production
 CI=20fac01c agrega el contrato cruzado como paso propio · su CI 49451703364 falló sólo en «Chat en vivo» (pruebas del servicio sin cambios; log no accesible; local 104/104) · 15acee70 CI 49452564037 verde 183/183

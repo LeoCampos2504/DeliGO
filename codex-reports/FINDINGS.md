@@ -2,8 +2,15 @@
 
 ## Promoción de F19-C3-C a TESTING (2026-12-14)
 
+- **F-C3-15 — El indicador de mensajes no leídos queda encendido después de salir del chat (ABIERTO, menor;
+  2026-12-15).** Observado por el operador en la certificación de C3-C. Sin investigar.
+- **F-C3-16 — Comprar como invitado con una cookie de cuenta en el navegador muestra un mensaje genérico (ABIERTO,
+  menor; 2026-12-15).** La preparación de la compra responde 404 `no_verificable` cuando hay cookie de cuenta
+  (`hayCookieDeCuenta`, regla de identidad explícita de F19). Los 4 rechazos de 03:40:10–36Z en TESTING coinciden con
+  ese patrón; la causa exacta en ese navegador falta confirmarla. Propuesta: un código explícito de «cuenta abierta»
+  y un mensaje que explique cómo seguir.
 - **F-C3-14 — El servicio de chat en vivo rechazaba todos los mensajes publicados desde C3-C (CONFIRMADO; CORREGIDO
-  en `984fa198`, promovido a TESTING en `15acee70` el 2026-12-15; falta repetir MC3-11).** Visto en MC3-11 (pedido invitado 3g6wxq): el negocio en
+  en `984fa198`, promovido a TESTING en `15acee70` y certificado con MC3-11 el 2026-12-15).** Visto en MC3-11 (pedido invitado 3g6wxq): el negocio en
   PC y el cliente registrado en el celular sólo veían los mensajes nuevos al reabrir el chat. Causa: C3-C agregó
   `autorInvitado` a la proyección HTTP del mensaje y esa proyección se publicaba tal cual; el servicio valida
   `chat.message.created` con claves exactas y respondió `SCHEMA_UNKNOWN_FIELD` a los 10 eventos de la prueba

@@ -2468,8 +2468,9 @@ pedido desde la interfaz.
 
 ### 16.7 Estado
 
-Implementada, revisada y promovida a TESTING el 2026-12-14 (`c1a0f580`, M82 aplicada en el despliegue `49b84c04`);
-certificación manual MC3-11 a MC3-14 pendiente. Respaldo, ensayo (incluida la incompatibilidad PostgreSQL 18.6/18.7,
+Implementada, revisada y promovida a TESTING el 2026-12-14 (`c1a0f580`, M82 aplicada en el despliegue `49b84c04`).
+**Certificada en TESTING OFF el 2026-12-15** sobre `15acee70` (incluye la corrección F-C3-14 del evento realtime);
+MC3-11 a MC3-14 aprobadas. Respaldo, ensayo (incluida la incompatibilidad PostgreSQL 18.6/18.7,
 F-C3-13), despliegue y matriz: [T7_F19_C3_C_CERTIFICACION_TESTING.md](T7_F19_C3_C_CERTIFICACION_TESTING.md).
 Production intacta.
 

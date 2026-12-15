@@ -1,6 +1,6 @@
 # T7-F19-C3-C — Promoción a TESTING y certificación (chat del invitado, M82)
 
-Estado: **PROMOTED_TO_TESTING_OFF — CERTIFICACIÓN MANUAL PENDIENTE** (2026-12-14). Diseño e implementación:
+Estado: **F19_C3_C_CERTIFIED_IN_TESTING_OFF** (2026-12-15; `testing-codex` = `15acee70`, ver §10). Diseño e implementación:
 [T7_F19_C3_DISENO_TECNICO.md §16](T7_F19_C3_DISENO_TECNICO.md). Evidencia fuera del repositorio:
 `C:\Leo Campos\Trabajo\deligo-testing-backups\`.
 
@@ -161,3 +161,38 @@ DeliGO Copy `9712ace7` SUCCESS («82 migrations found», «No pending migrations
 vivo `cd0b1231` SUCCESS; Review Moderation Expiry SUCCESS; Mesa Occupancy Cron SKIPPED. OFF/OFF, sin errores ni 5xx
 después del arranque. **Siguiente:** retomar MC3-11 desde los mensajes en vivo, con `result=published` en los logs de
 chat en vivo para cada mensaje.
+
+## 10. Cierre de la certificación (2026-12-15)
+
+**Postdeploy de M82:** aprobado por el operador.
+
+**Certificación manual (operador, verificada en Railway), compras invitadas y cobertura OFF:**
+
+| # | Resultado | Evidencia |
+|---|---|---|
+| MC3-11 | APROBADA tras F-C3-14 (`15acee70`) | Chat invitado ↔ negocio con imagen y PDF; desde 03:17Z, 14 `chat.message.created` con `result=published` y 0 rechazos en chat en vivo |
+| MC3-12 | APROBADA | Compartir un comprobante desde Android al pedido invitado |
+| MC3-13 | APROBADA en la repetición | Pedido c69uc8: descarga 200 (03:55:19Z) → DELETE 204 (03:55:20Z) → sesión 401 y pedido, chat y adjunto 404; segunda comprobación 03:55:36–37Z igual; la interfaz cerró el chat y mostró cero pedidos |
+| MC3-14 | APROBADA | Cuenta e invitado en dos pestañas, sin mezcla |
+
+**Primer intento de MC3-13 (no es un defecto):** el DELETE de las 03:47:27Z se ejecutó en la ventana normal de Chrome
+y revocó la sesión de esa ventana (la de g37hvz). El pedido c69uc8 pertenecía a la sesión de la ventana de incógnito,
+creada a las 03:46:42Z, que siguió vigente: los 200 posteriores eran suyos. Lo confirmó la consulta de sólo lectura
+(`consultar-diagnostico-mc3-13-testing.ps1`); evidencia HTTP saneada en `mc3-13-evidencia-http-20261215.txt`.
+
+**Evidencia SQL final** (`consultar-preparacion-f19-c3-c-testing.ps1 -InicioUtc 2026-12-15T02:30:00Z`, 03:57:56Z,
+revisada por el operador): 82 migraciones con M82; OFF/OFF; 24 mensajes en la ventana; 4 adjuntos vinculados, ninguno
+sin mensaje; las tres invariantes de autoría en 0; c69uc8, kxxxnf y g37hvz con 0 accesos vigentes; 3g6wxq y e8xjm1
+conservan los suyos.
+
+**Sin errores:** ninguna respuesta 5xx en DeliGO Copy desde el despliegue de `15acee70`.
+
+**Pendientes registrados (no bloquean el cierre):**
+- **F-C3-15:** el indicador de mensajes no leídos queda encendido después de salir del chat (observación del operador,
+  sin investigar).
+- **F-C3-16:** comprar como invitado en un navegador con cookie de cuenta muestra un mensaje genérico. La preparación
+  de la compra responde 404 `no_verificable` cuando hay cookie de cuenta (`hayCookieDeCuenta`, regla de identidad
+  explícita de F19); los 4 rechazos de 03:40:10–36Z coinciden con ese patrón, pero la causa exacta en ese navegador
+  falta confirmarla.
+
+**Antes de Production:** C3-D (obligatorio), F-C3-12 y la versión de PostgreSQL de Production antes de su respaldo.

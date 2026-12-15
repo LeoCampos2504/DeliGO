@@ -1,5 +1,16 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C3-C — chat del comprador invitado certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-15)
+
+- **Estado:** `F19_C3_C_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Certificación](T7_F19_C3_C_CERTIFICACION_TESTING.md) §10.
+- **Despliegue:** `testing-codex` = `15acee70`, DeliGO Copy `9712ace7` y chat en vivo `cd0b1231` SUCCESS. M82
+  aplicada en `c1a0f580` (82 migraciones); respaldo y ensayo con PostgreSQL 18.7 (F-C3-13); Postdeploy aprobado.
+- **Corrección durante la certificación:** F-C3-14, eventos de mensaje rechazados por el servicio de chat en vivo
+  (`984fa198`, contrato cruzado en el CI).
+- **Operador 4/4:** MC3-11 chat en vivo con imagen y PDF, MC3-12 compartir desde Android, MC3-13 cierre de sesión →
+  404 (en la repetición), MC3-14 cuenta e invitado sin mezcla. Evidencia SQL final aprobada: invariantes en 0, OFF/OFF.
+- **Pendientes:** F-C3-15, F-C3-16; antes de Production C3-D, F-C3-12 y la versión de PostgreSQL de Production.
+
 ## T7-F19-C3-B — acciones del comprador invitado certificadas en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-14)
 
 - **Estado:** `F19_C3_B_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Certificación](T7_F19_C3_B_CERTIFICACION_TESTING.md).

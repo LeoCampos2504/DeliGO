@@ -1,4 +1,15 @@
-## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_FIX_IN_TESTING_MC3_11_TO_RESUME (2026-12-15)
+## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+
+- **C3-C certificada en TESTING OFF** sobre `15acee70`: MC3-11 a MC3-14 aprobadas. MC3-13 se aprobó en la
+  repetición: el primer cierre de sesión se ejecutó en otra ventana y revocó otra sesión, sin defecto.
+- **Evidencia:** Postdeploy de M82 y consulta SQL final aprobados (82 migraciones, OFF/OFF, invariantes de autoría
+  en 0); 14 mensajes en vivo publicados y ningún rechazo; sin 5xx.
+- **Pendientes menores:** F-C3-15 (no leídos tras salir del chat) y F-C3-16 (mensaje genérico de compra invitada con
+  cookie de cuenta).
+- **Siguiente:** plan técnico de C3-D para revisión. **Production** intacta. Detalle en
+  [T7_F19_C3_C_CERTIFICACION_TESTING.md §10](codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md).
+
+## PRECEDING UPDATE — T7-F19-C3-C · F19_C3_C_FIX_IN_TESTING_MC3_11_TO_RESUME (2026-12-15)
 
 - **Corrección F-C3-14 en TESTING:** `testing-codex` `c1a0f580` → `15acee70` por fast-forward. CI de la rama
   49452564037 y de `testing-codex` 49453461197 verdes. DeliGO Copy `9712ace7` y chat en vivo `cd0b1231` en SUCCESS,
