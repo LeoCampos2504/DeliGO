@@ -444,7 +444,18 @@ Fallas locales ajenas a C4 (no están en el CI): `client-account-deletion.test.t
 - `/api/invitado/realtime/*` no necesita cambios en `proxy.ts`: `/api/invitado/*` ya está fuera de las familias de
   cuenta y cada ruta comprueba el origen.
 
-### 15.5 Pendiente
+### 15.5 Correcciones de la revisión independiente de `79a982d6`
+
+| Hallazgo | Commit | Corrección | Prueba |
+|---|---|---|---|
+| H-C4-01 | `5f551352` (paso A) | Una orden descartada por saturación no deja marca: el almacén queda degradado al menos hasta que vencen todas las credenciales que revocaba (`degradadoHasta` = descarte + 135 s, extendido por cada descarte), además de bajar del 80 %. | Marcas de distintas edades con vaciado anticipado; un segundo descarte extiende el plazo; sin bajar del 80 % no sale. |
+| H-C4-02 | `5f551352` (paso A) | `stop-typing` pasa por `clearTyping` (modo voluntario): no apaga el aviso si otra pestaña del mismo actor escribió en los últimos 3 s. | Dos pestañas invitadas: detener en una no emite; detener en la otra sí; una cuenta con una sola pestaña sigue emitiendo. |
+| H-C4-03 | `0382b297` (paso B; CI 49500865983 verde) | El sondeo de 30 s exige la sala unida con `chat:read` y la capacidad sin vencer (`RealtimeManager.hasActiveRoom`, sólo lectura), no el socket; se reevalúa con cada cambio del gestor y cada segundo, y una revocación la deja inactiva. Cualquier pérdida vuelve a 10 s. | Con el gestor real: reconexión, rechazo de la unión y de la capacidad, renovación fallida, revocación de acceso y de sesión, revocación de otro pedido. |
+
+Locales: servicio de chat 127/127; cliente invitado 13/13 con `realtime-manager`, C3-C y `realtime-invitado` (70/70); tsc y eslint 0.
+Fallas locales ajenas a C4: `pyr-chat-notification.test.ts` (3 fallas) y `route.stock-mode.test.ts` (`hashSessionToken` ausente en su sustituto) dan exactamente el mismo resultado en `23a09780` (anterior a C4) y en HEAD: preexistentes.
+
+### 15.6 Pendiente
 
 Revisión independiente; promoción a TESTING en dos pasos (A y después B) con autorización; medición de recursos y
 MC4-1 a MC4-7 en TESTING; contar las réplicas del chat en Production antes de promover.
