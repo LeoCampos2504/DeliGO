@@ -1,4 +1,13 @@
-## LATEST UPDATE — T7-F19-C3-D · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+## LATEST UPDATE — T7-F19-C3-D · F19_C3_D_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+
+- **C3-D certificada en TESTING OFF** (`23a09780`): MD-1 a MD-5 aprobadas; Railway sin rechazos de mensajes en vivo;
+  evidencia SQL con la autoría de las cuatro familias e invariantes en 0. Detalle: diseño C3 §17.7.
+- **Antes de Production:** F-C3-12 y F-C3-17. Pendientes: F-C3-15, F-C3-16 y F-C3-18 (historial de la Terminal PyR
+  fuera de orden, registrado para después).
+- **Siguiente:** diseño de F19-C4 (mensajes en vivo y «escribiendo…» para el invitado), sin implementar.
+  **Production** intacta (`35c3b2d8`).
+
+## PRECEDING UPDATE — T7-F19-C3-D · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
 
 - Revisión independiente aprobada; `testing-codex` en `23a09780` (fast-forward, CI 49464465329 verde). DeliGO Copy
   `0c006d3d` SUCCESS con 82 migraciones; OFF/OFF; sin 5xx. **Production** intacta (`35c3b2d8`).

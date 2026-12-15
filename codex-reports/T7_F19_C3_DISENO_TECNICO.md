@@ -2608,7 +2608,8 @@ SUCCESS; Mesa Occupancy Cron SKIPPED. OFF/OFF; sin errores ni 5xx después del a
 preparada; resultado en §17.7. F-C3-17 queda
 como obligatorio antes de Production; F19-C4 no empieza hasta certificar C3-D.
 
-### 17.7 Estado
+### 17.7 Estado — CERTIFICADA EN TESTING OFF (2026-12-15)
 
-Desplegada en TESTING (`23a09780`), pendiente de la certificación manual MD-1 a MD-5. F-C3-12
+MD-1 a MD-5 aprobadas (operador, 2026-12-15); revisión independiente de Railway desde 04:39Z: 8 publicaciones con ids únicos, 0 rechazos, POST 400 en el pedido finalizado uqqk6f; evidencia SQL 04:59:32Z: 82 migraciones, OFF/OFF, 8 mensajes de uqqk6f (1 cliente, 1 negocio, 4 pyr_terminal, 2 pyr_personal), 2 adjuntos PDF vinculados, 7 avisos al cliente y 1 al negocio, invariantes en 0, ningún mensaje posterior a la finalización. Hallazgo nuevo no bloqueante: F-C3-18 (historial de la Terminal PyR fuera de orden cronológico). F-C3-12 y
+F-C3-17 siguen obligatorios antes de Production. Sigue el diseño de F19-C4 (sin implementar). F-C3-12
 sigue siendo obligatorio antes de Production; F-C3-15 y F-C3-16 siguen registrados, sin implementar.

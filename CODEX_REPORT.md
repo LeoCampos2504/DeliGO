@@ -17,7 +17,16 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-D EN TESTING · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+=== LATEST HANDOFF — T7-F19-C3-D CERTIFICADA EN TESTING OFF · F19_C3_D_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+
+CERTIFICACION=MD-1..MD-5 aprobadas por el operador · Railway desde 04:39Z: 8 publicaciones con ids únicos, 0 rechazos, POST 400 en el pedido finalizado uqqk6f · SQL 04:59:32Z: 82 migraciones, OFF/OFF, 8 mensajes (1 cliente, 1 negocio, 4 pyr_terminal, 2 pyr_personal), 2 adjuntos PDF vinculados, invariantes 0, nada después de la finalización
+GIT=testing-codex 23a09780 · main 35c3b2d8 · rama funcional = 23a09780 + documentación (promoción y cierre)
+ANTES_DE_PRODUCTION=F-C3-12 · F-C3-17 (orden de bloqueo, resolución conjunta) · versión de PostgreSQL de Production (F-C3-13)
+PENDIENTES=F-C3-15 (no leídos) · F-C3-16 (compra invitada con cookie de cuenta) · F-C3-18 (historial de la Terminal PyR fuera de orden; junto con UI-01..UI-05)
+DETALLE=codex-reports/T7_F19_C3_DISENO_TECNICO.md §17 · COMPLETED_TASKS.md
+PROXIMO=diseño técnico de F19-C4 (mensajes en vivo y «escribiendo…» para el invitado) para revisión; sin implementar
+
+=== PRECEDING HANDOFF — T7-F19-C3-D EN TESTING · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
 
 AUTORIZACION=operador tras la revisión independiente de 23a09780 (CI 49462909821, 185/185): fast-forward a testing-codex, verificar CI y Railway, preparar MD-1..MD-5 (MD-3/MD-4 con un adjunto PyR cada una)
 GIT=testing-codex 15acee70 → 23a09780 (fast-forward, 04:37Z, sin cambios en prisma/) · main 35c3b2d8 · rama funcional = 23a09780 + documentación de la promoción

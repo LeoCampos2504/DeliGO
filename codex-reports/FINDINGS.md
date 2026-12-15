@@ -2,6 +2,12 @@
 
 ## Promoción de F19-C3-C a TESTING (2026-12-14)
 
+- **F-C3-18 — El historial de la Terminal PyR muestra pedidos fuera de orden cronológico (ABIERTO, menor, no
+  bloqueante; 2026-12-15).** Observado por el operador durante MD-1..MD-5: un pedido del 15/12 aparece entre pedidos del
+  14/12. Corrección pedida: orden descendente por la fecha que se muestra, en todos los filtros. Sin investigar; dato
+  de partida: `/api/operaciones/pyr/historial` ordena por `fecha` (alta) descendente, así que la diferencia puede
+  estar en la fecha mostrada o en el orden del cliente. Programado para después (roadmap, junto con UI-01–UI-05); no
+  se implementa en C3-D.
 - **F-C3-17 — Orden de bloqueo mixto entre el marcado de leídos y la limpieza de mensajes (ABIERTO, preexistente;
   2026-12-15; OBLIGATORIO ANTES DE PRODUCTION por decisión del operador: resolución conjunta del orden de bloqueo).** Los GET con marcado de leídos (cuenta y PyR) y la eliminación de cuenta bloquean mensajes → pedido; la
   limpieza de mensajes de cuentas eliminadas (`limpieza.ts`, por lotes) bloquea pedidos → mensajes. Un GET del negocio

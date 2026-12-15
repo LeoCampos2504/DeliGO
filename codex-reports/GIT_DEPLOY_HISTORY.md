@@ -1,6 +1,6 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
-## T7-F19-C3-D shared chat core for account and PyR text — TESTING deploy, 2026-12-15 (Claude executor) · CERTIFICATION PENDING
+## T7-F19-C3-D shared chat core for account and PyR text — TESTING deploy, 2026-12-15 (Claude executor) · CERTIFIED (MD-1..MD-5)
 
 ```text
 AUTHORIZATION=operator after the independent review of 23a09780 (CI 49462909821, 185/185): fast-forward to testing-codex, verify CI and Railway, prepare MD-1..MD-5

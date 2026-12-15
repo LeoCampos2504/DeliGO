@@ -21,9 +21,9 @@
   1. Finalizar **T7-F19** (C3-B certificada en TESTING OFF el 2026-12-14; C3-C certificada en TESTING OFF el 2026-12-15
      sobre `15acee70`, con M82; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
      PyR adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente.
-     **C3-D implementada en la rama funcional el 2026-12-15** (realtime de PyR y seis estados canónicos de PyR;
-     diseño C3 §17), pendiente de revisión y promoción. F-C3-17 (orden de bloqueo preexistente) registrado.
-     **Antes de Production:** resolver F-C3-12. **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en
+     **C3-D certificada en TESTING OFF el 2026-12-15** (`23a09780`, MD-1..MD-5; realtime de PyR y seis estados
+     canónicos de PyR; diseño C3 §17). Sigue **F19-C4** (diseño, sin implementar) y F19-D.
+     **Antes de Production:** resolver F-C3-12 y F-C3-17 (orden de bloqueo, resolución conjunta). **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en
      vivo) corregido y certificado (`15acee70`). Pendientes menores: F-C3-15 (no leídos) y F-C3-16 (mensaje de compra
      invitada con cookie de cuenta).
      - **F19-C4 (registrado 2026-12-14, sin autorizar; distinto de C4 alertas de reposición):** mensajes en vivo y «escribiendo…» para el comprador invitado
@@ -35,7 +35,8 @@
        Android). Esfuerzo inicial máximo: una hora. No bloquea Production ni el roadmap comercial; no está autorizado
        implementarlo todavía.
   3. **T7-F6** correcciones de notificaciones, incluido **F-C3-11** (avisos 403 de push).
-  4. Hallazgos **UI-01 a UI-05**.
+  4. Hallazgos **UI-01 a UI-05**, más **F-C3-18** (historial de la Terminal PyR en orden descendente por la fecha
+     mostrada, en todos los filtros; registrado 2026-12-15).
   5. **T7-F8** normalización de buscadores.
   6. **T7-F9** empleados multifunción.
   7. **C15** pagos mixtos.

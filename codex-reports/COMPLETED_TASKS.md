@@ -1,5 +1,13 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C3-D — texto de la cuenta y de PyR con el núcleo compartido, certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-15)
+
+- **Estado:** `F19_C3_D_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Diseño C3](T7_F19_C3_DISENO_TECNICO.md) §17.
+- **Despliegue:** `testing-codex` = `23a09780` (CI 49464465329), DeliGO Copy `0c006d3d` y chat en vivo `6a81f243` SUCCESS;
+  82 migraciones, sin migración nueva.
+- **Certificación:** MD-1 a MD-5 aprobadas (operador, 2026-12-15); revisión independiente de Railway desde 04:39Z: 8 publicaciones con ids únicos, 0 rechazos, POST 400 en el pedido finalizado uqqk6f; evidencia SQL 04:59:32Z: 82 migraciones, OFF/OFF, 8 mensajes de uqqk6f (1 cliente, 1 negocio, 4 pyr_terminal, 2 pyr_personal), 2 adjuntos PDF vinculados, 7 avisos al cliente y 1 al negocio, invariantes en 0, ningún mensaje posterior a la finalización.
+- **Antes de Production:** F-C3-12 y F-C3-17. Pendientes: F-C3-15, F-C3-16, F-C3-18 (historial PyR fuera de orden).
+
 ## T7-F19-C3-C — chat del comprador invitado certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-15)
 
 - **Estado:** `F19_C3_C_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Certificación](T7_F19_C3_C_CERTIFICACION_TESTING.md) §10.
