@@ -1,6 +1,7 @@
 # T7-F19-C4 — Mensajes en vivo y «escribiendo…» para el comprador invitado (DISEÑO, sin implementar)
 
-Fecha: 2026-12-15. Estado: `F19_C4_DESIGN_PENDING_REVIEW`. Base: C3-D certificada en TESTING OFF (`23a09780`).
+Fecha: 2026-12-15. Estado: `F19_C4_DESIGN_PENDING_REVIEW` (revisión 2: incorpora H1–H5 de la revisión independiente de
+`1219a387`, resumidos en §14). Base: C3-D certificada en TESTING OFF (`23a09780`).
 Sin migraciones. Sin Production. Compras invitadas y cobertura siguen OFF.
 
 Concreta para C4 el §4 del [diseño F19-C](T7_F19_C_DISENO_TECNICO.md) (P6, G1–G4) con las decisiones del operador del
@@ -60,8 +61,11 @@ Production debe verificarse en su propia sesión antes de promover C4; con más 
 - **Servicio de chat:**
   - `invitado` entra en `ALLOWED_USER_TYPES`.
   - `canUseScope("invitado")` admite sólo `chat:read` y `chat:typing`.
-  - Se ignoran para el invitado: `message-sent`, `mark-read`, `location-update`, `join-room` (heredado) y cualquier
-    scope de tracking.
+  - Se ignoran para el invitado como **emisor**: `message-sent`, `mark-read`, `location-update`, `join-room`
+    (heredado) y cualquier scope de tracking.
+  - **Como destinatario (H2)**, el invitado queda excluido de todo lo que no pase por el filtro G2: el relay heredado
+    `new-message` (desde `message-sent`), `messages-read` (desde `mark-read` y desde el puente) y el evento
+    `chat.message.created` de cuentas. El contenido privado sólo le llega por el evento propio de §4.2.
 
 ## 4. Revocación desde el servidor
 
@@ -72,20 +76,33 @@ Production debe verificarse en su propia sesión antes de promover C4; con más 
 - Toda reconexión pasa otra vez por esa comprobación, y toda unión a una sala por la ruta de §3: una sesión o un permiso
   revocados no vuelven a entrar.
 
-### 4.2 G2 · Filtrado de eventos según el permiso vigente
+### 4.2 G2 · Evento propio del comprador invitado con su destinatario vigente
 
-- **Al publicar:** el monolito agrega al sobre interno de cada evento `chat.message.created` de un pedido invitado el
-  campo `compradorAutorizado`.
-  - Contiene los seudónimos (`sub`) de las sesiones con permiso activo, leídos **después del commit** del mensaje.
-    Es una lista porque C5 puede dejar más de una sesión con acceso durante la transferencia. Si no hay ninguna, va
-    vacía.
-- **En el servicio:**
-  - Entrega a un socket `invitado` sólo si su `sub` figura en la lista. Si el campo falta (monolito anterior) o está
-    vacío, no entrega a ningún invitado: falla cerrado.
-  - Los destinatarios de cuenta no cambian.
-  - El campo nunca sale del servicio: se valida en el esquema del sobre y no se copia al payload de siete claves.
-- Es independiente de G3 y de la cooperación del navegador: aunque falle la expulsión, los mensajes de un pedido
-  revocado ya no llegan.
+- **Dos publicaciones independientes por mensaje de un pedido invitado (H3):**
+  - La de siempre, `chat.message.created`, sin cambios en su sobre ni en su payload: el servicio nuevo la entrega sólo a
+    sockets que **no** son invitados.
+  - Una nueva, `chat.message.created.comprador`, con el mismo payload de siete claves y un campo de sobre
+    `destinatario` (el seudónimo `sub` del único permiso vigente, o `null`). El servicio la entrega sólo a sockets
+    `invitado` cuyo `sub` coincide, que tienen permiso de sala vigente con `chat:read` y sin marca de revocación
+    (§4.6). El campo nunca sale del servicio.
+- **Predicado completo de acceso vigente:** el destinatario se lee después del commit del mensaje con el mismo predicado
+  que `resolverAccesoPedidoInvitado`, pero por `pedidoId`:
+  - vínculo `PedidoInvitado`;
+  - permiso con `revocadoEn` nulo;
+  - sesión sin revocar y vigente;
+  - pedido en su ventana;
+  - `metodoEntrega` distinto de `mesa`.
+- **Un solo permiso activo por pedido (H5):** el índice único parcial `accesos_pedido_invitado_un_activo` (M de F19-A)
+  garantiza a lo sumo un destinatario. C5 revoca el permiso anterior y concede el nuevo en la misma transacción.
+- **Fallo de la consulta del destinatario:** no se publica el evento del comprador (falla cerrado para el invitado, que
+  se recupera con la consulta de 30 s de §6) y la publicación a las cuentas sigue igual.
+- **Reintentos del puente:** el evento del comprador recalcula el destinatario en cada intento (el sobre se arma dentro
+  del intento, con el mismo `eventId`). Además, el servicio descarta la entrega si el `sub` tiene una marca de
+  revocación para ese pedido o esa sesión. Un reintento tardío no llega a un destinatario revocado.
+- **Deduplicación separada (H2):** la clave del evento del comprador es `chat.message.created.comprador:<id>`. Nunca la
+  reclama el relay heredado, así que una entrega del relay a las cuentas no suprime la del invitado, y viceversa.
+- Es independiente de G3 y de la cooperación del navegador: con el permiso revocado, el destinatario es `null` o no
+  coincide.
 
 ### 4.3 G3 · Expulsión de salas (órdenes internas idempotentes)
 
@@ -104,6 +121,32 @@ Production debe verificarse en su propia sesión antes de promover C4; con más 
 - **Llamada del monolito:** siempre después del commit de la revocación. Un reintento con espera. Si falla, se
   registra sin datos personales y quedan G2 y G4.
 
+### 4.6 Marcas de revocación: una capacidad anterior no deshace una orden G3 (H1)
+
+- Cada orden G3 deja una **marca** en el servicio:
+  - `revocar-acceso` → `(sub, pedidoId, revocadaEn)`;
+  - `revocar-sesion` → `(sub, revocadaEn)`.
+  - `revocadaEn` está en segundos, redondeado hacia arriba.
+- **Se rechaza** todo token o capacidad con `iat <= revocadaEn` para esa marca:
+  - `join-order-room` comprueba la marca después de verificar la firma y **en el mismo tramo síncrono** que
+    `setRoomGrant`. Como no hay `await` entre la comprobación y el registro, una orden que llega durante la
+    verificación queda vista.
+  - Al conectar (`io.use`, después de `validateSession`) y en el handler `connection`, antes de registrar el socket,
+    se compara el `iat` del token de actor con la marca de sesión: si es anterior, se desconecta. Así se cierra la
+    carrera entre la validación y el registro.
+  - En cada entrega del evento del comprador y de «escribiendo…» al invitado.
+- **Una nueva capacidad emitida después de la revocación:** sólo la obtiene quien pase G1. Una sesión revocada no la
+  obtiene; la sesión nueva de C5 tiene otro `sub`. Una emitida en el mismo segundo que la marca se rechaza y el
+  cliente la vuelve a pedir.
+- **Duración y memoria:**
+  - Cada marca vive 130 s (la vida máxima del token más el margen de reloj) y se barre cada 30 s.
+  - Tope de 5.000 marcas. Si se alcanza, el servicio rechaza nuevas conexiones y uniones de invitados (falla cerrado
+    para ellos, sin tocar las cuentas) y registra `revocation_store_full`.
+- **Órdenes:**
+  - Endpoint interno propio con HMAC, cuerpo de 2 KB como máximo y 50 órdenes por segundo (las de más reciben 429 y el
+    monolito reintenta).
+  - Cada orden lleva `ordenId`, deduplicado en la caché existente con su propio prefijo.
+
 ### 4.4 G4 · Respaldo de 120 s
 
 El token y la capacidad vencen a los 120 s y su renovación exige G1. Sólo cubre lo que no pasa por el monolito
@@ -115,7 +158,9 @@ El token y la capacidad vencen a los 120 s y su renovación exige G1. Sólo cubr
 - G2 vale en todas las réplicas, porque el puente publica a la réplica que recibe el evento y el filtro viaja en el
   evento. Con más de una réplica, la entrega en sí ya es parcial hoy para todos los actores (P2-T09).
 - G3 llega sólo a la réplica que recibe la orden. Con N réplicas, el monolito no puede dirigir la orden a cada una sin
-  fan-out (P2-T09). Lo que queda en otra réplica: sólo «escribiendo…», hasta 120 s (G4).
+  fan-out (P2-T09). Lo mismo vale para las marcas de §4.6: en otra réplica, una capacidad anterior podría volver a
+  unirse a la sala, pero el evento del comprador ya no la tiene como destinataria (G2). Lo que queda en otra réplica:
+  sólo «escribiendo…», hasta 120 s (G4).
 - **Verificación:**
   - TESTING tiene 1 réplica: G3 es completa. La prueba entre réplicas va en la integración del CI con dos instancias del
     servicio en el mismo proceso de prueba: G2 filtra en las dos y G3 sólo en la que recibe.
@@ -148,6 +193,9 @@ El token y la capacidad vencen a los 120 s y su renovación exige G1. Sólo cubr
 - **Sondeo:**
   - Con el socket conectado y la sala unida: no hay sondeo de mensajes, y queda una consulta liviana de estado cada
     30 s (estado del pedido y cierre del compositor, con el servidor como autoridad).
+  - **Reconciliación con el socket conectado (H4):** la consulta de 30 s devuelve también `chatRevision`. Si es mayor que
+    la local, se hace **una** relectura con la GET invitada, fusionando por id. Así un mensaje cuya publicación falló
+    aparece en 30 s como máximo, sin desconectar el socket y sin volver al sondeo completo.
   - Sin socket, o con token o sala rechazados: sondeo de 10 s con backoff a 60 s (el de C3-C).
   - Ante un 404 de token o sala, o al recibir `acceso-revocado` o `sesion-revocada`: se abandona la sala, se limpia el
     manager y se hace una consulta; si la ruta HTTP también responde 404, se aplica el cierre de C3-C (chat cerrado,
@@ -162,8 +210,11 @@ El token y la capacidad vencen a los 120 s y su renovación exige G1. Sólo cubr
 - **Limpieza en el servidor:** el servicio recuerda en qué salas escribió cada socket en los últimos 3 s. Al
   desconectar, al salir de la sala o al recibir una orden G3, emite `user-stop-typing` a esas salas. Se aplica a todas
   las familias, porque mejora también a la cuenta sin cambiar su contrato.
-- Sólo se entrega «escribiendo…» a sockets con un permiso de sala vigente: G3 corta la recepción al instante en esa
-  réplica.
+- Sólo se entrega «escribiendo…» a sockets con un permiso de sala vigente y sin marca de revocación: G3 corta la
+  recepción al instante en esa réplica.
+- **Varias pestañas del mismo actor:** comparten `sub`. El servicio emite `user-stop-typing` por un socket que se va
+  sólo si ningún otro socket del mismo actor escribió en esa sala en los últimos 3 s. Al revocar la sesión, se limpian
+  todas sus pestañas a la vez.
 
 ## 8. Prohibición de tracking geográfico
 
@@ -177,29 +228,32 @@ El invitado nunca recibe ubicación del repartidor:
 
 Lo cubren pruebas del servicio y el contrato estático.
 
-## 9. Compatibilidad entre versiones (dos servicios)
+## 9. Compatibilidad entre versiones, promoción y rollback (H3)
 
-Railway despliega los dos servicios desde el mismo push y en cualquier orden. Si el monolito nuevo publicara campos que
-el servicio anterior no conoce, se repetiría F-C3-14. Para evitarlo, la promoción se hace en dos pasos:
-
-1. **Paso 1 (`testing-codex` en el commit A):**
-   - Servicio de chat nuevo: acepta `invitado`, el campo opcional `compradorAutorizado` y las órdenes G3, y filtra
-     fallando cerrado.
-   - Endpoint interno de sesión: acepta `familia`.
-   - El monolito todavía no publica el campo nuevo ni emite tokens invitados (las rutas de §3 responden 404).
-   - Se comprueba que la cuenta, PyR y C3-C no cambian.
-2. **Paso 2 (`testing-codex` en el commit B):** el monolito publica `compradorAutorizado`, habilita las rutas de §3 y
-   envía las órdenes G3.
-
-**Combinaciones toleradas:**
+El servicio de chat valida el sobre con un esquema estricto: un campo desconocido en `chat.message.created` rechaza el
+evento entero (F-C3-14). Por eso C4 **no agrega campos** a ese evento: el invitado recibe un **tipo nuevo**
+(`chat.message.created.comprador`). Un servicio anterior rechaza ese tipo (`SCHEMA_UNKNOWN_TYPE`) sin afectar a la
+publicación de las cuentas, que es otra solicitud.
 
 | Servicio | Monolito | Resultado |
 |---|---|---|
-| Nuevo | Anterior | Sin campo, ningún invitado recibe nada |
-| Anterior | Nuevo | No ocurre si se respeta el orden de los pasos. Si ocurriera, las rutas invitadas emitirían tokens que el servicio anterior rechaza al conectar (familia desconocida), sin afectar a la cuenta |
-| Endpoint anterior | Servicio nuevo | El `sid` invitado no existe en `sesiones` → `valid:false`, falla cerrado |
+| Nuevo | Anterior | Sin evento del comprador: el invitado sigue con el sondeo. Las cuentas, igual |
+| Anterior | Nuevo | El evento del comprador se rechaza (registrado); las cuentas reciben igual. El servicio anterior no conoce la familia `invitado` y rechaza su conexión: el invitado sigue con el sondeo. Las órdenes G3 reciben 404 y quedan G1, G2 y G4 |
+| Endpoint de sesión anterior | Servicio nuevo | El `sid` invitado no existe en `sesiones` → `valid:false`, falla cerrado |
 
-El contrato cruzado del CI (F-C3-14) se amplía al sobre nuevo.
+- **Promoción en dos pasos**, para no depender del orden de arranque de Railway:
+  1. **Commit A** en `testing-codex`:
+     - servicio de chat nuevo (familia `invitado`, tipo del comprador, órdenes G3, marcas, exclusiones de H2);
+     - endpoint de sesión con `familia`;
+     - las rutas de §3 responden 404 y el monolito no publica el tipo nuevo.
+     - Se verifica que la cuenta, PyR y C3-C no cambian (logs con `result=published`).
+  2. **Commit B:** el monolito habilita las rutas de §3, publica el evento del comprador y envía las órdenes G3.
+- **Rollback:** cualquier orden es seguro según la tabla. Lo preferido es revertir primero el monolito (redespliegue del
+  despliegue anterior de DeliGO Copy) y después el servicio. Ninguna combinación rechaza eventos de cuentas.
+- El contrato cruzado del CI (F-C3-14) se amplía:
+  - el evento de cuentas sigue con su sobre exacto;
+  - el tipo nuevo se valida contra el esquema del servicio;
+  - el servicio anterior (fijado en una prueba) rechaza sólo el tipo nuevo.
 
 ## 10. Consumo de recursos y su medición en TESTING
 
@@ -219,7 +273,7 @@ El contrato cruzado del CI (F-C3-14) se amplía al sobre nuevo.
 - **Nuevos:**
   - `src/app/api/invitado/realtime/token/route.ts`;
   - `src/app/api/invitado/realtime/sala/route.ts`;
-  - `src/lib/realtime-invitado.ts`: seudónimo, emisión, lista `compradorAutorizado` y órdenes G3 (con reintento);
+  - `src/lib/realtime-invitado.ts`: seudónimo, emisión, destinatario vigente, evento del comprador y órdenes G3 (con reintento);
   - `src/lib/realtime-client-invitado.ts`;
   - en el servicio de chat, `internal-revoke-handler.js` y `internal-revoke-schema.js`.
 - **Cambian:**
@@ -240,14 +294,14 @@ El contrato cruzado del CI (F-C3-14) se amplía al sobre nuevo.
 - Política: `invitado` sólo con `chat:read` y `chat:typing`, nunca tracking.
 - Fusión y deduplicación, reconciliación por `chatRevision` y conmutación del sondeo entre 10 s y 30 s.
 - Contrato estático de aislamiento y de ausencia de identificadores (§5, §8).
-- Contrato cruzado del sobre con `compradorAutorizado`.
+- Contrato cruzado: el evento de cuentas sin cambios y el tipo `chat.message.created.comprador` contra el esquema del servicio.
 
 ### 12.2 Servicio de chat (`mini-services/chat-service/test`)
 
 - Familia `invitado` aceptada; scopes y tracking rechazados por scope y por familia.
 - G2:
-  - un socket invitado conectado cuyo `sub` no figura no recibe el evento;
-  - sin el campo, no recibe ningún invitado;
+  - un socket invitado conectado cuyo `sub` no coincide con el destinatario no recibe el evento del comprador;
+  - con destinatario `null`, no recibe ningún invitado; el `chat.message.created` de cuentas nunca llega a un invitado;
   - la cuenta recibe igual.
 - G3 sin cooperación del navegador:
   - un socket de prueba que ignora todo deja de recibir mensajes y «escribiendo…» en cuanto llega la orden;
@@ -259,7 +313,7 @@ El contrato cruzado del CI (F-C3-14) se amplía al sobre nuevo.
 - «Escribiendo…»: `user-stop-typing` emitido al desconectar, al salir y al revocar; el payload del invitado no lleva
   identidad.
 - Dos instancias del servicio: G2 filtra en las dos y G3 sólo en la que recibe la orden (§4.5).
-- Compatibilidad: el servicio nuevo con eventos sin el campo; la comprobación de sesión sin `familia`.
+- Compatibilidad: el servicio nuevo sin eventos del comprador (monolito anterior); la comprobación de sesión sin `familia`.
 
 ### 12.3 Integración sobre PostgreSQL, sólo en el CI
 
@@ -268,7 +322,7 @@ El contrato cruzado del CI (F-C3-14) se amplía al sobre nuevo.
   - permiso revocado, sesión revocada;
   - pedido de cuenta, mesa, fuera de la ventana.
 - Endpoint interno con sesión invitada vigente, revocada e inexistente.
-- La lista `compradorAutorizado` se lee después del commit y excluye un permiso revocado.
+- El destinatario se lee después del commit con el predicado completo y excluye un permiso o una sesión revocados.
 - El cierre de sesión emite `revocar-sesion` sólo después del commit; un fallo del puente no cambia la respuesta.
 
 ### 12.4 Certificación manual en TESTING (MC4-1 a MC4-7)
@@ -285,10 +339,45 @@ El contrato cruzado del CI (F-C3-14) se amplía al sobre nuevo.
 
 **Evidencia:** logs del servicio, mediciones de §10, ningún 5xx y la consulta de sólo lectura de C3-C.
 
+### 12.5 Pruebas agregadas por H1–H5
+
+- **H1:**
+  - un socket que ignora la revocación reintenta `join-order-room` con la capacidad anterior y no entra;
+  - una orden que llega mientras se verifica una capacidad gana;
+  - una revocación de sesión entre `validateSession` y el registro desconecta;
+  - con el tope de marcas alcanzado, falla cerrado sólo para invitados.
+- **H2:**
+  - el invitado no recibe el relay `message-sent` ni `messages-read`;
+  - con el relay heredado entregando primero a las cuentas, el invitado igual recibe el evento del comprador una vez.
+- **H3:**
+  - un servicio anterior rechaza sólo el tipo nuevo y las cuentas reciben;
+  - si falla la consulta del destinatario, no hay evento del comprador y la cuenta sí lo recibe.
+- **H4:** con la publicación fallida y el socket conectado, la consulta de 30 s ve otra `chatRevision` y una relectura
+  trae el mensaje sin duplicar.
+- **H5:**
+  - nunca hay dos destinatarios;
+  - un reintento recalcula el destinatario y no entrega a uno revocado;
+  - `revocar-acceso` conserva los otros pedidos de la sesión.
+- **Vencimiento y varias pestañas:**
+  - el permiso vence en dos pestañas del mismo invitado;
+  - «escribiendo…» se limpia sólo cuando ninguna pestaña escribe;
+  - `revocar-sesion` limpia las dos.
+
 ## 13. Riesgos
 
 - Contrato entre servicios: promoción en dos pasos (§9) y contrato cruzado en el CI.
 - Varias réplicas en Production: G3 parcial (§4.5). Se verifica antes de promover.
-- Lista `compradorAutorizado` leída antes del commit de una revocación concurrente: el evento puede llegar en esa
+- Destinatario leído antes del commit de una revocación concurrente: el evento puede llegar en esa
   ventana de milisegundos (lo que admite G2).
 - Fuga de identidad: seudónimo y pruebas explícitas.
+
+## 14. Ajustes de la revisión independiente de `1219a387` (H1–H5)
+
+| # | Pedido | Solución en este diseño |
+|---|---|---|
+| H1 | Que una capacidad anterior no deshaga una orden G3; carreras entre la validación y el registro | Marcas de revocación por `(sub, pedido)` y por `sub`, con `iat <= revocadaEn` rechazado al unirse, al conectar y al entregar; comprobación y registro sin `await` entre ambos; marcas acotadas (§4.6) |
+| H2 | El invitado excluido como destinatario del relay heredado, `mark-read` y `messages-read`; deduplicación sin suprimir su entrega | Exclusión por familia en `new-message` heredado, `messages-read` y el `chat.message.created` de cuentas; tipo propio con clave de deduplicación separada (§3, §4.2) |
+| H3 | Matriz corregida (el servicio anterior rechaza campos nuevos); promoción y rollback seguros; fallo de la consulta de destinatarios cerrado sólo para el invitado | Tipo nuevo en lugar de un campo en el evento existente; dos pasos; rollback seguro en cualquier orden; publicación de cuentas independiente (§9, §4.2) |
+| H4 | La consulta de 30 s reconcilia por `chatRevision` con el socket conectado | Relectura única si la revisión cambió; prueba de publicación fallida sin desconexión (§6, §12.5) |
+| H5 | Un solo permiso activo por pedido; C5 revoca sólo el pedido transferido; `revocar-sesion` sólo para la sesión entera | Índice único parcial existente; destinatario único; `revocar-acceso` para C5 y C6, `revocar-sesion` para cierre, purga y vencimiento (§4.2, §4.3) |
+| Adicionales | Predicado completo en G2; reintentos sin destinatarios revocados; memoria, límites y deduplicación de G3; vencimiento y «escribiendo…» con varias pestañas | §4.2, §4.6, §7 y §12.5 |

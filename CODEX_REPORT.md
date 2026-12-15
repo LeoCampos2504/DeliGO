@@ -24,7 +24,7 @@ GIT=testing-codex 23a09780 · main 35c3b2d8 · rama funcional = 23a09780 + docum
 ANTES_DE_PRODUCTION=F-C3-12 · F-C3-17 (orden de bloqueo, resolución conjunta) · versión de PostgreSQL de Production (F-C3-13)
 PENDIENTES=F-C3-15 (no leídos) · F-C3-16 (compra invitada con cookie de cuenta) · F-C3-18 (historial de la Terminal PyR fuera de orden; junto con UI-01..UI-05)
 DETALLE=codex-reports/T7_F19_C3_DISENO_TECNICO.md §17 · COMPLETED_TASKS.md
-PROXIMO=revisión independiente del diseño de F19-C4 (codex-reports/T7_F19_C4_DISENO_TECNICO.md: revocación desde el servidor G1–G3 con G4 de respaldo, por sesión y por pedido; consulta de estado 30 s / sondeo 10 s; promoción en dos pasos; chat en vivo TESTING con 1 réplica); sin implementar
+PROXIMO=revisión del diseño de F19-C4, revisión 2 con H1–H5 (codex-reports/T7_F19_C4_DISENO_TECNICO.md §14: marcas de revocación, evento propio del comprador con destinatario único, exclusión del relay heredado, promoción y rollback en dos pasos, reconciliación por chatRevision cada 30 s); sin implementar
 
 === PRECEDING HANDOFF — T7-F19-C3-D EN TESTING · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
 
