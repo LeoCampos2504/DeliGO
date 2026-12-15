@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { readFileSync } from "fs"
 import { QueryClient } from "@tanstack/react-query"
 import { aplicarInstantaneaInvitado, claveChatInvitado, fusionarMensajeEnVivoInvitado, type ChatInvitadoCliente } from "./chat-invitado-cliente"
-import { abrirSalaEnVivoInvitado, pedirSalaInvitado, pedirTokenInvitado } from "./realtime-invitado-cliente"
+import { abrirSalaEnVivoInvitado, escucharNavegadorInvitado, pedirSalaInvitado, pedirTokenInvitado } from "./realtime-invitado-cliente"
 import { RealtimeManager } from "./realtime-manager"
 
 const leer = (p: string) => readFileSync(p, "utf8")
@@ -39,6 +39,7 @@ describe("aislamiento entre cuenta e invitado", () => {
     expect(hook).toContain("if (!activa) return")
     expect(hook).toContain("sala.cerrar()")
     expect(hook).toContain("abrirSalaEnVivoInvitado(")
+    expect(hook).toContain("escucharNavegadorInvitado(gestor)")
     expect(hook).not.toContain("getConnectionState() === \"connected\"")
   })
 })
@@ -143,7 +144,7 @@ class SocketSimulado {
 
 const esperar = (ms = 0) => new Promise((r) => setTimeout(r, ms))
 
-function gestorReal(opciones: { unirse?: () => boolean; autorizar?: (n: number) => Promise<{ token: string; expiresIn: number }>; ahora?: () => number } = {}) {
+function gestorReal(opciones: { unirse?: () => boolean; autorizar?: (n: number) => Promise<{ token: string; expiresIn: number }>; ahora?: () => number; enLinea?: () => boolean; tokens?: { n: number } } = {}) {
   const sockets: SocketSimulado[] = []
   let autorizaciones = 0
   const gestor = new RealtimeManager({
@@ -153,12 +154,15 @@ function gestorReal(opciones: { unirse?: () => boolean; autorizar?: (n: number) 
       sockets.push(s)
       return s as never
     },
-    fetchActorToken: async () => ({ token: "actor-" + "x".repeat(40), expiresIn: 120 }),
+    fetchActorToken: async () => {
+      if (opciones.tokens) opciones.tokens.n += 1
+      return { token: "actor-" + "x".repeat(40), expiresIn: 120 }
+    },
     authorizeRoom: async () => {
       autorizaciones += 1
       return opciones.autorizar ? opciones.autorizar(autorizaciones) : { token: "cap-" + "x".repeat(40), expiresIn: 120 }
     },
-    isOnline: () => true,
+    isOnline: opciones.enLinea ?? (() => true),
     isVisible: () => true,
     reconnectBaseMs: 1,
     reconnectMaxMs: 5,
@@ -241,6 +245,71 @@ describe("H-C4-03: el sondeo de 30 s depende de la sala unida y vigente, no del 
     await esperar(20)
     sockets[0].servidor("acceso-revocado", { pedidoId: "p2" })
     expect(sala.activa()).toBe(true)
+    sala.cerrar()
+  })
+})
+
+describe("MC4-4: el invitado recupera el socket solo al volver la red, sin cerrar el chat", () => {
+  async function cortarRed(conOyentes: boolean) {
+    let enLinea = true
+    const tokens = { n: 0 }
+    const { gestor, sockets } = gestorReal({ enLinea: () => enLinea, tokens })
+    const ventana = new EventTarget()
+    const documento = Object.assign(new EventTarget(), { visibilityState: "visible" })
+    const baja = conOyentes ? escucharNavegadorInvitado(gestor, { ventana, documento }) : () => {}
+    const sala = abrirSalaEnVivoInvitado({ gestor, pedidoId: "p1", alCambiar: () => {}, intervaloMs: 60_000 })
+    await esperar(20)
+    expect(sala.activa()).toBe(true)
+    // Modo avión: el navegador avisa offline y el transporte se cae.
+    enLinea = false
+    ventana.dispatchEvent(new Event("offline"))
+    sockets[0].servidor("disconnect", "transport close")
+    sockets[0].connected = false
+    await esperar(40)
+    expect(sala.revisar()).toBe(false)
+    expect(sockets.length).toBe(1) // sin red no reintenta
+    enLinea = true
+    return { gestor, sockets, sala, ventana, documento, tokens, baja }
+  }
+
+  test("sin los eventos del navegador queda en sondeo (reproduce MC4-4)", async () => {
+    const { sockets, sala, ventana, baja } = await cortarRed(false)
+    ventana.dispatchEvent(new Event("online"))
+    await esperar(60)
+    expect(sockets.length).toBe(1)
+    expect(sala.revisar()).toBe(false)
+    sala.cerrar()
+    baja()
+  })
+
+  test("con el evento online reconecta con un token nuevo y vuelve a unir la sala", async () => {
+    const { sockets, sala, ventana, tokens, baja } = await cortarRed(true)
+    const tokensAntes = tokens.n
+    ventana.dispatchEvent(new Event("online"))
+    await esperar(60)
+    expect(sockets.length).toBe(2)
+    expect(tokens.n).toBeGreaterThan(tokensAntes)
+    expect(sala.revisar()).toBe(true)
+    sala.cerrar()
+    baja()
+  })
+
+  test("si el online se perdió, volver a la pestaña (visibilitychange) también reconecta", async () => {
+    const { sockets, sala, documento, baja } = await cortarRed(true)
+    documento.dispatchEvent(new Event("visibilitychange"))
+    await esperar(60)
+    expect(sockets.length).toBe(2)
+    expect(sala.revisar()).toBe(true)
+    sala.cerrar()
+    baja()
+  })
+
+  test("la baja quita los oyentes: después no reconecta", async () => {
+    const { sockets, sala, ventana, baja } = await cortarRed(true)
+    baja()
+    ventana.dispatchEvent(new Event("online"))
+    await esperar(60)
+    expect(sockets.length).toBe(1)
     sala.cerrar()
   })
 })

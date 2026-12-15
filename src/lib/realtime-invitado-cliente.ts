@@ -122,6 +122,37 @@ export function abrirSalaEnVivoInvitado(p: {
   }
 }
 
+type Escuchable = Pick<EventTarget, "addEventListener" | "removeEventListener">
+
+/**
+ * T7-F19-C4 (MC4-4): eventos de conectividad y visibilidad del navegador para el gestor invitado, los mismos que
+ * `RealtimeProvider` conecta para las cuentas. Sin ellos, tras un corte de red el gestor queda en «offline» (no reintenta
+ * sin red) y nadie le avisa cuando vuelve: la hoja seguía en el sondeo de 10 s hasta cerrarla. Al volver la red o la
+ * visibilidad, `ensureConnected` pide un token nuevo y vuelve a autorizar la sala (G1 y las marcas de revocación
+ * siguen aplicando; credenciales vencidas durante el corte no se reutilizan). Devuelve la baja.
+ */
+export function escucharNavegadorInvitado(
+  g: Pick<RealtimeManager, "handleOnline" | "handleOffline" | "handleVisibilityChange">,
+  entorno: { ventana?: Escuchable; documento?: Escuchable & { visibilityState?: string } } = {},
+): () => void {
+  const ventana = entorno.ventana ?? (typeof window === "undefined" ? undefined : window)
+  const documento = entorno.documento ?? (typeof document === "undefined" ? undefined : document)
+  if (!ventana || !documento) return () => {}
+  const visible = () => documento.visibilityState !== "hidden"
+  const oyentes: Array<[Escuchable, string, () => void]> = [
+    [ventana, "online", () => g.handleOnline()],
+    [ventana, "offline", () => g.handleOffline()],
+    [ventana, "pageshow", () => g.handleVisibilityChange(true)],
+    [ventana, "pagehide", () => g.handleVisibilityChange(false)],
+    [ventana, "focus", () => g.handleVisibilityChange(visible())],
+    [documento, "visibilitychange", () => g.handleVisibilityChange(visible())],
+  ]
+  for (const [blanco, evento, h] of oyentes) blanco.addEventListener(evento, h)
+  return () => {
+    for (const [blanco, evento, h] of oyentes) blanco.removeEventListener(evento, h)
+  }
+}
+
 let gestor: RealtimeManager | null = null
 let generacionGestor: number | null = null
 

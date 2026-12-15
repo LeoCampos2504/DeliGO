@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { QueryClient } from "@tanstack/react-query"
 import { fusionarMensajeEnVivoInvitado } from "@/lib/chat-invitado-cliente"
-import { abrirSalaEnVivoInvitado, gestorRealtimeInvitado } from "@/lib/realtime-invitado-cliente"
+import { abrirSalaEnVivoInvitado, escucharNavegadorInvitado, gestorRealtimeInvitado } from "@/lib/realtime-invitado-cliente"
 
 const ESCRITURA_VISIBLE_MS = 4_000
 const ESCRITURA_EMISION_MS = 2_000
@@ -62,6 +62,8 @@ export function useChatInvitadoEnVivo(p: {
       alRevocar: () => releer.current(),
     })
     const bajas = [
+      // MC4-4: reconexión automática al volver la red o la visibilidad, sin cerrar la hoja.
+      escucharNavegadorInvitado(gestor),
       cliente.subscribe("new-message", (m) => {
         if (!m || m.pedidoId !== pedidoId) return
         fusionarMensajeEnVivoInvitado(queryClient, generacion, pedidoId, m)
