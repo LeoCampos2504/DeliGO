@@ -348,7 +348,77 @@ describe("almacén degradado: falla cerrado para invitados, no para cuentas", ()
   })
 })
 
+describe("H-C4-01: el modo degradado cubre la vida de las credenciales de las órdenes descartadas", () => {
+  test("marcas de distintas edades: no sale antes de tiempo aunque vacíe; cada descarte extiende el plazo", () => {
+    let t = 0
+    const store = createRevocationStore({ ttlMs: 1000, maxEntries: 5, now: () => t })
+    for (const sub of ["a", "b", "c"]) store.revocarSesion(sub, t)
+    t = 500
+    for (const sub of ["d", "e"]) store.revocarSesion(sub, t)
+    t = 600
+    assert.deepEqual(store.revocarSesion("descartada", t), { registrada: false, degradadoNuevo: true })
+    assert.equal(store.sesionRechazada("descartada", t + 5000), true)
+
+    // t=1001: vencen las tres marcas más viejas (quedan 2 < 80 %), pero la orden descartada revocó credenciales que
+    // pueden seguir vigentes hasta t=1600: el almacén sigue degradado (antes salía acá).
+    t = 1001
+    store.barrer()
+    assert.equal(store.tamano(), 2)
+    assert.equal(store.degradado(), true)
+    assert.equal(store.entregaBloqueada("descartada", "p1"), true)
+
+    // Otro descarte (con lugar libre ya no hay descarte: se llena primero) extiende el plazo.
+    for (const sub of ["f", "g", "h"]) store.revocarSesion(sub, t)
+    assert.equal(store.revocarSesion("descartada-2", t).registrada, false)
+    t = 1600
+    store.barrer()
+    assert.equal(store.degradado(), true, "el segundo descarte (t=1001) protege hasta t=2001")
+    t = 2001
+    store.barrer()
+    assert.equal(store.degradado(), false)
+    assert.equal(store.sesionRechazada("descartada", t), false)
+  })
+
+  test("sin bajar del 80 % tampoco sale aunque haya pasado el plazo", () => {
+    let t = 0
+    const store = createRevocationStore({ ttlMs: 1000, maxEntries: 5, now: () => t })
+    for (const sub of ["a", "b", "c", "d", "e"]) store.revocarSesion(sub, t)
+    store.revocarSesion("x", t)
+    t = 999
+    for (const sub of ["a", "b", "c", "d"]) store.revocarSesion(sub, t) // renuevan su vencimiento
+    t = 1500
+    store.barrer()
+    assert.equal(store.tamano(), 4)
+    assert.equal(store.degradado(), true)
+  })
+})
+
 describe("«escribiendo…»: identidad neutra, limpieza y varias pestañas", () => {
+  test("H-C4-02: detener voluntariamente en una pestaña no apaga el aviso si otra sigue escribiendo", async () => {
+    const pedidoId = uid("pedido")
+    const sub = uid("inv")
+    const sid = uid("sid")
+    const a = await actor(svc, { userType: "invitado", pedidoId, sub, sid })
+    const b = await actor(svc, { userType: "invitado", pedidoId, sub, sid })
+    const negocio = await actor(svc, { userType: "negocio", pedidoId })
+    const stops = collect(negocio.socket, "user-stop-typing")
+    b.socket.emit("typing", pedidoId)
+    a.socket.emit("typing", pedidoId)
+    await wait(80)
+    a.socket.emit("stop-typing", pedidoId)
+    await wait(120)
+    assert.equal(stops.length, 0, "la pestaña B sigue escribiendo")
+    b.socket.emit("stop-typing", pedidoId)
+    await wait(120)
+    assert.deepEqual(stops, [{ pedidoId, userId: sub }])
+    // Una cuenta con una sola pestaña sigue emitiendo su stop-typing voluntario (aunque no haya escrito antes).
+    const gStops = collect(a.socket, "user-stop-typing")
+    negocio.socket.emit("stop-typing", pedidoId)
+    await wait(120)
+    assert.deepEqual(gStops, [{ pedidoId, userId: negocio.sub }])
+    for (const s of [a, b, negocio]) s.socket.disconnect()
+  })
+
   test("el invitado sale con su seudónimo y nombre neutro; el negocio le llega; se corta al revocar", async () => {
     const pedidoId = uid("pedido")
     const g = await actor(svc, { userType: "invitado", pedidoId })

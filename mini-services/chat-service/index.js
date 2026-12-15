@@ -354,12 +354,14 @@ function createChatService(options = {}) {
 
   // Limpia «escribiendo…» de un socket en una sala: emite user-stop-typing sólo si ningún otro socket del mismo actor
   // (otra pestaña) escribió en esa sala en los últimos 3 s.
-  function clearTyping(user, room) {
+  // `voluntaria` (stop-typing del propio socket, H-C4-02): emite aunque el socket no tenga una escritura vigente
+  // registrada, pero tampoco si otra pestaña del mismo actor sigue escribiendo.
+  function clearTyping(user, room, options = {}) {
     const lastAt = user.typing.get(room)
-    if (lastAt === undefined) return
+    if (lastAt === undefined && !options.voluntaria) return
     user.typing.delete(room)
     const now = Date.now()
-    if (now - lastAt > ESCRITURA_VIGENTE_MS) return
+    if (!options.voluntaria && now - lastAt > ESCRITURA_VIGENTE_MS) return
     for (const other of connectedUsers.values()) {
       if (other === user || other.actor.userType !== user.actor.userType || other.actor.userId !== user.actor.userId) continue
       const otherAt = other.typing.get(room)
@@ -625,13 +627,8 @@ function createChatService(options = {}) {
       if (typeof pedidoId !== "string") return
       const room = getAuthorizedRoom(user, pedidoId, "chat:typing")
       if (!room) return
-      user.typing.delete(room)
-      const payload = { pedidoId, userId: actor.userId }
-      // Recipient-scope filtering (REV1_B) — see message-sent above.
-      for (const socketId of getAuthorizedRecipientSockets(connectedUsers, room, "chat:typing", typingRecipient(room))) {
-        if (socketId === socket.id) continue
-        io.to(socketId).emit("user-stop-typing", payload)
-      }
+      // H-C4-02: misma regla de varias pestañas que la limpieza (recipient-scope filtering REV1_B en emitStopTyping).
+      clearTyping(user, room, { voluntaria: true })
     })
 
     socket.on("mark-read", (pedidoId) => {

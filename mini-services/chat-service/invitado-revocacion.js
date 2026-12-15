@@ -29,11 +29,15 @@ function createRevocationStore(options = {}) {
   // clave → { revocadaEn, vence }
   const marcas = new Map()
   let degradado = false
+  // H-C4-01: una orden descartada por saturación no deja marca; su protección es el modo degradado, que se mantiene
+  // al menos hasta que vencen todas las credenciales que esa orden revocaba (la vida de una marca, 135 s, cubre el
+  // token y la sala de 120 s más el margen de reloj). Cada descarte extiende el plazo.
+  let degradadoHasta = 0
 
   function barrer() {
     const t = now()
     for (const [clave, marca] of marcas) if (marca.vence <= t) marcas.delete(clave)
-    if (degradado && marcas.size < Math.floor(maxEntries * SALIDA_DEGRADADO)) degradado = false
+    if (degradado && t >= degradadoHasta && marcas.size < Math.floor(maxEntries * SALIDA_DEGRADADO)) degradado = false
     return marcas.size
   }
 
@@ -49,6 +53,7 @@ function createRevocationStore(options = {}) {
     if (marcas.size >= maxEntries) {
       const degradadoNuevo = !degradado
       degradado = true
+      degradadoHasta = Math.max(degradadoHasta, now() + ttlMs)
       return { registrada: false, degradadoNuevo }
     }
     marcas.set(clave, { revocadaEn, vence: now() + ttlMs })
