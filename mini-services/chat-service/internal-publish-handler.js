@@ -96,6 +96,9 @@ function trackingCorrelationKey(pedidoId, lat, lng) {
 
 const EVENT_MAPPING = {
   "chat.message.created": { event: "new-message", requiredRecipientScope: "chat:read" },
+  // T7-F19-C4: el invitado recibe el mismo evento de cliente ("new-message"), sólo por este tipo y filtrado por
+  // destinatario en getRecipientSockets (index.js).
+  "chat.message.created.comprador": { event: "new-message", requiredRecipientScope: "chat:read" },
   "chat.messages.read": { event: "messages-read", requiredRecipientScope: "chat:read" },
   "tracking.location.updated": { event: "repartidor-location", requiredRecipientScope: "tracking:watch" },
 }
@@ -111,6 +114,7 @@ const EVENT_MAPPING = {
 // producer is added later.
 const EVENT_TYPE_FAMILY = {
   "chat.message.created": "chat",
+  "chat.message.created.comprador": "chat",
   "chat.messages.read": "chat",
   "tracking.location.updated": "tracking",
 }
@@ -431,7 +435,10 @@ function createInternalPublishHandler(options) {
     // released when nothing was actually delivered.
     let deliveredCount = 0
     try {
-      const recipientSocketIds = getRecipientSockets(room, mapping.requiredRecipientScope)
+      // T7-F19-C4: el sobre completo decide la familia de destinatarios (cuentas para los tipos existentes; sólo el
+      // invitado destinatario, sin marca de revocación, para el evento del comprador). El campo `destinatario` nunca
+      // se emite: sólo sale el payload.
+      const recipientSocketIds = getRecipientSockets(room, mapping.requiredRecipientScope, envelope)
       for (const socketId of recipientSocketIds) {
         io.to(socketId).emit(mapping.event, envelope.payload)
         deliveredCount += 1

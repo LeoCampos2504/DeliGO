@@ -12,12 +12,21 @@ const SECRET = "test-only-session-check-secret-0123456789ab"
 
 type SesionRow = { id: string; expiresAt: Date }
 let sesionRows: SesionRow[]
+// T7-F19-C4: sesiones invitadas activas (lo que devolvería la consulta real con su predicado) y el where recibido.
+let invitadasActivas: string[]
+let invitadoWhere: Record<string, unknown> | null
 
 mock.module("@/lib/db", () => ({
   db: {
     sesion: {
       findUnique: async ({ where }: { where: { id: string } }) => {
         return sesionRows.find((row) => row.id === where.id) ?? null
+      },
+    },
+    sesionInvitado: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+        invitadoWhere = where
+        return invitadasActivas.includes(where.id as string) ? { id: where.id } : null
       },
     },
   },
@@ -57,10 +66,40 @@ function buildRequest(options: {
 beforeEach(() => {
   process.env.REALTIME_SESSION_CHECK_SECRET = SECRET
   sesionRows = []
+  invitadasActivas = []
+  invitadoWhere = null
   warnLogs = []
   console.warn = (...args: unknown[]) => {
     warnLogs.push(args.map(String).join(" "))
   }
+})
+
+describe("POST /api/internal/realtime/session — T7-F19-C4 familia invitado", () => {
+  test("familia invitado + sesión invitada activa -> valid:true, con el predicado de sesión vigente", async () => {
+    invitadasActivas = ["sesion-inv"]
+    const res = await POST(buildRequest({ rawBody: JSON.stringify({ sid: "sesion-inv", familia: "invitado" }) }))
+    expect(await res.json()).toEqual({ valid: true })
+    expect(invitadoWhere).toMatchObject({ id: "sesion-inv", revocadaEn: null })
+    expect(Array.isArray((invitadoWhere as { OR?: unknown }).OR)).toBe(true)
+  })
+
+  test("familia invitado + sesión revocada o inexistente -> valid:false; nunca consulta sesiones de cuenta", async () => {
+    sesionRows = [{ id: "sesion-inv", expiresAt: new Date(Date.now() + 60_000) }]
+    const res = await POST(buildRequest({ rawBody: JSON.stringify({ sid: "sesion-inv", familia: "invitado" }) }))
+    expect(await res.json()).toEqual({ valid: false })
+  })
+
+  test("sin familia (servicio anterior) un sid invitado no es una sesión de cuenta -> valid:false", async () => {
+    invitadasActivas = ["sesion-inv"]
+    const res = await POST(buildRequest({ rawBody: JSON.stringify({ sid: "sesion-inv" }) }))
+    expect(await res.json()).toEqual({ valid: false })
+    expect(invitadoWhere).toBeNull()
+  })
+
+  test("familia desconocida -> 400", async () => {
+    const res = await POST(buildRequest({ rawBody: JSON.stringify({ sid: "sesion-a", familia: "repartidor" }) }))
+    expect(res.status).toBe(400)
+  })
 })
 
 describe("POST /api/internal/realtime/session", () => {

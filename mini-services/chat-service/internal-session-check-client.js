@@ -94,7 +94,9 @@ async function checkSessionActive(sid, options = {}) {
   const fetchImpl = options.fetchImpl || fetch
   const now = options.now || (() => Date.now())
   const sleep = options.sleep || defaultSleep
-  const rawBody = JSON.stringify({ sid })
+  // T7-F19-C4: `familia: "invitado"` pide validar una sesión invitada. Un endpoint anterior lo ignora y busca el sid
+  // entre las sesiones de cuenta, donde no existe: responde valid:false (falla cerrado).
+  const rawBody = JSON.stringify(options.familia === "invitado" ? { sid, familia: "invitado" } : { sid })
   const url = configuration.url + SESSION_CHECK_PATH
 
   for (let attempt = 0; attempt <= SESSION_CHECK_MAX_RETRIES; attempt += 1) {

@@ -2,8 +2,14 @@ const ORDER_ID_PATTERN = /^[^:]{1,128}$/
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/
 const USER_TYPES = new Set(["cliente", "negocio", "repartidor"])
 const MESSAGE_SENDERS = new Set(["cliente", "vendedor", "repartidor"])
+// T7-F19-C4: "chat.message.created.comprador" es el evento del comprador invitado: mismo payload que el de cuentas y
+// un campo de sobre `destinatario` (seudónimo del único permiso invitado vigente, o null). Sólo ese tipo admite el
+// campo; el sobre de "chat.message.created" no cambia (un campo nuevo ahí repetiría F-C3-14 con servicios anteriores).
+const COMPRADOR_EVENT_TYPE = "chat.message.created.comprador"
+const DESTINATARIO_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 const EVENT_TYPES = new Set([
   "chat.message.created",
+  COMPRADOR_EVENT_TYPE,
   "chat.messages.read",
   "tracking.location.updated",
 ])
@@ -16,6 +22,7 @@ const ENVELOPE_FIELDS = new Set([
   "occurredAt",
   "payload",
   "traceId",
+  "destinatario",
 ])
 
 // T7-F19-C3-A0 (§3.7): el evento chat.message.created lleva la proyección permitida del mensaje — id, pedidoId,
@@ -213,7 +220,17 @@ function parseAndValidateEnvelope(rawBody) {
   assertIsoDate(parsed.occurredAt)
   if (parsed.traceId !== undefined) assertIdentifier(parsed.traceId, "SCHEMA_INVALID_TRACE_ID")
 
-  if (parsed.type === "chat.message.created") {
+  const tieneDestinatario = Object.prototype.hasOwnProperty.call(parsed, "destinatario")
+  if (parsed.type === COMPRADOR_EVENT_TYPE) {
+    if (!tieneDestinatario) throw schemaError("SCHEMA_INVALID_ENVELOPE")
+    if (parsed.destinatario !== null && (typeof parsed.destinatario !== "string" || !DESTINATARIO_PATTERN.test(parsed.destinatario))) {
+      throw schemaError("SCHEMA_INVALID_ENVELOPE")
+    }
+  } else if (tieneDestinatario) {
+    throw schemaError("SCHEMA_UNKNOWN_FIELD")
+  }
+
+  if (parsed.type === "chat.message.created" || parsed.type === COMPRADOR_EVENT_TYPE) {
     parsed.payload = validateMessagePayload(parsed.payload, resourceId)
   } else if (parsed.type === "chat.messages.read") {
     validateReadPayload(parsed.payload, resourceId)
@@ -225,6 +242,7 @@ function parseAndValidateEnvelope(rawBody) {
 }
 
 module.exports = {
+  COMPRADOR_EVENT_TYPE,
   EVENT_TYPES,
   ORDER_ID_PATTERN,
   parseAndValidateEnvelope,

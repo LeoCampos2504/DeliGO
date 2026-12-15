@@ -246,18 +246,50 @@ export async function renovarSesionInvitado(db: LectorSesion, req: NextRequest, 
   return resultado.count ? { kind: "emitida", token } as const : { kind: "conflicto" } as const
 }
 
+// T7-F19-C4: sesión invitada activa por id (comprobación del servicio de chat al conectar). Mismo criterio que
+// `sesionVigente`, pero por id: sin revocar y con vencimiento sin pedidos futuro o algún permiso vigente.
+export async function sesionInvitadoActivaPorId(db: LectorSesion, id: string, ahora = new Date()): Promise<boolean> {
+  const sesion = await db.sesionInvitado.findFirst({
+    where: {
+      id,
+      revocadaEn: null,
+      OR: [
+        { expiraSinPedidosEn: { gt: ahora } },
+        { accesos: { some: { revocadoEn: null, invitado: pedidoVigente(ahora) } } },
+      ],
+    },
+    select: { id: true },
+  })
+  return Boolean(sesion)
+}
+
+// T7-F19-C4 (G2): sesión del único permiso invitado vigente de un pedido, con el predicado completo de
+// `resolverAccesoPedidoInvitado` pero por pedido: vínculo PedidoInvitado, permiso sin revocar, sesión sin revocar y
+// pedido en su ventana (sin cuenta y fuera de mesa). El índice único parcial garantiza a lo sumo uno.
+export async function sesionDestinatariaPedidoInvitado(db: LectorAcceso, pedidoId: string, ahora = new Date()): Promise<string | null> {
+  const acceso = await db.accesoPedidoInvitado.findFirst({
+    where: { pedidoId, revocadoEn: null, sesion: { revocadaEn: null }, invitado: pedidoVigente(ahora) },
+    select: { sesionId: true },
+  })
+  return acceso?.sesionId ?? null
+}
+
 export async function revocarSesionInvitado(db: LectorSesion, req: NextRequest, response: NextResponse, ahora = new Date()) {
   const tokenHash = hashCookie(req)
+  let revocada: string | null = null
   if (tokenHash) {
     const sesion = await db.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
     if (sesion) {
-      await db.sesionInvitado.updateMany({
+      const r = await db.sesionInvitado.updateMany({
         where: { id: sesion.id, revocadaEn: null },
         data: { revocadaEn: ahora, tokenPendienteHash: null, tokenPendienteEn: null },
       })
+      if (r.count) revocada = sesion.id
     }
   }
   response.cookies.set(INVITADO_COOKIE, "", { ...COOKIE, maxAge: 0 })
+  // T7-F19-C4: id de la sesión revocada por esta llamada (para la orden G3 después del commit), o null.
+  return revocada
 }
 
 export async function purgarSesionesInvitadoVacias(db: Transacciones, ahora = new Date()): Promise<number> {

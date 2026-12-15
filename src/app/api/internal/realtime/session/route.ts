@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { isSesionActiveById } from "@/lib/auth"
+import { db } from "@/lib/db"
+import { sesionInvitadoActivaPorId } from "@/lib/sesion-invitado"
 import { createInternalSessionCheckAuth } from "@/lib/internal-session-check-auth"
 
 // Autoridad interna de validación de sesión (P2-T11 Phase A) — consumida
@@ -34,9 +36,11 @@ export async function POST(req: NextRequest) {
   }
 
   let sid: unknown
+  let familia: unknown
   try {
-    const parsed = JSON.parse(rawBody) as { sid?: unknown } | null
+    const parsed = JSON.parse(rawBody) as { sid?: unknown; familia?: unknown } | null
     sid = parsed?.sid
+    familia = parsed?.familia
   } catch {
     return noStore(NextResponse.json({ error: "Invalid request body" }, { status: 400 }))
   }
@@ -44,9 +48,13 @@ export async function POST(req: NextRequest) {
   if (typeof sid !== "string" || !SID_PATTERN.test(sid)) {
     return noStore(NextResponse.json({ error: "Invalid request body" }, { status: 400 }))
   }
+  // T7-F19-C4: ausente = sesión de cuenta (servicio anterior); "invitado" = sesión invitada. Otro valor: 400.
+  if (familia !== undefined && familia !== "invitado") {
+    return noStore(NextResponse.json({ error: "Invalid request body" }, { status: 400 }))
+  }
 
   try {
-    const valid = await isSesionActiveById(sid)
+    const valid = familia === "invitado" ? await sesionInvitadoActivaPorId(db, sid) : await isSesionActiveById(sid)
     return noStore(NextResponse.json({ valid }))
   } catch {
     console.warn("[Realtime Internal Session] error category=session_lookup_failed")
