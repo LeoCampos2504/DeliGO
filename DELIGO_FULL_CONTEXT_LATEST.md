@@ -4,7 +4,8 @@
   evidencia SQL con la autoría de las cuatro familias e invariantes en 0. Detalle: diseño C3 §17.7.
 - **Antes de Production:** F-C3-12 y F-C3-17. Pendientes: F-C3-15, F-C3-16 y F-C3-18 (historial de la Terminal PyR
   fuera de orden, registrado para después).
-- **Siguiente:** diseño de F19-C4 (mensajes en vivo y «escribiendo…» para el invitado), sin implementar.
+- **Siguiente:** revisión del diseño de F19-C4 ([T7_F19_C4_DISENO_TECNICO.md](codex-reports/T7_F19_C4_DISENO_TECNICO.md):
+  revocación desde el servidor por sesión y por pedido, consulta de estado de 30 s, promoción en dos pasos), sin implementar.
   **Production** intacta (`35c3b2d8`).
 
 ## PRECEDING UPDATE — T7-F19-C3-D · F19_C3_D_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
