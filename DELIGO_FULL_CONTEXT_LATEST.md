@@ -1,4 +1,10 @@
-## LATEST UPDATE — T7-F19-C4 · F19_C4_FIXES_PENDING_REVIEW (2026-12-15)
+## LATEST UPDATE — T7-F19-C4 · F19_C4_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+
+- **F19-C4 en TESTING** en dos pasos: `8058c227` (servicio de chat) y `de864664` (monolito y navegador); CI 49611668527
+  verde; 82 migraciones; OFF/OFF; sin 5xx. Pendiente MC4-1..MC4-7. Hallazgos F-C4-01 (F4, preexistente) y F-C4-02.
+  **Production** intacta (`35c3b2d8`).
+
+## PRECEDING UPDATE — T7-F19-C4 · F19_C4_FIXES_PENDING_REVIEW (2026-12-15)
 
 - Revisión independiente de `79a982d6`: tres correcciones aplicadas, sin promover. Paso A suma `5f551352` (modo degradado
   por la vida de las credenciales; stop-typing con varias pestañas); paso B suma `0382b297` (sondeo de 30 s sólo con la

@@ -17,7 +17,16 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C4 CORREGIDA TRAS LA REVISIÓN · F19_C4_FIXES_PENDING_REVIEW (2026-12-15)
+=== LATEST HANDOFF — T7-F19-C4 EN TESTING · F19_C4_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+
+GIT=testing-codex de864664 (paso A 8058c227 a las 17:43Z; paso B de864664 a las 18:10Z; fast-forward, sin prisma/) · main 35c3b2d8
+CI=testing-codex 49611668527 success (paso A 49605981551 falló sólo por security.test.js:113, corregida en 7678dc58)
+RAILWAY=DeliGO Copy 42a567f9 SUCCESS (82 migraciones, ninguna pendiente) · chat en vivo cfd19ee7 SUCCESS · OFF/OFF · sin 5xx · rutas /api/invitado/realtime/* 403/404 como corresponde
+HALLAZGOS=F-C4-01 (alta concurrente F4: P2034 final sin reconciliar, preexistente) · F-C4-02 (pruebas del chat con TTL corto) · ambos sin resolver por decisión del operador
+MANUAL=deligo-testing-backups\F19-C4-MATRIZ-CERTIFICACION-TESTING.txt (MC4-1..MC4-7 y medición de recursos)
+PROXIMO=operador ejecuta MC4-1..MC4-7 → Claude concilia logs, métricas y SQL → cierre de F19-C4
+
+=== PRECEDING HANDOFF — T7-F19-C4 CORREGIDA TRAS LA REVISIÓN · F19_C4_FIXES_PENDING_REVIEW (2026-12-15)
 
 REVISION=ChatGPT sobre 79a982d6: arquitectura conforme, tres correcciones antes de promover
 GIT=paso A: 8058c227 + 5f551352 (H-C4-01 modo degradado por la vida de las credenciales; H-C4-02 stop-typing con la regla de varias pestañas) · paso B: c6ee38cc + 0382b297 (H-C4-03 sondeo de 30 s sólo con la sala unida y vigente) · CI 49500865983 success · testing-codex 23a09780 · main 35c3b2d8

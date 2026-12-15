@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C4 guest realtime chat — TESTING two-step deploy, 2026-12-15 (Claude executor) · CERTIFICATION PENDING (MC4-1..MC4-7)
+
+```text
+AUTHORIZATION=operator after the independent reviews of cd35a2c3 and de864664: two-step fast-forward (A = chat service, then B = monolith and browser)
+STEP_A=testing-codex 23a09780 → 8058c2271df72ac1df1756dc55393b3e9130e3ce 2026-12-15T17:43Z · DeliGO Copy d4398493 SUCCESS (82 migrations, none pending) · chat en vivo 38a95215 SUCCESS · Review Moderation Expiry 285b1196 SUCCESS · Mesa Occupancy Cron SKIPPED · /api/invitado/realtime/token 404 (not yet present) · OFF/OFF · no 5xx
+STEP_A_CI=testing-codex 49605981551 failed only in the chat-service step: security.test.js:113 TOKEN_EXPIRED (1 s token signed at the end of a second) → fixed in the test only (7678dc58, F-C4-02); its branch run 49607828542 stopped earlier at t7-f4-stock-inicial.integration.test.ts:181 (P2034, F-C4-01, pre-existing); branch run 49609537465 on de864664 (same code) success
+STEP_B=testing-codex 8058c227 → de864664cc3a7603610b8f700b090007dc5ffdfb 2026-12-15T18:10:53Z · prisma/ delta = none · main 35c3b2d8 unchanged
+STEP_B_CI=testing-codex 49611668527 success
+RAILWAY_TESTING=DeliGO Copy 42a567f9 SUCCESS («82 migrations found», «No pending migrations to apply.», Ready 18:13:12Z) · chat en vivo cfd19ee7 SUCCESS (listening 18:11:37Z; the npm SIGTERM lines belong to the replaced container) · Review Moderation Expiry aec0c66e SUCCESS · Mesa Occupancy Cron SKIPPED
+CHECKS=OFF/OFF · /api/invitado/realtime/token and /sala: 403 without same-origin, 404 uniform same-origin without a guest session · no 5xx after boot · chat-service publish compatibility to be confirmed on the first MC4-1 message (result=published)
+RESOURCES_BASELINE=last hour before MC4 (60 samples): chat en vivo CPU avg 0.0002 vCPU, memory 27–41 MB · DeliGO Copy CPU avg 0.0027 vCPU, memory 131–353 MB
+MANUAL=MC4-1..MC4-7 (deligo-testing-backups\F19-C4-MATRIZ-CERTIFICACION-TESTING.txt)
+```
+
 ## T7-F19-C3-D shared chat core for account and PyR text — TESTING deploy, 2026-12-15 (Claude executor) · CERTIFIED (MD-1..MD-5)
 
 ```text
