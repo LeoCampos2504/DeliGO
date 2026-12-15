@@ -9,7 +9,30 @@ export const INTERNAL_PUBLISH_SECRET_MIN_LENGTH = 32
 
 // T7-F19-C3-A0 (§3.7): el evento lleva exactamente la proyección permitida del mensaje (id, pedidoId, remitente,
 // texto, fecha, leido y adjunto con metadatos), nunca URLs de almacenamiento ni clienteId.
-type ChatMessageCreatedPayload = MensajeChatProyectado
+//
+// T7-F19-C3-C (corrección MC3-11): el servicio de chat en vivo valida este payload con claves exactas
+// (mini-services/chat-service/internal-publish-schema.js, SCHEMA_UNKNOWN_FIELD ante cualquier clave de más). La
+// proyección HTTP ganó `autorInvitado` en C3-C y, al publicarse tal cual, el servicio rechazó todos los eventos de
+// mensaje. El evento se arma acá campo por campo con las claves del contrato A0, sea cual sea el objeto recibido.
+export const CLAVES_EVENTO_MENSAJE_CHAT = ["id", "pedidoId", "remitente", "texto", "leido", "fecha", "adjunto"] as const
+type ChatMessageCreatedPayload = Pick<MensajeChatProyectado, (typeof CLAVES_EVENTO_MENSAJE_CHAT)[number]>
+
+export function payloadEventoMensajeChat(m: ChatMessageCreatedPayload): ChatMessageCreatedPayload {
+  return {
+    id: m.id,
+    pedidoId: m.pedidoId,
+    remitente: m.remitente,
+    texto: m.texto,
+    leido: m.leido,
+    fecha: m.fecha,
+    adjunto: m.adjunto,
+  }
+}
+
+function cuerpoPublicable(event: RealtimePublishEvent): RealtimePublishEvent {
+  if (event.type !== "chat.message.created") return event
+  return { ...event, payload: payloadEventoMensajeChat(event.payload) }
+}
 
 type ChatMessagesReadPayload = {
   pedidoId: string
@@ -156,7 +179,7 @@ export async function publishRealtimeEvent(
   const fetchImpl = options.fetchImpl || fetch
   const now = options.now || (() => Date.now())
   const sleep = options.sleep || defaultSleep
-  const rawBody = JSON.stringify(event)
+  const rawBody = JSON.stringify(cuerpoPublicable(event))
   const url = configuration.url + INTERNAL_PUBLISH_PATH
   let lastStatus: number | undefined
 

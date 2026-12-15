@@ -46,7 +46,10 @@ describe("T7-F19-C3-A0 — proyecciones con campos permitidos", () => {
     expect(ruta).toContain("payload: mensaje,")
     expect(ruta).not.toMatch(/payload:\s*\{\s*\.\.\./)
     const publicador = codigo(leer("src/lib/realtime-publish.ts"))
-    expect(publicador).toContain("type ChatMessageCreatedPayload = MensajeChatProyectado")
+    // T7-F19-C3-C (MC3-11): el payload sale de la proyección y, además, se rearma con las claves exactas del contrato
+    // A0 que valida el servicio de chat en vivo, en el único punto por el que pasan todas las publicaciones.
+    expect(publicador).toContain("type ChatMessageCreatedPayload = Pick<MensajeChatProyectado, (typeof CLAVES_EVENTO_MENSAJE_CHAT)[number]>")
+    expect(publicador).toContain("const rawBody = JSON.stringify(cuerpoPublicable(event))")
     expect(publicador).not.toMatch(/imagenUrl|archivoUrl|clienteId/)
   })
 

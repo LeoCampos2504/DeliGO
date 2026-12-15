@@ -22,7 +22,6 @@ function event(eventId = "event-a"): RealtimePublishEvent {
       remitente: "cliente",
       texto: "server message",
       leido: false,
-      autorInvitado: false,
       fecha: new Date().toISOString(),
       adjunto: null,
     },

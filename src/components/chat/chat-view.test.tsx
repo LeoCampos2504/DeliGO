@@ -115,3 +115,13 @@ describe("F-T7-02 — the attachment upload carries the same actorFamily selecto
     expect(source).toContain("clave: attachment.clave,")
   })
 })
+
+describe("ChatView — T7-F19-C3-C MC3-11: indicador «escribiendo…» visible sin forzar el desplazamiento", () => {
+  test("al aparecer el indicador sólo acompaña al final si el usuario ya estaba al final", () => {
+    const source = chatViewSource()
+    expect(source).toContain("const hayEscritura = currentTyping.length > 0")
+    expect(source).toContain(
+      "if (hayEscritura && isAtBottomRef.current && container) {\n      container.scrollTo({ top: container.scrollHeight, behavior: \"smooth\" })\n    }\n  }, [hayEscritura])",
+    )
+  })
+})

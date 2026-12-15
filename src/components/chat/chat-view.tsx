@@ -473,6 +473,17 @@ export function ChatView({
     }
   }, [currentMessages])
 
+  // T7-F19-C3-C (MC3-11): el indicador «escribiendo…» se agrega al final del historial y antes no desplazaba, así que
+  // quedaba cortado debajo del borde. Sólo acompaña al final si el usuario ya estaba ahí: nunca lo mueve si está
+  // leyendo mensajes anteriores.
+  const hayEscritura = currentTyping.length > 0
+  useEffect(() => {
+    const container = messagesContainerRef.current
+    if (hayEscritura && isAtBottomRef.current && container) {
+      container.scrollTo({ top: container.scrollHeight, behavior: "smooth" })
+    }
+  }, [hayEscritura])
+
   // Detect if user is at bottom of messages
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
