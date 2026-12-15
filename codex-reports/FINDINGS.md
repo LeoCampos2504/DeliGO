@@ -1,5 +1,24 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Promoción de F19-C4 a TESTING (2026-12-15)
+
+- **F-C4-01 — Alta concurrente de producto por empleado: un P2034 definitivo no se reconcilia (ABIERTO, preexistente
+  de T7-F4, independiente de C4; 2026-12-15).** CI 49607828542 (rama funcional, `7678dc58`):
+  `t7-f4-stock-inicial.integration.test.ts:181` («doble toque / pedidos simultáneos con la misma clave: un solo
+  producto, todos ven el mismo resultado») falló con Prisma P2034 en `tx.producto.create()`
+  (`catalogo-empleado-service.ts:147`); 20/21. `runBarcodeSerializable` reintenta hasta 3 veces el conflicto de
+  serialización, pero si el último intento también choca, `crearProductoEmpleado` relanza el P2034 en lugar de
+  reconciliar con `altaPrevia` como hace con P2002 (`esChoqueDeClave`) o con el código «duplicado» del perdedor. No
+  se clasifica como prueba inestable: una solicitud real concurrente con la misma clave puede recibir un error en vez
+  del resultado de la ganadora. Pendiente de corrección focalizada, sin debilitar la prueba ni la atomicidad del stock.
+- **F-C4-02 — Pruebas del chat en vivo con tokens de 1–2 s sensibles al límite de segundo (ABIERTO, endurecimiento
+  de pruebas; 2026-12-15).** `exp` tiene resolución de segundos: un token firmado al final de un segundo puede vencer a
+  los pocos milisegundos. Corregida la de `security.test.js:113` (`7678dc58`, falla del CI 49605981551 de
+  `testing-codex`: TOKEN_EXPIRED antes de conectar). Quedan con el mismo patrón, sin fallas observadas:
+  `security.test.js` (otras dos de 1 s, líneas 156 y 446), `internal-publish.test.js:1052` (capacidad de 1 s),
+  `session-validation.test.js:349` (1 s) e `invitado-realtime.test.js:464` (capacidad de 2 s). Endurecimiento
+  posterior en las pruebas; los TTL de producción no cambian.
+
 ## Promoción de F19-C3-C a TESTING (2026-12-14)
 
 - **F-C3-18 — El historial de la Terminal PyR muestra pedidos fuera de orden cronológico (ABIERTO, menor, no
