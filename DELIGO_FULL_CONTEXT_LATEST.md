@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F19-C3-D · F19_C3_D_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+## LATEST UPDATE — T7-F19-C4 · F19_C4_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
+
+- **F19-C4 implementada en la rama funcional**, sin promover y sin migraciones: commit A `8058c227` (servicio de chat,
+  CI verde) y commit B `c6ee38cc` (monolito y navegador). Mensajes y «escribiendo…» en vivo para el comprador invitado,
+  revocación desde el servidor con marcas por `aut`, publicación única de todos los productores. Detalle: diseño C4 §15.
+- **Siguiente:** revisión independiente; la promoción a TESTING va en dos pasos (A y después B) y necesita autorización.
+  **Production** intacta (`35c3b2d8`).
+
+## PRECEDING UPDATE — T7-F19-C3-D · F19_C3_D_CERTIFIED_IN_TESTING_OFF (2026-12-15)
 
 - **C3-D certificada en TESTING OFF** (`23a09780`): MD-1 a MD-5 aprobadas; Railway sin rechazos de mensajes en vivo;
   evidencia SQL con la autoría de las cuatro familias e invariantes en 0. Detalle: diseño C3 §17.7.

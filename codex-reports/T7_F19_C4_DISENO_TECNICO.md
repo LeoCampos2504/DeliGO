@@ -110,8 +110,11 @@ Production debe verificarse en su propia sesión antes de promover C4; con más 
   propio esquema estricto):
   - `revocar-acceso { pedidoId, sub }`: retira el permiso de sala de ese seudónimo sólo en ese pedido. Lo usan C5
     (canje) y C6 (vinculación).
-  - `revocar-sesion { sub }`: retira todas las salas de ese seudónimo y desconecta sus sockets. Lo usan el cierre de
-    sesión, la purga o el vencimiento y el desplazamiento de C5.
+  - `revocar-sesion { sub }`: retira todas las salas de ese seudónimo y desconecta sus sockets. Sólo para revocar la
+    sesión ENTERA: hoy, el cierre de sesión invitada. Transferir un pedido en C5 (recuperación) o vincularlo en C6 usa
+    `revocar-acceso` sobre ese pedido y NUNCA revoca la sesión ni sus demás pedidos (H5; condición 5 de la
+    autorización del 2026-12-15). La purga sólo borra sesiones sin pedidos (sin salas que cortar) y el vencimiento queda
+    cubierto por G4 (token y sala de 120 s y comprobación de sesión al conectar).
 - **Efecto en el servicio:**
   - Saca los sockets de la sala, borra el permiso y su temporizador, y emite al socket afectado `acceso-revocado
     { pedidoId }` o `sesion-revocada {}`, sin ningún identificador de sesión.
@@ -375,9 +378,73 @@ publicación de las cuentas, que es otra solicitud.
 
 | # | Pedido | Solución en este diseño |
 |---|---|---|
-| H1 | Que una capacidad anterior no deshaga una orden G3; carreras entre la validación y el registro | Marcas de revocación por `(sub, pedido)` y por `sub`, con `iat <= revocadaEn` rechazado al unirse, al conectar y al entregar; comprobación y registro sin `await` entre ambos; marcas acotadas (§4.6) |
+| H1 | Que una capacidad anterior no deshaga una orden G3; carreras entre la validación y el registro | Marcas de revocación por `(sub, pedido)` y por `sub`, con `aut <= revocadaEn + 2 s` rechazado al unirse, al conectar y al entregar (`aut` = instante previo a la consulta del permiso, no el `iat`; §15); comprobación y registro sin `await` entre ambos; marcas acotadas (§4.6) |
 | H2 | El invitado excluido como destinatario del relay heredado, `mark-read` y `messages-read`; deduplicación sin suprimir su entrega | Exclusión por familia en `new-message` heredado, `messages-read` y el `chat.message.created` de cuentas; tipo propio con clave de deduplicación separada (§3, §4.2) |
 | H3 | Matriz corregida (el servicio anterior rechaza campos nuevos); promoción y rollback seguros; fallo de la consulta de destinatarios cerrado sólo para el invitado | Tipo nuevo en lugar de un campo en el evento existente; dos pasos; rollback seguro en cualquier orden; publicación de cuentas independiente (§9, §4.2) |
 | H4 | La consulta de 30 s reconcilia por `chatRevision` con el socket conectado | Relectura única si la revisión cambió; prueba de publicación fallida sin desconexión (§6, §12.5) |
 | H5 | Un solo permiso activo por pedido; C5 revoca sólo el pedido transferido; `revocar-sesion` sólo para la sesión entera | Índice único parcial existente; destinatario único; `revocar-acceso` para C5 y C6, `revocar-sesion` para cierre, purga y vencimiento (§4.2, §4.3) |
 | Adicionales | Predicado completo en G2; reintentos sin destinatarios revocados; memoria, límites y deduplicación de G3; vencimiento y «escribiendo…» con varias pestañas | §4.2, §4.6, §7 y §12.5 |
+
+## 15. Implementación (2026-12-15, rama funcional, sin promover)
+
+Autorizada por el operador el 2026-12-15 sobre la revisión 2 (`4649a38d`, F19_C4_DESIGN_APPROVED), con seis
+condiciones de aceptación. Sin migraciones; compras invitadas y cobertura OFF.
+
+### 15.1 Commits (promoción en dos pasos, §9)
+
+| Paso | Commit | Contenido |
+|---|---|---|
+| A | `8058c227` (CI 49470802484 verde) | Servicio de chat: familia `invitado` (sólo `chat:read`/`chat:typing`, `aut` obligatorio), evento `chat.message.created.comprador` sólo a su `destinatario`, órdenes G3 en `/internal/realtime/revocar` con marcas acotadas, exclusión del invitado del relay heredado, `messages-read`, el evento de cuentas y el tracking, «escribiendo…» con limpieza entre pestañas. Endpoint interno de sesión con `familia: "invitado"`. El monolito todavía no emite tokens ni el evento nuevo. |
+| B | `c6ee38cc` (CI 49481703384 verde, 189/189 pasos) | Monolito y navegador: rutas `/api/invitado/realtime/token` y `/sala`, publicación única, orden `revocar-sesion` al cerrar la sesión, gestor propio del invitado y hoja en vivo. |
+
+### 15.2 Condiciones de aceptación
+
+1. **Productores.** Todos pasan por `publicarMensajeChat` (`avisos.ts`): texto y adjunto de la cuenta y del dueño
+   (la ruta de texto ya no llama a `publishRealtimeEvent`), invitado, Terminal y personal PyR. Cada mensaje publica
+   una vez el evento de cuentas y, sólo con un permiso invitado vigente, una vez el del comprador. Prueba estática de
+   que ninguna ruta de mensajes publica por fuera e integración con las rutas reales.
+2. **Carrera autorización–firma.** Las marcas comparan `aut` (milisegundos del monolito tomados ANTES de consultar la
+   sesión o el permiso), no el `iat`: una autorización obtenida antes de revocar no recupera acceso aunque se firme
+   después. Margen de reloj de 2 s (`aut <= revocadaEn + 2000` se rechaza); `revocadaEn` se toma después del commit.
+   Las marcas duran 135 s (más que el token de 120 s). Pruebas: capacidad anterior y capacidad «autorizada antes,
+   firmada después», margen, vencimiento de marcas y revocación durante la validación de la conexión.
+3. **Tope de marcas.** Al superar 5.000 el almacén queda degradado: expulsa a todos los sockets invitados conectados,
+   bloquea su emisión y su recepción (evento del comprador y «escribiendo…») y rechaza conexiones invitadas nuevas; las
+   cuentas no se ven afectadas. Sale del modo degradado al bajar del 80 %.
+4. **chatRevision.** Un mensaje recibido en vivo se incorpora por id sin tocar la revisión; la cobertura es siempre la
+   de la última lectura completa. La relectura (al reconectar, tras un mensaje del otro lado y cada 30 s si la revisión
+   cambió) aplica la instantánea del servidor, que reemplaza la versión local de cada mensaje (enmascarado o
+   modificado) y conserva los recibidos después de la lectura.
+5. **§4.3 corregido:** C5 y C6 usan `revocar-acceso` sobre el pedido transferido; `revocar-sesion` sólo revoca la
+   sesión entera.
+6. **Pruebas** (§15.3): separación de publicaciones, compatibilidad con el esquema anterior (fijado como `fixture`),
+   publicación fallida sin desconexión, carreras G3 y dos réplicas.
+
+### 15.3 Pruebas
+
+| Prueba | Dónde | Resultado local |
+|---|---|---|
+| `mini-services/chat-service/test/invitado-realtime.test.js` (familia, G2/H2, H3 con el esquema anterior, G3/H1 sin cooperación, margen y vencimiento de marcas, revocación durante la conexión, almacén degradado, «escribiendo…» con varias pestañas y vencimiento, tracking, dos réplicas) | CI (paso del chat en vivo) | 20/20; suite del servicio 124/124 |
+| `src/lib/realtime-invitado.test.ts` (seudónimo, tokens con `aut`, destinatario recalculado por intento, fallo de la consulta y de la publicación, órdenes G3, productores) | CI | 12/12 |
+| `src/lib/realtime-invitado-cliente.test.ts` (aislamiento de la cuenta, 404 como sesión inválida, scopes sin tracking, fusión por id sin adelantar la revisión, instantánea del servidor) | CI | 8/8 |
+| `src/app/api/internal/realtime/session/route.test.ts` (familia invitado) | CI | 18/18 |
+| `src/lib/t7-f19-c4-realtime-invitado.integration.test.ts` (token y sala con 404 uniforme y 403, G2 con predicado completo, sesión interna, orden al cerrar la sesión posterior al `aut`, separación de publicaciones) | CI; también en un PostgreSQL 18.7 local desechable | 5/5 |
+| Contratos A0, C3-C y C3-D actualizados a la publicación única (más estrictos: la ruta de la cuenta no publica por su cuenta) | CI | 10/10, 16/16, 11/11 |
+
+Fallas locales ajenas a C4 (no están en el CI): `client-account-deletion.test.ts` (F-C3-12),
+`pyr-chat-notification.test.ts` y `route.stock-mode.test.ts` (sustitutos incompletos de módulos).
+
+### 15.4 Diferencias con el diseño
+
+- La comparación de las marcas usa `aut`, no `iat` (condición 2).
+- La consulta del destinatario se hace por pedido (`sesionDestinatariaPedidoInvitado`) con el mismo predicado que
+  `resolverAccesoPedidoInvitado`; un pedido sin permiso invitado vigente no publica el evento del comprador.
+- La hoja relee una vez al (re)conectar y, agrupado, 1,5 s después de un mensaje del negocio o del repartidor (marca
+  como leído y reconcilia), además de la consulta de 30 s.
+- `/api/invitado/realtime/*` no necesita cambios en `proxy.ts`: `/api/invitado/*` ya está fuera de las familias de
+  cuenta y cada ruta comprueba el origen.
+
+### 15.5 Pendiente
+
+Revisión independiente; promoción a TESTING en dos pasos (A y después B) con autorización; medición de recursos y
+MC4-1 a MC4-7 en TESTING; contar las réplicas del chat en Production antes de promover.

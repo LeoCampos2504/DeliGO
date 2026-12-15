@@ -17,7 +17,17 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C3-D CERTIFICADA EN TESTING OFF · F19_C3_D_CERTIFIED_IN_TESTING_OFF (2026-12-15)
+=== LATEST HANDOFF — T7-F19-C4 IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C4_IMPLEMENTED_PENDING_REVIEW (2026-12-15)
+
+AUTORIZACION=operador sobre la revisión 2 del diseño (4649a38d, F19_C4_DESIGN_APPROVED) con 6 condiciones de aceptación · commits A y B separados · pruebas focalizadas, tipos, lint y CI · push sólo a la rama funcional · sin promover · sin migraciones · OFF/OFF
+GIT=commit A 8058c227 (servicio de chat + endpoint de sesión; CI 49470802484 success) · commit B c6ee38cc (monolito y navegador; CI 49481703384 success, 189/189) · más documentación · testing-codex 23a09780 · main 35c3b2d8
+CAMBIOS=familia invitado en el chat en vivo · evento chat.message.created.comprador con destinatario G2 recalculado por intento · órdenes G3 (revocar-sesion al cerrar la sesión; revocar-acceso listo para C5/C6) con marcas por aut + 2 s, tope 5.000 con falla cerrada sólo para invitados · publicación única de todos los productores (avisos.ts) · rutas /api/invitado/realtime/token y /sala · gestor propio del invitado, 30 s con conexión y 10 s sin ella, «escribiendo…» en fila propia
+PRUEBAS=chat-service 124/124 (20 nuevas) · realtime-invitado 12/12 · realtime-invitado-cliente 8/8 · sesión interna 18/18 · integración C4 5/5 (PostgreSQL 18.7 local desechable y CI) · contratos A0/C3-C/C3-D actualizados · tsc 0 · eslint 0
+PROMOCION=dos pasos: primero A (servicio de chat), después B; contar réplicas del chat en Production antes de promover
+DETALLE=codex-reports/T7_F19_C4_DISENO_TECNICO.md §15 (§4.3 corregido: C5/C6 usan revocar-acceso)
+PROXIMO=revisión independiente del commit B y de la documentación → autorización de promoción a TESTING en dos pasos → MC4-1..MC4-7 y medición de recursos
+
+=== PRECEDING HANDOFF — T7-F19-C3-D CERTIFICADA EN TESTING OFF · F19_C3_D_CERTIFIED_IN_TESTING_OFF (2026-12-15)
 
 CERTIFICACION=MD-1..MD-5 aprobadas por el operador · Railway desde 04:39Z: 8 publicaciones con ids únicos, 0 rechazos, POST 400 en el pedido finalizado uqqk6f · SQL 04:59:32Z: 82 migraciones, OFF/OFF, 8 mensajes (1 cliente, 1 negocio, 4 pyr_terminal, 2 pyr_personal), 2 adjuntos PDF vinculados, invariantes 0, nada después de la finalización
 GIT=testing-codex 23a09780 · main 35c3b2d8 · rama funcional = 23a09780 + documentación (promoción y cierre)
