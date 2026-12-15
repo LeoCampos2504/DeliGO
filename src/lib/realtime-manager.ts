@@ -330,6 +330,16 @@ export class RealtimeManager {
     }
   }
 
+  /**
+   * T7-F19-C4 (H-C4-03): true sólo si el socket está conectado y la sala del pedido está unida, con ese scope y con la
+   * capacidad sin vencer. Sólo lectura; no cambia el comportamiento del gestor.
+   */
+  hasActiveRoom(pedidoId: string, scope: RealtimeScope): boolean {
+    if (!this.canEmitAuthorizedRoomEvent(pedidoId, scope)) return false
+    const record = this.rooms.get(pedidoId)
+    return Boolean(record && record.expiresAt > this.dependencies.now())
+  }
+
   sendTyping(pedidoId: string): boolean {
     return this.emitAuthorizedRoomEvent(pedidoId, "chat:typing", "typing")
   }

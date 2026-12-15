@@ -4,7 +4,8 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { readFileSync } from "fs"
 import { QueryClient } from "@tanstack/react-query"
 import { aplicarInstantaneaInvitado, claveChatInvitado, fusionarMensajeEnVivoInvitado, type ChatInvitadoCliente } from "./chat-invitado-cliente"
-import { pedirSalaInvitado, pedirTokenInvitado } from "./realtime-invitado-cliente"
+import { abrirSalaEnVivoInvitado, pedirSalaInvitado, pedirTokenInvitado } from "./realtime-invitado-cliente"
+import { RealtimeManager } from "./realtime-manager"
 
 const leer = (p: string) => readFileSync(p, "utf8")
 const sinComentarios = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
@@ -36,7 +37,9 @@ describe("aislamiento entre cuenta e invitado", () => {
     expect(ui).toContain("activa: abierta && visible")
     const hook = sinComentarios(leer("src/hooks/use-chat-invitado-en-vivo.ts"))
     expect(hook).toContain("if (!activa) return")
-    expect(hook).toContain("sala.current?.release()")
+    expect(hook).toContain("sala.cerrar()")
+    expect(hook).toContain("abrirSalaEnVivoInvitado(")
+    expect(hook).not.toContain("getConnectionState() === \"connected\"")
   })
 })
 
@@ -92,5 +95,152 @@ describe("historial: fusión en vivo y reconciliación", () => {
   test("sin cambios (misma referencia) la instantánea no se toca", () => {
     const previo = chat(3, [mensaje("a", "2026-12-15T00:00:01Z")])
     expect(aplicarInstantaneaInvitado(previo, previo)).toBe(previo)
+  })
+})
+
+// --- H-C4-03: sala en vivo con el gestor real (RealtimeManager) y un socket simulado ---------------------------------
+type Oyente = (...args: unknown[]) => void
+class SocketSimulado {
+  connected = false
+  readonly oyentes = new Map<string, Set<Oyente>>()
+  constructor(private readonly unirse: () => boolean) {}
+  on(evento: string, h: Oyente) {
+    const s = this.oyentes.get(evento) ?? new Set<Oyente>()
+    s.add(h)
+    this.oyentes.set(evento, s)
+    return this
+  }
+  off(evento: string, h?: Oyente) {
+    if (!h) this.oyentes.delete(evento)
+    else this.oyentes.get(evento)?.delete(h)
+    return this
+  }
+  emit(evento: string, ...args: unknown[]) {
+    if (evento === "join-order-room" && typeof args[1] === "function") {
+      const ack = args[1] as (r: unknown) => void
+      const ok = this.unirse()
+      queueMicrotask(() => ack({ ok }))
+    }
+    return true
+  }
+  connect() {
+    queueMicrotask(() => {
+      this.connected = true
+      this.servidor("connect")
+    })
+    return this
+  }
+  disconnect() {
+    const estaba = this.connected
+    this.connected = false
+    if (estaba) this.servidor("disconnect", "io client disconnect")
+    return this
+  }
+  servidor(evento: string, ...args: unknown[]) {
+    for (const h of [...(this.oyentes.get(evento) ?? [])]) h(...args)
+  }
+}
+
+const esperar = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+
+function gestorReal(opciones: { unirse?: () => boolean; autorizar?: (n: number) => Promise<{ token: string; expiresIn: number }>; ahora?: () => number } = {}) {
+  const sockets: SocketSimulado[] = []
+  let autorizaciones = 0
+  const gestor = new RealtimeManager({
+    getSocketUrl: () => "http://realtime.test",
+    createSocket: () => {
+      const s = new SocketSimulado(opciones.unirse ?? (() => true))
+      sockets.push(s)
+      return s as never
+    },
+    fetchActorToken: async () => ({ token: "actor-" + "x".repeat(40), expiresIn: 120 }),
+    authorizeRoom: async () => {
+      autorizaciones += 1
+      return opciones.autorizar ? opciones.autorizar(autorizaciones) : { token: "cap-" + "x".repeat(40), expiresIn: 120 }
+    },
+    isOnline: () => true,
+    isVisible: () => true,
+    reconnectBaseMs: 1,
+    reconnectMaxMs: 5,
+    random: () => 0,
+    ...(opciones.ahora ? { now: opciones.ahora } : {}),
+  })
+  gestor.setActor({ userId: "invitado:1", userType: "invitado" })
+  return { gestor, sockets }
+}
+
+describe("H-C4-03: el sondeo de 30 s depende de la sala unida y vigente, no del socket", () => {
+  test("unión confirmada → activa; caída del socket → inactiva; reconexión y nueva unión → activa otra vez", async () => {
+    const { gestor, sockets } = gestorReal()
+    const cambios: boolean[] = []
+    const sala = abrirSalaEnVivoInvitado({ gestor, pedidoId: "p1", alCambiar: (a) => cambios.push(a), intervaloMs: 60_000 })
+    await esperar(20)
+    expect(sala.activa()).toBe(true)
+    sockets[0].disconnect()
+    sala.revisar()
+    expect(sala.activa()).toBe(false)
+    await esperar(60)
+    sala.revisar()
+    expect(sockets.length).toBeGreaterThan(1)
+    expect(sala.activa()).toBe(true)
+    expect(cambios).toEqual([true, false, true])
+    sala.cerrar()
+    expect(sala.activa()).toBe(false)
+  })
+
+  test("socket conectado pero sala rechazada (capacidad o unión) → nunca activa", async () => {
+    const rechazoUnion = gestorReal({ unirse: () => false })
+    const a = abrirSalaEnVivoInvitado({ gestor: rechazoUnion.gestor, pedidoId: "p1", alCambiar: () => {}, intervaloMs: 60_000 })
+    await esperar(20)
+    expect(rechazoUnion.gestor.getConnectionState()).toBe("connected")
+    expect(a.revisar()).toBe(false)
+    a.cerrar()
+
+    const rechazoCapacidad = gestorReal({ autorizar: async () => { throw Object.assign(new Error("404"), { status: 401 }) } })
+    const b = abrirSalaEnVivoInvitado({ gestor: rechazoCapacidad.gestor, pedidoId: "p1", alCambiar: () => {}, intervaloMs: 60_000 })
+    await esperar(20)
+    expect(b.revisar()).toBe(false)
+    b.cerrar()
+  })
+
+  test("renovación fallida: al vencer la capacidad deja de estar activa aunque el socket siga conectado", async () => {
+    let t = 1_000_000
+    const { gestor, sockets } = gestorReal({
+      ahora: () => t,
+      autorizar: async (n) => {
+        if (n > 1) throw new Error("red")
+        return { token: "cap-" + "x".repeat(40), expiresIn: 120 }
+      },
+    })
+    const sala = abrirSalaEnVivoInvitado({ gestor, pedidoId: "p1", alCambiar: () => {}, intervaloMs: 60_000 })
+    await esperar(20)
+    expect(sala.activa()).toBe(true)
+    t += 121_000
+    expect(sala.revisar()).toBe(false)
+    expect(sockets[0].connected).toBe(true)
+    sala.cerrar()
+  })
+
+  test("revocación recibida (acceso o sesión) → inactiva y avisa, aunque la unión siguiera vigente", async () => {
+    for (const [evento, carga] of [["acceso-revocado", { pedidoId: "p1" }], ["sesion-revocada", {}]] as const) {
+      const { gestor, sockets } = gestorReal()
+      let avisos = 0
+      const sala = abrirSalaEnVivoInvitado({ gestor, pedidoId: "p1", alCambiar: () => {}, alRevocar: () => { avisos += 1 }, intervaloMs: 60_000 })
+      await esperar(20)
+      expect(sala.activa()).toBe(true)
+      sockets[0].servidor(evento, carga)
+      expect(sala.activa()).toBe(false)
+      expect(avisos).toBe(1)
+      sala.cerrar()
+    }
+  })
+
+  test("la revocación de otro pedido no la desactiva", async () => {
+    const { gestor, sockets } = gestorReal()
+    const sala = abrirSalaEnVivoInvitado({ gestor, pedidoId: "p1", alCambiar: () => {}, intervaloMs: 60_000 })
+    await esperar(20)
+    sockets[0].servidor("acceso-revocado", { pedidoId: "p2" })
+    expect(sala.activa()).toBe(true)
+    sala.cerrar()
   })
 })

@@ -6,7 +6,7 @@
 // - El gestor se identifica por la generación invitada: un cambio de identidad lo reinicia.
 import { RealtimeManager } from "@/lib/realtime-manager"
 import type { RealtimeScope } from "@/lib/realtime-policy"
-import type { RealtimeActorTokenResult, RealtimeCapabilityResult } from "@/lib/realtime-types"
+import type { RealtimeActorTokenResult, RealtimeCapabilityResult, RealtimeRoomLease } from "@/lib/realtime-types"
 
 export const SCOPES_CHAT_INVITADO: RealtimeScope[] = ["chat:read", "chat:typing"]
 /** Con la conexión activa, consulta del estado (y de chatRevision) cada 30 s; sin conexión, el sondeo de 10 s. */
@@ -51,6 +51,74 @@ export async function pedirSalaInvitado(
     scopes,
     ...(typeof data.expiresIn === "number" && data.expiresIn > 0 ? { expiresIn: data.expiresIn } : {}),
     ...(typeof data.room === "string" ? { room: data.room } : {}),
+  }
+}
+
+export interface SalaEnVivoInvitado {
+  /** true sólo con la sala unida, vigente y sin revocación recibida (no basta con el socket conectado). */
+  activa(): boolean
+  revisar(): boolean
+  cerrar(): void
+}
+
+/**
+ * T7-F19-C4 (H-C4-03): sala en vivo de un pedido. «Activa» exige la unión confirmada y vigente de la sala (socket
+ * conectado, sala unida con chat:read y capacidad sin vencer), no sólo el socket. Se vuelve a evaluar con cada cambio
+ * del gestor, cada segundo (vencimiento de una capacidad cuya renovación falló) y al recibir una revocación, que la
+ * deja inactiva hasta cerrar. `alCambiar` avisa cada transición.
+ */
+export function abrirSalaEnVivoInvitado(p: {
+  gestor: RealtimeManager
+  pedidoId: string
+  alCambiar: (activa: boolean) => void
+  alRevocar?: () => void
+  intervaloMs?: number
+}): SalaEnVivoInvitado {
+  const cliente = p.gestor.getClient()
+  let lease: RealtimeRoomLease | null = null
+  let cerrada = false
+  let revocada = false
+  let activa = false
+  const revisar = () => {
+    const ahora = !cerrada && !revocada && lease !== null && p.gestor.hasActiveRoom(p.pedidoId, "chat:read")
+    if (ahora !== activa) {
+      activa = ahora
+      p.alCambiar(activa)
+    }
+    return activa
+  }
+  const revocar = () => {
+    revocada = true
+    revisar()
+    p.alRevocar?.()
+  }
+  const bajas = [
+    p.gestor.subscribeState(revisar),
+    cliente.subscribe("acceso-revocado", (r) => {
+      if (r?.pedidoId === p.pedidoId) revocar()
+    }),
+    cliente.subscribe("sesion-revocada", revocar),
+  ]
+  const reloj = setInterval(revisar, p.intervaloMs ?? 1_000)
+  cliente
+    .acquireOrderRoom(p.pedidoId, SCOPES_CHAT_INVITADO)
+    .then((l) => {
+      if (cerrada) return l.release()
+      lease = l
+      revisar()
+    })
+    .catch(() => revisar())
+  return {
+    activa: () => activa,
+    revisar,
+    cerrar() {
+      cerrada = true
+      clearInterval(reloj)
+      for (const baja of bajas) baja()
+      lease?.release()
+      lease = null
+      revisar()
+    },
   }
 }
 

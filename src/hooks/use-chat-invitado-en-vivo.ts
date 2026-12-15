@@ -14,8 +14,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { QueryClient } from "@tanstack/react-query"
 import { fusionarMensajeEnVivoInvitado } from "@/lib/chat-invitado-cliente"
-import { gestorRealtimeInvitado, SCOPES_CHAT_INVITADO } from "@/lib/realtime-invitado-cliente"
-import type { RealtimeRoomLease } from "@/lib/realtime-types"
+import { abrirSalaEnVivoInvitado, gestorRealtimeInvitado } from "@/lib/realtime-invitado-cliente"
 
 const ESCRITURA_VISIBLE_MS = 4_000
 const ESCRITURA_EMISION_MS = 2_000
@@ -36,7 +35,6 @@ export function useChatInvitadoEnVivo(p: {
   })
   const [conectado, setConectado] = useState(false)
   const [escribiendo, setEscribiendo] = useState(false)
-  const sala = useRef<RealtimeRoomLease | null>(null)
 
   useEffect(() => {
     if (!activa) return
@@ -45,23 +43,25 @@ export function useChatInvitadoEnVivo(p: {
     let vigente = true
     let apagarEscritura: ReturnType<typeof setTimeout> | null = null
     let relectura: ReturnType<typeof setTimeout> | null = null
-    let estabaConectado = false
     const limpiarEscritura = () => {
       if (apagarEscritura) clearTimeout(apagarEscritura)
       apagarEscritura = null
       setEscribiendo(false)
     }
-    const actualizarEstado = () => {
-      const ok = vigente && sala.current !== null && gestor.getConnectionState() === "connected"
-      setConectado(ok)
-      if (!ok) limpiarEscritura()
-      // Al (re)conectar se relee una vez: con la revisión conocida es la consulta barata si nada cambió, y completa si
-      // se perdió algo mientras no había conexión.
-      if (ok && !estabaConectado) releer.current()
-      estabaConectado = ok
-    }
+    // H-C4-03: «conectado» = sala unida y vigente (no sólo el socket). Al activarse se relee una vez (con la revisión
+    // conocida es la consulta barata si nada cambió); al perderla o ante una revocación, vuelve el sondeo de 10 s.
+    const sala = abrirSalaEnVivoInvitado({
+      gestor,
+      pedidoId,
+      alCambiar: (ok) => {
+        if (!vigente) return
+        setConectado(ok)
+        if (ok) releer.current()
+        else limpiarEscritura()
+      },
+      alRevocar: () => releer.current(),
+    })
     const bajas = [
-      gestor.subscribeState(actualizarEstado),
       cliente.subscribe("new-message", (m) => {
         if (!m || m.pedidoId !== pedidoId) return
         fusionarMensajeEnVivoInvitado(queryClient, generacion, pedidoId, m)
@@ -80,26 +80,13 @@ export function useChatInvitadoEnVivo(p: {
       cliente.subscribe("user-stop-typing", (t) => {
         if (t?.pedidoId === pedidoId) limpiarEscritura()
       }),
-      cliente.subscribe("acceso-revocado", (r) => {
-        if (r?.pedidoId === pedidoId) releer.current()
-      }),
-      cliente.subscribe("sesion-revocada", () => releer.current()),
     ]
-    cliente
-      .acquireOrderRoom(pedidoId, SCOPES_CHAT_INVITADO)
-      .then((lease) => {
-        if (!vigente) return lease.release()
-        sala.current = lease
-        actualizarEstado()
-      })
-      .catch(() => actualizarEstado())
     return () => {
       vigente = false
       for (const baja of bajas) baja()
       if (apagarEscritura) clearTimeout(apagarEscritura)
       if (relectura) clearTimeout(relectura)
-      sala.current?.release()
-      sala.current = null
+      sala.cerrar()
       setConectado(false)
       setEscribiendo(false)
     }
