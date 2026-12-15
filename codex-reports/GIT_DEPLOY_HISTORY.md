@@ -1,5 +1,19 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C3-C fix F-C3-14 (chat realtime event keys) — TESTING deploy, 2026-12-15 (Claude executor) · MC3-11 TO RESUME
+
+```text
+AUTHORIZATION=operator after the independent review of 2bf76fac: add realtime-chat-evento-contrato.test.ts to CI, commit/push the functional branch and, once its CI is green, fast-forward testing-codex · no new migrations, no backup/rehearsal, no main/Production
+COMMITS=984fa198 fix (A0 keys for chat.message.created, typing indicator) · 2bf76fac docs · 20fac01c CI step for the cross contract test · 15acee70 docs
+CI_BRANCH=49451703364 (20fac01c) FAILED only in «Chat en vivo (esquema del evento y relay heredado)», unchanged since the green 49450638789; step log not accessible; locally 104/104 on 20fac01c → treated as unreproduced transient · 49452564037 (15acee70) success 183/183, including the new contract step
+GIT=testing-codex c1a0f580 → 15acee70590458615081a16f4126b0a12d824ccd (fast-forward, no force) 2026-12-15T03:15Z · prisma/ delta = none · main 35c3b2d8 unchanged
+CI=testing-codex run 49453461197 success
+RAILWAY_TESTING=DeliGO Copy 9712ace7-d8a1-43a4-8fb2-8d3aa50dc2d9 SUCCESS («82 migrations found», «No pending migrations to apply.», Ready 03:17:10Z) · chat en vivo cd0b1231 SUCCESS (listening 03:16Z) · Review Moderation Expiry 83c8207b SUCCESS · Mesa Occupancy Cron a5f1bc33 SKIPPED
+MIGRATIONS=82 · SWITCHES=OFF/OFF · no errors or 5xx after boot
+DETAIL=codex-reports/T7_F19_C3_C_CERTIFICACION_TESTING.md §9
+PRODUCTION=untouched (main 35c3b2d8)
+```
+
 ## T7-F19-C3-C guest chat (M82) — TESTING deploy of DeliGO Copy, 2026-12-14 (Claude executor) · CERTIFICATION PENDING
 
 ```text

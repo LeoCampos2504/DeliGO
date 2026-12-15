@@ -154,3 +154,10 @@ servicio, que no cambiaron desde `2bf76fac` (CI 49450638789 verde). Sin acceso a
 administrador); localmente, con las dependencias del lockfile, esas pruebas dieron 104/104 sobre `20fac01c`. Usan
 esperas de red reales (1,5–2,5 s), así que se trata como fallo transitorio no reproducido: se promueve sólo con una
 corrida verde posterior.
+
+**Promoción (2026-12-15):** CI de la rama 49452564037 verde (183/183, con el paso nuevo) → `testing-codex`
+`c1a0f580` → `15acee70` por fast-forward (03:15Z), sin cambios en `prisma/`. CI de `testing-codex` 49453461197 verde.
+DeliGO Copy `9712ace7` SUCCESS («82 migrations found», «No pending migrations to apply», Ready 03:17:10Z); chat en
+vivo `cd0b1231` SUCCESS; Review Moderation Expiry SUCCESS; Mesa Occupancy Cron SKIPPED. OFF/OFF, sin errores ni 5xx
+después del arranque. **Siguiente:** retomar MC3-11 desde los mensajes en vivo, con `result=published` en los logs de
+chat en vivo para cada mensaje.

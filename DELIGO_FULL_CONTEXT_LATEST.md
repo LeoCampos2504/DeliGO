@@ -1,4 +1,13 @@
-## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_MC3_11_FIX_PENDING_PROMOTION (2026-12-14)
+## LATEST UPDATE — T7-F19-C3-C · F19_C3_C_FIX_IN_TESTING_MC3_11_TO_RESUME (2026-12-15)
+
+- **Corrección F-C3-14 en TESTING:** `testing-codex` `c1a0f580` → `15acee70` por fast-forward. CI de la rama
+  49452564037 y de `testing-codex` 49453461197 verdes. DeliGO Copy `9712ace7` y chat en vivo `cd0b1231` en SUCCESS,
+  82 migraciones sin pendientes, OFF/OFF, sin errores ni 5xx.
+- **CI:** el contrato cruzado web ↔ chat en vivo corre como paso propio (`20fac01c`). Una corrida anterior falló sólo
+  en las pruebas del servicio de chat, que no cambiaron; localmente dieron 104/104 y la corrida siguiente salió verde.
+- **Siguiente:** retomar MC3-11 desde los mensajes en vivo y seguir con MC3-12 a MC3-14. **Production** intacta.
+
+## PRECEDING UPDATE — T7-F19-C3-C · F19_C3_C_MC3_11_FIX_PENDING_PROMOTION (2026-12-14)
 
 - **MC3-11 (pedido invitado 3g6wxq):** con el chat abierto, el negocio en PC y el cliente registrado no veían los
   mensajes nuevos hasta reabrir.
