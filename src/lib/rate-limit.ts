@@ -137,6 +137,9 @@ export const RATE_LIMITS = {
   superadminPrivilegedMutation: { maxRequests: 30, windowMs: 5 * 60 * 1000 }, // 30 per admin/IP per 5 min
   superadminDestructiveMutation: { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // 5 per admin/IP per 15 min
   superadminBackup: { maxRequests: 2, windowMs: 15 * 60 * 1000 }, // 2 per admin/IP per 15 min
+  // T7-F19-C4: token de socket y capacidad de sala del comprador invitado (por sesión e IP).
+  invitadoRealtimeToken: { maxRequests: 10, windowMs: 60 * 1000 },
+  invitadoRealtimeSala: { maxRequests: 20, windowMs: 60 * 1000 },
   general: { maxRequests: 60, windowMs: 60 * 1000 },             // 60 per min (default)
 } as const
 

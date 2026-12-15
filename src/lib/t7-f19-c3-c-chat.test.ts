@@ -167,7 +167,11 @@ describe("contrato estático de las rutas invitadas", () => {
   test("UI: la hoja consulta sólo abierta, con la clave de la generación, y se registra como capa", () => {
     const ui = codigo(leer("src/components/pedidos-invitado/chat-invitado.tsx"))
     expect(ui).toContain("enabled: abierta")
-    expect(ui).toContain("refetchInterval: () => (abierta && visible ? intervaloSondeoChatInvitado(fallos.current) : false)")
+    // T7-F19-C4: con la hoja cerrada o en segundo plano no hay sondeo; con la conexión en vivo activa, 30 s (estado y
+    // chatRevision); sin conexión (o con fallos), el sondeo de 10 s con espera creciente.
+    expect(ui).toContain("if (!abierta || !visible) return false")
+    expect(ui).toContain("return enVivo.conectado && fallos.current === 0 ? SONDEO_ESTADO_CON_REALTIME_MS : intervaloSondeoChatInvitado(fallos.current)")
+    expect(ui).toContain("activa: abierta && visible")
     expect(ui).toContain("refetchIntervalInBackground: false")
     expect(ui).toContain("claveChatInvitado(generacion, pedidoId)")
     expect(ui).toContain('useCapaBloqueanteInvitado("chat-invitado", abierta)')

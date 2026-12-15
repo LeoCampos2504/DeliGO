@@ -30,6 +30,8 @@ export interface ChatInvitadoCliente {
   pedido: PedidoChatInvitadoCliente
 }
 
+type MensajeEnVivo = Omit<MensajeChatProyectado, "autorInvitado">
+
 export const claveChatInvitado = (generacion: number, pedidoId: string) => claveInvitado(generacion, "chat", pedidoId)
 
 const url = (pedidoId: string, resto = "") => `/api/invitado/pedidos/${encodeURIComponent(pedidoId)}/chat${resto}`
@@ -123,6 +125,34 @@ export async function enviarAdjuntoInvitado(p: {
 /** URL de descarga privada del adjunto para el invitado (nunca una URL de almacenamiento). */
 export function adjuntoDescargaInvitadoHref(pedidoId: string, adjuntoId: string): string {
   return url(pedidoId, `/adjuntos/${encodeURIComponent(adjuntoId)}`)
+}
+
+/**
+ * T7-F19-C4: incorpora un mensaje recibido en vivo (evento del comprador) sin duplicar y SIN tocar la revisión: la
+ * cobertura sigue siendo la de la última lectura completa, que reconcilia el historial (versión del servidor).
+ */
+export function fusionarMensajeEnVivoInvitado(queryClient: QueryClient, generacion: number, pedidoId: string, mensaje: MensajeEnVivo) {
+  queryClient.setQueryData<ChatInvitadoCliente>(claveChatInvitado(generacion, pedidoId), (actual) => {
+    if (!actual || mensaje.pedidoId !== pedidoId || actual.mensajes.some((m) => m.id === mensaje.id)) return actual
+    const mensajes = [...actual.mensajes, { ...mensaje, autorInvitado: mensaje.remitente === "cliente" } as MensajeChatProyectado]
+    mensajes.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0))
+    return { ...actual, mensajes }
+  })
+}
+
+/**
+ * T7-F19-C4: aplica una lectura completa conservando los mensajes que ya se veían y que la instantánea todavía no trae
+ * (recibidos en vivo después de que el servidor la leyera). Los del servidor reemplazan siempre a los locales (texto
+ * enmascarado o adjunto actualizado). Los mensajes no se borran en el servidor, así que conservarlos es seguro; la
+ * revisión de la instantánea no los cubre y la próxima consulta los reconcilia.
+ */
+export function aplicarInstantaneaInvitado(previo: ChatInvitadoCliente | undefined, nuevo: ChatInvitadoCliente): ChatInvitadoCliente {
+  if (!previo || previo === nuevo) return nuevo
+  const ids = new Set(nuevo.mensajes.map((m) => m.id))
+  const pendientes = previo.mensajes.filter((m) => !ids.has(m.id))
+  if (pendientes.length === 0) return nuevo
+  const mensajes = [...nuevo.mensajes, ...pendientes].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0))
+  return { ...nuevo, mensajes }
 }
 
 /** Incorpora un mensaje propio recién confirmado sin esperar al sondeo (sin duplicar si ya estaba). */

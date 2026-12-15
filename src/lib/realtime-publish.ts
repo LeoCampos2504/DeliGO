@@ -30,7 +30,7 @@ export function payloadEventoMensajeChat(m: ChatMessageCreatedPayload): ChatMess
 }
 
 function cuerpoPublicable(event: RealtimePublishEvent): RealtimePublishEvent {
-  if (event.type !== "chat.message.created") return event
+  if (event.type !== "chat.message.created" && event.type !== "chat.message.created.comprador") return event
   return { ...event, payload: payloadEventoMensajeChat(event.payload) }
 }
 
@@ -55,6 +55,18 @@ export type RealtimePublishEvent =
       eventId: string
       resourceId: string
       occurredAt: string
+      payload: ChatMessageCreatedPayload
+      traceId?: string
+    }
+  | {
+      // T7-F19-C4: mismo mensaje para el comprador invitado. `destinatario`: seudónimo del único permiso invitado
+      // vigente del pedido (o null); el servicio entrega sólo a ese invitado y nunca a cuentas.
+      version: 1
+      type: "chat.message.created.comprador"
+      eventId: string
+      resourceId: string
+      occurredAt: string
+      destinatario: string | null
       payload: ChatMessageCreatedPayload
       traceId?: string
     }
@@ -173,17 +185,59 @@ export async function publishRealtimeEvent(
   event: RealtimePublishEvent,
   options: PublishOptions = {}
 ): Promise<RealtimePublishResult> {
+  const rawBody = JSON.stringify(cuerpoPublicable(event))
+  return enviarFirmado(INTERNAL_PUBLISH_PATH, event.type, event.eventId, async () => rawBody, options)
+}
+
+/**
+ * T7-F19-C4: publica un evento que se vuelve a construir en cada intento (el destinatario del evento del comprador se
+ * recalcula antes de cada reintento: una revocación entre intentos nunca reutiliza el destinatario anterior).
+ */
+export async function publishRealtimeEventPorIntento(
+  tipo: RealtimePublishEvent["type"],
+  eventId: string,
+  construir: (intento: number) => Promise<RealtimePublishEvent>,
+  options: PublishOptions = {}
+): Promise<RealtimePublishResult> {
+  return enviarFirmado(INTERNAL_PUBLISH_PATH, tipo, eventId, async (intento) => JSON.stringify(cuerpoPublicable(await construir(intento))), options)
+}
+
+/** T7-F19-C4: POST interno firmado (mismo secreto y cabeceras que la publicación) a otra ruta del servicio. */
+export async function enviarInternoFirmado(
+  path: string,
+  etiqueta: string,
+  id: string,
+  rawBody: string,
+  options: PublishOptions = {}
+): Promise<RealtimePublishResult> {
+  return enviarFirmado(path, etiqueta, id, async () => rawBody, options)
+}
+
+async function enviarFirmado(
+  path: string,
+  etiqueta: string,
+  eventId: string,
+  cuerpo: (intento: number) => Promise<string>,
+  options: PublishOptions
+): Promise<RealtimePublishResult> {
   const configuration = readConfiguration()
   if (configuration.status !== "ready") return configuration
 
   const fetchImpl = options.fetchImpl || fetch
   const now = options.now || (() => Date.now())
   const sleep = options.sleep || defaultSleep
-  const rawBody = JSON.stringify(cuerpoPublicable(event))
-  const url = configuration.url + INTERNAL_PUBLISH_PATH
+  const url = configuration.url + path
+  const event = { type: etiqueta, eventId }
   let lastStatus: number | undefined
 
   for (let attempt = 0; attempt <= INTERNAL_PUBLISH_MAX_RETRIES; attempt += 1) {
+    let rawBody: string
+    try {
+      rawBody = await cuerpo(attempt)
+    } catch {
+      console.warn("[Realtime Publish] result=failed type=" + event.type + " eventId=" + event.eventId + " status=build_error attempt=" + (attempt + 1))
+      return { status: "failed", eventId: event.eventId, attempts: attempt + 1, httpStatus: lastStatus }
+    }
     const timestamp = String(now())
     const requestId = randomUUID()
     const signature = signRequest(configuration.secret, timestamp, requestId, rawBody)

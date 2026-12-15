@@ -32,7 +32,8 @@ export type RealtimeStopReason =
 
 export interface RealtimeActorIdentity {
   userId: string
-  userType: RealtimeUserType
+  // T7-F19-C4: "invitado" sólo en el gestor propio del comprador invitado (src/lib/realtime-invitado-cliente.ts).
+  userType: RealtimeUserType | "invitado"
 }
 
 // T7-F19-C3-A0 (§3.7): misma proyección permitida que la respuesta HTTP del chat; sin URLs ni clienteId.
@@ -89,6 +90,9 @@ export interface RealtimeEventMap {
   "user-stop-typing": RealtimeStopTypingPayload
   "unread-update": RealtimeUnreadUpdatePayload
   "repartidor-location": RealtimeLocationPayload
+  // T7-F19-C4: órdenes G3 que el servicio comunica al socket invitado (el servidor sigue siendo la autoridad).
+  "acceso-revocado": { pedidoId: string }
+  "sesion-revocada": Record<string, never>
 }
 
 export type RealtimeEventType = keyof RealtimeEventMap

@@ -69,7 +69,8 @@ describe("T7-F19-C3-D — las rutas de texto escriben sólo con el núcleo compa
       "CAMPOS_ADJUNTO_URL.some(",
       "sanearTextoChat(textoRecibido)",
       "crearMensajeChat({",
-      "await publishRealtimeEvent({",
+      // T7-F19-C4: la publicación pasa por la función única de avisos.ts (evento de cuentas y del comprador).
+      "await publicarMensajeChat(mensaje)",
       "createNotification({",
     ].map((marca) => cuerpo.indexOf(marca))
     expect(orden.every((i) => i >= 0)).toBe(true)
@@ -77,7 +78,8 @@ describe("T7-F19-C3-D — las rutas de texto escriben sólo con el núcleo compa
     expect(cuerpo).toContain('case "cerrado":\n        return NextResponse.json({ error: "No se puede chatear en un pedido finalizado" }, { status: 400 })')
     expect(cuerpo).toContain('case "sin_acceso":\n        return NextResponse.json({ error: "Sin acceso a este chat" }, { status: 403 })')
     expect(cuerpo).toContain("ok: true,\n      mensaje,\n      telefonoFiltrado,")
-    expect(cuerpo.split("await publishRealtimeEvent({").length - 1).toBe(1)
+    expect(cuerpo.split("await publicarMensajeChat(mensaje)").length - 1).toBe(1)
+    expect(cuerpo).not.toContain("publishRealtimeEvent")
   })
 
   test("la lectura de la cuenta para «chat cerrado» no bloquea sesiones ni clientes después del pedido", () => {
@@ -138,7 +140,7 @@ describe("T7-F19-C3-D — realtime de la Terminal y del personal PyR", () => {
   test("la publicación usa la proyección permitida y nunca lanza", () => {
     const avisos = codigo(leer("src/lib/adjuntos-chat/avisos.ts"))
     const helper = avisos.slice(avisos.indexOf("export async function publicarMensajeConfirmado("))
-    expect(helper.slice(0, 400)).toContain("try {\n    const mensaje = await mensajeProyectado(mensajeId)\n    if (mensaje) await publicarMensaje(mensaje)\n  } catch")
+    expect(helper.slice(0, 400)).toContain("try {\n    const mensaje = await mensajeProyectado(mensajeId)\n    if (mensaje) await publicarMensajeChat(mensaje)\n  } catch")
   })
 })
 

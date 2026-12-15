@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { chatMessageNotification, createNotification } from "@/lib/push"
 import { notifyPyrChatMessage } from "@/lib/pyr-chat-notification"
+import { publicarMensajeComprador } from "@/lib/realtime-invitado"
 import { publishRealtimeEvent } from "@/lib/realtime-publish"
 import { MENSAJE_FUENTE_SELECT, proyectarMensajeChat, type MensajeChatProyectado } from "./proyeccion"
 
@@ -20,8 +21,14 @@ export async function mensajeProyectado(mensajeId: string): Promise<MensajeChatP
 
 type PedidoAviso = { clienteId: string | null; negocioId: string | null; clienteNombre: string; metodoEntrega: string }
 
-function publicarMensaje(mensaje: MensajeChatProyectado) {
-  return publishRealtimeEvent({
+/**
+ * T7-F19-C4: única publicación realtime de un mensaje confirmado, para todos los productores (texto y adjunto de la
+ * cuenta, del dueño, del invitado, de la Terminal y del personal PyR). Dos eventos separados, cada uno una sola vez:
+ * `chat.message.created` para las cuentas (el servicio nunca lo entrega a invitados) y, sólo si el pedido tiene un
+ * permiso invitado vigente, `chat.message.created.comprador` para ese invitado. Best-effort: nunca lanza.
+ */
+export async function publicarMensajeChat(mensaje: MensajeChatProyectado): Promise<void> {
+  await publishRealtimeEvent({
     version: 1,
     type: "chat.message.created",
     eventId: mensaje.id,
@@ -29,6 +36,7 @@ function publicarMensaje(mensaje: MensajeChatProyectado) {
     occurredAt: mensaje.fecha,
     payload: mensaje,
   })
+  await publicarMensajeComprador(mensaje)
 }
 
 /**
@@ -39,7 +47,7 @@ function publicarMensaje(mensaje: MensajeChatProyectado) {
 export async function publicarMensajeConfirmado(mensajeId: string): Promise<void> {
   try {
     const mensaje = await mensajeProyectado(mensajeId)
-    if (mensaje) await publicarMensaje(mensaje)
+    if (mensaje) await publicarMensajeChat(mensaje)
   } catch (error) {
     console.error("[Realtime] Falló la publicación de un mensaje confirmado:", safeErrorForLog(error))
   }
@@ -84,7 +92,7 @@ async function avisarNegocioMensajeComprador(pedido: PedidoAviso, mensaje: Mensa
  * que la cuenta (negocio y PyR) sin cuenta de origen. Best-effort: nunca cambia la respuesta confirmada.
  */
 export async function avisarMensajeInvitado(p: { mensaje: MensajeChatProyectado; preview: string }) {
-  await publicarMensaje(p.mensaje)
+  await publicarMensajeChat(p.mensaje)
   try {
     const pedido = await db.pedido.findUnique({
       where: { id: p.mensaje.pedidoId },
@@ -99,7 +107,7 @@ export async function avisarMensajeInvitado(p: { mensaje: MensajeChatProyectado;
 /** Evento realtime y avisos push del adjunto nuevo enviado desde una cuenta (Cliente o dueño). */
 export async function avisarAdjuntoCuenta(p: { mensaje: MensajeChatProyectado; userType: "cliente" | "negocio"; texto: string; tipo: "imagen" | "pdf" | null }) {
   const { mensaje, userType } = p
-  await publicarMensaje(mensaje)
+  await publicarMensajeChat(mensaje)
   try {
     const pedido = await db.pedido.findUnique({
       where: { id: mensaje.pedidoId },

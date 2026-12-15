@@ -65,7 +65,9 @@ function assertCommonClaims(payload: JWTPayload, expectedKind: string): void {
   assertScopes(payload)
 }
 
-async function signClaims(
+// T7-F19-C4: también firma los tokens del comprador invitado (src/lib/realtime-invitado.ts), con la misma clave,
+// emisor, audiencia y vencimiento que los de cuenta.
+export async function signClaims(
   claims: Record<string, unknown>,
   ttlSeconds: number,
   options?: { expiresIn?: number }

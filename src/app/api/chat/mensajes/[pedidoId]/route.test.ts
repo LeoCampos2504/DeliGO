@@ -176,6 +176,12 @@ mock.module("@/lib/adjuntos-chat/avisos", () => ({
     const { proyectarMensajeChat } = await import("@/lib/adjuntos-chat/proyeccion")
     return proyectarMensajeChat(ultimoCreado as never)
   },
+  // T7-F19-C4: la ruta publica por la publicación única de avisos.ts. Este sustituto reproduce su evento de cuentas
+  // sobre el publicador simulado de arriba (el evento del comprador lo cubren las pruebas de realtime-invitado).
+  publicarMensajeChat: async (mensaje: { id: string; pedidoId: string; fecha: string }) => {
+    const { publishRealtimeEvent } = await import("@/lib/realtime-publish")
+    await publishRealtimeEvent({ version: 1, type: "chat.message.created", eventId: mensaje.id, resourceId: mensaje.pedidoId, occurredAt: mensaje.fecha, payload: mensaje as never })
+  },
 }))
 
 const { POST, GET } = await import("./route")

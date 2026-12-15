@@ -10,18 +10,21 @@ import { Textarea } from "@/components/ui/textarea"
 import { MessageBubble } from "@/components/chat/chat-view"
 import { useDocumentoVisibleInvitado } from "@/hooks/use-documento-visible-invitado"
 import { useGeneracionInvitado } from "@/hooks/use-pedidos-invitado"
+import { useChatInvitadoEnVivo } from "@/hooks/use-chat-invitado-en-vivo"
 import { MENSAJE_FORMATO_NO_ADMITIDO, nuevaClaveIdempotencia, TIPOS_IMAGEN_ADMITIDOS } from "@/lib/adjuntos-chat/cliente"
 import {
-  adjuntoDescargaInvitadoHref, CHAT_INVITADO_NO_DISPONIBLE, claveChatInvitado, consultarChatInvitado, enviarAdjuntoInvitado,
+  adjuntoDescargaInvitadoHref, aplicarInstantaneaInvitado, CHAT_INVITADO_NO_DISPONIBLE, claveChatInvitado, consultarChatInvitado, enviarAdjuntoInvitado,
   enviarTextoInvitado, incorporarMensajeInvitado, intervaloSondeoChatInvitado, type ChatInvitadoCliente,
 } from "@/lib/chat-invitado-cliente"
+import { SONDEO_ESTADO_CON_REALTIME_MS } from "@/lib/realtime-invitado-cliente"
 import { ErrorConsultaInvitado, refrescarPedidosInvitado, reintentarConsultaInvitado } from "@/lib/pedidos-invitado-cliente"
 import { useCapaBloqueanteInvitado } from "@/store/capas-invitado-store"
 
 // T7-F19-C3-C: chat del comprador invitado desde el detalle de su pedido (diseño C3 §5.4).
-// - Sin tiempo real ni push (D4): sondeo de 10 s SÓLO con la hoja abierta y la pestaña visible, una solicitud a la
-//   vez (TanStack) y espera creciente hasta 60 s ante fallos. Con la hoja cerrada no hay ninguna consulta del chat;
-//   los no leídos llegan en las consultas que ya existen (resumen, listado y detalle).
+// - T7-F19-C4: mensajes y «escribiendo…» en vivo con un gestor propio, SÓLO con la hoja abierta y la pestaña visible.
+//   Con la conexión activa la consulta pasa a 30 s (estado del pedido y chatRevision: si cambió, lectura completa);
+//   sin conexión vuelve el sondeo de 10 s con espera creciente hasta 60 s ante fallos. Con la hoja cerrada no hay
+//   socket ni consultas del chat; los no leídos llegan en las consultas que ya existen (resumen, listado y detalle).
 // - La lectura completa marca como leídos los mensajes del negocio y del repartidor; al abrir y al cerrar se refrescan
 //   los contadores.
 // - Un cambio de identidad invitada (generación) cierra la hoja: la clave del chat pertenece a la generación.
@@ -49,11 +52,16 @@ function HojaChatInvitado({ pedidoId, abierta, alCerrar, alPerderAcceso }: {
   const visible = useDocumentoVisibleInvitado()
   const fallos = useRef(0)
   const clave = claveChatInvitado(generacion, pedidoId)
+  const enVivo = useChatInvitadoEnVivo({
+    pedidoId, generacion, activa: abierta && visible, queryClient,
+    releer: () => void queryClient.refetchQueries({ queryKey: clave, exact: true }),
+  })
   const consulta = useQuery({
     queryKey: clave,
     queryFn: async ({ signal }) => {
       try {
-        const datos = await consultarChatInvitado(pedidoId, queryClient.getQueryData<ChatInvitadoCliente>(clave), signal)
+        const previo = queryClient.getQueryData<ChatInvitadoCliente>(clave)
+        const datos = aplicarInstantaneaInvitado(previo, await consultarChatInvitado(pedidoId, previo, signal))
         fallos.current = 0
         return datos
       } catch (error) {
@@ -63,7 +71,10 @@ function HojaChatInvitado({ pedidoId, abierta, alCerrar, alPerderAcceso }: {
     },
     enabled: abierta,
     staleTime: 0,
-    refetchInterval: () => (abierta && visible ? intervaloSondeoChatInvitado(fallos.current) : false),
+    refetchInterval: () => {
+      if (!abierta || !visible) return false
+      return enVivo.conectado && fallos.current === 0 ? SONDEO_ESTADO_CON_REALTIME_MS : intervaloSondeoChatInvitado(fallos.current)
+    },
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: abierta,
     retry: (intentos, error) => reintentarConsultaInvitado(intentos, error),
@@ -121,6 +132,7 @@ function HojaChatInvitado({ pedidoId, abierta, alCerrar, alPerderAcceso }: {
     const contenido = texto.trim()
     if (!contenido || enviando) return
     if (claveTexto.current?.texto !== contenido) claveTexto.current = { texto: contenido, clave: nuevaClaveIdempotencia() }
+    enVivo.detenerEscritura()
     setEnviando("texto")
     const r = await enviarTextoInvitado(pedidoId, contenido, claveTexto.current.clave)
     setEnviando(null)
@@ -180,6 +192,20 @@ function HojaChatInvitado({ pedidoId, abierta, alCerrar, alPerderAcceso }: {
           ))}
         </div>
 
+        {/* Fila propia (fuera del historial): «escribiendo…» nunca queda recortado ni mueve la lectura. */}
+        <div className="h-5 px-4 text-xs text-muted-foreground" aria-live="polite" data-escribiendo-invitado="">
+          {enVivo.escribiendo && abiertoChat && (
+            <span className="inline-flex items-center gap-1">
+              El negocio está escribiendo
+              <span className="inline-flex gap-0.5" aria-hidden="true">
+                <span className="h-1 w-1 rounded-full bg-current animate-bounce [animation-delay:-0.3s]" />
+                <span className="h-1 w-1 rounded-full bg-current animate-bounce [animation-delay:-0.15s]" />
+                <span className="h-1 w-1 rounded-full bg-current animate-bounce" />
+              </span>
+            </span>
+          )}
+        </div>
+
         <div className="border-t px-3 py-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]">
           {datos && !abiertoChat ? (
             <p className="text-xs text-center text-muted-foreground py-2">El pedido finalizó: el chat quedó cerrado.</p>
@@ -204,7 +230,12 @@ function HojaChatInvitado({ pedidoId, abierta, alCerrar, alPerderAcceso }: {
               </Button>
               <Textarea
                 value={texto}
-                onChange={(e) => setTexto(e.target.value.slice(0, TEXTO_MAX))}
+                onChange={(e) => {
+                  setTexto(e.target.value.slice(0, TEXTO_MAX))
+                  if (e.target.value.trim()) enVivo.avisarEscritura()
+                  else enVivo.detenerEscritura()
+                }}
+                onBlur={() => enVivo.detenerEscritura()}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault()

@@ -379,6 +379,14 @@ jobs:
       # conexiones, envíos y marcados de leídos concurrentes, eliminación de cuenta y verificador de M82.
       - run: bun --no-env-file test src/lib/t7-f19-c3-d-chat.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c3-d-chat.integration.test.ts
+      # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
+      # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
+      # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404
+      # uniforme, destinatario G2 con el predicado completo, sesión interna con familia y orden al cerrar la sesión.
+      - run: bun --no-env-file test src/lib/realtime-invitado.test.ts
+      - run: bun --no-env-file test src/lib/realtime-invitado-cliente.test.ts
+      - run: bun --no-env-file test src/app/api/internal/realtime/session/route.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c4-realtime-invitado.integration.test.ts
       # T7-F19-C3-A1: autoridad privada de adjuntos sobre el PostgreSQL efímero con M80 y M81 (almacén en memoria,
       # procesador real): vinculación atómica, idempotencia y reanudación, SHA-256 del objeto, cuotas por operaciones,
       # reservas del pedido, fencing del lease y revalidación transaccional de cuenta, dueño, Terminal y personal PyR.

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { enviarOrdenRevocacionInvitado } from "@/lib/realtime-invitado"
 import { db } from "@/lib/db"
 import { getOrCreateDeviceIdentity, setDeviceCookie } from "@/lib/device-identity"
 import { invitadoJson, INVITADO_NO_STORE, rechazarMutacionInvitadoDeOtroOrigen } from "@/lib/invitado-http"
@@ -80,7 +81,10 @@ export async function DELETE(req: NextRequest) {
   if (origen) return origen
   try {
     const response = new NextResponse(null, { status: 204, headers: INVITADO_NO_STORE })
-    await revocarSesionInvitado(db, req, response)
+    const revocada = await revocarSesionInvitado(db, req, response)
+    // T7-F19-C4 (G3): después del commit, orden al servicio de chat para cortar los sockets de esa sesión sin depender
+    // del navegador. Best-effort: nunca cambia la respuesta (el respaldo es el vencimiento de 120 s).
+    if (revocada) await enviarOrdenRevocacionInvitado({ accion: "revocar-sesion", sesionId: revocada })
     return response
   } catch (error) {
     console.error("Error al revocar la sesión de invitado:", safeErrorForLog(error))

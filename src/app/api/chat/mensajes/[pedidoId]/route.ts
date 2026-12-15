@@ -5,11 +5,10 @@ import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit
 import { createNotification, chatMessageNotification } from "@/lib/push"
 import { notifyPyrChatMessage } from "@/lib/pyr-chat-notification"
 import { safeErrorForLog } from "@/lib/log-safe-error"
-import { publishRealtimeEvent } from "@/lib/realtime-publish"
 import { verifyChatAccess } from "@/lib/chat-acceso-cuenta"
 import { MENSAJE_FUENTE_SELECT, proyectarMensajeChat } from "@/lib/adjuntos-chat/proyeccion"
 import { autoridadCuenta } from "@/lib/adjuntos-chat/actores"
-import { mensajeProyectado } from "@/lib/adjuntos-chat/avisos"
+import { mensajeProyectado, publicarMensajeChat } from "@/lib/adjuntos-chat/avisos"
 import { crearMensajeChat } from "@/lib/adjuntos-chat/mensajes"
 import { sanearTextoChat } from "@/lib/adjuntos-chat/admision"
 
@@ -317,21 +316,15 @@ export async function POST(
 
     // Server-authoritative realtime broadcast: the message is already
     // persisted at this point, so a publish failure/timeout never turns an
-    // already-successful send into an HTTP error (see publishRealtimeEvent's
+    // already-successful send into an HTTP error (the publisher returns a
     // typed, non-throwing result — its outcome is intentionally not
     // inspected below). The legacy `message-sent` relay in the Chat service
     // remains untouched as a fallback for stale PWAs/tabs still running the
     // browser-producer code path; both paths share the same dedupe key
     // (`chat.message.created:<mensaje.id>`), so at most one delivers.
-    await publishRealtimeEvent({
-      version: 1,
-      type: "chat.message.created",
-      eventId: mensaje.id,
-      resourceId: pedidoId,
-      occurredAt: mensaje.fecha,
-      // T7-F19-C3-A0 (§3.7): el evento lleva exactamente la proyección permitida, nunca el modelo.
-      payload: mensaje,
-    })
+    // T7-F19-C4: misma publicación única que los demás productores (evento de cuentas y, si corresponde, el del
+    // comprador invitado). El evento lleva exactamente la proyección permitida (A0 §3.7), nunca el modelo.
+    await publicarMensajeChat(mensaje)
 
     // Send push notification to the other party
     try {
