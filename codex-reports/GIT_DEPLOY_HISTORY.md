@@ -1,5 +1,18 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## T7-F19-C5 guest order recovery (M83) — TESTING deploy, 2026-12-16 (Claude executor) · MC5-1..MC5-7 APPROVED
+
+```text
+AUTHORIZATION=operator after the independent review of 3bb1f7d8: fast-forward of testing-codex only; secret set by the operator afterwards
+PRE=Conteo PASS m83-f19-c5-conteo-20261216T201313Z (82 migrations, OFF/OFF) · Respaldo PASS m83-f19-c5-respaldo-20261216T201340Z (dump SHA-256 e22d354f41ceff78849b2174ba4e32071aaefbd6c6df63a0362fed761e77fe59, rehearsal applied only M83, verifier PASS)
+PROMOTION=testing-codex 6e28257c → 3bb1f7d81ef05864ed4adce2c2b984a596b86d89 2026-12-16T20:17:59Z · main 35c3b2d8 unchanged
+RAILWAY_TESTING=DeliGO Copy ec194e9b SUCCESS («83 migrations found», applied 20261216200000_t7_f19_c5_recuperacion_invitado, Ready 20:20:13Z) · chat en vivo, Review Moderation Expiry SUCCESS · Mesa Occupancy Cron SKIPPED
+POSTDEPLOY=PASS m83-f19-c5-postdeploy-20261216T203722Z: checksum equal to Git, 118/118 fingerprints and historical catalog identical, 61 new objects identical to the rehearsal, verifier PASS · recovery 503 RECUPERACION_NO_DISPONIBLE without the secret
+SECRET=INVITADO_RECUPERACION_HMAC_KEY set by the operator in DeliGO Copy TESTING only · redeploy e4fc500b SUCCESS 20:45:17Z on 3bb1f7d8 · malformed key → 404 CLAVE_NO_VERIFICABLE · value never read or logged
+CI=testing-codex 49895128814 failed twice at Initialize containers (Docker Hub anonymous pull limit, 429 on postgres:16; no test ran) · same commit 192/192 on the functional branch (49885658300) · rerun pending, workflow unchanged
+CERTIFICATION=MC5-1..MC5-7 approved (operator + Railway check): MC5-3 internal_revoke revocar-acceso sockets=1 (21:40:53Z) · no 5xx · detail: T7_F19_C5_DISENO_TECNICO.md §12.7 · evidence without keys: deligo-testing-backups/F19-C5-EVIDENCIA-CERTIFICACION.txt
+```
+
 ## T7-F19-C4 guest realtime chat — TESTING two-step deploy, 2026-12-15 (Claude executor) · CERTIFIED 2026-12-16 (MC4-1..MC4-7, MC4-5b)
 
 ```text

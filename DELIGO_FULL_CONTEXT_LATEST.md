@@ -1,4 +1,21 @@
-## LATEST UPDATE — T7-F19-C5 · F19_C5_FIXES_PENDING_REVIEW (2026-12-16)
+## LATEST UPDATE — T7-F19-C5 · MC5 certificada en TESTING OFF, F-C5-03 candidata (2026-12-16)
+
+- C5 promovida a TESTING (`testing-codex` = `3bb1f7d8`, M83 aplicada, Postdeploy PASS). El operador cargó el secreto
+  de recuperación sólo en DeliGO Copy de TESTING. MC5-1 a MC5-7 aprobadas, incluida la expulsión del socket activo
+  (`sockets=1`). Compras invitadas y cobertura OFF.
+- F-C5-03 (sin acceso visible para el visitante sin pedidos) corregida en la rama funcional con un enlace en el inicio,
+  pendiente de revisión independiente y promoción. El CI de `testing-codex` sobre `3bb1f7d8` espera un reintento
+  (límite de Docker Hub). **Production** intacta (`35c3b2d8`). Detalle: diseño C5 §12.7.
+
+## PRECEDING UPDATE — T7-F19-C5 · F19_C5_M83_PREPARED_PENDING_PROMOTION (2026-12-16)
+
+- Revisión independiente de `3bb1f7d8` aprobada. Preparada la promoción de M83, sin ejecutarla: script de conteo,
+  respaldo, ensayo y Postdeploy con verificador (validado localmente con datos ficticios), consulta de evidencia MC5,
+  matriz MC5-1..MC5-7 e instrucciones del secreto (lo carga el operador después del Postdeploy, un solo redeploy).
+  Hallazgos F-C5-01 y F-C5-02. Nada corrido contra TESTING; testing-codex `6e28257c`; **Production** intacta
+  (`35c3b2d8`). Detalle: diseño C5 §12.6.
+
+## PRECEDING UPDATE — T7-F19-C5 · F19_C5_FIXES_PENDING_REVIEW (2026-12-16)
 
 - Revisión independiente de `d9e657bd`: H-C5-01..04 corregidos en la rama funcional, sin promover y sin cambios en
   M83. Confirmación cerrada sin secreto y con versión aceptada; cobro de inválidas detectadas bajo bloqueo; enlace

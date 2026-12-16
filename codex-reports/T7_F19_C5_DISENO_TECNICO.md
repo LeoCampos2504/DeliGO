@@ -259,3 +259,68 @@ alcance) y sólo afectaría a una acción sobre un pedido que otra transacción 
 H-C5-01, 2 de H-C5-02, 4 de H-C5-04, más aserciones de cobro en dos existentes) · `recuperacion-invitado.test.ts`
 13/13 · interfaz C5 7/7 · contratos C2 (sección, acceso unificado), navegación del catálogo, cabeceras y línea de
 tiempo del panel de la cuenta: en verde · TypeScript, ESLint de lo tocado y `git diff --check`: limpios.
+
+### 12.6 Preparación de M83 para TESTING (2026-12-16, sin promover)
+
+- **Herramienta:** `deligo-testing-backups/respaldar-y-verificar-m83-f19-c5-testing.ps1` (fuera del repositorio),
+  adaptada de la de M82 certificada: fases Conteo (sólo lectura: identidad, 82 migraciones, OFF/OFF, M83 ausente,
+  conteos e invariantes del acceso invitado), Respaldo (pg_dump en sólo lectura + ensayo en PostgreSQL 18.7 local
+  efímero aplicando sólo M83), Ensayo (reutiliza un respaldo cuyo ensayo falló en la restauración) y Postdeploy (83
+  migraciones con el checksum de Git, catálogo histórico idéntico al respaldo, objetos nuevos idénticos al ensayo,
+  verificador y conciliación de huellas). Baseline `6e28257c`, candidata `3bb1f7d8`, M83 SHA-256
+  `a4590690…6fa3a`.
+- **Verificador de M83:** 3 tablas nuevas vacías; `motivoRevocacion` nula y sin valores; 14 restricciones validadas y
+  0 sin validar; 3 claves foráneas en cascada; 8 índices válidos; índice único parcial `estado = ACTIVA`; un solo
+  acceso activo por pedido. Huellas de todas las tablas excluyendo la columna nueva y la fila de M83 en
+  `_prisma_migrations`; 61 objetos nuevos esperados (22 columnas, 14 restricciones, 17 NOT NULL con nombre, 8
+  índices).
+- **Validación local** (sin TESTING): sobre una base de 82 migraciones con datos ficticios, M83 dejó idénticos las
+  huellas, el catálogo histórico (3 676 elementos), los conteos y los interruptores, y el verificador dio PASS; la fase
+  Ensayo completa (pg_dump, restauración en un clúster con scram, `prisma migrate deploy` de la candidata, 2,4 s)
+  dio PASS y retiró la copia local. Defecto del propio script hallado y corregido en esa prueba (comillas de la lista
+  de tablas excluidas de las huellas).
+- **Evidencia MC5:** `consultar-mc5-recuperacion-testing.ps1` + `F19-C5-MC5-RECUPERACION.sql` (sólo lectura; nunca
+  el digest ni la huella del secreto), validada sobre datos ficticios. Matriz: `F19-C5-MATRIZ-CERTIFICACION-TESTING.txt`.
+- **Secreto:** `F19-C5-SECRETO-RECUPERACION-TESTING.txt`. Lo carga el operador en DeliGO Copy de TESTING después del
+  Postdeploy, con un único redeploy (Railway aplica las variables como cambios pendientes que hay que desplegar); se
+  genera localmente directo al portapapeles, sin mostrarse ni guardarse.
+- **Hallazgos:** F-C5-01 (defecto de hora vieja, corregido; patrón residual en C1) y F-C5-02 (mensaje del dispositivo
+  anterior) en FINDINGS.
+
+### 12.7 Promoción a TESTING, certificación MC5 y corrección F-C5-03 (2026-12-16)
+
+- **Promoción:** Conteo y Respaldo PASS (`m83-f19-c5-conteo-20261216T201313Z`, `m83-f19-c5-respaldo-20261216T201340Z`,
+  dump SHA-256 `e22d354f…fe59`, ensayo con sólo M83 PASS). `testing-codex` `6e28257c` → `3bb1f7d8` por fast-forward
+  (20:17:59Z). DeliGO Copy `ec194e9b` aplicó M83 al arrancar (83 migraciones). Postdeploy PASS
+  (`m83-f19-c5-postdeploy-20261216T203722Z`): checksum igual a Git, 118/118 huellas y catálogo histórico idénticos,
+  61 objetos nuevos idénticos al ensayo, verificador PASS. Sin secreto, la recuperación respondía 503.
+- **Secreto:** el operador cargó `INVITADO_RECUPERACION_HMAC_KEY` sólo en DeliGO Copy de TESTING (un redeploy,
+  `e4fc500b` SUCCESS 20:45:17Z con `3bb1f7d8`). Una clave mal formada pasó a responder 404 `CLAVE_NO_VERIFICABLE`
+  sin tocar la base. Nunca se leyó ni se registró el valor.
+- **CI de `testing-codex`:** la corrida 49895128814 falló dos veces en «Initialize containers» por el límite de
+  descargas anónimas de Docker Hub (`postgres:16`, 429); no llegó a correr ninguna prueba. El mismo commit pasó
+  192/192 en la rama funcional (49885658300). Reintento pendiente, sin cambiar el workflow.
+- **MC5-1 a MC5-7 aprobadas** (operador, verificación de Claude en Railway; evidencia sin claves en
+  `deligo-testing-backups/F19-C5-EVIDENCIA-CERTIFICACION.txt`). Pedidos P1 `owrqrj` y P2 `zn3m4r` de una sesión
+  nueva; perfiles de navegador independientes.
+  - MC5-1: emisión 201; la clave se ve una sola vez.
+  - MC5-2: canje en dos pasos 200/200; el dispositivo anterior queda con 404 sobre P1 y conserva P2.
+  - MC5-3: probada dentro de MC5-6 con el chat visible: `internal_revoke result=applied accion=revocar-acceso
+    sockets=1` y desconexión del socket por el servidor. (En MC5-2 la orden llegó con `sockets=0` porque la ventana
+    anterior estaba tapada y el chat sólo mantiene la sala con la pestaña visible.)
+  - MC5-4: regenerar responde 201 y la clave anterior 404.
+  - MC5-5: clave mal escrita rechazada en el navegador sin solicitud; inexistente 404 uniforme.
+  - MC5-6: misma clave en dos navegadores: ambas reservas 200, gana la primera confirmación (200) y la otra 404.
+  - MC5-7: dos claves consumidas, cero reservas, dos accesos revocados por canje, un acceso vigente a P1, P2 intacto
+    en la sesión original, cinco invariantes en 0, 83 migraciones, OFF/OFF.
+  - Sin 5xx, sin rechazos de esquema del chat en vivo y sin claves en los logs.
+- **F-C5-03 (corrección candidata, sin promover):** `EnlaceRecuperarPedidoVisitante` en el inicio de `/cliente`,
+  rama del visitante: «¿Compraste sin cuenta en otro dispositivo? Recuperar un pedido» → `/cliente/recuperar-pedido`.
+  Reutiliza `useResumenInvitado` (misma consulta de la burbuja, ninguna nueva); se oculta con sesión de cuenta, con
+  pedidos invitados y mientras el resumen carga; se muestra si el resumen falla. Sin backend, migración ni chat.
+  Prueba `t7-f19-c5-enlace-recuperar.test.tsx` (5/5, incorporada al CI): los tres escenarios, el fallo del resumen,
+  una sola consulta compartida y el montaje en la rama del visitante. Comprobado en local en escritorio y en móvil
+  (375×812), con navegación a la página de recuperación.
+- **Pendiente:** comprobación complementaria de regeneración sobre P2 (operador), cancelar los cuatro pedidos de
+  prueba (P1, P2 y los dos del primer intento de preparación, 21:12:01 y 21:12:48Z), reintento del CI de
+  `testing-codex`, revisión independiente y promoción de F-C5-03.

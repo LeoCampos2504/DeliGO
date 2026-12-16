@@ -50,6 +50,7 @@ import { rutaSeccionDesdeEnlaceAntiguo } from "@/lib/mis-pedidos-navegacion"
 import { AuthModal } from "@/components/auth/auth-modal"
 import { WrongRoleNotice } from "@/components/shared/wrong-role-notice"
 import { PromotedBusinessesSection } from "@/components/home/promoted-businesses-section"
+import { EnlaceRecuperarPedidoVisitante } from "@/components/pedidos-invitado/enlace-recuperar-visitante"
 import { cn, formatPrice } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
 import { useAuthStore } from "@/store/auth-store"
@@ -752,9 +753,13 @@ function HomePageContent() {
                 <span className="font-semibold">Panel de administración</span>
               </p>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                ¡Buen provecho! Descubrí los mejores locales
-              </p>
+              <div>
+                <p className="text-sm text-muted-foreground">
+                  ¡Buen provecho! Descubrí los mejores locales
+                </p>
+                {/* T7-F19-C5 (F-C5-03): recuperación con clave para un visitante sin pedidos invitados. */}
+                <EnlaceRecuperarPedidoVisitante />
+              </div>
             )}
           </div>
         </div>

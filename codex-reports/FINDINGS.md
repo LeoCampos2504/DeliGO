@@ -1,5 +1,26 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Preparación de M83 / T7-F19-C5 (2026-12-16)
+
+- **F-C5-01 — Revalidación bajo bloqueo con la hora tomada al empezar la solicitud (CORREGIDO en C5 `3bb1f7d8`;
+  patrón RESIDUAL en C1, ABIERTO, fuera del alcance; 2026-12-16).** Hallado por la prueba H-C5-04 «canje contra
+  cancelación»: si el invitado anterior cancelaba mientras el canje esperaba el bloqueo del pedido, `canceladoFecha`
+  quedaba posterior al `ahora` de la solicitud, el pedido parecía fuera de su ventana y el canje legítimo respondía
+  404 (y habría cobrado presupuesto). En la emisión, la reserva y la confirmación de C5 la revalidación usa ahora
+  `max(ahora, hora actual)` (`horaBajoBloqueo`); las marcas escritas siguen usando `ahora`. **Residual:** las
+  revalidaciones de C1 en otras rutas invitadas siguen el mismo patrón; sólo afectaría a una acción sobre un pedido que
+  otra transacción cerró mientras esperaba, que igual termina rechazada, así que no se tocaron. Revisar al cerrar F19.
+- **F-C5-02 — El dispositivo anterior ve el mensaje genérico del 404 tras un canje (ABIERTO, UX menor; 2026-12-16).**
+  El detalle muestra «Este pedido ya no está disponible» con una sugerencia de seguir desde el otro dispositivo, no el
+  texto del diseño «Este pedido se abrió en otro dispositivo»: el servidor no distingue el caso para conservar el 404
+  uniforme de C1. Sin impacto de seguridad.
+- **F-C5-03 — Sin acceso visible a la recuperación para un invitado sin pedidos (CORRECCIÓN CANDIDATA en la rama
+  funcional, pendiente de revisión y promoción; UX; observado en MC5-2, 2026-12-16; diseño C5 §12.7).** En un navegador sin pedidos invitados (el caso típico del dispositivo nuevo) no aparece la entrada de
+  pedidos ni otra opción «Recuperar un pedido» desde la página principal; la recuperación funciona entrando a
+  `/cliente/recuperar-pedido`. H-C5-03 cubrió sólo la cuenta registrada sin pedidos invitados (enlace en
+  `ClientOrdersPanel`); con pedidos invitados el formulario aparece en Mis pedidos. Corrección de interfaz pendiente
+  de autorización: un acceso visible para ese caso, sin consultas invitadas extra ni vinculación.
+
 ## Promoción de F19-C4 a TESTING (2026-12-15)
 
 - **F-C4-01 — Alta concurrente de producto por empleado: un P2034 definitivo no se reconcilia (ABIERTO, preexistente

@@ -17,7 +17,28 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C5 CORREGIDA TRAS LA REVISIÓN · F19_C5_FIXES_PENDING_REVIEW (2026-12-16)
+=== LATEST HANDOFF — T7-F19-C5 · MC5 CERTIFICADA EN TESTING OFF + F-C5-03 CANDIDATA · F19_C5_MC5_CERTIFIED_F_C5_03_PENDING_REVIEW (2026-12-16)
+
+TESTING=testing-codex 3bb1f7d8 (M83 aplicada, 83 migraciones, Postdeploy PASS) · secreto INVITADO_RECUPERACION_HMAC_KEY cargado por el operador sólo en DeliGO Copy TESTING (e4fc500b SUCCESS) · compras invitadas y cobertura OFF
+CERTIFICACION=MC5-1..MC5-7 aprobadas (operador + Railway) · MC5-3 con socket vivo: revocar-acceso sockets=1 · MC5-7 SQL PASS (invariantes 0, P2 intacto en la sesión original)
+CANDIDATA=F-C5-03 en la rama funcional: enlace «Recuperar un pedido» en el inicio para el visitante sin cuenta ni pedidos invitados (reutiliza el resumen invitado; sin backend, migración ni chat) · prueba de interfaz 5/5 en el CI · tsc 0 · eslint 0 · comprobado en local escritorio y móvil · SHA y CI: ver el informe de esta etapa
+CI_TESTING=49895128814 sobre 3bb1f7d8 falló en Initialize containers por el límite de Docker Hub (sin pruebas corridas); reintento pendiente, sin cambiar el workflow
+PENDIENTE=comprobación de regeneración sobre P2 zn3m4r (operador) · cancelar 4 pedidos de prueba (owrqrj, zn3m4r y los dos de 21:12:01/21:12:48Z) · revisión independiente y autorización para promover F-C5-03 · main 35c3b2d8 (Production intacta) · no iniciar C6/C7
+HALLAZGOS=F-C5-01 · F-C5-02 · F-C5-03 (candidata) · se conservan los anteriores (F-C3-12 y F-C3-17 obligatorios antes de Production; F-C4-01..03)
+DETALLE=codex-reports/T7_F19_C5_DISENO_TECNICO.md §12.7 · codex-reports/GIT_DEPLOY_HISTORY.md
+PROXIMO=revisión independiente de la candidata F-C5-03 → autorización de su promoción a testing-codex
+
+=== PRECEDING HANDOFF — T7-F19-C5 · PREPARACIÓN DE M83 · F19_C5_M83_PREPARED_PENDING_PROMOTION (2026-12-16)
+
+REVISION=ChatGPT aprobó 3bb1f7d8 (CI 49885658300 192/192; H-C5-01..04 resueltos) · operador autorizó sólo la preparación de M83
+PREPARADO=deligo-testing-backups/respaldar-y-verificar-m83-f19-c5-testing.ps1 (Conteo, Respaldo+Ensayo, Ensayo, Postdeploy; verificador M83) · consultar-mc5-recuperacion-testing.ps1 + F19-C5-MC5-RECUPERACION.sql · F19-C5-MATRIZ-CERTIFICACION-TESTING.txt (MC5-1..MC5-7) · F19-C5-SECRETO-RECUPERACION-TESTING.txt
+VALIDACION_LOCAL=M83 sobre 82 migraciones con datos ficticios: huellas, catálogo histórico, conteos e interruptores idénticos, 61 objetos nuevos, verificador PASS · fase Ensayo completa PASS · consulta MC5 validada
+SIN_HACER=no se corrió nada contra TESTING · M83 no aplicada en Railway · secreto no configurado · testing-codex 6e28257c · main 35c3b2d8 (Production intacta) · sin cambios de código ni de migración (no hace falta CI integral)
+HALLAZGOS=F-C5-01 (hora vieja bajo bloqueo: corregido en C5, residual en C1 fuera del alcance) · F-C5-02 (mensaje del dispositivo anterior) · se conservan los anteriores
+DETALLE=codex-reports/T7_F19_C5_DISENO_TECNICO.md §12.6
+PROXIMO=operador corre -Fase Conteo y -Fase Respaldo → revisión de la evidencia → autorización de la promoción (FF testing-codex → 3bb1f7d8), Postdeploy, secreto y MC5-1..MC5-7
+
+=== PRECEDING HANDOFF — T7-F19-C5 CORREGIDA TRAS LA REVISIÓN · F19_C5_FIXES_PENDING_REVIEW (2026-12-16)
 
 REVISION=ChatGPT sobre d9e657bd (CI 49877611988 192/192): H-C5-01 secreto en la confirmación · H-C5-02 presupuestos bajo bloqueo · H-C5-03 acceso visible con cuenta · H-C5-04 concurrencia con cancelación y mensaje
 CAMBIOS=confirmación: 503 sin secreto, versión de la clave aceptada, idempotencia conservada · inválidas detectadas bajo bloqueo cobradas después de la transacción; ACTIVA sin reserva propia = inválida; fuera de ventana = inválida global · enlace «Recuperar un pedido» en ClientOrdersPanel · revalidación bajo bloqueo con max(ahora, hora actual) (defecto hallado por H-C5-04) · M83 sin cambios
