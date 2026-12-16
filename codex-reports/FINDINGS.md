@@ -14,12 +14,19 @@
   El detalle muestra «Este pedido ya no está disponible» con una sugerencia de seguir desde el otro dispositivo, no el
   texto del diseño «Este pedido se abrió en otro dispositivo»: el servidor no distingue el caso para conservar el 404
   uniforme de C1. Sin impacto de seguridad.
-- **F-C5-03 — Sin acceso visible a la recuperación para un invitado sin pedidos (CORRECCIÓN CANDIDATA en la rama
-  funcional, pendiente de revisión y promoción; UX; observado en MC5-2, 2026-12-16; diseño C5 §12.7).** En un navegador sin pedidos invitados (el caso típico del dispositivo nuevo) no aparece la entrada de
+- **F-C5-03 — Sin acceso visible a la recuperación para un invitado sin pedidos (CERRADO: corregido en `e8be76a9` y
+  certificado en TESTING el 2026-12-16; UX; observado en MC5-2; diseño C5 §12.7–§12.8).** En un navegador sin pedidos invitados (el caso típico del dispositivo nuevo) no aparece la entrada de
   pedidos ni otra opción «Recuperar un pedido» desde la página principal; la recuperación funciona entrando a
   `/cliente/recuperar-pedido`. H-C5-03 cubrió sólo la cuenta registrada sin pedidos invitados (enlace en
   `ClientOrdersPanel`); con pedidos invitados el formulario aparece en Mis pedidos. Corrección de interfaz pendiente
   de autorización: un acceso visible para ese caso, sin consultas invitadas extra ni vinculación.
+- **F-C5-04 — El negocio no puede denunciar a un comprador invitado (ABIERTO; observado en la limpieza de MC5,
+  2026-12-16; corresponde a F19-D, obligatorio antes de Production).** `/api/denuncias` exige un `clienteId` de cuenta
+  registrada y busca el pedido con ese cliente, así que un pedido invitado no se puede reportar. El diseño de T7-F19 ya lo
+  prevé (§5 D5 y fase F19-D: reporte de un pedido propio con evento y motivo, restricción en ese negocio hasta 24 h,
+  revisión de SuperAdmin y restricción global hasta 7 días, bloqueo reversible y auditado), pero no está implementado.
+  F19-D debe incluir explícitamente: denuncia por pedido invitado sin identidad de cuenta, moderación de SuperAdmin,
+  bloqueo reversible por sesión/navegador con ámbito negocio o global, permisos y pruebas contra falsos positivos.
 
 ## Promoción de F19-C4 a TESTING (2026-12-15)
 

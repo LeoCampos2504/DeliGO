@@ -1,5 +1,17 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C5 — recuperación de pedidos invitados con clave privada (M83), certificada en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-16)
+
+- **Estado:** `F19_C5_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Diseño C5](T7_F19_C5_DISENO_TECNICO.md) §12.7–§12.8.
+- **Despliegue:** `testing-codex` = `e8be76a9` (C5 `3bb1f7d8` con M83 y la corrección F-C5-03); 83 migraciones;
+  Postdeploy de M83 PASS; secreto `INVITADO_RECUPERACION_HMAC_KEY` cargado por el operador sólo en DeliGO Copy de
+  TESTING; OFF/OFF. CI de `testing-codex`: 49895128814 (`3bb1f7d8`, 192/192 tras el reintento) y 49927884382
+  (`e8be76a9`, 193/193).
+- **Certificación:** MC5-1 a MC5-7 aprobadas (expulsión del socket activo con `sockets=1` en MC5-3), comprobación
+  complementaria de regeneración sobre P2 y comprobación manual de F-C5-03 en escritorio y móvil. Limpieza de los
+  cuatro pedidos de prueba sin efectos financieros ni de stock.
+- **Antes de Production:** F-C3-12, F-C3-17, F-C5-04 (en F19-D) y lo pendiente de F19 (C6, C7, F19-D).
+
 ## T7-F19-C4 — chat en vivo y «escribiendo…» para el comprador invitado, certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-16)
 
 - **Estado:** `F19_C4_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Diseño C4](T7_F19_C4_DISENO_TECNICO.md) §16.

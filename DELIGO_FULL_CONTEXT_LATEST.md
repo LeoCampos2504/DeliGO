@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F19-C5 · MC5 certificada en TESTING OFF, F-C5-03 candidata (2026-12-16)
+## LATEST UPDATE — T7-F19-C5 certificada en TESTING OFF (2026-12-16)
+
+- `testing-codex` = `e8be76a9` (C5 con M83 y la corrección F-C5-03), CI 49927884382 SUCCESS 193/193, DeliGO Copy
+  SUCCESS, 83 migraciones, secreto de recuperación operativo, compras invitadas y cobertura OFF. MC5-1..MC5-7, la
+  comprobación de regeneración y F-C5-03 aprobadas; limpieza de los cuatro pedidos de prueba sin efectos.
+- Nuevo F-C5-04: el negocio no puede denunciar a un comprador invitado; queda dentro de F19-D, obligatorio antes de
+  Production. Siguen C6, C7 y F19-D. **Production** intacta (`35c3b2d8`). Detalle: diseño C5 §12.8.
+
+## PRECEDING UPDATE — T7-F19-C5 · MC5 certificada en TESTING OFF, F-C5-03 candidata (2026-12-16)
 
 - C5 promovida a TESTING (`testing-codex` = `3bb1f7d8`, M83 aplicada, Postdeploy PASS). El operador cargó el secreto
   de recuperación sólo en DeliGO Copy de TESTING. MC5-1 a MC5-7 aprobadas, incluida la expulsión del socket activo

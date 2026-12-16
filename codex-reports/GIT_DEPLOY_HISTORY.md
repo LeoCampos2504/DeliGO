@@ -1,8 +1,9 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
-## T7-F19-C5 guest order recovery (M83) — TESTING deploy, 2026-12-16 (Claude executor) · MC5-1..MC5-7 APPROVED
+## T7-F19-C5 guest order recovery (M83) — TESTING deploy, 2026-12-16 (Claude executor) · CERTIFIED (MC5-1..MC5-7 + F-C5-03)
 
 ```text
+F_C5_03=testing-codex 3bb1f7d8 → e8be76a9c2c310c0a22444f71f5f6f5769497809 2026-12-16T23:06:02Z (visitor recovery link, passive summary reader; no migration) · DeliGO Copy 5f70eb1b SUCCESS («83 migrations found», «No pending migrations to apply.», Ready 23:07:36Z) · chat en vivo fd65dd57 and Review Moderation Expiry d9d1eaea SUCCESS · Mesa Occupancy Cron SKIPPED · secret operational (malformed key 404) · OFF/OFF · no 5xx · CI testing-codex 49927884382 SUCCESS 193/193 · manual check approved (desktop and mobile) · main 35c3b2d8 unchanged
 AUTHORIZATION=operator after the independent review of 3bb1f7d8: fast-forward of testing-codex only; secret set by the operator afterwards
 PRE=Conteo PASS m83-f19-c5-conteo-20261216T201313Z (82 migrations, OFF/OFF) · Respaldo PASS m83-f19-c5-respaldo-20261216T201340Z (dump SHA-256 e22d354f41ceff78849b2174ba4e32071aaefbd6c6df63a0362fed761e77fe59, rehearsal applied only M83, verifier PASS)
 PROMOTION=testing-codex 6e28257c → 3bb1f7d81ef05864ed4adce2c2b984a596b86d89 2026-12-16T20:17:59Z · main 35c3b2d8 unchanged

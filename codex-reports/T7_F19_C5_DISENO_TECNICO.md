@@ -328,3 +328,23 @@ tiempo del panel de la cuenta: en verde · TypeScript, ESLint de lo tocado y `gi
 - **Pendiente:** comprobación complementaria de regeneración sobre P2 (operador), cancelar los cuatro pedidos de
   prueba (P1, P2 y los dos del primer intento de preparación, 21:12:01 y 21:12:48Z), revisión final y promoción de
   F-C5-03.
+
+### 12.8 Cierre — F19_C5_CERTIFIED_IN_TESTING_OFF (2026-12-16)
+
+- **Comprobación complementaria sobre P2 `zn3m4r` aprobada:** emisión 201 (22:42:06) y regeneración 201 (22:42:15)
+  desde la sesión original, sin orden de revocación en el chat en vivo. SQL (22:42:32): primera clave `REVOCADA` con
+  motivo `regenerada` y sin consumo, segunda `ACTIVA`, cero reservas, acceso original vigente, invariantes en 0.
+- **Limpieza confirmada:** los cuatro pedidos de prueba (`owrqrj`, `zn3m4r`, `wyiqrn`, `if50xi`) cancelados por el
+  negocio (cambios de estado 200), sin confirmar, sin cuenta y sin tarifa; cero reservas de stock, movimientos de
+  inventario y operaciones financieras desde 21:05Z. P1 fue a domicilio en efectivo (la matriz pedía retiro), sin
+  efecto en las pruebas. Deuda de Burger King 1350: MC5 no aportó nada; los +100 respecto del cierre de C3-B (1250)
+  son de una confirmación anterior a MC5, no atribuible sin otra consulta. Verificación con
+  `deligo-testing-backups/consultar-limpieza-c5-testing.ps1` (sólo lectura).
+- **F-C5-03 certificada:** `testing-codex` `3bb1f7d8` → `e8be76a9` (23:06:02Z; DeliGO Copy `5f70eb1b` SUCCESS,
+  83 migraciones sin pendientes, secreto operativo, OFF/OFF, sin 5xx; CI 49927884382 SUCCESS 193/193). El operador
+  aprobó el enlace en escritorio y móvil desde un perfil limpio con compras OFF; los logs muestran una consulta del
+  resumen por carga de `/cliente` y `/cliente/recuperar-pedido` 200.
+- **Estado:** C5 certificada en TESTING con compras invitadas y cobertura OFF. Sin Production.
+- **Hallazgos residuales:** F-C5-01 (residual en C1), F-C5-02 (mensaje del dispositivo anterior), F-C5-04 (denuncia
+  de compradores invitados, obligatoria en F19-D antes de Production). Se conservan F-C3-12 y F-C3-17 (obligatorios
+  antes de Production), F-C3-13, F-C3-15, F-C3-16, F-C3-18 y F-C4-01..03.
