@@ -1,9 +1,10 @@
 # T7-F19-C6 — Vinculación de un pedido invitado a una cuenta · Diseño técnico
 
-**Estado:** DISEÑO, REVISIÓN 1, PARA REVISIÓN INDEPENDIENTE (2026-12-16). Sin código ni migración. Base relevada: rama
-funcional `4f4f20ce`, TESTING `e8be76a9`, 83 migraciones. Actualiza F19-C §5.1–§5.2 y la fila C6 de §7
+**Estado:** DISEÑO, REVISIÓN 2, PARA REVISIÓN INDEPENDIENTE (2026-12-16). Etapa 1 (F-C3-12) implementada en `30ee8d08`;
+el resto sin código ni migración. Base relevada: rama funcional `fc39dbce`, TESTING `e8be76a9`, 83 migraciones. Actualiza F19-C §5.1–§5.2 y la fila C6 de §7
 ([T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md)). La migración prevista allí como «82» pasa a ser **M84**.
-La revisión 1 resuelve H-C6-01 a H-C6-05 e incorpora P1–P7 (§15).
+La revisión 1 resuelve H-C6-01 a H-C6-05 e incorpora P1–P7; la revisión 2 resuelve H-C6-06 a H-C6-08, incorpora G1, G2 y
+F1, y agrega la etapa 0 y el resultado de la etapa 1 (§15).
 
 ## 0. Decisiones del operador (2026-12-16)
 
@@ -21,6 +22,9 @@ La revisión 1 resuelve H-C6-01 a H-C6-05 e incorpora P1–P7 (§15).
 | P5 | F-C3-17 se resuelve dentro del ciclo de C6. |
 | P6 | Se corrige el residuo de F-C5-01 en C1. |
 | P7 | El acceso promocional para visitantes sin cuenta queda diferido. |
+| G1 | G1-A (`auth_time`) como vía principal; G1-B (contraseña creada con el restablecimiento existente) como alternativa certificada para cuentas sólo Google. |
+| G2 | Callback de reautenticación independiente del login. |
+| F1 | La política ante una restricción de comprador invitado se define en F19-D, obligatoria antes de Production. |
 
 ## 1. Baseline relevado
 
@@ -95,22 +99,55 @@ Tabla nueva `autenticaciones_recientes`, en lugar de columnas en `sesiones`:
 
 No es autoría: sólo dice que el mensaje se borra junto con esa cuenta (§5).
 
-### 2.4 Triggers de invariantes (precedente: migraciones de caja de F10)
+### 2.4 Invariantes en la base: transiciones inmediatas y verificación diferida al commit (H-C6-07)
+
+Dos capas. Las **transiciones** (lo que una fila puede pasar a ser) se controlan fila por fila con triggers `BEFORE`
+inmediatos. Las **relaciones entre tablas** (titularidad, accesos, claves, reservas, asociación de mensajes) se verifican
+**al commit** con triggers de restricción diferidos (`CREATE CONSTRAINT TRIGGER … DEFERRABLE INITIALLY DEFERRED`), que
+PostgreSQL ejecuta al final de la transacción: si la foto final es inconsistente, el commit falla y no queda nada a medias.
+Así el orden de las escrituras dentro de la transacción no importa, y ninguna transacción puede terminar parcialmente
+consistente.
+
+**Transiciones inmediatas** (precedente: triggers de caja de F10):
 
 1. **`pedidos_invitado` `BEFORE UPDATE`:** rechaza cambiar `vinculadoEn` una vez no nulo; poner `vinculadoEn` sin
    `vinculadoClienteId`; asignar un `vinculadoClienteId` no nulo si `OLD.vinculadoEn` ya no era nulo (re-vincular
    después del borrado); cambiar `vinculadoClienteId` entre dos valores no nulos; cambiar `pedidoId` o
    `sesionOrigenId`; y, en la primera vinculación, que `pedidos.clienteId` no sea nulo. Admite el paso de no nulo a
    `NULL` con `vinculadoEn` intacto (el `SET NULL` de la FK).
-2. **`pedidos` `BEFORE UPDATE OF "clienteId"`**, con `WHEN (OLD."clienteId" IS DISTINCT FROM NEW."clienteId")`: si el
-   pedido tiene fila en `pedidos_invitado`, sólo admite `NEW.clienteId = vinculadoClienteId` (la vinculación, que
-   escribe primero `pedidos_invitado`) o `NULL` (el borrado de cuenta). Impide asignar el pedido a otra cuenta y
-   reasignarlo después del borrado.
-3. **`accesos_pedido_invitado`, `claves_recuperacion_invitado` y `reservas_canje_invitado`** `BEFORE INSERT OR UPDATE`:
-   rechazan dejar vigente un acceso (`revocadoEn` nulo), una clave `ACTIVA` o una reserva sin consumir ni liberar en un
-   pedido con `vinculadoEn` no nulo.
+2. **`pedidos` `BEFORE UPDATE OF "clienteId"`**, con `WHEN (OLD."clienteId" IS DISTINCT FROM NEW."clienteId")`: un
+   pedido con fila en `pedidos_invitado` sólo puede pasar de `NULL` a una cuenta o de una cuenta a `NULL`; nunca de una
+   cuenta a otra. (Que la cuenta sea la vinculada lo verifica la capa diferida.)
 
-Estos triggers sostienen las invariantes aunque se revierta el código (§9.2).
+**Verificación diferida** (`fn_c6_verificar_pedido(pedidoId)`, una función, llamada al commit por triggers de
+restricción `AFTER INSERT OR UPDATE` en `pedidos` —sólo si cambia `clienteId`—, `pedidos_invitado`,
+`accesos_pedido_invitado`, `claves_recuperacion_invitado`, `reservas_canje_invitado` y `chat_mensajes` —sólo si
+`borradoConClienteId` no es nulo—). Para un pedido con fila en `pedidos_invitado` exige:
+- **sin vincular** (`vinculadoEn` nulo): `pedidos.clienteId` nulo y ningún mensaje con `borradoConClienteId`;
+- **vinculado** (`vinculadoEn` no nulo): `pedidos.clienteId` = `vinculadoClienteId` (ambos pueden ser nulos sólo
+  juntos, después del borrado); ningún acceso vigente, ninguna clave `ACTIVA`, ninguna reserva pendiente; todo
+  `borradoConClienteId` del pedido igual a `vinculadoClienteId` o nulo.
+
+Si el pedido ya no existe (cascada de un borrado de pedido), la función no exige nada.
+
+**Cascadas legítimas que deben pasar** (y se prueban): el `SET NULL` de `vinculadoClienteId` y de
+`borradoConClienteId` al borrar la fila `clientes` (después de que el borrado anuló `pedidos.clienteId`); el borrado en
+cascada desde `pedidos` en las pruebas; la purga de sesiones invitadas (cascada a accesos y reservas).
+
+**Escrituras inconsistentes que deben fallar al commit** (y se prueban con SQL directo): pedido invitado sin vincular
+con `clienteId`; vinculado con `clienteId` distinto o nulo con `vinculadoClienteId` presente; acceso vigente, clave
+`ACTIVA` o reserva pendiente en un pedido vinculado; mensaje asociado a otra cuenta o en un pedido sin vincular;
+vinculación sin el `UPDATE` de `pedidos` en la misma transacción.
+
+Ambas capas sostienen las invariantes aunque se revierta el código (§9.2).
+
+### 2.4.1 Piso de rollback en la base (H-C6-08)
+
+- **`clientes` `BEFORE DELETE`:** rechaza borrar una cuenta mientras exista un mensaje con
+  `borradoConClienteId` = esa cuenta y `enmascaradoEn` nulo. Un borrado de cuenta de una versión que no conozca la
+  asociación falla cerrado (la cuenta no se borra) en lugar de dejar mensajes sin enmascarar o perder la asociación por el
+  `SET NULL`.
+- Ninguna versión anterior escribe `borradoConClienteId` ni vincula pedidos, así que no puede crear asociaciones nuevas.
 
 ### 2.5 Procedimiento
 
@@ -163,7 +200,7 @@ interfaz explica que no se pudo confirmar la identidad con Google y ofrece la al
 **Si `auth_time` es viejo:** Google no admite forzar la reautenticación. La interfaz indica cerrar la sesión de Google
 en el navegador, volver a entrar y reintentar; con la app verificada, eso siempre produce un `auth_time` nuevo.
 
-### 3.4 Viabilidad para cuentas sólo Google: decisión del operador (G1)
+### 3.4 Viabilidad para cuentas sólo Google (G1, decidido: G1-A principal, G1-B alternativa)
 
 La vía de §3.3 sólo está garantizada si las dos apps OAuth (TESTING y Production) están verificadas, en producción y con
 «Session age claims» activado, y si una prueba real confirma que `auth_time` llega en el flujo con código. Hasta
@@ -176,7 +213,26 @@ confirmarlo:
 | G1-C | Código de un solo uso enviado al correo verificado de la cuenta | Prueba el control del correo, no una autenticación con Google o contraseña; choca con el espíritu de P1 |
 | G1-D | Las cuentas sólo Google no pueden vincular hasta completar G1-A | No cumple el requisito de una vía viable |
 
-Recomendación: G1-A con G1-B como respaldo documentado mientras la verificación no esté confirmada.
+**Decisión del operador:** G1-A como vía principal y G1-B como alternativa certificada.
+
+**G1-B, relevado en el código actual** (sin cambios necesarios):
+- `forgot-password` acepta una cuenta cliente sin contraseña (busca por correo, no exige `password`);
+- `reset-password` reclama el token, actualiza **sólo** `clientes.password` de esa fila (`updateMany` por id), borra
+  **todas** las sesiones de esa cuenta y revoca los demás tokens, en una transacción, con auditoría
+  `password.reset_completado`. No crea otra cuenta y no toca `googleId`;
+- `auth/login` con contraseña acepta la cuenta porque ahora tiene `password`; con la etapa 4 inserta la evidencia;
+- ninguno de los tres toca la cookie invitada.
+
+**Certificación de G1-B (MC6-10):** con una cuenta QA sólo Google y un pedido invitado en el mismo navegador:
+1. «Olvidé mi contraseña» con el correo de la cuenta; el enlace del correo; contraseña nueva;
+2. SQL: el mismo `clientes.id`, `googleId` intacto, `password` no nulo, ninguna cuenta nueva con ese correo, cero
+   sesiones anteriores de esa cuenta y el token de restablecimiento consumido;
+3. la sesión invitada sigue vigente y el pedido sigue en la pestaña Invitado;
+4. login con la contraseña nueva → evidencia `password` reciente → vincular el pedido;
+5. el login con Google sigue funcionando para la misma cuenta (misma fila).
+
+Si el restablecimiento no genera evidencia por sí mismo (no la genera: no es un login), el usuario tiene que iniciar sesión
+con la contraseña para obtenerla.
 
 ### 3.5 Flujo de interfaz
 
@@ -251,7 +307,50 @@ resolver de C1 pasa a revalidar con la hora posterior al bloqueo.
 - **Adjuntos:** sin cambios. Un adjunto pendiente de la sesión invitada no se puede confirmar después de vincular y lo
   limpia el cleanup vigente.
 
-## 6. F-C3-17 y F-C3-12 dentro del ciclo (H-C6-04)
+## 6. Orden global de bloqueos: F-C3-17, H-C6-06 y F-C3-12 (H-C6-04)
+
+### 6.0 Orden global (H-C6-06)
+
+Hoy hay dos órdenes opuestos entre cuentas y pedidos:
+- **borrado de cuenta:** `clientes` `FOR UPDATE` → pedidos de la cuenta (`updateMany`) → mensajes;
+- **operaciones sobre un pedido** (autoridad de cuenta del chat en `actores.ts`, cancelación y confirmación de la cuenta,
+  vinculación): pedido `FOR UPDATE` → `clientes` `FOR SHARE`.
+
+Con un pedido terminal de la cuenta, una lectura de adjunto o un mensaje que bloquea el pedido y espera `clientes`
+`FOR SHARE` puede cruzarse con un borrado que tiene `clientes` `FOR UPDATE` y espera ese pedido: interbloqueo.
+
+**Orden único adoptado** (toda transacción toma sólo los niveles que necesita, en este orden):
+
+1. `pedidos`, en orden ascendente de id cuando son varios;
+2. `pedidos_invitado`;
+3. `clientes`;
+4. `sesiones` (cuenta), `autenticaciones_recientes`;
+5. `sesiones_invitado`, `accesos_pedido_invitado`, `claves_recuperacion_invitado`, `reservas_canje_invitado`;
+6. `chat_mensajes`, en orden de id;
+7. `adjuntos_chat` y jobs.
+
+**Borrado de cuenta en ese orden:**
+1. lectura sin bloqueo de los ids de pedidos de la cuenta (`clienteId` = X) y de los pedidos con mensajes asociados por
+   §5 (son de la cuenta, pero se incluyen por defensa);
+2. `SELECT … FROM pedidos WHERE id IN (…) ORDER BY id FOR UPDATE`;
+3. `clientes` `FOR UPDATE` (bloquea además la creación de pedidos nuevos de la cuenta: el alta de un pedido toma
+   `FOR KEY SHARE` sobre `clientes` por la FK);
+4. relectura de los ids de pedidos: si aparece uno nuevo, la transacción se reintenta (sigue en SERIALIZABLE con su
+   reintento acotado);
+5. comprobación de pedidos activos, saneamiento, mensajes en orden de id, adjuntos, y borrado de la fila `clientes`.
+
+**Rutas que se ajustan o se verifican:** borrado de cuenta (cambia), autoridad de cuenta del chat y descarga de adjuntos
+(ya pedido → cliente), cancelación y confirmación de la cuenta (se verifica), marcado de leídos (§6.1), limpieza (ya pedido
+→ mensajes, lotes por id), vinculación (pedido → pedido invitado → cliente → sesiones → accesos → mensajes).
+
+**Pruebas de concurrencia reales** (PostgreSQL, dos o más conexiones, ambos órdenes forzados reteniendo bloqueos desde
+otra conexión, con varios pedidos por cuenta):
+- borrado de cuenta contra: mensaje de la cuenta, lectura y descarga de adjunto, marcado de leídos de la cuenta y del
+  negocio, cancelación y confirmación de la cuenta, alta de un pedido nuevo de la misma cuenta, y vinculación;
+- cuenta con tres pedidos terminales y operaciones simultáneas sobre dos de ellos;
+- ninguna termina en `40P01`; los resultados son los de §7; la medición con `pg_locks` confirma el orden.
+
+### 6.1 Escrituras sobre mensajes existentes (F-C3-17)
 
 **Objetivo:** un único orden **pedido → mensajes** para toda escritura en filas existentes de `chat_mensajes`.
 
@@ -259,18 +358,21 @@ resolver de C1 pasa a revalidar con la hora posterior al bloqueo.
   `SELECT … FROM pedidos WHERE id = $1 FOR UPDATE` antes del `updateMany` de leídos y del aumento de `chatRevision`. El
   GET invitado ya lo hace. Si no hay nada que marcar, no se bloquea (lectura previa sin bloqueo y bloqueo sólo cuando
   hay mensajes no leídos), para no serializar lecturas.
-- **Borrado de cuenta:** después de bloquear `clientes`, bloquea los pedidos afectados en orden de id
-  (`ORDER BY id FOR UPDATE`): los pedidos de la cuenta **y** los pedidos de los mensajes asociados por §5. Recién después
-  bloquea mensajes. Sigue en SERIALIZABLE con su reintento.
+- **Borrado de cuenta:** según §6.0 (pedidos en orden de id → `clientes` → mensajes).
 - **Limpieza (`limpieza.ts`):** ya va pedido → mensajes; se verifica que sus lotes bloqueen pedidos en orden de id.
 - **Vinculación:** pedido → mensajes por construcción.
 - **Medición:** una prueba de integración instrumenta `pg_locks` para registrar el orden real de cada ruta antes y
   después del cambio.
 - **Pruebas de concurrencia reales** (dos conexiones, ambos órdenes): marcado de leídos contra limpieza, contra borrado
   de cuenta, contra envío de mensajes y contra vinculación. Ninguna termina en `40P01`.
-- **F-C3-12:** se corrige el mock de `$queryRaw` para aceptar `Prisma.sql` (sin debilitar aserciones), los 21 casos
-  vuelven a pasar y el archivo entra al workflow del CI.
-- **Commits separados** (§14): F-C3-12 primero, después F-C3-17 con sus pruebas, antes de cualquier código de C6.
+- **F-C3-12 (etapa 1, implementada en `30ee8d08`):** el mock de la transacción acepta `Prisma.sql` y `$executeRaw`,
+  reconoce cada sentencia por su tabla y falla ante una sentencia desconocida. Las dos secuencias completas listan el
+  orden real (incluidas las lecturas y escrituras de A1 y el enmascarado aparte de los retenidos) y las aserciones del chat
+  verifican la consulta acotada al Cliente (`clienteId` y `remitente = 'cliente'`), el filtro por id y la marca
+  `enmascaradoEn`. Ninguna aserción quitada. 43/43 (antes 21 fallos); TypeScript y ESLint sin errores; el archivo
+  entra al workflow del CI.
+- **Commits separados** (§14): F-C3-12 (hecho), después el orden global (§6.0 y §6.1) con sus pruebas, antes de cualquier
+  código de C6.
 
 ## 7. Concurrencia de la vinculación
 
@@ -321,13 +423,23 @@ Reglas, con su garantía:
 - I8 cada vinculación tiene su `AuditLog` — verificador.
 - I9 ninguna ruta invitada responde por un pedido con `vinculadoEn` no nulo — §4.1 y pruebas.
 
-### 9.2 Rollback
+### 9.2 Rollback y piso seguro (H-C6-08)
 
-- **De código, con M84 aplicada:** los triggers 1–3 siguen activos. El código anterior no tiene la exclusión de §4.1,
+- **Piso de rollback:** el primer SHA que contiene el borrado de cuenta que conoce `borradoConClienteId` (etapa 6). Una
+  vez desplegado en un entorno, **no se admite revertir ese entorno a un SHA anterior al piso**. Se registra como
+  `ROLLBACK_FLOOR` en `GIT_DEPLOY_HISTORY.md` y en el handoff de cada promoción, y el procedimiento de Railway prohíbe
+  usar «Rollback» hacia un despliegue anterior.
+- **Garantía técnica, no sólo documental:** el trigger de §2.4.1 hace fallar cerrado cualquier borrado de cuenta que deje
+  mensajes asociados sin enmascarar, y las capas de §2.4 impiden que una versión anterior cree accesos, claves o reservas
+  en un pedido vinculado o lo reasigne. Una versión anterior al piso no puede perder la asociación ni dejar mensajes sin
+  enmascarar: a lo sumo, no puede borrar esas cuentas.
+- **Entre la etapa 3 (M84) y la etapa 6:** todavía no hay asociaciones; un rollback de código a cualquier SHA con M84
+  aplicada es seguro.
+- **De código, con M84 aplicada (anterior al piso):** El código anterior no tiene la exclusión de §4.1,
   pero no puede crear accesos, claves ni reservas en un pedido vinculado (trigger 3) ni reasignarlo (trigger 2). Un
   pedido vinculado con la cuenta borrada tiene `clienteId` nulo y el resolver anterior lo vería de la familia invitada,
-  pero sin acceso vigente responde 404. El borrado de cuenta anterior no conoce `borradoConClienteId`: esos mensajes no
-  se enmascararían en un borrado ocurrido durante el rollback; se documenta y el verificador lo detecta.
+  pero sin acceso vigente responde 404. El borrado de cuenta anterior no conoce `borradoConClienteId`: con asociaciones
+  existentes, el trigger de §2.4.1 lo hace fallar cerrado.
 - **De la migración:** no se prevé. Si hiciera falta, se quitan triggers, índices y columnas en ese orden, sólo con
   autorización y respaldo previo, y se pierde la marca de vinculación (los pedidos quedan como de la cuenta).
 
@@ -372,7 +484,9 @@ personales del pedido vinculado, como cualquier pedido de cuenta: acorta, no ext
 - efectos exactos y foto sin otros cambios; P2 de la misma sesión intacto;
 - asociación sólo de los mensajes de la sesión vinculante, con `clienteId` intacto en todos;
 - exclusión permanente después del borrado: C1/C3, C5 (emisión y canje con una clave previa) y C4 → 404;
-- triggers e invariantes I1–I9, incluido el `SET NULL` de la FK;
+- capa inmediata y capa diferida de §2.4: cada escritura inconsistente directa falla al commit y cada cascada legítima
+  pasa; I1–I9;
+- piso de rollback (§2.4.1): borrar la fila `clientes` con mensajes asociados sin enmascarar falla; enmascarados, pasa;
 - borrado de cuenta: mensajes asociados enmascarados, mensajes de otras sesiones intactos, pedido no terminal bloquea;
 - reautenticación con contraseña: límite de intentos y evidencia; con Google, el callback con un `id_token` firmado por
   claves de prueba (sin red);
@@ -403,6 +517,7 @@ cuenta QA que se pueda borrar):
 | MC6-7 | La clave guardada antes de vincular da 404 en otro navegador |
 | MC6-8 | Borrar la cuenta QA con un pedido vinculado terminal: no reaparece como invitado, `vinculadoEn` se conserva y los mensajes asociados quedan enmascarados |
 | MC6-9 | Marcado de leídos y envío simultáneos desde cuenta y negocio sin errores (F-C3-17) |
+| MC6-10 | G1-B: cuenta QA sólo Google crea contraseña con el restablecimiento, conserva su identidad y sus pedidos, pierde las sesiones anteriores, conserva la sesión invitada, inicia sesión con contraseña y vincula (§3.4) |
 
 Una consulta SQL de sólo lectura verifica I1–I9 y que no hubo cambios financieros ni de stock.
 
@@ -425,10 +540,10 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 
 | Etapa | Contenido | Depende de |
 |---|---|---|
-| 0 | Configuración de Google (operador): verificación de la app y «Session age claims» en TESTING y Production, URI del callback nuevo; MC6-0 con un script manual de sólo lectura. Decide G1 | — |
-| 1 | F-C3-12: mock corregido, 21 casos en verde, archivo al CI | — |
-| 2 | F-C3-17: orden pedido → mensajes en marcado de leídos y borrado de cuenta; medición con `pg_locks`; pruebas de concurrencia | 1 |
-| 3 | M84 completa (§2) con verificador, ensayo en base efímera y pruebas de triggers e invariantes. Sin uso todavía | 2 |
+| 0 | Configuración de Google (operador): identificar el proyecto OAuth de cada entorno, estado de verificación y «Session age claims»; MC6-0 con `etapa0-auth-time-google.ps1` (§18) | — |
+| 1 | F-C3-12: mock corregido, 21 casos en verde, archivo al CI — **hecha en `30ee8d08`** | — |
+| 2 | Orden global de bloqueos (§6.0) y F-C3-17 (§6.1): borrado de cuenta, marcado de leídos y verificación del resto; medición con `pg_locks`; pruebas de concurrencia | 1 |
+| 3 | M84 completa (§2), con las dos capas de §2.4 y el piso de §2.4.1, verificador, ensayo en base efímera y pruebas de escrituras inconsistentes y cascadas. Sin uso todavía | 2 |
 | 4 | Evidencia de autenticación: `auth/reautenticar`, evidencia en el login con contraseña y flujo de Google con validación del `id_token` | 0 y 3 |
 | 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 | 3 |
 | 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` | 4 y 5 |
@@ -437,7 +552,19 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 
 Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son obligatorios antes de Production.
 
-## 15. Cambios de la revisión 1
+## 15. Cambios de las revisiones
+
+**Revisión 2:**
+- **H-C6-06:** orden global único (pedidos → pedido invitado → clientes → sesiones → acceso invitado → mensajes →
+  adjuntos); el borrado de cuenta bloquea primero sus pedidos en orden de id y después la cuenta; pruebas en ambos órdenes
+  con varios pedidos y el chat de la cuenta (§6.0).
+- **H-C6-07:** transiciones con triggers inmediatos y relaciones entre tablas con triggers de restricción diferidos al
+  commit; escrituras inconsistentes directas y cascadas legítimas en las pruebas (§2.4).
+- **H-C6-08:** piso de rollback en la base (`clientes` `BEFORE DELETE`) y documentado (`ROLLBACK_FLOOR`) (§2.4.1 y §9.2).
+- **G1-B:** relevado en el código y con certificación MC6-10 (§3.4).
+- **Etapa 1** hecha; **etapa 0** con instrucciones y script (§18).
+
+**Revisión 1:**
 
 - **H-C6-01:** evidencia de autenticación en una tabla propia (§2.2); flujo de Google con `state`, `nonce`, PKCE,
   validación completa del `id_token` y `auth_time` (§3.3); viabilidad para cuentas sólo Google como decisión G1 (§3.4).
@@ -456,9 +583,9 @@ Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son ob
 
 | Id | Pregunta | Recomendación |
 |---|---|---|
-| G1 | Vía para cuentas sólo Google (§3.4) | G1-A, con G1-B como respaldo mientras no se confirme la verificación de Google |
-| G2 | ¿Callback nuevo de Google o rama dentro del callback actual? | Callback nuevo: aísla la validación del `id_token` del login normal; requiere registrar la URI en ambos entornos |
-| F1 | Restricción de F19-D al vincular: ¿rechazar o trasladar a la cuenta? | Decidir en F19-D; C6 deja el punto de extensión |
+| E0 | Si TESTING y Production comparten proyecto o cliente OAuth: autorizar (o no) activar «Session age claims» y agregar la URI `localhost` de la etapa 0 y la del callback nuevo, cambios que alcanzarían a Production | Ver §18 |
+
+G1, G2 y F1 quedaron decididas (§0).
 
 **Riesgos:**
 - **R1 — Bloqueos:** mitigado por la etapa 2 y el reintento acotado; queda la latencia de bloquear el pedido al marcar
@@ -475,6 +602,10 @@ Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son ob
   diálogo.
 - **R8 — Dependencia externa:** el comportamiento de `auth_time` en el flujo con código no está documentado con
   ejemplos; la etapa 0 lo confirma antes de escribir código de Google.
+- **R9 — Triggers diferidos:** una invariante violada aparece recién al commit, como error de la transacción; las rutas
+  lo traducen a 500 genérico y se registra. Las pruebas cubren que ningún flujo legítimo lo dispara.
+- **R10 — Borrado de cuenta bloqueado por el piso:** si alguna vez se desplegara por error una versión anterior al piso,
+  los borrados de cuentas con mensajes asociados fallarían; es el comportamiento buscado (fallar cerrado).
 
 ## 17. Archivos previstos
 
@@ -490,3 +621,51 @@ Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son ob
   consulta de destinatarios de G2.
 - Interfaz: detalle del pedido invitado, `use-pedidos-invitado.ts`, la sección «Mis pedidos» y la burbuja de mensajes.
 - Sin cambios en el servicio de chat.
+
+## 18. Etapa 0: instrucciones de Google Auth Platform (operador)
+
+**Lo relevado sin tocar nada:** el login de TESTING redirige a Google con un client id del proyecto **412850005080**
+(el prefijo numérico del client id es el número del proyecto de Google Cloud) y la URI
+`https://deligo-copy-production.up.railway.app/api/auth/google/callback`. No consulté Production.
+
+**1. ¿Comparten proyecto o cliente? (sólo lectura)**
+1. En Production, abrí `https://<dominio de Production>/api/auth/google` en una ventana privada y, en la página de
+   Google, mirá en la barra de direcciones el `client_id`: anotá **sólo** el número inicial, hasta el primer guion. No
+   inicies sesión; cerrá la ventana.
+2. Si el número es 412850005080, comparten **proyecto**. En Google Cloud Console → Google Auth Platform → Clients, abrí el
+   cliente cuyo id empieza con ese número y mirá sus «Authorized redirect URIs»: si figuran las URIs de TESTING y de
+   Production en el mismo cliente, comparten **cliente**.
+
+**2. Estado actual (sólo lectura, en el proyecto de TESTING):**
+- Google Auth Platform → **Audience**: estado de publicación («In production» o «Testing») y tipo de usuario.
+- **Verification Center**: «Verified» o no.
+- **Settings → Advanced Settings**: estado de «Session age claims». **No lo cambies todavía.**
+
+**3. Qué hacer según el resultado:**
+
+| Caso | Acción permitida sin autorización nueva | Necesita tu autorización explícita |
+|---|---|---|
+| Proyectos separados | En el proyecto de TESTING: activar «Session age claims» y agregar la URI `http://localhost:53682/etapa0/` al cliente de TESTING | Publicar o verificar la app de TESTING, si no lo está |
+| Mismo proyecto, clientes separados | Crear un cliente OAuth nuevo de tipo Web «DeliGO QA etapa 0» sólo con la URI `localhost` | Activar «Session age claims» (es de todo el proyecto y alcanza a Production; no cambia los flujos actuales porque ninguno pide el claim) |
+| Mismo cliente | Nada | La URI `localhost` en el cliente compartido, o el cliente nuevo; y «Session age claims» |
+
+Si la app no está verificada y en producción, Google no entrega `auth_time` y G1-A no se puede certificar en ese
+entorno: queda G1-B.
+
+**4. Prueba MC6-0 (cuando el caso lo permita):**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Leo Campos\Trabajo\deligo-testing-backups\etapa0-auth-time-google.ps1"
+```
+
+- Pide el client id del cliente usado (no es secreto) y su client secret con entrada oculta; abre el navegador; entrás con
+  una cuenta Google **de prueba**.
+- Usa `state`, `nonce`, PKCE y el claim pedido; canjea el código y valida firma RS256, `iss`, `aud`, `azp`, `exp` y
+  `nonce`.
+- Imprime sólo resultados de validación, si `auth_time` está presente y su antigüedad. Nunca imprime el código, los
+  tokens, el secreto, el correo ni el `sub`.
+- Pasame la salida. Después quitá la URI `localhost` (o borrá el cliente de prueba).
+
+**Resultado esperado para G1-A:** firma válida, `iss`/`aud`/`nonce` correctos, `auth_time presente : True` y una
+antigüedad coherente con tu último ingreso a Google. Si `auth_time` no aparece, G1-A no es viable en ese proyecto
+hasta verificar la app o activar el claim, y G1-B queda como vía.
