@@ -225,7 +225,7 @@ comerciales (S1/S2, GPS-01, C4, propuestas de §2). Esta actualización no autor
    sobre `15acee70`, con M82; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de PyR
    adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente. **C3-D
    certificada en TESTING OFF el 2026-12-15** (`23a09780`, MD-1..MD-5; realtime de PyR y seis estados canónicos de PyR;
-   diseño C3 §17). **F19-C4 certificada en TESTING OFF el 2026-12-16** (`6e28257c`, MC4-1..MC4-7 y MC4-5b; diseño C4 §16). Siguen **F19-C5** (recuperación con clave privada; diseño actualizado en `T7_F19_C5_DISENO_TECNICO.md`, sin autorizar), C6, C7 y F19-D. **Antes
+   diseño C3 §17). **F19-C4 certificada en TESTING OFF el 2026-12-16** (`6e28257c`, MC4-1..MC4-7 y MC4-5b; diseño C4 §16). Siguen **F19-C5** (recuperación con clave privada; implementada el 2026-12-16 en la rama funcional con M83, pendiente de revisión independiente; diseño C5 §12), C6, C7 y F19-D. **Antes
    de Production:** resolver F-C3-12 y F-C3-17 (orden de bloqueo, resolución conjunta). **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en vivo)
    corregido y certificado (`15acee70`). Pendientes menores: F-C3-15 (no leídos) y F-C3-16 (mensaje de compra invitada
    con cookie de cuenta). **F-C4-03** (paso del CI trabado 6 h, ahora con límite de tiempo; abierto). Antes de Production

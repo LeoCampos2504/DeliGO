@@ -39,6 +39,7 @@ import { RAIZ_PEDIDOS_CUENTA } from "@/hooks/use-pedidos-cuenta"
 import { useBarraInferiorInvitado, useCapaBloqueanteInvitado } from "@/store/capas-invitado-store"
 import { ControlSesionInvitadaError, escucharIntentosInvitados, enviarCompraInvitada, estadoIntentoInvitado, huboCambiosTrasCompraInvitada, navegadorAdmiteCompraInvitada, NAVEGADOR_COMPRA_INVITADA_NO_COMPATIBLE, puedeReintentarCompraInvitada, recuperarBorradorCompraInvitada, restablecerSesionInvitadaCaducada, ultimoCierreCompraInvitada, verificarReciboInvitado } from "@/lib/compra-invitado-cliente"
 import { leerAliasInvitado, MAX_ALIAS_INVITADO, type ReciboInvitado } from "@/lib/compra-invitado-contrato"
+import { ClaveRecuperacionPedido } from "@/components/pedidos-invitado/clave-recuperacion"
 import { clasificarRechazoPedidoMesa } from "@/lib/mesa-acceso-pedido"
 import { getFreshClientLocation, type ClientGeolocationResult, type PosicionCliente } from "@/lib/client-geolocation"
 import { GPS_ANTIGUEDAD_MAX_MS, type LecturaGps } from "@/lib/cobertura-comercial"
@@ -1283,6 +1284,8 @@ function SuccessAnimation({ negocioNombre, recibo, onCerrar }: { negocioNombre: 
       {recibo ? (
         <div className="mt-4 space-y-3 text-center">
           <p className="font-semibold">Pedido {recibo.codigo} · {formatPrice(recibo.total)}</p>
+          {/* T7-F19-C5 (D-C5-1): clave de recuperación opcional desde el recibo. */}
+          {recibo.pedidoId ? <div className="text-left"><ClaveRecuperacionPedido pedidoId={recibo.pedidoId} /></div> : null}
           <Button type="button" onClick={onCerrar}>Cerrar</Button>
         </div>
       ) : null}

@@ -2117,6 +2117,8 @@ model SesionInvitado {
   tokenPendienteEn   DateTime?
   accesos            AccesoPedidoInvitado[]
   intentos           IntentoCompraInvitado[]
+  /// T7-F19-C5 (M83): reservas de canje de esta sesión.
+  reservasCanje      ReservaCanjeInvitado[]
 
   @@index([expiraSinPedidosEn, id])
   @@map("sesiones_invitado")
@@ -2156,8 +2158,59 @@ model PedidoInvitado {
   sesionOrigenId String
   pedido         Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
   accesos        AccesoPedidoInvitado[]
+  /// T7-F19-C5 (M83): claves de recuperación (a lo sumo una ACTIVA, índice único parcial en SQL).
+  claves         ClaveRecuperacionInvitado[]
 
   @@map("pedidos_invitado")
+}
+
+/// T7-F19-C5 (M83): clave privada de recuperación. Nunca guarda la clave: sólo el derivado HMAC (`digest`) y la
+/// huella corta del secreto (`versionSecreto`). Coherencia de estado, motivo y formato por CHECK en la migración.
+model ClaveRecuperacionInvitado {
+  id                   String    @id @default(cuid())
+  pedidoId             String
+  digest               String    @unique @db.Char(64)
+  versionSecreto       String    @db.Char(16)
+  estado               String    @default("ACTIVA")
+  emitidaPorSesionId   String
+  creadaEn             DateTime  @default(now())
+  consumidaEn          DateTime?
+  consumidaPorSesionId String?
+  revocadaEn           DateTime?
+  motivoRevocacion     String?
+  invitado             PedidoInvitado @relation(fields: [pedidoId], references: [pedidoId], onDelete: Cascade)
+  reservas             ReservaCanjeInvitado[]
+
+  @@map("claves_recuperacion_invitado")
+}
+
+/// T7-F19-C5 (M83): reserva de canje por clave y sesión; `venceEn` nunca supera `topeEn`.
+model ReservaCanjeInvitado {
+  claveId  String
+  sesionId String
+  creadaEn DateTime @default(now())
+  venceEn  DateTime
+  topeEn   DateTime
+  clave    ClaveRecuperacionInvitado @relation(fields: [claveId], references: [id], onDelete: Cascade)
+  sesion   SesionInvitado            @relation(fields: [sesionId], references: [id], onDelete: Cascade)
+
+  @@id([claveId, sesionId])
+  @@index([venceEn])
+  @@index([sesionId])
+  @@map("reservas_canje_invitado")
+}
+
+/// T7-F19-C5 (M83): contadores de operaciones reales por ámbito, clave y ventana fija.
+model PresupuestoCanjeInvitado {
+  ambito        String
+  clave         String
+  ventanaInicio DateTime
+  usados        Int
+  limite        Int
+
+  @@id([ambito, clave, ventanaInicio])
+  @@index([ventanaInicio])
+  @@map("presupuesto_canje_invitado")
 }
 
 model AccesoPedidoInvitado {
@@ -2167,6 +2220,8 @@ model AccesoPedidoInvitado {
   revocadoEn   DateTime?
   /// T7-F19-C2 (M79): estado del pedido ya revisado por esta sesión; NULL equivale a "recibido".
   estadoRevisado String?
+  /// T7-F19-C5 (M83): motivo de una revocación individual (canje, vinculacion, retencion); NULL en las anteriores.
+  motivoRevocacion String?
   invitado     PedidoInvitado @relation(fields: [pedidoId], references: [pedidoId], onDelete: Cascade)
   sesion       SesionInvitado @relation(fields: [sesionId], references: [id], onDelete: Cascade)
 

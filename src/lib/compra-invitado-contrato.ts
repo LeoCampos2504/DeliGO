@@ -10,6 +10,8 @@ export const CART_STORAGE_NAME = "deligo-cart-v2"
 
 export interface ReciboInvitado {
   codigo: string
+  /** T7-F19-C5: ausente en respuestas de una versión anterior del servidor (entonces no se ofrece la clave). */
+  pedidoId?: string
   metodoEntrega: string
   total: number
 }

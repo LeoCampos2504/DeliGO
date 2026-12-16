@@ -3,7 +3,9 @@ import {
   huellaEnvioInvitado, NEGOCIO_INVITADO_HEADER, SESION_INVITADO_HEADER, type ReciboInvitado,
 } from "./compra-invitado-contrato"
 
-const LOCK = "deligo:sesion-invitada"
+/** Web Lock de la sesión invitada: compra, recibo y (T7-F19-C5) recuperación con clave se serializan con él. */
+export const LOCK_SESION_INVITADA = "deligo:sesion-invitada"
+const LOCK = LOCK_SESION_INVITADA
 const PREFIX = "deligo:compra-invitada:"
 const SESION = "/api/invitado/sesion"
 const COMPRA = "/api/invitado/compra"
@@ -211,7 +213,8 @@ export async function recuperarBorradorCompraInvitada(carrito: CarritoCompraInvi
 async function validarRecibo(res: Response): Promise<ReciboInvitado> {
   const recibo = await res.json() as ReciboInvitado | null
   if (!recibo || typeof recibo.codigo !== "string" || recibo.codigo.length !== 6 ||
-      !["retiro", "domicilio"].includes(recibo.metodoEntrega) || !Number.isFinite(recibo.total)) {
+      !["retiro", "domicilio"].includes(recibo.metodoEntrega) || !Number.isFinite(recibo.total) ||
+      (recibo.pedidoId !== undefined && (typeof recibo.pedidoId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(recibo.pedidoId)))) {
     throw new ControlSesionInvitadaError("No pudimos confirmar el recibo. Verificá el intento antes de volver a comprar.")
   }
   return recibo

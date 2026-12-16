@@ -15,6 +15,7 @@ import { itemsDesdeInvitado, ListaItemsPedido } from "@/components/pedidos/lista
 import { useDetalleInvitado, useGeneracionInvitado } from "@/hooks/use-pedidos-invitado"
 import { useDocumentoVisibleInvitado } from "@/hooks/use-documento-visible-invitado"
 import { ChatPedidoInvitado } from "./chat-invitado"
+import { ClaveRecuperacionPedido } from "./clave-recuperacion"
 import {
   accionPedidoInvitado, avisarCambioPedidosInvitado, claveInvitado, puedeCancelarInvitado, puedeConfirmarInvitado,
   type AccionPedidoInvitado, type DetalleInvitadoCliente, marcaRevisionInvitado, marcarRevisadoInvitado, MAXIMO_INTENTOS_REVISION,
@@ -153,6 +154,10 @@ export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false }: { id: 
     return (
       <div className="py-10 text-center space-y-3" role="status">
         <p className="text-sm font-semibold">{sinAcceso ? "Este pedido ya no está disponible" : "No pudimos cargar el pedido"}</p>
+        {sinAcceso && (
+          // T7-F19-C5: el 404 sigue siendo uniforme; el texto cubre el caso de un pedido abierto en otro dispositivo.
+          <p className="text-xs text-muted-foreground">Si lo abriste en otro dispositivo con tu clave de recuperación, seguí desde allí.</p>
+        )}
         {!sinAcceso && (
           <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
             <RefreshCw className="h-4 w-4 mr-1.5" /> Reintentar
@@ -227,6 +232,8 @@ export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false }: { id: 
           <MapPin className="h-4 w-4" /> Ver ubicación del local para retirar
         </a>
       )}
+
+      <ClaveRecuperacionPedido pedidoId={data.id} alPerderAcceso={perderAcceso} />
 
       <ListaItemsPedido items={itemsDesdeInvitado(data.items)} />
 

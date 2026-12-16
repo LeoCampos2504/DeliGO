@@ -408,6 +408,14 @@ jobs:
       - run: bun --no-env-file test src/lib/realtime-invitado-cliente.test.ts
       - run: bun --no-env-file test src/app/api/internal/realtime/session/route.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c4-realtime-invitado.integration.test.ts
+      # T7-F19-C5: recuperación con clave privada. Formato, carácter de control, secreto con rotación y contratos de
+      # privacidad; interfaz (advertencia antes de confirmar, REPETIR_RESERVA, clave fuera del almacenamiento) y, sobre
+      # el PostgreSQL efímero con M83, rutas reales: canje completo con revocar-acceso, otros pedidos intactos, sesión
+      # original cerrada, respuestas perdidas en ambos pasos, presupuestos, tope de la reserva, rotación, cuenta abierta
+      # sin vinculación y concurrencia con dos conexiones.
+      - run: bun --no-env-file test src/lib/recuperacion-invitado.test.ts
+      - run: bun --no-env-file test --timeout 20000 src/components/pedidos-invitado/t7-f19-c5-recuperacion.test.tsx
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c5-recuperacion.integration.test.ts
       # T7-F19-C3-A1: autoridad privada de adjuntos sobre el PostgreSQL efímero con M80 y M81 (almacén en memoria,
       # procesador real): vinculación atómica, idempotencia y reanudación, SHA-256 del objeto, cuotas por operaciones,
       # reservas del pedido, fencing del lease y revalidación transaccional de cuenta, dueño, Terminal y personal PyR.

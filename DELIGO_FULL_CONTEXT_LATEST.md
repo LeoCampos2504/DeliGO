@@ -1,4 +1,13 @@
-## LATEST UPDATE — T7-F19-C4 · F19_C4_CERTIFIED_IN_TESTING_OFF · C5 diseño presentado (2026-12-16)
+## LATEST UPDATE — T7-F19-C5 · F19_C5_IMPLEMENTED_PENDING_REVIEW (2026-12-16)
+
+- **F19-C5 implementada en la rama funcional** `codex/t7-f19-c-acceso-invitado`, sin promover: clave privada de
+  recuperación (emisión desde el detalle y el recibo, canje en dos pasos con advertencia, revocación en vivo con
+  `revocar-acceso` de C4). **M83** aditiva probada sólo en PostgreSQL efímero; no se aplicó en Railway ni se
+  configuró el secreto. Pruebas nuevas en el CI; detalle en el diseño C5 §12.
+- **Siguiente:** revisión independiente; después, preparación de M83 (conteo, respaldo, ensayo, verificador), secreto
+  en TESTING por el operador y MC5-1..MC5-7. **Production** intacta (`35c3b2d8`).
+
+## PRECEDING UPDATE — T7-F19-C4 · F19_C4_CERTIFIED_IN_TESTING_OFF · C5 diseño presentado (2026-12-16)
 
 - **F19-C4 certificada en TESTING OFF** sobre `6e28257c`: MC4-1..MC4-7 y MC4-5b aprobadas; revocación del servidor con
   socket activo; 82 migraciones; OFF/OFF; sin 5xx. Validación del código: CI 49728812099 (`8cbb4df8`, 189/189); el CI de

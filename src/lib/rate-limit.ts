@@ -140,6 +140,8 @@ export const RATE_LIMITS = {
   // T7-F19-C4: token de socket y capacidad de sala del comprador invitado (por sesión e IP).
   invitadoRealtimeToken: { maxRequests: 10, windowMs: 60 * 1000 },
   invitadoRealtimeSala: { maxRequests: 20, windowMs: 60 * 1000 },
+  // T7-F19-C5: límite blando por IP de la recuperación con clave (los presupuestos persistentes son la autoridad).
+  invitadoRecuperacion: { maxRequests: 30, windowMs: 60 * 1000 },
   general: { maxRequests: 60, windowMs: 60 * 1000 },             // 60 per min (default)
 } as const
 

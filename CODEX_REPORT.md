@@ -17,7 +17,18 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C4 CERTIFICADA EN TESTING · F19_C4_CERTIFIED_IN_TESTING_OFF · C5 DISEÑO PRESENTADO (2026-12-16)
+=== LATEST HANDOFF — T7-F19-C5 IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C5_IMPLEMENTED_PENDING_REVIEW (2026-12-16)
+
+AUTORIZACION=operador sobre el diseño C5 (178aa3e8) con D-C5-1..D-C5-4 y precisiones 1–8 · commit y push sólo a la rama funcional · sin promover, sin aplicar M83 en Railway, sin configurar secretos · sin C6/C7
+GIT=rama codex/t7-f19-c-acceso-invitado con el commit de C5 sobre 178aa3e8 · testing-codex 6e28257c · main 35c3b2d8 (Production intacta)
+CAMBIOS=M83 aditiva (claves_recuperacion_invitado, reservas_canje_invitado, presupuesto_canje_invitado, accesos_pedido_invitado.motivoRevocacion) · núcleo src/lib/recuperacion-invitado.ts (HMAC con secreto independiente y rotación, presupuestos por operaciones reales, emisión, reserva y confirmación con el orden pedido → vínculo → clave → sesiones → accesos) · rutas /api/invitado/pedidos/[id]/clave, /api/invitado/recuperar y /recuperar/confirmar · revocar-acceso de C4 después del commit · recibo con pedidoId · interfaz en detalle, recibo, pestaña Invitado y /cliente/recuperar-pedido
+PRUEBAS=recuperacion-invitado 11/11 · interfaz C5 7/7 · integración C5 17/17 (PostgreSQL 18.7 local desechable, dos corridas) · afectadas en verde · tsc 0 · eslint 0 · diff --check limpio · CI: ver el informe de la candidata
+PENDIENTE_PROMOCION=conteo, respaldo, ensayo y verificador de M83 · secreto INVITADO_RECUPERACION_HMAC_KEY en TESTING (operador) · MC5-1..MC5-7
+HALLAZGOS=sin nuevos · se conservan F-C4-01..03, F-C3-15, F-C3-16, F-C3-18, UX-F18-01 · antes de Production: F-C3-12, F-C3-17, F-C3-13, réplicas y memoria del chat en vivo
+DETALLE=codex-reports/T7_F19_C5_DISENO_TECNICO.md §12
+PROXIMO=revisión independiente de la candidata C5 → autorización de la preparación de M83 y de la promoción
+
+=== PRECEDING HANDOFF — T7-F19-C4 CERTIFICADA EN TESTING · F19_C4_CERTIFIED_IN_TESTING_OFF · C5 DISEÑO PRESENTADO (2026-12-16)
 
 GIT=rama codex/t7-f19-c-acceso-invitado con el commit documental de este cierre sobre 8cbb4df8 · testing-codex 6e28257c · main 35c3b2d8 (Production intacta)
 CI=8cbb4df8 49728812099 success 189/189 (mismo código de aplicación que 6e28257c + límite de tiempo del paso F-C4-03); el CI de testing-codex 49617688610 quedó cancelado tras 6 h (F-C4-03)

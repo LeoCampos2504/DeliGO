@@ -350,7 +350,7 @@ test("retiro usa precio, promoción y tarifa del servidor, con alias sin cuenta,
   expect(pedido.items[0].precio).toBe(900)
   expect(pedido.pedidoInvitado?.sesionOrigenId).toBe(sesion.id)
   expect(pedido.pedidoInvitado?.accesos.map(a => a.sesionId)).toEqual([sesion.id])
-  expect(await res.json()).toEqual({ codigo: pedido.id.slice(-6), metodoEntrega: "retiro", total: 1150 })
+  expect(await res.json()).toEqual({ codigo: pedido.id.slice(-6), pedidoId: pedido.id, metodoEntrega: "retiro", total: 1150 })
 })
 
 test("delivery por zona iguala cotización, total e ítems de una sesión registrada", async () => {

@@ -41,6 +41,13 @@ function pedidoEnVentana(ahora: Date): Prisma.PedidoWhereInput {
   }
 }
 
+// T7-F19-C5: único predicado de «pedido recuperable con clave»: vínculo invitado explícito y la misma ventana y familia
+// que la lectura de C1 (sin cuenta, retiro o domicilio, activo o cerrado dentro de 30 días). C6 lo extenderá con
+// «sin vincular a una cuenta» cuando exista la vinculación.
+export function pedidoRecuperableInvitado(ahora: Date): Prisma.PedidoWhereInput {
+  return { AND: [pedidoEnVentana(ahora), { pedidoInvitado: { isNot: null } }] }
+}
+
 function pedidoVigente(ahora: Date): Prisma.PedidoInvitadoWhereInput {
   return { pedido: pedidoEnVentana(ahora) }
 }
@@ -59,12 +66,13 @@ function sesionVigente(hash: string, ahora: Date): Prisma.SesionInvitadoWhereInp
   }
 }
 
-// La emisión pública exige flag y presupuesto. La futura recuperación sólo podrá llamar
-// a este helper dentro de la transacción que valida y consume la clave privada del pedido.
-export async function crearSesionInvitado(db: LectorSesion, ahora: Date) {
+// La emisión pública exige flag y presupuesto. T7-F19-C5: la recuperación sólo llama a este helper dentro de la
+// transacción que valida la clave privada y su presupuesto de reserva, con un plazo sin pedidos de 24 h: una sesión
+// creada por un canje que no se confirma queda purgable al día siguiente.
+export async function crearSesionInvitado(db: LectorSesion, ahora: Date, expiraSinPedidosMs = VENTANA_ACCESO_MS) {
   const token = randomBytes(32).toString("base64url")
   const { id } = await db.sesionInvitado.create({
-    data: { tokenHash: hashSessionToken(token), creadaEn: ahora, expiraSinPedidosEn: new Date(ahora.getTime() + VENTANA_ACCESO_MS) },
+    data: { tokenHash: hashSessionToken(token), creadaEn: ahora, expiraSinPedidosEn: new Date(ahora.getTime() + expiraSinPedidosMs) },
     select: { id: true },
   })
   return { id, token }

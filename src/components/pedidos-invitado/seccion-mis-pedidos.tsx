@@ -12,6 +12,7 @@ import { usePestanaMisPedidos, useSeccionMisPedidosVisible, type PestanaMisPedid
 import { cn } from "@/lib/utils"
 import { DetallePedidoInvitadoVista } from "./detalle-pedido-invitado"
 import { ListaPedidosInvitado } from "./lista-pedidos-invitado"
+import { RecuperarPedidoInvitado } from "./recuperar-pedido"
 
 // T7-F19-C2 (D-C2-2, D-C2-7): sección unificada «Mis pedidos». Dos pestañas con familias de
 // autorización separadas:
@@ -69,7 +70,11 @@ function MisPedidosInvitado() {
             <DetallePedidoInvitadoVista id={abierto} abrirHojaChat={abierto === chatPendiente} />
           </div>
         ) : (
-          <ListaPedidosInvitado onAbrir={setAbierto} />
+          <div className="space-y-4">
+            {/* T7-F19-C5: recuperación con clave de un pedido hecho en otro dispositivo. */}
+            <RecuperarPedidoInvitado alRecuperar={setAbierto} />
+            <ListaPedidosInvitado onAbrir={setAbierto} />
+          </div>
         )}
       </main>
     </div>

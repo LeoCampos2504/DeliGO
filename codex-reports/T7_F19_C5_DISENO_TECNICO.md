@@ -170,3 +170,69 @@ Requiere un pedido invitado nuevo (ventana breve de compras) para no tocar sesio
   se ven afectadas.
 - Pérdida de la clave: el titular conserva el acceso original y puede regenerarla.
 - Memoria del chat en vivo y réplicas en Production (diseño C4 §16.5): no cambian con C5, pero siguen pendientes.
+
+## 12. Implementación en la rama funcional (2026-12-16) — F19_C5_IMPLEMENTED_PENDING_REVIEW
+
+Autorización del operador sobre este diseño (`178aa3e8`) con D-C5-1..D-C5-4 aprobadas y las precisiones 1–8. Sin
+promover, sin aplicar M83 en Railway y sin configurar secretos.
+
+### 12.1 Archivos
+
+| Pieza | Archivo |
+|---|---|
+| M83 (aditiva, sin backfill) | `prisma/migrations/20261216200000_t7_f19_c5_recuperacion_invitado/migration.sql`, `prisma/schema.prisma` |
+| Formato y carácter de control (Luhn mod 32, navegador y servidor) | `src/lib/recuperacion-invitado-formato.ts` |
+| Núcleo: secreto con rotación, presupuestos, emisión, reserva, confirmación | `src/lib/recuperacion-invitado.ts` |
+| Rutas | `POST/GET /api/invitado/pedidos/[id]/clave`, `POST /api/invitado/recuperar`, `POST /api/invitado/recuperar/confirmar` (+ `src/lib/recuperacion-invitado-http.ts`) |
+| Sesión | `crearSesionInvitado(db, ahora, expiraSinPedidosMs)` (24 h para la recuperación) y `pedidoRecuperableInvitado` (predicado único que C6 extenderá) en `src/lib/sesion-invitado.ts` |
+| Recibo | `reciboCompraInvitada` agrega `pedidoId`; en el cliente es opcional (compatibilidad con un servidor anterior) |
+| Interfaz | `clave-recuperacion.tsx` (detalle y recibo), `recuperar-pedido.tsx` (pestaña Invitado de «Mis pedidos»), página `/cliente/recuperar-pedido`, texto del detalle no disponible |
+| Cliente | `src/lib/recuperacion-invitado-cliente.ts` (ambos pasos bajo el Web Lock `deligo:sesion-invitada`) |
+| Límite blando por IP | `invitadoRecuperacion` (30/min) en `src/lib/rate-limit.ts` |
+
+### 12.2 Decisiones de implementación
+
+- **Presupuestos** (`presupuesto_canje_invitado`, UPSERT atómico en sentencia propia): `invalidas_min` 20/min y
+  `invalidas_dia` 600/día globales; `reserva` 10/h por clave (también las renovaciones); `emision` 10/día por pedido;
+  `confirmacion_invalida` 10/h por sesión (precisión 2). Limpieza oportunista de contadores de más de 2 días y de
+  reservas pasadas de su tope cada vez que se abre una ventana nueva.
+- **Qué cobra:** una clave bien formada inexistente, revocada o consumida por otra sesión cobra inválidas; una clave mal
+  formada (control incorrecto) responde 404 sin consultar ni cobrar; una clave válida sólo cobra su reserva. En la
+  confirmación cobran sólo las reservas inexistentes, revocadas o consumidas por otra sesión: los reintentos de la sesión
+  que consumió la clave y las reservas vencidas (REPETIR_RESERVA) no cobran.
+- **Respuestas:** 404 `CLAVE_NO_VERIFICABLE` uniforme · 409 `REPETIR_RESERVA` (sin cookie de la reserva, o reserva
+  vencida) · 429 `RECUPERACION_LIMITADA` con `Retry-After: 60` · 503 `RECUPERACION_NO_DISPONIBLE` sin secreto válido.
+  El paso 1 devuelve el código corto del pedido y el nombre del negocio para la advertencia; `ya_autorizado` si la
+  sesión ya tiene el permiso.
+- **Confirmación:** revoca el permiso activo del pedido (`motivoRevocacion = canje`) aunque su sesión esté cerrada
+  (precisión 3), concede o reactiva el de la sesión nueva, consume la clave y borra sus reservas; los demás pedidos de
+  ambas sesiones no se tocan (precisión 6). Después del commit, `revocar-acceso` de C4 (precisión 7); el destinatario G2
+  pasa a ser la sesión nueva. Sin cambios en el servicio de chat.
+- **Interfaz:** la advertencia aparece entre el paso 1 y el paso 2 (precisión 1). El detalle no disponible mantiene el
+  404 uniforme y agrega «Si lo abriste en otro dispositivo con tu clave de recuperación, seguí desde allí»: distinguir
+  el caso en el servidor rompería la uniformidad del 404 de C1.
+- **Con cuenta y sin pedidos invitados** la pestaña Invitado no aparece (contrato de C2), así que la recuperación queda
+  en `/cliente/recuperar-pedido`. Falta un enlace visible desde el panel de la cuenta: queda para UI-01..05 o C6.
+
+### 12.3 Pruebas
+
+| Prueba | Resultado local |
+|---|---|
+| `src/lib/recuperacion-invitado.test.ts` (formato, control, rotación, contratos de privacidad y de compras OFF) | 11/11 |
+| `src/components/pedidos-invitado/t7-f19-c5-recuperacion.test.tsx` (happy-dom) | 7/7 |
+| `src/lib/t7-f19-c5-recuperacion.integration.test.ts` (PostgreSQL 18.7 local desechable con las 83 migraciones) | 17/17, dos corridas |
+| Afectadas: `t7-f19-b-compra` y `t7-f19-c1-acceso` (integración), C2 comportamiento y acceso unificado, carrito, compra invitada, contratos A0, C2 y proxy | en verde |
+| TypeScript, ESLint de lo tocado, `git diff --check` | limpios |
+
+La integración cubre: emisión con permiso (403 de otro origen, 404 ajeno, sólo el derivado en la base); canje completo
+con compras OFF y orden `revocar-acceso` con seudónimo; sesión nueva de 24 h con Set-Cookie y cuenta abierta sin
+vinculación; sesión original cerrada; respuestas perdidas en ambos pasos con y sin cookie; presupuestos de inválidas,
+reserva, emisión y confirmaciones inválidas; regeneración y nueva clave tras el canje (también de vuelta al primer
+navegador); vencimiento y tope de la reserva; secreto ausente y rotación; pedido fuera de la ventana; concurrencia con
+dos conexiones (dos canjes simultáneos, canje contra regeneración, sesión cerrada mientras la confirmación espera el
+bloqueo); CHECK de M83. Los tres archivos se agregaron al workflow del CI.
+
+### 12.4 Pendiente para la promoción (no autorizado todavía)
+
+Conteo de sólo lectura, respaldo, ensayo aislado de M83 con verificador y Postdeploy, como M80–M82; provisión de
+`INVITADO_RECUPERACION_HMAC_KEY` en Railway TESTING por el operador; certificación MC5-1..MC5-7 (§9).

@@ -31,8 +31,10 @@ export async function buscarCompraInvitada(
   return { estado: "propio", pedido: { id, metodoEntrega, total } } as const
 }
 
+// T7-F19-C5 (D-C5-1): el recibo incluye el id del pedido para ofrecer la clave de recuperación desde ahí (el invitado
+// ya tiene permiso sobre ese pedido; las listas de C2 exponen el mismo id).
 export function reciboCompraInvitada(pedido: { id: string; metodoEntrega: string; total: number }, status = 200) {
-  return invitadoJson({ codigo: pedido.id.slice(-6), metodoEntrega: pedido.metodoEntrega, total: pedido.total }, status)
+  return invitadoJson({ codigo: pedido.id.slice(-6), pedidoId: pedido.id, metodoEntrega: pedido.metodoEntrega, total: pedido.total }, status)
 }
 
 export const erroresCompraInvitada = {
