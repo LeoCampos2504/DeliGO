@@ -22,10 +22,59 @@ type Call = { model: string; operation: string; args?: unknown }
 // operation of every transaction — tracked here as a top-level "cliente.
 // $queryRaw" call, distinct from any model-namespaced operation. Every mock
 // `tx` below must expose `$queryRaw` as a tagged-template function.
-function queryRawMock(calls: Call[]) {
-  return async (strings: TemplateStringsArray, ...values: unknown[]) => {
+type MensajeDelCliente = { id: string; pedidoId: string; adjuntoId: string | null; adjuntoEstado: string | null }
+
+function queryRawMock(calls: Call[], opts: { mensajesDelCliente?: MensajeDelCliente[] } = {}) {
+  return async (strings: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+    if (esSentenciaPrisma(strings)) return consultaRawMock(calls, strings, opts)
     calls.push({ model: "cliente", operation: "$queryRaw", args: { strings: [...strings], values } })
     return [] as Array<{ id: string }>
+  }
+}
+
+// F-C3-12: desde F19-C3-A1 el borrado también consulta con `Prisma.sql` (mensajes del Cliente con su adjunto, hora
+// de evidencia, retenciones y subidas pendientes) y escribe con `$executeRaw` (subidas sin lease, adjuntos a
+// eliminando y sus jobs). El mock reconoce cada sentencia por su tabla, la registra como "raw.<operación>" y responde
+// lo mínimo que el código espera; cualquier sentencia desconocida falla en vez de pasar en silencio.
+// `Prisma.Sql` es sólo un tipo en esta versión: se reconoce por su forma (texto y valores, no un arreglo de plantilla).
+function esSentenciaPrisma(x: unknown): x is Prisma.Sql {
+  return typeof x === "object" && x !== null && !Array.isArray(x) && typeof (x as { sql?: unknown }).sql === "string" && Array.isArray((x as { values?: unknown }).values)
+}
+
+function operacionRaw(sql: Prisma.Sql): string {
+  const texto = sql.sql
+  if (texto.includes("fn_c3_inicio_tx_utc")) return "evidencia.ahora"
+  if (texto.includes("FROM \"chat_mensajes\" m")) return "chat_mensajes.delCliente"
+  if (texto.includes("FROM \"retenciones_pedido\"")) return "retenciones_pedido.select"
+  if (texto.includes("FROM \"retenciones_elementos\"")) return "retenciones_elementos.select"
+  if (texto.includes("SELECT \"id\" FROM \"adjuntos_chat\"")) return "adjuntos_chat.pendientesDelCliente"
+  if (texto.includes("SET \"estado\" = 'rechazado'")) return "adjuntos_chat.rechazarSinLease"
+  if (texto.includes("SET \"estado\" = 'eliminando'")) return "adjuntos_chat.eliminando"
+  if (texto.includes("SET \"estado\" = 'descartado'")) return "adjuntos_chat.descartar"
+  if (texto.includes("INSERT INTO \"chat_attachment_deletion_jobs\"")) return "chat_attachment_deletion_jobs.encolar"
+  throw new Error(`sentencia raw no prevista por el mock: ${texto.slice(0, 80)}`)
+}
+
+const AHORA_EVIDENCIA_MOCK = new Date("2026-12-16T00:00:00.000Z")
+
+async function consultaRawMock(calls: Call[], sql: Prisma.Sql, opts: { mensajesDelCliente?: MensajeDelCliente[] } = {}): Promise<unknown[]> {
+  const operation = operacionRaw(sql)
+  calls.push({ model: "raw", operation, args: { sql: sql.sql, values: sql.values } })
+  if (operation === "evidencia.ahora") return [{ ahora: AHORA_EVIDENCIA_MOCK }]
+  if (operation === "chat_mensajes.delCliente") return opts.mensajesDelCliente ?? []
+  return []
+}
+
+function indiceConsultaDelCliente(calls: Call[]): number {
+  return calls.findIndex((c) => c.model === "raw" && c.operation === "chat_mensajes.delCliente")
+}
+
+function executeRawMock(calls: Call[]) {
+  return async (sql: unknown) => {
+    if (!esSentenciaPrisma(sql)) throw new Error("$executeRaw sólo se usa con Prisma.sql")
+    const operation = operacionRaw(sql)
+    calls.push({ model: "raw", operation, args: { sql: sql.sql, values: sql.values } })
+    return 0
   }
 }
 
@@ -177,6 +226,7 @@ describe("19-B0.1 — core de eliminación de cuenta", () => {
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       ...baseChatMocks(calls),
@@ -195,7 +245,15 @@ describe("19-B0.1 — core de eliminación de cuenta", () => {
       "pedido.findMany",
       "resena.updateMany",
       "pedido.updateMany",
+      // F19-C3-A1: mensajes del Cliente con su adjunto y hora de evidencia para la regla de retención.
+      "raw.chat_mensajes.delCliente",
+      "raw.evidencia.ahora",
       "chatMensaje.findMany",
+      // F19-C3-A1: subidas del Cliente sin lease vigente (cerradas) y pendientes (descartadas).
+      "raw.adjuntos_chat.rechazarSinLease",
+      "raw.adjuntos_chat.pendientesDelCliente",
+      // Saneamiento de contenido y, aparte, enmascarado de los retenidos.
+      "chatMensaje.updateManyAndReturn",
       "chatMensaje.updateManyAndReturn",
       "chatMensaje.updateMany",
       "notificacion.deleteMany",
@@ -270,6 +328,7 @@ describe("19-B0.1 — core de eliminación de cuenta", () => {
     const operation = async () => ({ count: 1 })
     const tx = {
       $queryRaw: queryRawMock([]),
+      $executeRaw: executeRawMock([]),
       resena: { updateMany: operation },
       pedido: { findFirst: async () => null, findMany: async () => [], updateMany: operation, update: operation },
       chatMensaje: { findMany: async () => [], updateManyAndReturn: async () => [], updateMany: operation },
@@ -349,6 +408,7 @@ describe("19-B0.2B0 — deleteClientAccountInTransaction: guard de pedidos activ
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: {
         findFirst: async () => {
@@ -392,7 +452,15 @@ describe("19-B0.2B0 — deleteClientAccountInTransaction: guard de pedidos activ
       "pedido.findMany",
       "resena.updateMany",
       "pedido.updateMany",
+      // F19-C3-A1: mensajes del Cliente con su adjunto y hora de evidencia para la regla de retención.
+      "raw.chat_mensajes.delCliente",
+      "raw.evidencia.ahora",
       "chatMensaje.findMany",
+      // F19-C3-A1: subidas del Cliente sin lease vigente (cerradas) y pendientes (descartadas).
+      "raw.adjuntos_chat.rechazarSinLease",
+      "raw.adjuntos_chat.pendientesDelCliente",
+      // Saneamiento de contenido y, aparte, enmascarado de los retenidos.
+      "chatMensaje.updateManyAndReturn",
       "chatMensaje.updateManyAndReturn",
       "chatMensaje.updateMany",
       "notificacion.deleteMany",
@@ -422,6 +490,7 @@ describe("19-B0.2B1 — anonimización estructurada de Pedido + cleanup de Passw
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       ...baseChatMocks(calls),
@@ -478,6 +547,7 @@ describe("19-B0.2B1 — anonimización estructurada de Pedido + cleanup de Passw
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: {
         findFirst: async (args?: unknown) => {
@@ -552,6 +622,7 @@ describe("19-B0.2C — Denuncia: pseudonimización + FK SetNull (mock)", () => {
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       ...baseChatMocks(calls),
@@ -636,6 +707,7 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       ...baseChatMocks(calls),
@@ -659,7 +731,8 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
       return { count: 1 }
     }
     const tx = {
-      $queryRaw: queryRawMock(calls),
+      $queryRaw: queryRawMock(calls, { mensajesDelCliente: [{ id: "m-cliente-1", pedidoId: "p-1", adjuntoId: null, adjuntoEstado: null }] }),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       chatMensaje: {
@@ -685,13 +758,21 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
 
     await deleteClientAccountInTransaction(tx, "cliente-test")
 
-    const chatSanitize = calls.find((c) => c.model === "chatMensaje" && c.operation === "updateManyAndReturn")
+    const [chatSanitize, chatMaskRetained] = calls.filter((c) => c.model === "chatMensaje" && c.operation === "updateManyAndReturn")
     const chatUpdates = calls.filter((c) => c.model === "chatMensaje" && c.operation === "updateMany")
     expect(chatUpdates).toHaveLength(1)
 
-    // Sanitiza contenido, sólo remitente="cliente" — vía updateManyAndReturn.
+    // F19-C3-A1: los mensajes salen de una consulta acotada al Cliente y a remitente="cliente".
+    const delCliente = calls.find((c) => c.model === "raw" && c.operation === "chat_mensajes.delCliente")
+    const consulta = delCliente?.args as { sql: string; values: unknown[] }
+    expect(consulta.sql).toContain("m.\"clienteId\" = ?")
+    expect(consulta.sql).toContain("m.\"remitente\" = 'cliente'")
+    expect(consulta.values).toEqual(["cliente-test"])
+
+    // Sanitiza contenido, sólo remitente="cliente" y sólo los mensajes no retenidos — vía updateManyAndReturn —
+    // con la marca explícita de enmascarado de C3-C (M82).
     expect(chatSanitize?.args).toEqual({
-      where: { clienteId: "cliente-test", remitente: "cliente" },
+      where: { id: { in: ["m-cliente-1"] }, clienteId: "cliente-test", remitente: "cliente" },
       data: {
         clienteId: null,
         texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT,
@@ -699,7 +780,14 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
         archivoUrl: null,
         archivoNombre: null,
         archivoTipo: null,
+        enmascaradoEn: AHORA_EVIDENCIA_MOCK,
       },
+      select: { pedidoId: true },
+    })
+    // Sin retención vigente, el conjunto de retenidos es vacío: el segundo paso no conserva ningún contenido.
+    expect(chatMaskRetained?.args).toEqual({
+      where: { id: { in: [] }, clienteId: "cliente-test", remitente: "cliente" },
+      data: { clienteId: null, enmascaradoEn: AHORA_EVIDENCIA_MOCK },
       select: { pedidoId: true },
     })
     expect(DELETED_CLIENT_CHAT_MESSAGE_TEXT).toBe("Mensaje no disponible")
@@ -719,7 +807,8 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
       return { count: 1 }
     }
     const tx = {
-      $queryRaw: queryRawMock(calls),
+      $queryRaw: queryRawMock(calls, { mensajesDelCliente: [{ id: "m-cliente-1", pedidoId: "p-1", adjuntoId: null, adjuntoEstado: null }] }),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       chatMensaje: {
@@ -746,14 +835,21 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
     await deleteClientAccountInTransaction(tx, "cliente-test")
 
     const findMany = calls.find((c) => c.model === "chatMensaje" && c.operation === "findMany")
+    // F19-C3-A1: el alcance clienteId + remitente="cliente" lo fija la consulta de mensajes del Cliente; el findMany
+    // de adjuntos se limita a esos ids (menos los retenidos) con algún adjunto no nulo.
+    const delCliente = calls.find((c) => c.model === "raw" && c.operation === "chat_mensajes.delCliente")
+    const consulta = delCliente?.args as { sql: string; values: unknown[] }
+    expect(consulta.sql).toContain("m.\"clienteId\" = ?")
+    expect(consulta.sql).toContain("m.\"remitente\" = 'cliente'")
+    expect(consulta.values).toEqual(["cliente-test"])
     expect(findMany?.args).toEqual({
       where: {
-        clienteId: "cliente-test",
-        remitente: "cliente",
+        id: { in: ["m-cliente-1"] },
         OR: [{ imagenUrl: { not: null } }, { archivoUrl: { not: null } }],
       },
       select: { pedidoId: true, imagenUrl: true, archivoUrl: true },
     })
+    expect(indiceConsultaDelCliente(calls)).toBeLessThan(calls.findIndex((c) => c.model === "chatMensaje" && c.operation === "findMany"))
 
     const order = calls.map((c) => `${c.model}.${c.operation}`)
     const findManyIdx = order.indexOf("chatMensaje.findMany")
@@ -770,6 +866,7 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       chatMensaje: {
@@ -882,6 +979,7 @@ describe("19-B0.2E1 — Notificacion (propias + terceros) + ClienteBloqueado (mo
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: {
         findFirst: async () => null,
@@ -1105,6 +1203,7 @@ describe("P2-T04 MODEL_S1 — early Cliente lock", () => {
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       ...baseChatMocks(calls),
@@ -1160,6 +1259,7 @@ describe("P2-T04 MODEL_S1 — sanitizer set + exact chatRevision bump", () => {
     }
     const tx = {
       $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
       pedido: pedidoMock(calls),
       ...baseChatMocks(calls, { sanitizedResult }),
