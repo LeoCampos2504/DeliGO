@@ -298,8 +298,8 @@ tiempo del panel de la cuenta: en verde · TypeScript, ESLint de lo tocado y `gi
   `e4fc500b` SUCCESS 20:45:17Z con `3bb1f7d8`). Una clave mal formada pasó a responder 404 `CLAVE_NO_VERIFICABLE`
   sin tocar la base. Nunca se leyó ni se registró el valor.
 - **CI de `testing-codex`:** la corrida 49895128814 falló dos veces en «Initialize containers» por el límite de
-  descargas anónimas de Docker Hub (`postgres:16`, 429); no llegó a correr ninguna prueba. El mismo commit pasó
-  192/192 en la rama funcional (49885658300). Reintento pendiente, sin cambiar el workflow.
+  descargas anónimas de Docker Hub (`postgres:16`, 429), sin correr pruebas; el reintento posterior terminó en
+  SUCCESS 192/192 (confirmado por la revisión independiente). Sin cambios en el workflow.
 - **MC5-1 a MC5-7 aprobadas** (operador, verificación de Claude en Railway; evidencia sin claves en
   `deligo-testing-backups/F19-C5-EVIDENCIA-CERTIFICACION.txt`). Pedidos P1 `owrqrj` y P2 `zn3m4r` de una sesión
   nueva; perfiles de navegador independientes.
@@ -316,11 +316,15 @@ tiempo del panel de la cuenta: en verde · TypeScript, ESLint de lo tocado y `gi
   - Sin 5xx, sin rechazos de esquema del chat en vivo y sin claves en los logs.
 - **F-C5-03 (corrección candidata, sin promover):** `EnlaceRecuperarPedidoVisitante` en el inicio de `/cliente`,
   rama del visitante: «¿Compraste sin cuenta en otro dispositivo? Recuperar un pedido» → `/cliente/recuperar-pedido`.
-  Reutiliza `useResumenInvitado` (misma consulta de la burbuja, ninguna nueva); se oculta con sesión de cuenta, con
+  Lee el resumen invitado de forma pasiva (`useResumenInvitadoPasivo`, misma clave con `enabled: false`; H-FC5-03-01):
+  la burbuja sigue siendo la única autoridad de la consulta y el enlace nunca consulta, ni al remontar con la caché
+  vencida, y reacciona a los cambios del resumen; se oculta con sesión de cuenta, con
   pedidos invitados y mientras el resumen carga; se muestra si el resumen falla. Sin backend, migración ni chat.
-  Prueba `t7-f19-c5-enlace-recuperar.test.tsx` (5/5, incorporada al CI): los tres escenarios, el fallo del resumen,
-  una sola consulta compartida y el montaje en la rama del visitante. Comprobado en local en escritorio y en móvil
+  Prueba `t7-f19-c5-enlace-recuperar.test.tsx` (7/7, incorporada al CI): los tres escenarios, el fallo del resumen,
+  una sola consulta compartida, el montaje en la rama del visitante y, por H-FC5-03-01, el remontaje con la caché
+  vencida sin consulta (y reaccionando a los cambios) y el enlace solo sin consulta. Con el lector activo anterior,
+  las dos pruebas de H-FC5-03-01 fallan. Comprobado en local en escritorio y en móvil
   (375×812), con navegación a la página de recuperación.
 - **Pendiente:** comprobación complementaria de regeneración sobre P2 (operador), cancelar los cuatro pedidos de
-  prueba (P1, P2 y los dos del primer intento de preparación, 21:12:01 y 21:12:48Z), reintento del CI de
-  `testing-codex`, revisión independiente y promoción de F-C5-03.
+  prueba (P1, P2 y los dos del primer intento de preparación, 21:12:01 y 21:12:48Z), revisión final y promoción de
+  F-C5-03.

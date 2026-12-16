@@ -35,6 +35,21 @@ export function useResumenInvitado() {
   })
 }
 
+/**
+ * T7-F19-C5 (H-FC5-03-01): lectura PASIVA del mismo resumen. Observa la caché compartida (y sus cambios) sin consultar
+ * nunca: ni al montar ni al remontar con la caché vencida, ni al volver el foco ni por intervalo. La autoridad de la
+ * consulta sigue siendo `useResumenInvitado` (la burbuja «Mis pedidos», montada en los layouts de /cliente y /n).
+ */
+export function useResumenInvitadoPasivo() {
+  const queryClient = useQueryClient()
+  const generacion = useGeneracionInvitado()
+  return useQuery({
+    queryKey: claveInvitado(generacion, "resumen"),
+    queryFn: ({ signal }) => consultarResumenInvitado(queryClient, generacion, signal),
+    enabled: false,
+  })
+}
+
 export function usePrimeraPaginaInvitado(habilitada: boolean) {
   const queryClient = useQueryClient()
   const generacion = useGeneracionInvitado()

@@ -9,7 +9,7 @@ PROMOTION=testing-codex 6e28257c → 3bb1f7d81ef05864ed4adce2c2b984a596b86d89 20
 RAILWAY_TESTING=DeliGO Copy ec194e9b SUCCESS («83 migrations found», applied 20261216200000_t7_f19_c5_recuperacion_invitado, Ready 20:20:13Z) · chat en vivo, Review Moderation Expiry SUCCESS · Mesa Occupancy Cron SKIPPED
 POSTDEPLOY=PASS m83-f19-c5-postdeploy-20261216T203722Z: checksum equal to Git, 118/118 fingerprints and historical catalog identical, 61 new objects identical to the rehearsal, verifier PASS · recovery 503 RECUPERACION_NO_DISPONIBLE without the secret
 SECRET=INVITADO_RECUPERACION_HMAC_KEY set by the operator in DeliGO Copy TESTING only · redeploy e4fc500b SUCCESS 20:45:17Z on 3bb1f7d8 · malformed key → 404 CLAVE_NO_VERIFICABLE · value never read or logged
-CI=testing-codex 49895128814 failed twice at Initialize containers (Docker Hub anonymous pull limit, 429 on postgres:16; no test ran) · same commit 192/192 on the functional branch (49885658300) · rerun pending, workflow unchanged
+CI=testing-codex 49895128814 failed twice at Initialize containers (Docker Hub anonymous pull limit, 429 on postgres:16; no test ran) · same commit 192/192 on the functional branch (49885658300) · rerun of 49895128814 then SUCCESS 192/192 (confirmed by the independent review), workflow unchanged
 CERTIFICATION=MC5-1..MC5-7 approved (operator + Railway check): MC5-3 internal_revoke revocar-acceso sockets=1 (21:40:53Z) · no 5xx · detail: T7_F19_C5_DISENO_TECNICO.md §12.7 · evidence without keys: deligo-testing-backups/F19-C5-EVIDENCIA-CERTIFICACION.txt
 ```
 

@@ -21,12 +21,12 @@ ROLES=operator approves and authorizes · ChatGPT designs and reviews independen
 
 TESTING=testing-codex 3bb1f7d8 (M83 aplicada, 83 migraciones, Postdeploy PASS) · secreto INVITADO_RECUPERACION_HMAC_KEY cargado por el operador sólo en DeliGO Copy TESTING (e4fc500b SUCCESS) · compras invitadas y cobertura OFF
 CERTIFICACION=MC5-1..MC5-7 aprobadas (operador + Railway) · MC5-3 con socket vivo: revocar-acceso sockets=1 · MC5-7 SQL PASS (invariantes 0, P2 intacto en la sesión original)
-CANDIDATA=F-C5-03 en la rama funcional: enlace «Recuperar un pedido» en el inicio para el visitante sin cuenta ni pedidos invitados (reutiliza el resumen invitado; sin backend, migración ni chat) · prueba de interfaz 5/5 en el CI · tsc 0 · eslint 0 · comprobado en local escritorio y móvil · SHA y CI: ver el informe de esta etapa
-CI_TESTING=49895128814 sobre 3bb1f7d8 falló en Initialize containers por el límite de Docker Hub (sin pruebas corridas); reintento pendiente, sin cambiar el workflow
+CANDIDATA=F-C5-03 en la rama funcional: enlace «Recuperar un pedido» en el inicio para el visitante sin cuenta ni pedidos invitados (lector pasivo del resumen invitado tras H-FC5-03-01; sin backend, migración ni chat) · prueba de interfaz 7/7 en el CI · tsc 0 · eslint 0 · comprobado en local escritorio y móvil · SHA y CI: ver el informe de esta etapa
+CI_TESTING=49895128814 sobre 3bb1f7d8: dos fallos en Initialize containers por el límite de Docker Hub (sin pruebas); el reintento terminó SUCCESS 192/192 · workflow sin cambios
 PENDIENTE=comprobación de regeneración sobre P2 zn3m4r (operador) · cancelar 4 pedidos de prueba (owrqrj, zn3m4r y los dos de 21:12:01/21:12:48Z) · revisión independiente y autorización para promover F-C5-03 · main 35c3b2d8 (Production intacta) · no iniciar C6/C7
 HALLAZGOS=F-C5-01 · F-C5-02 · F-C5-03 (candidata) · se conservan los anteriores (F-C3-12 y F-C3-17 obligatorios antes de Production; F-C4-01..03)
 DETALLE=codex-reports/T7_F19_C5_DISENO_TECNICO.md §12.7 · codex-reports/GIT_DEPLOY_HISTORY.md
-PROXIMO=revisión independiente de la candidata F-C5-03 → autorización de su promoción a testing-codex
+PROXIMO=revisión final de la candidata F-C5-03 (con H-FC5-03-01) → autorización de su promoción a testing-codex
 
 === PRECEDING HANDOFF — T7-F19-C5 · PREPARACIÓN DE M83 · F19_C5_M83_PREPARED_PENDING_PROMOTION (2026-12-16)
 

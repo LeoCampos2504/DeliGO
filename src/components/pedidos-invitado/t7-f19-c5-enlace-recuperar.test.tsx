@@ -5,6 +5,8 @@
 // - Con pedidos invitados: no se ve (la burbuja ya lleva a «Mis pedidos», que ofrece la recuperación).
 // - Con una sesión de cuenta: no se ve y no cambia nada (la cuenta tiene su enlace, H-C5-03).
 // - Reutiliza el resumen invitado: con la burbuja y el enlace montados juntos sale UNA sola consulta, y ninguna más.
+// - H-FC5-03-01: el enlace es un lector pasivo. Remontado con la caché vencida (la burbuja sigue montada) no consulta,
+//   y sigue reaccionando a los cambios del resumen.
 // - Si el resumen falla, se ve igual (la recuperación no depende de él).
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { GlobalRegistrator } from "@happy-dom/global-registrator"
@@ -109,4 +111,55 @@ test("el inicio de /cliente monta el enlace sólo en la rama del visitante", () 
   const rama = pagina.slice(pagina.indexOf("¡Buen provecho! Descubrí los mejores locales"))
   expect(rama.indexOf("<EnlaceRecuperarPedidoVisitante />")).toBeGreaterThan(0)
   expect(rama.indexOf("<EnlaceRecuperarPedidoVisitante />")).toBeLessThan(rama.indexOf("</header>"))
+})
+
+test("H-FC5-03-01: remontar el enlace con la caché vencida no consulta y sigue reaccionando al resumen", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const esperar = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)) }) }
+  // La burbuja (autoridad de la consulta) queda montada en su propia raíz durante toda la prueba.
+  const hostBurbuja = document.createElement("div")
+  document.body.appendChild(hostBurbuja)
+  const raizBurbuja = createRoot(hostBurbuja)
+  await act(async () => { raizBurbuja.render(<QueryClientProvider client={client}><ConsumidorResumen /></QueryClientProvider>) })
+  const montarEnlace = async () => {
+    root = createRoot(host)
+    await act(async () => { root!.render(<QueryClientProvider client={client}><EnlaceRecuperarPedidoVisitante /></QueryClientProvider>) })
+    await esperar()
+  }
+  try {
+    await montarEnlace()
+    expect(enlace()).toBeDefined()
+    expect(rutas).toEqual(["/api/invitado/pedidos/resumen"])
+
+    // Salir del inicio y volver con el resumen vencido (más viejo que staleTime de 5 s).
+    await act(async () => root?.unmount())
+    const consulta = client.getQueryCache().getAll().find((q) => JSON.stringify(q.queryKey).includes("resumen"))!
+    expect(consulta).toBeDefined()
+    consulta.setState({ dataUpdatedAt: Date.now() - 60_000 })
+    expect(consulta.isStale()).toBe(true)
+    await montarEnlace()
+    expect(enlace()).toBeDefined()
+    expect(rutas).toEqual(["/api/invitado/pedidos/resumen"])
+
+    // Sigue reaccionando a lo que traiga la burbuja: con pedidos se oculta; sin pedidos vuelve.
+    await act(async () => { client.setQueryData(consulta.queryKey, { ...(consulta.state.data as object), hayPedidos: true, activos: 1 }) })
+    await esperar()
+    expect(enlace()).toBeUndefined()
+    await act(async () => { client.setQueryData(consulta.queryKey, { ...(consulta.state.data as object), hayPedidos: false, activos: 0 }) })
+    await esperar()
+    expect(enlace()).toBeDefined()
+    expect(rutas).toEqual(["/api/invitado/pedidos/resumen"])
+  } finally {
+    await act(async () => raizBurbuja.unmount())
+    hostBurbuja.remove()
+  }
+})
+
+test("H-FC5-03-01: el enlace solo, sin la burbuja, no consulta", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  root = createRoot(host)
+  await act(async () => { root!.render(<QueryClientProvider client={client}><EnlaceRecuperarPedidoVisitante /></QueryClientProvider>) })
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)) })
+  expect(rutas).toEqual([])
+  expect(enlace()).toBeUndefined()
 })

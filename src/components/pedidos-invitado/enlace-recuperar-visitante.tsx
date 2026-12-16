@@ -2,20 +2,21 @@
 
 import Link from "next/link"
 import { KeyRound } from "lucide-react"
-import { useResumenInvitado } from "@/hooks/use-pedidos-invitado"
+import { useResumenInvitadoPasivo } from "@/hooks/use-pedidos-invitado"
 import { useAuthStore } from "@/store/auth-store"
 
 // T7-F19-C5 (F-C5-03): acceso visible a la recuperación con clave para un visitante sin cuenta que todavía no tiene
 // pedidos invitados en este navegador (el caso típico del dispositivo nuevo): sin pedidos, la burbuja «Mis pedidos»
 // no aparece y no había otra forma de llegar al formulario.
-// - Reutiliza el resumen invitado que la burbuja ya consulta (misma clave de React Query): ninguna consulta nueva.
+// - Lee el resumen invitado de forma PASIVA (H-FC5-03-01): la burbuja, montada en el layout, sigue siendo la única
+//   autoridad de la consulta; el enlace nunca consulta (ni al remontar con la caché vencida) y reacciona a sus cambios.
 // - Con pedidos invitados se oculta (la burbuja lleva a «Mis pedidos», que ya ofrece la recuperación); mientras el
 //   resumen carga, tampoco se muestra. Si el resumen falla, se muestra: la recuperación no depende de él.
 // - Independiente de las compras invitadas (funciona con OFF). Sólo navega: no vincula nada con una cuenta (C6).
 // - Con cualquier sesión de cuenta no se muestra: la cuenta cliente tiene su enlace en el panel de pedidos (H-C5-03).
 export function EnlaceRecuperarPedidoVisitante() {
   const conSesion = useAuthStore((s) => s.user !== null)
-  const resumen = useResumenInvitado()
+  const resumen = useResumenInvitadoPasivo()
   if (conSesion || resumen.isPending || resumen.data?.hayPedidos) return null
   return (
     <Link

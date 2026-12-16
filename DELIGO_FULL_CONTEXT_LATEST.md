@@ -4,8 +4,8 @@
   de recuperación sólo en DeliGO Copy de TESTING. MC5-1 a MC5-7 aprobadas, incluida la expulsión del socket activo
   (`sockets=1`). Compras invitadas y cobertura OFF.
 - F-C5-03 (sin acceso visible para el visitante sin pedidos) corregida en la rama funcional con un enlace en el inicio,
-  pendiente de revisión independiente y promoción. El CI de `testing-codex` sobre `3bb1f7d8` espera un reintento
-  (límite de Docker Hub). **Production** intacta (`35c3b2d8`). Detalle: diseño C5 §12.7.
+  como lector pasivo del resumen invitado (H-FC5-03-01), pendiente de la revisión final y la promoción. El CI de
+  `testing-codex` sobre `3bb1f7d8` terminó SUCCESS 192/192 tras el reintento (límite de Docker Hub). **Production** intacta (`35c3b2d8`). Detalle: diseño C5 §12.7.
 
 ## PRECEDING UPDATE — T7-F19-C5 · F19_C5_M83_PREPARED_PENDING_PROMOTION (2026-12-16)
 
