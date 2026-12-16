@@ -17,7 +17,16 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C5 IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C5_IMPLEMENTED_PENDING_REVIEW (2026-12-16)
+=== LATEST HANDOFF — T7-F19-C5 CORREGIDA TRAS LA REVISIÓN · F19_C5_FIXES_PENDING_REVIEW (2026-12-16)
+
+REVISION=ChatGPT sobre d9e657bd (CI 49877611988 192/192): H-C5-01 secreto en la confirmación · H-C5-02 presupuestos bajo bloqueo · H-C5-03 acceso visible con cuenta · H-C5-04 concurrencia con cancelación y mensaje
+CAMBIOS=confirmación: 503 sin secreto, versión de la clave aceptada, idempotencia conservada · inválidas detectadas bajo bloqueo cobradas después de la transacción; ACTIVA sin reserva propia = inválida; fuera de ventana = inválida global · enlace «Recuperar un pedido» en ClientOrdersPanel · revalidación bajo bloqueo con max(ahora, hora actual) (defecto hallado por H-C5-04) · M83 sin cambios
+PRUEBAS=integración C5 26/26 (dos corridas, PostgreSQL 18.7 desechable) · unitaria 13/13 · interfaz 7/7 · contratos C2 y del panel de la cuenta en verde · tsc 0 · eslint 0 · diff --check limpio · CI: ver el informe
+GIT=rama codex/t7-f19-c-acceso-invitado sobre d9e657bd · testing-codex 6e28257c · main 35c3b2d8 (Production intacta)
+DETALLE=codex-reports/T7_F19_C5_DISENO_TECNICO.md §12.5
+PROXIMO=revisión independiente de la candidata corregida → autorización de la preparación de M83 y de la promoción
+
+=== PRECEDING HANDOFF — T7-F19-C5 IMPLEMENTADA EN LA RAMA FUNCIONAL · F19_C5_IMPLEMENTED_PENDING_REVIEW (2026-12-16)
 
 AUTORIZACION=operador sobre el diseño C5 (178aa3e8) con D-C5-1..D-C5-4 y precisiones 1–8 · commit y push sólo a la rama funcional · sin promover, sin aplicar M83 en Railway, sin configurar secretos · sin C6/C7
 GIT=rama codex/t7-f19-c-acceso-invitado con el commit de C5 sobre 178aa3e8 · testing-codex 6e28257c · main 35c3b2d8 (Production intacta)

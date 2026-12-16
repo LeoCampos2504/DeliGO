@@ -134,4 +134,19 @@ describe("contratos estáticos de privacidad", () => {
     expect(leer("src/app/api/invitado/recuperar/confirmar/route.ts")).toContain(`enviarOrdenRevocacionInvitado({ accion: "revocar-acceso"`)
     expect(/chat_mensajes|chatMensaje/.test(codigo("src/lib/recuperacion-invitado.ts"))).toBe(false)
   })
+
+  test("H-C5-01: la confirmación exige el secreto (503) y la versión aceptada de la clave", () => {
+    const nucleo = codigo("src/lib/recuperacion-invitado.ts")
+    const confirmacion = nucleo.slice(nucleo.indexOf("export async function confirmarCanjeInvitado("))
+    expect(confirmacion).toMatch(/const secretos = secretosRecuperacion\(env\)\s*if \(!secretos\) return \{ kind: "sin_configurar" \}/)
+    expect(confirmacion).toContain("!aceptadas.has(clave.versionSecreto)")
+    expect(leer("src/app/api/invitado/recuperar/confirmar/route.ts")).toContain(`if (r.kind === "sin_configurar") return respuestasRecuperacion.sinConfigurar()`)
+  })
+
+  test("H-C5-03: «Mis pedidos» de la cuenta enlaza la recuperación sin consultas invitadas ni vinculación", () => {
+    const panel = codigo("src/components/client/client-orders-panel.tsx")
+    expect(panel).toContain(`href="/cliente/recuperar-pedido"`)
+    expect(panel).toContain("Recuperar un pedido")
+    expect(panel).not.toMatch(/recuperacion-invitado|pedidos-invitado|\/api\/invitado|vincular/)
+  })
 })

@@ -7,6 +7,8 @@
 // confirmaciones inválidas) sin bloquear claves válidas ni reintentos idempotentes; reserva con tope; regeneración;
 // nueva clave tras el canje; secreto ausente y rotación; cuenta abierta sin vinculación; concurrencia con dos
 // conexiones (dos canjes, canje contra regeneración, revocación de la sesión mientras espera el bloqueo) y M83.
+// Revisión independiente: H-C5-01 (secreto y rotación en la confirmación), H-C5-02 (cobro de los caminos inválidos
+// detectados bajo bloqueo) y H-C5-04 (canje contra cancelación y contra mensaje del invitado anterior, ambos órdenes).
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test"
 import { randomUUID } from "crypto"
 import { PrismaClient } from "@prisma/client"
@@ -22,6 +24,8 @@ import { GET as estadoClaveRuta, POST as emitirRuta } from "@/app/api/invitado/p
 import { POST as reservarRuta } from "@/app/api/invitado/recuperar/route"
 import { POST as confirmarRuta } from "@/app/api/invitado/recuperar/confirmar/route"
 import { DELETE as cerrarSesionRuta } from "@/app/api/invitado/sesion/route"
+import { POST as cancelarRuta } from "@/app/api/invitado/pedidos/[id]/cancelar/route"
+import { POST as chatTextoRuta } from "@/app/api/invitado/pedidos/[id]/chat/route"
 
 setDefaultTimeout(120_000)
 
@@ -61,8 +65,8 @@ globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch
 
 let ip = 0
-function request(path: string, cookies: string[], init: { method?: string; body?: unknown; origin?: string | null } = {}) {
-  const headers = new Headers({ "Content-Type": "application/json", "x-forwarded-for": `10.5.${Math.floor(ip / 250)}.${ip++ % 250}` })
+function request(path: string, cookies: string[], init: { method?: string; body?: unknown; origin?: string | null; headers?: Record<string, string> } = {}) {
+  const headers = new Headers({ "Content-Type": "application/json", "x-forwarded-for": `10.5.${Math.floor(ip / 250)}.${ip++ % 250}`, ...init.headers })
   if (init.origin !== null) headers.set("Origin", init.origin ?? origen)
   if (cookies.length) headers.set("Cookie", cookies.join("; "))
   const body = init.body === undefined ? undefined : typeof init.body === "string" ? init.body : JSON.stringify(init.body)
@@ -75,6 +79,11 @@ const estadoClave = (cookie: string, pedidoId: string) =>
   estadoClaveRuta(request(`/api/invitado/pedidos/${pedidoId}/clave`, [cookie], { method: "GET" }), params(pedidoId))
 const reservar = (cookies: string[], clave: unknown, origin?: string | null) => reservarRuta(request("/api/invitado/recuperar", cookies, { body: { clave }, origin }))
 const confirmar = (cookies: string[], reserva: unknown) => confirmarRuta(request("/api/invitado/recuperar/confirmar", cookies, { body: { reserva } }))
+const cancelar = (cookie: string, pedidoId: string) => cancelarRuta(request(`/api/invitado/pedidos/${pedidoId}/cancelar`, [cookie]), params(pedidoId))
+const escribir = (cookie: string, pedidoId: string, texto: string) => chatTextoRuta(request(`/api/invitado/pedidos/${pedidoId}/chat`, [cookie],
+  { body: { texto }, headers: { "Idempotency-Key": randomUUID() } }), params(pedidoId))
+const usados = async (ambito: string) =>
+  (await db.presupuestoCanjeInvitado.aggregate({ where: { ambito }, _sum: { usados: true } }))._sum.usados ?? 0
 
 function cookieDe(r: Response): string | null {
   const set = r.headers.get("set-cookie")
@@ -128,6 +137,42 @@ async function rechaza(operacion: () => PromiseLike<unknown>) {
   let aceptada = true
   try { await operacion() } catch { aceptada = false }
   expect(aceptada).toBe(false)
+}
+
+const dormir = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+type Tx = Parameters<Parameters<typeof otraConexion.$transaction>[0]>[0]
+async function bloqueadas(tx: Tx): Promise<number> {
+  const [{ n }] = await tx.$queryRaw<Array<{ n: number }>>`
+    SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+  return n
+}
+async function esperarBloqueadas(tx: Tx, n: number) {
+  for (let i = 0; i < 400; i++) {
+    if ((await bloqueadas(tx)) >= n) return
+    await dormir(25)
+  }
+  throw new Error("la operación no quedó esperando el bloqueo del pedido")
+}
+/**
+ * Orden forzado sobre la fila del pedido: otra conexión la retiene; la primera operación queda en la cola, después la
+ * segunda; al soltarla, PostgreSQL las atiende en ese orden (cola de bloqueo de la tupla). Opcionalmente, `mientras`
+ * modifica datos con el bloqueo retenido (antes de que las operaciones lo obtengan).
+ */
+async function enOrden<A, B>(pedidoId: string, primera: () => Promise<A>, segunda?: () => Promise<B>, mientras?: (tx: Tx) => Promise<void>) {
+  let a!: Promise<A>
+  let b: Promise<B> | undefined
+  await otraConexion.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${pedidoId} FOR UPDATE`
+    const base = await bloqueadas(tx)
+    a = primera()
+    await esperarBloqueadas(tx, base + 1)
+    if (segunda) {
+      b = segunda()
+      await esperarBloqueadas(tx, base + 2)
+    }
+    if (mientras) await mientras(tx)
+  }, { timeout: 30_000 })
+  return [await a, b ? await b : undefined] as const
 }
 
 const activos = (pedidoId: string) => db.accesoPedidoInvitado.count({ where: { pedidoId, revocadoEn: null } })
@@ -435,6 +480,8 @@ test("fuera de la ventana o pedido de mesa: la clave no recupera nada", async ()
   await db.pedido.update({ where: { id: p }, data: { estado: "entregado", entregadoFecha: new Date(Date.now() - 31 * 86_400_000) } })
   expect((await reservar([], clave)).status).toBe(404)
   expect((await emitir(A.cookie, p)).status).toBe(404)
+  // H-C5-02: fuera de la ventana se clasifica como clave inválida (presupuesto global), no como reserva.
+  expect([await usados("invalidas_min"), await usados("reserva")]).toEqual([1, 0])
 })
 
 test("concurrencia: dos navegadores confirman la misma clave a la vez; gana uno y queda un solo permiso activo", async () => {
@@ -450,6 +497,8 @@ test("concurrencia: dos navegadores confirman la misma clave a la vez; gana uno 
   expect(await activos(p)).toBe(1)
   expect(await ve(A, p)).toBe(false)
   expect(ordenesRevocacion()).toHaveLength(1)
+  // H-C5-02: la perdedora cobra una confirmación inválida, se detecte antes o bajo el bloqueo; la ganadora, nada.
+  expect(await usados("confirmacion_invalida")).toBe(1)
 })
 
 test("concurrencia: canje contra regeneración de la clave; el resultado es uno u otro, nunca ambos", async () => {
@@ -491,6 +540,220 @@ test("precisión 5: si la sesión se cierra mientras la confirmación espera el 
   expect(r.status).toBe(404)
   expect(await ve(A, p)).toBe(true)
   expect(await db.claveRecuperacionInvitado.findFirst({ where: { pedidoId: p } })).toMatchObject({ estado: "ACTIVA" })
+})
+
+// --- H-C5-01: secreto y rotación en la confirmación -------------------------------------------------------------
+
+const NUEVO = "test-only-recuperacion-secret-NUEVO-0123456789"
+async function conSecretos<T>(vigente: string | null, anterior: string | null, fn: () => Promise<T>): Promise<T> {
+  if (vigente === null) delete process.env.INVITADO_RECUPERACION_HMAC_KEY
+  else process.env.INVITADO_RECUPERACION_HMAC_KEY = vigente
+  if (anterior === null) delete process.env.INVITADO_RECUPERACION_HMAC_KEY_ANTERIOR
+  else process.env.INVITADO_RECUPERACION_HMAC_KEY_ANTERIOR = anterior
+  try {
+    return await fn()
+  } finally {
+    process.env.INVITADO_RECUPERACION_HMAC_KEY = SECRETO
+    delete process.env.INVITADO_RECUPERACION_HMAC_KEY_ANTERIOR
+  }
+}
+
+test("H-C5-01: sin secreto la confirmación de una reserva válida da 503 sin efectos; con el secreto vuelve a confirmar", async () => {
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const r1 = await reservar([], clave)
+  const cookie = cookieDe(r1)!
+  const { reserva } = await cuerpo(r1)
+  const cerrada = await conSecretos(null, null, () => confirmar([cookie], reserva))
+  expect(cerrada.status).toBe(503)
+  expect(await cuerpo(cerrada)).toMatchObject({ code: "RECUPERACION_NO_DISPONIBLE" })
+  expect(await ve(A, p)).toBe(true)
+  expect(await db.claveRecuperacionInvitado.findFirst({ where: { pedidoId: p } })).toMatchObject({ estado: "ACTIVA" })
+  expect(ordenesRevocacion()).toHaveLength(0)
+  expect(await usados("confirmacion_invalida")).toBe(0)
+  expect(await cuerpo(await confirmar([cookie], reserva))).toEqual({ estado: "autorizado", pedidoId: p })
+})
+
+test("H-C5-01: rotación con una reserva pendiente: confirma con el secreto anterior aceptado; retirado ANTERIOR, no confirma ni cobra", async () => {
+  const A = await nuevaSesion()
+  const p1 = await pedido(A)
+  const p2 = await pedido(A)
+  const c1 = await claveEmitida(A, p1)
+  const c2 = await claveEmitida(A, p2)
+  // Reserva tomada antes de rotar; la confirmación ocurre ya rotado (vigente NUEVO, anterior SECRETO).
+  const r1 = await reservar([], c1)
+  const k1 = cookieDe(r1)!
+  const reserva1 = (await cuerpo(r1)).reserva
+  const ok = await conSecretos(NUEVO, SECRETO, () => confirmar([k1], reserva1))
+  expect(ok.status).toBe(200)
+  // Reserva tomada durante la rotación con el secreto anterior; se retira ANTERIOR antes de confirmar.
+  const r2 = await conSecretos(NUEVO, SECRETO, () => reservar([], c2))
+  expect(r2.status).toBe(200)
+  const k2 = cookieDe(r2)!
+  const reserva2 = (await cuerpo(r2)).reserva
+  envios = []
+  const retirada = await conSecretos(NUEVO, null, () => confirmar([k2], reserva2))
+  expect(retirada.status).toBe(404)
+  expect(await ve(A, p2)).toBe(true)
+  expect(await db.claveRecuperacionInvitado.findUnique({ where: { id: reserva2 } })).toMatchObject({ estado: "ACTIVA" })
+  expect(ordenesRevocacion()).toHaveLength(0)
+  expect(await usados("confirmacion_invalida")).toBe(0)
+  // La clave ya no se puede verificar: el paso 1 la trata como inválida. El titular puede regenerarla.
+  expect(await conSecretos(NUEVO, null, async () => (await reservar([], c2)).status)).toBe(404)
+  expect(await conSecretos(NUEVO, null, async () => (await emitir(A.cookie, p2)).status)).toBe(201)
+})
+
+test("H-C5-01: una confirmación ya hecha sigue siendo idempotente con el secreto retirado y no concede nada nuevo", async () => {
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const r1 = await reservar([], clave)
+  const cookie = cookieDe(r1)!
+  const { reserva } = await cuerpo(r1)
+  expect((await confirmar([cookie], reserva)).status).toBe(200)
+  envios = []
+  const repetida = await conSecretos(NUEVO, null, () => confirmar([cookie], reserva))
+  expect(await cuerpo(repetida)).toEqual({ estado: "autorizado", pedidoId: p })
+  expect(ordenesRevocacion()).toHaveLength(0)
+  expect(await activos(p)).toBe(1)
+  expect(await ve(A, p)).toBe(false)
+  // Otra sesión con la misma reserva no obtiene nada (cobra como inválida).
+  const X = await nuevaSesion()
+  expect((await conSecretos(NUEVO, null, () => confirmar([X.cookie], reserva))).status).toBe(404)
+  expect(await usados("confirmacion_invalida")).toBe(1)
+})
+
+// --- H-C5-02: presupuestos de los caminos inválidos ---------------------------------------------------------------
+
+test("H-C5-02: una clave ACTIVA sin reserva propia es inválida y cobra; la reserva propia vencida pide repetir sin cobrar", async () => {
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const r1 = await reservar([], clave)
+  const { reserva } = await cuerpo(r1)
+  sesionesCreadas.push((await db.reservaCanjeInvitado.findFirst({ where: { claveId: reserva } }))!.sesionId)
+  const X = await nuevaSesion()
+  const ajena = await confirmar([X.cookie], reserva)
+  expect(ajena.status).toBe(404)
+  expect(await cuerpo(ajena)).toEqual({ code: "CLAVE_NO_VERIFICABLE", error: expect.any(String) })
+  expect(await usados("confirmacion_invalida")).toBe(1)
+  expect(await ve(A, p)).toBe(true)
+  // Reserva propia vencida (sin pasar el tope): REPETIR_RESERVA, sin cobro.
+  const vencida = await confirmarCanjeInvitado(db, request("/x", [cookieDe(r1)!]), reserva, new Date(Date.now() + 11 * 60_000))
+  expect(vencida).toEqual({ kind: "repetir_reserva" })
+  expect(await usados("confirmacion_invalida")).toBe(1)
+})
+
+test("H-C5-02: caminos inválidos detectados recién bajo el bloqueo cobran después de la transacción (paso 1 y paso 2)", async () => {
+  // Paso 1: la clave se revoca mientras la reserva espera el bloqueo del pedido.
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const [paso1] = await enOrden(p, () => reservar([], clave), undefined, async (tx) => {
+    await tx.claveRecuperacionInvitado.updateMany({ where: { pedidoId: p, estado: "ACTIVA" }, data: { estado: "REVOCADA", revocadaEn: new Date(), motivoRevocacion: "regenerada" } })
+  })
+  expect(paso1.status).toBe(404)
+  expect([await usados("reserva"), await usados("invalidas_min")]).toEqual([1, 1])
+
+  // Paso 2: la reserva propia desaparece mientras la confirmación espera el bloqueo.
+  const B = await nuevaSesion()
+  const q = await pedido(B)
+  const claveQ = await claveEmitida(B, q)
+  const r1 = await reservar([], claveQ)
+  const cookie = cookieDe(r1)!
+  const { reserva } = await cuerpo(r1)
+  sesionesCreadas.push((await db.reservaCanjeInvitado.findFirst({ where: { claveId: reserva } }))!.sesionId)
+  const [paso2] = await enOrden(q, () => confirmar([cookie], reserva), undefined, async (tx) => {
+    await tx.reservaCanjeInvitado.deleteMany({ where: { claveId: reserva } })
+  })
+  expect(paso2.status).toBe(404)
+  expect(await usados("confirmacion_invalida")).toBe(1)
+  expect(await ve(B, q)).toBe(true)
+  expect(await db.claveRecuperacionInvitado.findUnique({ where: { id: reserva } })).toMatchObject({ estado: "ACTIVA" })
+
+  // Pedido que sale de la ventana entre la reserva y la confirmación: inválida, con cobro.
+  const C = await nuevaSesion()
+  const w = await pedido(C)
+  const claveW = await claveEmitida(C, w)
+  const rw = await reservar([], claveW)
+  const cookieW = cookieDe(rw)!
+  const reservaW = (await cuerpo(rw)).reserva
+  sesionesCreadas.push((await db.reservaCanjeInvitado.findFirst({ where: { claveId: reservaW } }))!.sesionId)
+  await db.pedido.update({ where: { id: w }, data: { estado: "entregado", entregadoFecha: new Date(Date.now() - 31 * 86_400_000) } })
+  expect((await confirmar([cookieW], reservaW)).status).toBe(404)
+  expect(await usados("confirmacion_invalida")).toBe(2)
+})
+
+// --- H-C5-04: concurrencia con acciones del invitado anterior, ambos órdenes ------------------------------------------
+
+test("H-C5-04: canje contra cancelación del invitado anterior: canje primero → la cancelación es 404 y el pedido sigue", async () => {
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const r1 = await reservar([], clave)
+  const cookie = cookieDe(r1)!
+  const { reserva } = await cuerpo(r1)
+  const [conf, canc] = await enOrden(p, () => confirmar([cookie], reserva), () => cancelar(A.cookie, p))
+  expect(conf.status).toBe(200)
+  expect(canc!.status).toBe(404)
+  expect(await db.pedido.findUnique({ where: { id: p }, select: { estado: true } })).toEqual({ estado: "recibido" })
+  expect(await ve(A, p)).toBe(false)
+  expect(await activos(p)).toBe(1)
+})
+
+test("H-C5-04: canje contra cancelación del invitado anterior: cancelación primero → cancela con su permiso y el canje recupera el pedido cancelado", async () => {
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const r1 = await reservar([], clave)
+  const cookie = cookieDe(r1)!
+  const { reserva } = await cuerpo(r1)
+  const [canc, conf] = await enOrden(p, () => cancelar(A.cookie, p), () => confirmar([cookie], reserva))
+  expect(canc.status).toBe(200)
+  expect(conf!.status).toBe(200)
+  expect(await db.pedido.findUnique({ where: { id: p }, select: { estado: true, canceladoPor: true } })).toEqual({ estado: "cancelado", canceladoPor: "cliente" })
+  expect(await ve(A, p)).toBe(false)
+  expect(await activos(p)).toBe(1)
+  // La nueva sesión no puede cancelar otra vez (409 del núcleo compartido), sin efectos.
+  const nueva = (await db.accesoPedidoInvitado.findFirst({ where: { pedidoId: p, revocadoEn: null } }))!.sesionId
+  sesionesCreadas.push(nueva)
+  expect((await cancelar(cookie, p)).status).toBe(409)
+})
+
+test("H-C5-04: canje contra mensaje del invitado anterior: canje primero → el mensaje es 404 y no se guarda", async () => {
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const r1 = await reservar([], clave)
+  const cookie = cookieDe(r1)!
+  const { reserva } = await cuerpo(r1)
+  const [conf, msg] = await enOrden(p, () => confirmar([cookie], reserva), () => escribir(A.cookie, p, "MSG-ANTERIOR"))
+  expect(conf.status).toBe(200)
+  expect(msg!.status).toBe(404)
+  expect(await db.chatMensaje.count({ where: { pedidoId: p } })).toBe(0)
+  expect((await db.pedido.findUniqueOrThrow({ where: { id: p } })).chatRevision).toBe(0)
+  expect(envios.filter((e) => e.path !== "/internal/realtime/revocar")).toHaveLength(0)
+})
+
+test("H-C5-04: canje contra mensaje del invitado anterior: mensaje primero → se guarda con su autoría y el canje lo deja visible para la sesión nueva", async () => {
+  const A = await nuevaSesion()
+  const p = await pedido(A)
+  const clave = await claveEmitida(A, p)
+  const r1 = await reservar([], clave)
+  const cookie = cookieDe(r1)!
+  const { reserva } = await cuerpo(r1)
+  const [msg, conf] = await enOrden(p, () => escribir(A.cookie, p, "MSG-ANTERIOR"), () => confirmar([cookie], reserva))
+  expect(msg.status).toBe(201)
+  expect(conf!.status).toBe(200)
+  const filas = await db.chatMensaje.findMany({ where: { pedidoId: p }, select: { autorTipo: true, autorRef: true, texto: true } })
+  expect(filas).toEqual([{ autorTipo: "invitado", autorRef: A.id, texto: "MSG-ANTERIOR" }])
+  expect(await ve(A, p)).toBe(false)
+  const nueva = (await db.accesoPedidoInvitado.findFirst({ where: { pedidoId: p, revocadoEn: null } }))!.sesionId
+  sesionesCreadas.push(nueva)
+  // Un mensaje posterior del invitado anterior ya no entra.
+  expect((await escribir(A.cookie, p, "MSG-TARDE")).status).toBe(404)
+  expect(await db.chatMensaje.count({ where: { pedidoId: p } })).toBe(1)
 })
 
 test("M83: CHECK de estado, motivo y un solo ACTIVA por pedido; motivo de acceso sólo con revocación", async () => {

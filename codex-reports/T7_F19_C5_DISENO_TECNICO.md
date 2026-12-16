@@ -212,7 +212,7 @@ promover, sin aplicar M83 en Railway y sin configurar secretos.
   404 uniforme y agrega «Si lo abriste en otro dispositivo con tu clave de recuperación, seguí desde allí»: distinguir
   el caso en el servidor rompería la uniformidad del 404 de C1.
 - **Con cuenta y sin pedidos invitados** la pestaña Invitado no aparece (contrato de C2), así que la recuperación queda
-  en `/cliente/recuperar-pedido`. Falta un enlace visible desde el panel de la cuenta: queda para UI-01..05 o C6.
+  en `/cliente/recuperar-pedido`, enlazada desde el panel de la cuenta (H-C5-03, §12.5).
 
 ### 12.3 Pruebas
 
@@ -236,3 +236,26 @@ bloqueo); CHECK de M83. Los tres archivos se agregaron al workflow del CI.
 
 Conteo de sólo lectura, respaldo, ensayo aislado de M83 con verificador y Postdeploy, como M80–M82; provisión de
 `INVITADO_RECUPERACION_HMAC_KEY` en Railway TESTING por el operador; certificación MC5-1..MC5-7 (§9).
+
+### 12.5 Correcciones de la revisión independiente de `d9e657bd` (H-C5-01..04)
+
+| Hallazgo | Corrección |
+|---|---|
+| H-C5-01 secreto en la confirmación | La confirmación lee los secretos primero: sin secreto vigente válido, 503 `RECUPERACION_NO_DISPONIBLE` sin efectos. Una reserva de una clave cuyo `versionSecreto` ya no es vigente ni anterior (ANTERIOR retirado) responde 404 sin cobrar y sin tocar permisos; la clave deja de verificarse también en el paso 1 y el titular puede regenerarla. Una confirmación ya hecha (CONSUMIDA por la misma sesión, con el permiso) sigue respondiendo `autorizado` aunque el secreto se haya retirado: no concede nada nuevo |
+| H-C5-02 presupuestos | Los caminos inválidos detectados bajo bloqueo devuelven un resultado interno y se cobran después de la transacción, en sentencia propia. Paso 1: clave revocada o consumida por otra sesión mientras esperaba (si la consumió la misma sesión con permiso, `ya_autorizado`) y pedido fuera de la ventana cobran el presupuesto global de inválidas. Paso 2: cobran por sesión la clave inexistente, revocada o consumida por otra sesión, el pedido fuera de la ventana y la clave ACTIVA **sin reserva de esta sesión** (antes respondía 409 y revelaba que la clave existía; la comprobación previa ahora exige la reserva propia, así que no toma bloqueos). No cobran: la reserva propia vencida (409), los reintentos idempotentes, la sesión cerrada mientras esperaba ni el secreto retirado. Clasificación: la clave de un pedido fuera de su ventana es una clave inválida (presupuesto global, no el de reserva) |
+| H-C5-03 acceso visible | `ClientOrdersPanel` muestra «¿Compraste sin cuenta en otro dispositivo? Recuperar un pedido», un enlace a `/cliente/recuperar-pedido`: sólo navega, sin consultas invitadas ni vinculación. La sección «Mis pedidos» y su contrato de C2 no cambian |
+| H-C5-04 concurrencia | Dos pruebas nuevas, cada una en ambos órdenes, con el orden forzado por la cola de bloqueo de la fila del pedido (otra conexión la retiene y se espera en `pg_stat_activity` a que cada operación quede en la cola). Canje primero: la cancelación y el mensaje del invitado anterior responden 404, el pedido no cambia y no se guarda ningún mensaje. Cancelación o mensaje primero: se ejecutan con el permiso vigente y el canje recupera el pedido (cancelado, o con el mensaje del anterior visible); después, el anterior ya no puede escribir |
+
+**Defecto encontrado por H-C5-04 y corregido:** la emisión, la reserva y la confirmación revalidaban bajo bloqueo con la
+hora tomada al empezar la solicitud. Si el invitado anterior cancelaba el pedido mientras el canje esperaba el bloqueo,
+`canceladoFecha` quedaba posterior a esa hora, el pedido parecía fuera de la ventana y el canje legítimo respondía 404
+(y ahora habría cobrado). Ahora se revalida con `max(ahora, hora actual)`; las marcas que se escriben siguen usando
+`ahora`. El mismo patrón existe en las revalidaciones de C1 que usan otras rutas invitadas; no se tocaron (fuera del
+alcance) y sólo afectaría a una acción sobre un pedido que otra transacción cerró mientras esperaba, que igual falla.
+
+**M83 sin cambios:** ninguna corrección necesita columnas ni restricciones nuevas (`versionSecreto` ya existía).
+
+**Pruebas locales** (PostgreSQL 18.7 desechable, 83 migraciones): integración C5 26/26 en dos corridas (9 nuevas: 3 de
+H-C5-01, 2 de H-C5-02, 4 de H-C5-04, más aserciones de cobro en dos existentes) · `recuperacion-invitado.test.ts`
+13/13 · interfaz C5 7/7 · contratos C2 (sección, acceso unificado), navegación del catálogo, cabeceras y línea de
+tiempo del panel de la cuenta: en verde · TypeScript, ESLint de lo tocado y `git diff --check`: limpios.

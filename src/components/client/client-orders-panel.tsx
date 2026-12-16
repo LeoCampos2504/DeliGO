@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { cantidadPedidos, usePedidosCuentaActivos, usePedidosCuentaHistorial } from "@/hooks/use-pedidos-cuenta"
 import { abrirChatPedidoCuenta, chatDisponibleParaPedidoCuenta, puedeSeguirDeliveryCuenta } from "@/lib/pedido-cuenta-acciones"
@@ -454,6 +455,18 @@ export function ClientOrdersPanel() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* T7-F19-C5 (H-C5-03): acceso visible a la recuperación con clave de un pedido hecho sin cuenta en otro
+            dispositivo, también sin pedidos de esa familia en este navegador. Sólo navega: ninguna consulta ni
+            vinculación con la cuenta (C6). */}
+        <div className="mt-6 text-center">
+          <Link
+            href="/cliente/recuperar-pedido"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline"
+          >
+            ¿Compraste sin cuenta en otro dispositivo? Recuperar un pedido
+          </Link>
+        </div>
       </div>
 
       {/* Global Repeat Order Dialog */}

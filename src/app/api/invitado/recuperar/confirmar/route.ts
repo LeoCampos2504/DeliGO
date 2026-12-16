@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
   try {
     const cuerpo = await leerCuerpoRecuperacion(req)
     const r = await confirmarCanjeInvitado(db, req, cuerpo?.reserva)
+    if (r.kind === "sin_configurar") return respuestasRecuperacion.sinConfigurar()
     if (r.kind === "limitada") return respuestasRecuperacion.limitada()
     if (r.kind === "repetir_reserva") return respuestasRecuperacion.repetirReserva()
     if (r.kind === "no_verificable") return respuestasRecuperacion.noVerificable()

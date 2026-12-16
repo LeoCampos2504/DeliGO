@@ -18,7 +18,10 @@ import {
 // - Orden de bloqueo: pedidos → pedidos_invitado → clave → sesiones (FOR SHARE, por id) → accesos. Compatible con
 //   C3-B, el núcleo del chat y los adjuntos, que también empiezan por el pedido. No toca chat_mensajes.
 // - Presupuestos persistentes con UPSERT atómico en su propia sentencia, fuera de la transacción principal: un
-//   rollback no devuelve cupo. Las claves válidas nunca consumen el presupuesto de inválidas.
+//   rollback no devuelve cupo. Las claves válidas nunca consumen el presupuesto de inválidas. H-C5-02: un camino
+//   inválido detectado recién bajo bloqueo se cobra después de la transacción, igual que en la comprobación previa.
+// - H-C5-01: la confirmación también exige el secreto vigente (503 cerrado) y que la clave pertenezca a un secreto
+//   todavía aceptado (vigente o anterior). Una reserva de una clave cuyo secreto se retiró no se confirma.
 // - Ningún paso lee el interruptor de compras invitadas ni su presupuesto: funciona con compras OFF.
 // ============================================================================================================
 
@@ -133,6 +136,15 @@ async function bloquearPedidoYVinculo(tx: Prisma.TransactionClient, pedidoId: st
   await tx.$queryRaw`SELECT "pedidoId" FROM "pedidos_invitado" WHERE "pedidoId" = ${pedidoId} FOR UPDATE`
 }
 
+/**
+ * Hora con la que se revalida bajo bloqueo. `ahora` se toma al empezar la solicitud; si esperó el bloqueo del pedido,
+ * otra transacción pudo cerrarlo después (p. ej., el invitado anterior lo canceló) y con la hora vieja ese cierre
+ * quedaría «en el futuro» y fuera de la ventana. Las marcas que se escriben siguen usando `ahora` (H-C5-04).
+ */
+function horaBajoBloqueo(ahora: Date): Date {
+  return new Date(Math.max(ahora.getTime(), Date.now()))
+}
+
 async function pedidoRecuperable(tx: Prisma.TransactionClient, pedidoId: string, ahora: Date) {
   return tx.pedido.findFirst({
     where: { AND: [{ id: pedidoId }, pedidoRecuperableInvitado(ahora)] },
@@ -167,8 +179,9 @@ export async function emitirClaveRecuperacion(db: Db, req: NextRequest, pedidoId
       SELECT id FROM "claves_recuperacion_invitado" WHERE "pedidoId" = ${pedidoId} AND estado = 'ACTIVA' FOR UPDATE
     `
     // Revalidación bajo bloqueo con la misma sesión que pasó la comprobación previa.
-    if (!(await bloquearAccesoPedidoInvitado(tx, req, pedidoId, ahora, acceso.sesionId))) return false
-    if (!(await pedidoRecuperable(tx, pedidoId, ahora))) return false
+    const t = horaBajoBloqueo(ahora)
+    if (!(await bloquearAccesoPedidoInvitado(tx, req, pedidoId, t, acceso.sesionId))) return false
+    if (!(await pedidoRecuperable(tx, pedidoId, t))) return false
     if (activas.length) {
       const ids = activas.map(({ id }) => id)
       await tx.reservaCanjeInvitado.deleteMany({ where: { claveId: { in: ids } } })
@@ -229,24 +242,42 @@ export async function reservarCanjeInvitado(db: Db, req: NextRequest, entrada: u
     return cobrarInvalida(db, ahora)
   }
 
+  // H-C5-02: la clave de un pedido fuera de su ventana (o que dejó de ser invitado) no recupera nada y responde
+  // como cualquier clave inválida: cobra el presupuesto global, no el de reserva.
+  const recuperable = await db.pedido.findFirst({ where: { AND: [{ id: clave.pedidoId }, pedidoRecuperableInvitado(ahora)] }, select: { id: true } })
+  if (!recuperable) return cobrarInvalida(db, ahora)
+
   // Clave válida: sólo su presupuesto de reserva (cada paso 1, también las renovaciones).
   if (!(await consumirPresupuestoCanje(db, "reserva", clave.id, ahora))) return { kind: "limitada" }
 
-  const resultado = await db.$transaction(async (tx): Promise<ResultadoReserva> => {
+  const resultado = await db.$transaction(async (tx): Promise<ResultadoReserva | { kind: "invalida" }> => {
     await bloquearPedidoYVinculo(tx, clave.pedidoId)
-    const filas = await tx.$queryRaw<Array<{ estado: string }>>`
-      SELECT estado FROM "claves_recuperacion_invitado" WHERE id = ${clave.id} FOR UPDATE
+    const filas = await tx.$queryRaw<Array<{ estado: string; consumidaPorSesionId: string | null }>>`
+      SELECT estado, "consumidaPorSesionId" FROM "claves_recuperacion_invitado" WHERE id = ${clave.id} FOR UPDATE
     `
-    if (filas[0]?.estado !== "ACTIVA") return { kind: "no_verificable" }
-    const pedido = await pedidoRecuperable(tx, clave.pedidoId, ahora)
-    if (!pedido) return { kind: "no_verificable" }
+    const bloqueada = filas[0]
+    const t = horaBajoBloqueo(ahora)
+    if (bloqueada?.estado !== "ACTIVA") {
+      // Consumida mientras esperaba el bloqueo: si fue esta misma sesión (paso 2 concurrente) y conserva el permiso,
+      // es un reintento; si no, la clave dejó de servir y se cobra como inválida.
+      if (bloqueada?.estado === "CONSUMIDA") {
+        const propia = await resolverSesionInvitado(tx, req, t)
+        if (propia && propia.id === bloqueada.consumidaPorSesionId &&
+            await tx.accesoPedidoInvitado.findFirst({ where: { pedidoId: clave.pedidoId, sesionId: propia.id, revocadoEn: null }, select: { sesionId: true } })) {
+          return { kind: "ya_autorizado", pedidoId: clave.pedidoId }
+        }
+      }
+      return { kind: "invalida" }
+    }
+    const pedido = await pedidoRecuperable(tx, clave.pedidoId, t)
+    if (!pedido) return { kind: "invalida" }
 
     let sesionId: string
     let tokenNuevo: string | null = null
-    const existente = await resolverSesionInvitado(tx, req, ahora)
+    const existente = await resolverSesionInvitado(tx, req, t)
     if (existente) {
       await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${existente.id} FOR SHARE`
-      const revalidada = await resolverSesionInvitado(tx, req, ahora)
+      const revalidada = await resolverSesionInvitado(tx, req, t)
       if (revalidada?.id !== existente.id) return { kind: "no_verificable" }
       sesionId = existente.id
       const propio = await tx.accesoPedidoInvitado.findFirst({ where: { pedidoId: clave.pedidoId, sesionId, revocadoEn: null }, select: { sesionId: true } })
@@ -276,6 +307,7 @@ export async function reservarCanjeInvitado(db: Db, req: NextRequest, entrada: u
     }
   })
 
+  if (resultado.kind === "invalida") return cobrarInvalida(db, ahora)
   if (resultado.kind === "reservado" && resultado.sesionCreada) {
     try {
       await purgarSesionesInvitadoVacias(db, ahora)
@@ -292,34 +324,48 @@ export async function reservarCanjeInvitado(db: Db, req: NextRequest, entrada: u
 
 export type ResultadoConfirmacion =
   | { kind: "autorizado"; pedidoId: string; sesionAnterior: string | null }
-  | { kind: "repetir_reserva" } | { kind: "no_verificable" } | { kind: "limitada" }
+  | { kind: "repetir_reserva" } | { kind: "no_verificable" } | { kind: "limitada" } | { kind: "sin_configurar" }
 
 /**
  * Consume la clave para la sesión de la cookie que tomó la reserva. Idempotente: si la clave ya fue consumida por
- * esta sesión y conserva el permiso, responde autorizado sin efectos. Precisión 2: sólo una confirmación inválida
- * (clave inexistente, revocada o consumida por otra sesión) cobra el presupuesto de la sesión.
+ * esta sesión y conserva el permiso, responde autorizado sin efectos (aunque su secreto se haya retirado: no concede
+ * nada nuevo). Precisión 2 y H-C5-02: cobra el presupuesto de la sesión toda confirmación inválida, se detecte antes
+ * o bajo el bloqueo: clave inexistente, revocada, consumida por otra sesión, de un pedido fuera de su ventana, o
+ * ACTIVA sin una reserva de esta sesión (no revela qué claves existen). No cobran: la reserva propia vencida
+ * (REPETIR_RESERVA), los reintentos idempotentes, la sesión cerrada mientras esperaba ni el secreto retirado.
  */
-export async function confirmarCanjeInvitado(db: Db, req: NextRequest, reserva: unknown, ahora = new Date()): Promise<ResultadoConfirmacion> {
+export async function confirmarCanjeInvitado(db: Db, req: NextRequest, reserva: unknown, ahora = new Date(), env: Entorno = process.env): Promise<ResultadoConfirmacion> {
+  // H-C5-01: sin secreto vigente válido, cerrado como el resto de la recuperación.
+  const secretos = secretosRecuperacion(env)
+  if (!secretos) return { kind: "sin_configurar" }
+  const aceptadas = new Set([secretos.vigente.version, secretos.anterior?.version].filter((v): v is string => !!v))
   const sesion = await resolverSesionInvitado(db, req, ahora)
   // Sin la cookie de la reserva (respuesta del paso 1 perdida antes de aplicarla): se repite el paso 1.
   if (!sesion) return { kind: "repetir_reserva" }
+  const cobrar = async (): Promise<ResultadoConfirmacion> =>
+    (await consumirPresupuestoCanje(db, "confirmacion_invalida", sesion.id, ahora)) ? { kind: "no_verificable" } : { kind: "limitada" }
   const previa = typeof reserva === "string" && RESERVA_ID.test(reserva)
-    ? await db.claveRecuperacionInvitado.findUnique({ where: { id: reserva }, select: { id: true, pedidoId: true, estado: true, consumidaPorSesionId: true } })
+    ? await db.claveRecuperacionInvitado.findUnique({
+        where: { id: reserva },
+        select: { id: true, pedidoId: true, estado: true, consumidaPorSesionId: true, versionSecreto: true },
+      })
     : null
-  const legitima = !!previa && (previa.estado === "ACTIVA" || (previa.estado === "CONSUMIDA" && previa.consumidaPorSesionId === sesion.id))
-  if (!previa || !legitima) {
-    if (!(await consumirPresupuestoCanje(db, "confirmacion_invalida", sesion.id, ahora))) return { kind: "limitada" }
-    return { kind: "no_verificable" }
-  }
+  const reservaPropia = previa?.estado === "ACTIVA"
+    ? await db.reservaCanjeInvitado.findUnique({ where: { claveId_sesionId: { claveId: previa.id, sesionId: sesion.id } }, select: { claveId: true } })
+    : null
+  const legitima = !!previa && ((previa.estado === "ACTIVA" && !!reservaPropia) || (previa.estado === "CONSUMIDA" && previa.consumidaPorSesionId === sesion.id))
+  if (!previa || !legitima) return cobrar()
+  // H-C5-01: reserva de una clave cuyo secreto ya no se acepta (ANTERIOR retirado): no se confirma ni se cobra.
+  if (previa.estado === "ACTIVA" && !aceptadas.has(previa.versionSecreto)) return { kind: "no_verificable" }
 
-  return db.$transaction(async (tx): Promise<ResultadoConfirmacion> => {
+  const resultado = await db.$transaction(async (tx): Promise<ResultadoConfirmacion | { kind: "invalida" }> => {
     const { pedidoId } = previa
     await bloquearPedidoYVinculo(tx, pedidoId)
-    const filas = await tx.$queryRaw<Array<{ estado: string; consumidaPorSesionId: string | null }>>`
-      SELECT estado, "consumidaPorSesionId" FROM "claves_recuperacion_invitado" WHERE id = ${previa.id} FOR UPDATE
+    const filas = await tx.$queryRaw<Array<{ estado: string; consumidaPorSesionId: string | null; versionSecreto: string }>>`
+      SELECT estado, "consumidaPorSesionId", "versionSecreto" FROM "claves_recuperacion_invitado" WHERE id = ${previa.id} FOR UPDATE
     `
     const clave = filas[0]
-    if (!clave) return { kind: "no_verificable" }
+    if (!clave) return { kind: "invalida" }
 
     // Sesiones FOR SHARE en orden de id: la titular del permiso activo (si hay) y la de la cookie.
     const activo = await tx.accesoPedidoInvitado.findFirst({ where: { pedidoId, revocadoEn: null }, select: { sesionId: true } })
@@ -328,23 +374,27 @@ export async function confirmarCanjeInvitado(db: Db, req: NextRequest, reserva: 
     }
     await tx.$queryRaw`SELECT "sesionId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "revocadoEn" IS NULL FOR UPDATE`
 
-    // Precisión 5: autorización vigente revalidada bajo bloqueo.
-    const vigente = await resolverSesionInvitado(tx, req, ahora)
+    // Precisión 5: autorización vigente revalidada bajo bloqueo, con la hora actual (H-C5-04).
+    const t = horaBajoBloqueo(ahora)
+    const vigente = await resolverSesionInvitado(tx, req, t)
     if (vigente?.id !== sesion.id) return { kind: "no_verificable" }
-    if (!(await pedidoRecuperable(tx, pedidoId, ahora))) return { kind: "no_verificable" }
+    if (!(await pedidoRecuperable(tx, pedidoId, t))) return { kind: "invalida" }
     const titular = await tx.accesoPedidoInvitado.findFirst({ where: { pedidoId, revocadoEn: null }, select: { sesionId: true } })
 
     if (clave.estado === "CONSUMIDA") {
       return clave.consumidaPorSesionId === sesion.id && titular?.sesionId === sesion.id
         ? { kind: "autorizado", pedidoId, sesionAnterior: null }
-        : { kind: "no_verificable" }
+        : { kind: "invalida" }
     }
-    if (clave.estado !== "ACTIVA") return { kind: "no_verificable" }
+    if (clave.estado !== "ACTIVA") return { kind: "invalida" }
+    if (!aceptadas.has(clave.versionSecreto)) return { kind: "no_verificable" }
 
     const reservaFila = await tx.reservaCanjeInvitado.findUnique({
       where: { claveId_sesionId: { claveId: previa.id, sesionId: sesion.id } }, select: { venceEn: true },
     })
-    if (!reservaFila || reservaFila.venceEn <= ahora) return { kind: "repetir_reserva" }
+    // Sin reserva propia (borrada por otro canje o una regeneración mientras esperaba): inválida. Vencida: repetir.
+    if (!reservaFila) return { kind: "invalida" }
+    if (reservaFila.venceEn <= t) return { kind: "repetir_reserva" }
 
     if (titular?.sesionId === sesion.id) {
       // Ya tenía el permiso (carrera con otro canje propio): no consume la clave.
@@ -371,4 +421,6 @@ export async function confirmarCanjeInvitado(db: Db, req: NextRequest, reserva: 
     await tx.reservaCanjeInvitado.deleteMany({ where: { claveId: previa.id } })
     return { kind: "autorizado", pedidoId, sesionAnterior: titular?.sesionId ?? null }
   })
+  // H-C5-02: el cobro va en su propia sentencia, después de la transacción principal.
+  return resultado.kind === "invalida" ? cobrar() : resultado
 }

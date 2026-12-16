@@ -1,4 +1,12 @@
-## LATEST UPDATE — T7-F19-C5 · F19_C5_IMPLEMENTED_PENDING_REVIEW (2026-12-16)
+## LATEST UPDATE — T7-F19-C5 · F19_C5_FIXES_PENDING_REVIEW (2026-12-16)
+
+- Revisión independiente de `d9e657bd`: H-C5-01..04 corregidos en la rama funcional, sin promover y sin cambios en
+  M83. Confirmación cerrada sin secreto y con versión aceptada; cobro de inválidas detectadas bajo bloqueo; enlace
+  «Recuperar un pedido» en el panel de la cuenta; pruebas de canje contra cancelación y contra mensaje en ambos
+  órdenes, que hallaron y corrigieron una revalidación con hora vieja. Detalle: diseño C5 §12.5.
+  **Production** intacta (`35c3b2d8`).
+
+## PRECEDING UPDATE — T7-F19-C5 · F19_C5_IMPLEMENTED_PENDING_REVIEW (2026-12-16)
 
 - **F19-C5 implementada en la rama funcional** `codex/t7-f19-c-acceso-invitado`, sin promover: clave privada de
   recuperación (emisión desde el detalle y el recibo, canje en dos pasos con advertencia, revocación en vivo con
