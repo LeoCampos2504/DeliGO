@@ -1,0 +1,172 @@
+# T7-F19-C5 · Diseño técnico actualizado: clave privada de recuperación
+
+Estado: `F19_C5_DESIGN_PROPOSED` (2026-12-16). Sin implementar y sin autorizar. Actualiza §2 del
+[diseño F19-C](T7_F19_C_DISENO_TECNICO.md) con lo construido en C1–C4 y con las condiciones de aceptación de C1 (§7.1).
+Lo que no se cambia aquí sigue valiendo tal como está en §2 (formato de la clave, protocolo en dos pasos, escenarios de
+§2.5 e invariante «la clave sólo se consume en una solicitud autenticada por la sesión que recibe el permiso»).
+
+## 1. Qué cambió desde el diseño del 2026-12-09
+
+| Tema | Diseño original | Ahora |
+|---|---|---|
+| Migración | «81» | **M83** (renumeración de C3-A1). Sigue siendo la única de C5. |
+| Revocación en vivo | §4, por construir | Ya existe (C4): `enviarOrdenRevocacionInvitado({ accion: "revocar-acceso", sesionId, pedidoId })`, marcas G3, filtro G2 por destinatario vigente. **C5 no toca el servicio de chat**: una sola promoción, sin pasos A/B. |
+| Un permiso activo por pedido | Supuesto | Garantizado por `accesos_pedido_invitado_un_activo` (F19-A). El canje revoca el anterior y concede el nuevo en la misma transacción. |
+| Presupuestos | Contados sobre filas, con upsert | Contadores de operaciones reales (condición C1); ver §4. |
+| Reservas | Renovables con cada paso 1 | Renovación con tope absoluto (condición C1); ver §3.2. |
+| Sesión creada por el canje | `expiraSinPedidosEn` = ahora + 24 h | Igual. `crearSesionInvitado` hoy usa la ventana de 30 días: C5 le agrega el plazo como parámetro, sin cambiar las compras. |
+| Lugar en la interfaz | Reservado en C2 | Pestaña Invitado de Mis pedidos (formulario) y detalle del pedido invitado (emisión). |
+| «Pedido sin vincular» | Condición de emisión y canje | No existe todavía (C6). C5 deja el punto único de comprobación (`pedidoRecuperable`) para que C6 sólo agregue la condición. |
+
+## 2. Modelo (M83, aditiva)
+
+- **`claves_recuperacion_invitado`**: `id`, `pedidoId` (FK a `pedidos_invitado`, cascade), `digest` (único),
+  `versionSecreto` (huella corta del secreto con que se emitió, para saber qué claves dejan de canjearse al retirar `_ANTERIOR`), `estado` (`ACTIVA` | `CONSUMIDA` |
+  `REVOCADA`, CHECK), `emitidaPorSesionId`, `creadaEn`, `consumidaEn`, `consumidaPorSesionId`, `revocadaEn`,
+  `motivoRevocacion` (`regenerada` | `vinculacion` | `retencion`, CHECK). Índice único parcial: una sola `ACTIVA` por
+  pedido. CHECK de coherencia estado ↔ columnas.
+- **`reservas_canje_invitado`**: PK `(claveId, sesionId)`, `creadaEn`, `venceEn`, `topeEn` (= creación + 30 min).
+  CHECK `venceEn <= topeEn`.
+- **`presupuesto_canje_invitado`**: PK `(ambito, clave, ventanaInicio)`, `usados`, `limite`. Una fila por contador y
+  ventana fija.
+- **`accesos_pedido_invitado.motivoRevocacion`** (nullable, CHECK `canje` | `vinculacion` | `retencion`).
+  Las revocaciones existentes quedan en NULL.
+
+Sin backfill ni datos históricos tocados. Promoción igual que M80–M82: conteo de solo lectura, respaldo, ensayo
+aislado con verificador y Postdeploy.
+
+## 3. Rutas
+
+Todas: `Origin` estricto (mismo control que C1), `private, no-store`, nunca registran cuerpos, no consultan el
+interruptor de compras ni su presupuesto, y funcionan con compras OFF. Responden 503 cerrado si falta el secreto o
+mide menos de 32 caracteres.
+
+### 3.1 Emisión y regeneración: `POST /api/invitado/pedidos/[id]/clave`
+
+1. Resolver común de C1: sesión con permiso vigente sobre ese pedido, en ventana y de la familia invitado; si no, 404
+   uniforme.
+2. Presupuesto `emision` por pedido: 10 por 24 h (operaciones reales; un 429 nunca afecta el acceso existente).
+3. Transacción en el orden de §5: revoca la `ACTIVA` anterior (`regenerada`), borra sus reservas, inserta la nueva.
+4. Responde la clave una sola vez. Si la respuesta se pierde, se regenera.
+5. `GET` del mismo recurso devuelve sólo `{ emitida: boolean, emitidaEn }`, nunca la clave.
+
+### 3.2 Paso 1, reserva: `POST /api/invitado/recuperar` con `{ clave }`
+
+Igual que §2.4 del diseño F19-C, con dos ajustes:
+
+- **Renovación acotada:** repetir la reserva desde la misma sesión renueva `venceEn = min(ahora + 10 min, topeEn)`.
+  Pasado `topeEn` la reserva se borra y se crea otra, que también consume presupuesto. No se puede mantener una
+  reserva viva indefinidamente.
+- **Cada paso 1 con clave válida carga una unidad** al presupuesto `reserva` de esa clave (10 por hora), también al
+  renovar. El exceso responde 429 sólo a quien tiene esa clave; el titular original no pierde nada y puede regenerar.
+
+### 3.3 Paso 2, confirmación: `POST /api/invitado/recuperar/confirmar` con `{ reserva }`
+
+Igual que §2.4, con el ajuste de C1:
+
+- **Reintento de una clave ya consumida por esta sesión:** responde `autorizado` sólo si el permiso de esta sesión
+  sobre el pedido **sigue vigente** (sin revocar, sesión vigente, pedido en ventana). Si no, 404 uniforme.
+- Después del commit: `revocar-acceso` para la sesión anterior y ese pedido (la sesión anterior conserva sus otros
+  pedidos; nunca `revocar-sesion`), y señal entre pestañas para refrescar el resumen.
+
+## 4. Presupuestos (condición C1: operaciones reales)
+
+Un único incremento atómico por operación:
+
+```sql
+INSERT INTO presupuesto_canje_invitado (ambito, clave, "ventanaInicio", usados, limite)
+VALUES ($1, $2, $3, 1, $4)
+ON CONFLICT (ambito, clave, "ventanaInicio") DO UPDATE SET usados = presupuesto_canje_invitado.usados + 1
+WHERE presupuesto_canje_invitado.usados < presupuesto_canje_invitado.limite
+RETURNING usados
+```
+
+Sin fila devuelta = agotado → 429. Corre en su propia transacción corta, antes de la principal, para que una
+transacción revertida no devuelva cupo a un atacante.
+
+| Ámbito | Clave | Ventanas | Límite piloto |
+|---|---|---|---|
+| `invalidas` | `global` | 1 min y 1 día | 20 y 600 |
+| `reserva` | id de la clave | 1 h | 10 |
+| `emision` | id del pedido | 1 día | 10 |
+
+- Las claves válidas nunca consumen `invalidas`: una inundación de claves falsas no bloquea a los titulares.
+- La confirmación no consume presupuesto.
+- Limpieza: filas con ventana vencida hace más de 2 días, en la purga existente de sesiones vacías.
+- Limitador en memoria por IP como capa blanda adicional (no es identidad, F-T7-22).
+
+## 5. Orden de bloqueo y compatibilidad
+
+`pedidos` FOR UPDATE → `pedidos_invitado` FOR UPDATE → clave FOR UPDATE → sesiones FOR SHARE (anterior y nueva, en
+orden de id) → `accesos_pedido_invitado` FOR UPDATE.
+
+- Es compatible con lo que existe: cancelación y confirmación del comprador (C3-B), núcleo de mensajes (C3-C/D) y
+  adjuntos (A1) toman primero `pedidos` FOR UPDATE y después sesión y permiso FOR SHARE. Todo lo que toca un pedido se
+  serializa en esa primera fila, así que no aparece un ciclo nuevo.
+- C5 no toca `chat_mensajes`: no se mezcla con F-C3-17.
+- Escenarios de concurrencia que se prueban sobre PostgreSQL con dos conexiones: regeneración contra confirmación,
+  confirmación contra cancelación del comprador, confirmación contra envío de mensaje del invitado anterior, dos
+  dispositivos confirmando la misma clave y cierre de la sesión nueva entre pasos.
+
+## 6. Secreto y rotación
+
+- `INVITADO_RECUPERACION_HMAC_KEY` y, durante una rotación, `INVITADO_RECUPERACION_HMAC_KEY_ANTERIOR`. **El operador
+  los provisiona en Railway TESTING** antes de certificar; nunca se leen ni se imprimen.
+- El canje calcula siempre dos HMAC (vigente y anterior; si falta la anterior, la vigente dos veces) y busca
+  `digest IN (…)`: el tiempo no depende de la versión y las claves válidas siguen canjeándose durante la rotación.
+
+## 7. Interfaz
+
+- **Emisión** (detalle del pedido invitado): botón «Guardar clave de recuperación». Diálogo que la muestra una vez, con
+  «Copiar» y el aviso de que permite abrir el pedido en otro dispositivo. «Ya la guardé» cierra y borra la clave de la
+  memoria. Después sólo se muestra «Clave emitida el …» y «Generar una nueva» (invalida la anterior).
+- **Recuperación** (pestaña Invitado de Mis pedidos): «¿Compraste en otro dispositivo? Ingresá tu clave». Validación
+  del carácter de control en el cliente, campo con `autocomplete=off`, `spellcheck=false`,
+  `autocapitalize=characters`. Los dos pasos corren bajo el Web Lock `deligo:sesion-invitada`. Mensajes: pedido
+  recuperado, clave no válida (uniforme), demasiados intentos, repetir.
+- **Dispositivo original:** cuando el pedido pasa a otro dispositivo, su detalle muestra «Este pedido se abrió en otro
+  dispositivo» y el chat se cierra (orden `revocar-acceso` y 404 en la siguiente lectura).
+- La clave nunca va a `localStorage`, `sessionStorage`, IndexedDB, la URL ni la analítica.
+
+## 8. Pruebas
+
+- **Unitarias:** formato, normalización, carácter de control, HMAC con una y dos versiones, cuerpo y cabeceras
+  uniformes del 404.
+- **Integración sobre PostgreSQL (CI):** todos los escenarios de §2.5 del diseño F19-C; presupuestos que cuentan
+  operaciones reales (incluida la renovación) y no devuelven cupo al revertir; tope absoluto de la reserva; rotación;
+  reintento con permiso ya revocado → 404; los escenarios de concurrencia de §5; `revocar-acceso` enviado después del
+  commit y la sesión anterior con sus otros pedidos intactos; compras OFF.
+- **Contratos estáticos:** ninguna ruta registra cuerpos; la clave no aparece en URL, logs ni almacenamiento web; las
+  rutas no consultan el interruptor de compras.
+- **Interfaz (happy-dom):** diálogo de emisión, formulario, mensajes y borrado de la memoria.
+
+## 9. Certificación manual prevista en TESTING (compras OFF; requiere el secreto provisionado)
+
+| # | Prueba | Esperado |
+|---|---|---|
+| MC5-1 | Emitir la clave desde un pedido invitado | Se ve una sola vez; después sólo «emitida el …» |
+| MC5-2 | Recuperar en otro navegador (incógnito o celular) | El pedido aparece; el original muestra «se abrió en otro dispositivo» y conserva sus otros pedidos |
+| MC5-3 | Chat abierto en el original durante el canje | Se cierra solo (`internal_revoke revocar-acceso sockets=1`) |
+| MC5-4 | Regenerar y usar la clave anterior | 404 uniforme |
+| MC5-5 | Clave mal tipeada y clave inexistente | Aviso del carácter de control / 404 uniforme |
+| MC5-6 | Misma clave en dos navegadores | Gana la primera confirmación; el segundo recibe 404 |
+| MC5-7 | Evidencia SQL | Una clave consumida, un permiso revocado con `motivoRevocacion = canje`, ninguna otra sesión afectada |
+
+Requiere un pedido invitado nuevo (ventana breve de compras) para no tocar sesiones que se usan en otras pruebas.
+
+## 10. Decisiones que necesita el operador
+
+1. **Ofrecer la clave en el recibo de la compra** además del detalle del pedido (recomendado: sí, como botón
+   opcional, sin mostrarla automáticamente).
+2. **Recuperar con una cuenta abierta en el mismo navegador** (hoy la compra invitada se rechaza en ese caso, F-C3-16).
+   Recomendado: permitirlo, porque sólo concede acceso invitado; vincularlo a la cuenta sigue siendo C6.
+3. **Límites piloto** de §4 (10 emisiones por día, 10 reservas por hora por clave, 20/600 inválidas).
+4. **Provisión del secreto** en TESTING antes de la certificación.
+
+## 11. Riesgos
+
+- Secreto ausente o mal provisionado: 503 cerrado, sin emitir claves sin derivado.
+- Presupuesto global de inválidas agotado por un atacante: quien tipea mal recibe 429 un rato; las claves válidas no
+  se ven afectadas.
+- Pérdida de la clave: el titular conserva el acceso original y puede regenerarla.
+- Memoria del chat en vivo y réplicas en Production (diseño C4 §16.5): no cambian con C5, pero siguen pendientes.

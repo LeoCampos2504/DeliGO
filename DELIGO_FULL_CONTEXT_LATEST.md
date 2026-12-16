@@ -1,4 +1,16 @@
-## LATEST UPDATE — T7-F19-C4 · F19_C4_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+## LATEST UPDATE — T7-F19-C4 · F19_C4_CERTIFIED_IN_TESTING_OFF · C5 diseño presentado (2026-12-16)
+
+- **F19-C4 certificada en TESTING OFF** sobre `6e28257c`: MC4-1..MC4-7 y MC4-5b aprobadas; revocación del servidor con
+  socket activo; 82 migraciones; OFF/OFF; sin 5xx. Validación del código: CI 49728812099 (`8cbb4df8`, 189/189); el CI de
+  `testing-codex` quedó cancelado por **F-C4-03** (paso trabado 6 h; el workflow ahora limita ese paso a 300 s y el job a
+  90 min). Detalle, logs, sondeo y consumo: diseño C4 §16.
+- **C5** (recuperación con clave privada): diseño actualizado en `T7_F19_C5_DISENO_TECNICO.md`, sin implementar y con
+  cuatro decisiones del operador pendientes (§10).
+- **Registrado:** UX-F18-01 (leyenda que explica por qué se pide la ubicación en retiro por local). **Antes de
+  Production:** F-C3-12, F-C3-17, versión de PostgreSQL (F-C3-13), réplicas y memoria del chat en vivo.
+  **Production** intacta (`35c3b2d8`).
+
+## PRECEDING UPDATE — T7-F19-C4 · F19_C4_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
 
 - **F19-C4 en TESTING** en dos pasos: `8058c227` (servicio de chat) y `de864664` (monolito y navegador); CI 49611668527
   verde; 82 migraciones; OFF/OFF; sin 5xx. Pendiente MC4-1..MC4-7. Hallazgos F-C4-01 (F4, preexistente) y F-C4-02.

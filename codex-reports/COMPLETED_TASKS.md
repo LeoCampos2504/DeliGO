@@ -1,5 +1,19 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
+## T7-F19-C4 — chat en vivo y «escribiendo…» para el comprador invitado, certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-16)
+
+- **Estado:** `F19_C4_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Diseño C4](T7_F19_C4_DISENO_TECNICO.md) §16.
+- **Despliegue:** `testing-codex` = `6e28257c` (pasos A `8058c227` y B `de864664`, y la corrección de reconexión de MC4-4);
+  DeliGO Copy `d498398d`, chat en vivo `a943c34b` SUCCESS; 82 migraciones, sin migración nueva; OFF/OFF; sin 5xx.
+  Validación del código de aplicación: CI 49728812099 (`8cbb4df8`, 189/189); el CI propio de `6e28257c` en
+  `testing-codex` quedó cancelado por F-C4-03.
+- **Certificación:** MC4-1 a MC4-7 y la complementaria MC4-5b aprobadas (operador, 2026-12-15/16); revocación con
+  socket activo `sockets=1`; tras cada revocación el mensaje siguiente salió sólo para cuentas; sondeo de 30 s con la
+  sala unida y ninguna solicitud con el chat cerrado; 22 eventos del comprador publicados, 0 rechazos. Evidencia SQL:
+  82 migraciones, OFF/OFF, sesiones anteriores intactas.
+- **Antes de Production:** F-C3-12, F-C3-17, versión de PostgreSQL de Production (F-C3-13), réplicas y memoria del chat
+  en vivo. Abiertos: F-C4-01, F-C4-02, F-C4-03, F-C3-15, F-C3-16, F-C3-18, UX-F18-01.
+
 ## T7-F19-C3-D — texto de la cuenta y de PyR con el núcleo compartido, certificado en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-15)
 
 - **Estado:** `F19_C3_D_CERTIFIED_IN_TESTING_OFF`. Sin Production. [Diseño C3](T7_F19_C3_DISENO_TECNICO.md) §17.

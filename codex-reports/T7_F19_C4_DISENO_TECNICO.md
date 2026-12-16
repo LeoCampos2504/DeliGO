@@ -457,5 +457,70 @@ Fallas locales ajenas a C4: `pyr-chat-notification.test.ts` (3 fallas) y `route.
 
 ### 15.6 Pendiente
 
-Revisión independiente; promoción a TESTING en dos pasos (A y después B) con autorización; medición de recursos y
-MC4-1 a MC4-7 en TESTING; contar las réplicas del chat en Production antes de promover.
+Sólo para Production: contar las réplicas del chat en vivo antes de promover, y los obligatorios generales de F19
+(F-C3-12, F-C3-17, versión de PostgreSQL de Production por F-C3-13). La certificación en TESTING está en §16.
+
+## 16. Certificación en TESTING (2026-12-16): CERTIFIED_IN_TESTING_OFF
+
+### 16.1 Promociones y CI
+
+| Paso | `testing-codex` | CI | Railway |
+|---|---|---|---|
+| A (servicio de chat) | `23a09780` → `8058c227` (15/12 17:43Z) | 49605981551 rojo por la prueba inestable del token (F-C4-02, corregida en `7678dc58`) | DeliGO Copy `d4398493`, chat `38a95215`: SUCCESS |
+| B (monolito y navegador) | `8058c227` → `de864664` (15/12 18:10Z) | 49611668527 verde | `42a567f9`, `cfd19ee7`: SUCCESS |
+| Corrección MC4-4 | `de864664` → `6e28257c` (15/12 18:40Z) | 49617688610 trabado 6 h y cancelado (F-C4-03); reintento único en la rama, `8cbb4df8` (mismo código de aplicación + límite de tiempo del paso): 49728812099 verde 189/189 | `d498398d`, `a943c34b`, `59927cd7`: SUCCESS |
+
+En todos: 82 migraciones, ninguna pendiente; compras invitadas OFF y cobertura OFF; ninguna respuesta 5xx en DeliGO
+Copy desde el 15/12 18:42Z (consultado el 16/12 18:08Z). `8cbb4df8` (workflow y documentación) no se desplegó.
+
+### 16.2 Resultado de la certificación manual
+
+| # | Resultado | Evidencia principal |
+|---|---|---|
+| MC4-1 | Aprobada | Mensajes al instante en los dos sentidos (15/12, 18:20–18:27Z) |
+| MC4-2 | Aprobada | «Escribiendo…» en los dos sentidos, se apaga por inactividad y al cerrar el chat |
+| MC4-3 | Aprobada | Terminal y personal PyR: texto y adjuntos al invitado |
+| MC4-4 | Aprobada tras la corrección `6e28257c` | Pedido 3g6wxq: modo avión sin cerrar el chat; reconexión sola a las 17:28:51Z del 16/12 (token y sala 200, `socket_connected role=invitado`), publicación posterior al instante y sondeo de 30 s restablecido |
+| MC4-5 | Aprobada | Sesión nueva de un solo pedido (44xiaz): DELETE 204 a las 17:45:43Z, `internal_revoke result=applied accion=revocar-sesion sockets=0` (el socket ya se había cerrado porque la ventana del chat había quedado tapada: la sala sólo vive con la hoja abierta y visible), 404 posteriores, aislamiento SQL |
+| MC4-5b | Aprobada | Sesión nueva de un solo pedido (9esfo9), ventanas lado a lado: `internal_revoke ... sockets=1` a las 18:02:41Z, expulsión del socket activo; «MC45B» (18:03:01Z) publicado sólo para cuentas |
+| MC4-6 | Aprobada | Cuenta registrada e invitado en el mismo equipo, sin cruces |
+| MC4-7 | Aprobada | Chat operativo con el pedido en camino; ningún dato de ubicación al invitado |
+
+Evidencia SQL final (operador): 82 migraciones, OFF/OFF, la sesión jfozjxf3 y sus seis pedidos intactos; sólo se
+revocaron las dos sesiones creadas para MC4-5 y MC4-5b.
+
+### 16.3 Chat en vivo (logs, 15/12 18:10Z – 16/12 18:08Z)
+
+- 22 mensajes a pedidos invitados con el sujeto vigente: cada uno publicó `chat.message.created` y
+  `chat.message.created.comprador` con el mismo `eventId`, ambos `result=published`.
+- 4 mensajes publicados sólo para cuentas. Entre ellos «MC45» (17:45:52Z) y «MC45B» (18:03:01Z), los dos posteriores a
+  su revocación: G2 no encontró destinatario invitado y no hubo evento del comprador.
+- Cero rechazos de esquema, cero `result=rejected` y ningún error del servicio. Los únicos `npm error … SIGTERM` son
+  de los contenedores reemplazados en los despliegues del 15/12.
+
+### 16.4 Frecuencia de sondeo (MC4-4, pedido 3g6wxq)
+
+- Con la sala unida: `GET …/chat` a las 17:28:58, 17:29:28, 17:29:59 y 17:30:29 (cada 30 s). Renovación de la sala a
+  los ~106 s (antes de los 120 s de la capacidad).
+- Con el chat cerrado o la pestaña oculta (17:31:09–17:39:54): ninguna solicitud del invitado.
+- Aparte del chat, el detalle del pedido se consulta cada ~15 s mientras está abierto: es el refresco del detalle de
+  C2, no del chat de C4.
+- Todas las rutas invitadas en la ventana 17:20–18:10Z: unas 275 solicitudes (~5,5/min con varias pestañas y
+  pruebas), sin 5xx. Token: 15 × 200 y 2 × 404 (después de revocar). Sala: 22 × 200.
+
+### 16.5 Consumo de recursos (ventana 16/12 17:20–18:10Z, pasos de 5 min)
+
+| Servicio | CPU (vCPU) | Memoria | Referencia antes de las pruebas |
+|---|---|---|---|
+| Chat en vivo | 0,0003–0,0012, media ~0,0005 | 61 → 122 MB, estable desde 17:35 | 0,0002 vCPU; 27–41 MB |
+| DeliGO Copy | 0,0034–0,0124, media ~0,006 | 132 → 295 MB | 0,0027 vCPU; 131–353 MB |
+
+Observación (no bloqueante, para revisar antes de Production): la memoria del chat en vivo sube con la actividad y
+no volvió a bajar en la ventana (28 MB tras el despliegue del 15/12, ~50 MB después de 22 h sin uso, 122 MB al
+terminar). Con este volumen de pruebas no se puede distinguir un montículo que el recolector todavía no liberó de una
+retención. Conviene mirarla otra vez tras unas horas sin uso.
+
+### 16.6 Pedidos QA
+
+44xiaz (MC4-5) y 9esfo9 (MC4-5b) quedaron sin acceso invitado. Si siguen abiertos, los cancela el negocio por el
+flujo normal.

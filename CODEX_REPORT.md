@@ -17,7 +17,18 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C4 EN TESTING · F19_C4_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
+=== LATEST HANDOFF — T7-F19-C4 CERTIFICADA EN TESTING · F19_C4_CERTIFIED_IN_TESTING_OFF · C5 DISEÑO PRESENTADO (2026-12-16)
+
+GIT=rama codex/t7-f19-c-acceso-invitado con el commit documental de este cierre sobre 8cbb4df8 · testing-codex 6e28257c · main 35c3b2d8 (Production intacta)
+CI=8cbb4df8 49728812099 success 189/189 (mismo código de aplicación que 6e28257c + límite de tiempo del paso F-C4-03); el CI de testing-codex 49617688610 quedó cancelado tras 6 h (F-C4-03)
+RAILWAY=DeliGO Copy d498398d · chat en vivo a943c34b · SUCCESS · 82 migraciones · OFF/OFF · sin 5xx desde 2026-12-15T18:42Z
+CERTIFICACION=MC4-1..MC4-7 + MC4-5b aprobadas (revocación con socket activo sockets=1; 22 eventos del comprador publicados, 0 rechazos; sondeo de 30 s con sala unida). Detalle y consumo: T7_F19_C4_DISENO_TECNICO.md §16
+PEDIDOS_QA=44xiaz y 9esfo9 sin acceso invitado; el operador los cancela desde el negocio si siguen abiertos
+HALLAZGOS=F-C4-01 · F-C4-02 · F-C4-03 · F-C3-15 · F-C3-16 · F-C3-18 · UX-F18-01 (leyenda de ubicación en retiro) · antes de Production: F-C3-12, F-C3-17, F-C3-13, réplicas y memoria del chat en vivo
+C5=diseño actualizado en codex-reports/T7_F19_C5_DISENO_TECNICO.md (M83, presupuestos por operaciones reales, reservas con tope, revocar-acceso de C4, sin cambios en el servicio de chat); sin implementar; 4 decisiones del operador en §10
+PROXIMO=revisión independiente del diseño C5 y decisiones del operador → autorización de implementación
+
+=== PRECEDING HANDOFF — T7-F19-C4 EN TESTING · F19_C4_IN_TESTING_CERTIFICATION_PENDING (2026-12-15)
 
 GIT=testing-codex de864664 (paso A 8058c227 a las 17:43Z; paso B de864664 a las 18:10Z; fast-forward, sin prisma/) · main 35c3b2d8
 CI=testing-codex 49611668527 success (paso A 49605981551 falló sólo por security.test.js:113, corregida en 7678dc58)

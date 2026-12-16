@@ -22,13 +22,11 @@
      sobre `15acee70`, con M82; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
      PyR adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente.
      **C3-D certificada en TESTING OFF el 2026-12-15** (`23a09780`, MD-1..MD-5; realtime de PyR y seis estados
-     canónicos de PyR; diseño C3 §17). Sigue **F19-C4** (implementada en la rama funcional el 2026-12-15, commits A `8058c227` y B `c6ee38cc`, sin promover; diseño C4 §15) y F19-D.
+     canónicos de PyR; diseño C3 §17). **F19-C4 certificada en TESTING OFF el 2026-12-16** (`6e28257c`, MC4-1..MC4-7 y MC4-5b; diseño C4 §16). Siguen **F19-C5** (recuperación con clave privada; diseño actualizado en `T7_F19_C5_DISENO_TECNICO.md`, sin autorizar), C6, C7 y F19-D.
      **Antes de Production:** resolver F-C3-12 y F-C3-17 (orden de bloqueo, resolución conjunta). **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en
      vivo) corregido y certificado (`15acee70`). Pendientes menores: F-C3-15 (no leídos) y F-C3-16 (mensaje de compra
-     invitada con cookie de cuenta).
-     - **F19-C4 (registrado 2026-12-14, sin autorizar; distinto de C4 alertas de reposición):** mensajes en vivo y «escribiendo…» para el comprador invitado
-       (hoy consulta cada 10 s con la hoja abierta). Requiere diseñar la credencial realtime de la sesión invitada sin
-       mezclarla con las cuentas.
+     invitada con cookie de cuenta). **F-C4-03** (paso del CI trabado 6 h, ahora con límite de tiempo; abierto). Antes de
+     Production también: contar las réplicas del chat en vivo y revisar su memoria (diseño C4 §16.5).
   2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
      - **Inmediatamente después: experimento EXP-IOS-ATAJOS (operador, 2026-12-14).** Compartir comprobantes desde
        iPhone mediante Atajos de iOS (Safari no admite Web Share Target, así que el compartir de C3-C sólo funciona en
@@ -37,6 +35,9 @@
   3. **T7-F6** correcciones de notificaciones, incluido **F-C3-11** (avisos 403 de push).
   4. Hallazgos **UI-01 a UI-05**, más **F-C3-18** (historial de la Terminal PyR en orden descendente por la fecha
      mostrada, en todos los filtros; registrado 2026-12-15).
+     - **UX-F18-01 (operador, 2026-12-16):** en retiro por local la ubicación sigue siendo obligatoria, pero se agrega una
+       leyenda que explique que se pide para verificar que el cliente está dentro de la zona de cobertura del negocio y
+       que no se usará como dirección de entrega. Sin autorizar.
   5. **T7-F8** normalización de buscadores.
   6. **T7-F9** empleados multifunción.
   7. **C15** pagos mixtos.

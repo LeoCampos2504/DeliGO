@@ -1,6 +1,6 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
-## T7-F19-C4 guest realtime chat — TESTING two-step deploy, 2026-12-15 (Claude executor) · CERTIFICATION PENDING (MC4-1..MC4-7)
+## T7-F19-C4 guest realtime chat — TESTING two-step deploy, 2026-12-15 (Claude executor) · CERTIFIED 2026-12-16 (MC4-1..MC4-7, MC4-5b)
 
 ```text
 AUTHORIZATION=operator after the independent reviews of cd35a2c3 and de864664: two-step fast-forward (A = chat service, then B = monolith and browser)
@@ -12,6 +12,9 @@ RAILWAY_TESTING=DeliGO Copy 42a567f9 SUCCESS («82 migrations found», «No pend
 CHECKS=OFF/OFF · /api/invitado/realtime/token and /sala: 403 without same-origin, 404 uniform same-origin without a guest session · no 5xx after boot · chat-service publish compatibility to be confirmed on the first MC4-1 message (result=published)
 RESOURCES_BASELINE=last hour before MC4 (60 samples): chat en vivo CPU avg 0.0002 vCPU, memory 27–41 MB · DeliGO Copy CPU avg 0.0027 vCPU, memory 131–353 MB
 MANUAL=MC4-1..MC4-7 (deligo-testing-backups\F19-C4-MATRIZ-CERTIFICACION-TESTING.txt)
+STEP_C=MC4-4 reconnect fix: testing-codex de864664 → 6e28257cd707386dd1b5d5f9471475b9ea04f33e 2026-12-15T18:40:03Z · prisma/ delta = none · DeliGO Copy d498398d SUCCESS (82 migrations, none pending, Ready 18:42:28Z) · chat en vivo a943c34b SUCCESS · Review Moderation Expiry 59927cd7 SUCCESS · Mesa Occupancy Cron SKIPPED
+STEP_C_CI=testing-codex 49617688610 hung 6 h at client-account-deletion-chat (no test output) and was CANCELLED (F-C4-03) · single retry on the functional branch 8cbb4df8 (same application code + step time limit; not deployed): 49728812099 success 189/189
+CERTIFICATION=MC4-1..MC4-7 + MC4-5b approved (operator, 2026-12-15/16) · internal_revoke revocar-sesion sockets=0 (17:45:43Z, socket already idle) and sockets=1 (18:02:41Z) · 22 comprador events published, 0 rejected · no 5xx in DeliGO Copy since 2026-12-15T18:42Z · detail: T7_F19_C4_DISENO_TECNICO.md §16
 ```
 
 ## T7-F19-C3-D shared chat core for account and PyR text — TESTING deploy, 2026-12-15 (Claude executor) · CERTIFIED (MD-1..MD-5)
