@@ -18,6 +18,19 @@
   `security.test.js` (otras dos de 1 s, líneas 156 y 446), `internal-publish.test.js:1052` (capacidad de 1 s),
   `session-validation.test.js:349` (1 s) e `invitado-realtime.test.js:464` (capacidad de 2 s). Endurecimiento
   posterior en las pruebas; los TTL de producción no cambian.
+- **F-C4-03 — Paso del CI `client-account-deletion-chat.integration.test.ts` trabado 6 h sin resultados (ABIERTO,
+  independiente de C4; 2026-12-16).** CI 49617688610 de `testing-codex` sobre `6e28257c`: 163/188 pasos verdes,
+  ninguno fallido; el paso 164 corrió de 18:44:32Z a 00:40:24Z y la corrida terminó CANCELLED por el límite de 6 h
+  del job. El log sólo tiene el arranque de Bun 1.2.22 y el encabezado del archivo, sin ningún resultado individual.
+  `6e28257c` sólo cambia el cliente del chat invitado; el archivo, la eliminación de cuentas y su ruta no cambiaron, y
+  el mismo paso pasó en las corridas anteriores. **Dónde:** el `--timeout 60000` por prueba nunca disparó, así que lo
+  más probable es que no estuviera dentro del cuerpo de una prueba: carga del módulo, `beforeAll(cleanup)` (los
+  `deleteMany` iniciales) o algo que no devuelve el control al bucle de eventos. No se puede distinguir con este log.
+  **Reproducción local** (PostgreSQL 18.7 desechable con las 82 migraciones, Bun 1.3.14, el paso anterior del CI
+  primero): 18/18 en 2–3 s, dos veces; no se reprodujo. **No hay evidencia** para atribuirlo a F-C3-17 (el deadlock
+  registrado antes era F-C3-01 y su prueba pasa). **Medida:** el workflow pone `timeout-minutes: 90` al job y, en este
+  paso, el mismo comando con límite de proceso de 300 s (después KILL) y, si a los 180 s sigue corriendo, una foto de
+  solo lectura de `pg_stat_activity` y `pg_locks` sin conceder. La lógica de eliminación de cuentas no se tocó.
 
 ## Promoción de F19-C3-C a TESTING (2026-12-14)
 
