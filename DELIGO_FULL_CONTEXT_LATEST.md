@@ -5,7 +5,7 @@
   comprobación de regeneración y F-C5-03 aprobadas; limpieza de los cuatro pedidos de prueba sin efectos.
 - Nuevo F-C5-04: el negocio no puede denunciar a un comprador invitado; queda dentro de F19-D, obligatorio antes de
   Production. Siguen C6, C7 y F19-D. **Production** intacta (`35c3b2d8`). Detalle: diseño C5 §12.8.
-- Diseño de C6 (vinculación a una cuenta) presentado para revisión: [T7_F19_C6_DISENO_TECNICO.md](codex-reports/T7_F19_C6_DISENO_TECNICO.md), sin código ni M84.
+- Diseño de C6 (vinculación a una cuenta), revisión 1 para revisión independiente: [T7_F19_C6_DISENO_TECNICO.md](codex-reports/T7_F19_C6_DISENO_TECNICO.md), sin código ni M84. Etapas: Google (operador), F-C3-12, F-C3-17, M84, autenticación, exclusión, ruta, interfaz.
 
 ## PRECEDING UPDATE — T7-F19-C5 · MC5 certificada en TESTING OFF, F-C5-03 candidata (2026-12-16)
 

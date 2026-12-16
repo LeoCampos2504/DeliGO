@@ -24,7 +24,7 @@ CI=testing-codex 49927884382 SUCCESS 193/193 (e8be76a9) · 49895128814 SUCCESS 1
 CERTIFICACION=MC5-1..MC5-7 · comprobación complementaria de regeneración sobre P2 · F-C5-03 aprobada en escritorio y móvil · limpieza de 4 pedidos de prueba sin efectos financieros ni de stock (deuda Burger King 1350; MC5 aportó 0)
 HALLAZGOS=F-C5-01 (residual en C1) · F-C5-02 · F-C5-04 (denuncia de invitados, obligatoria en F19-D antes de Production) · F-C5-03 CERRADO · se conservan F-C3-12/F-C3-17 (antes de Production), F-C3-13/15/16/18, F-C4-01..03
 DETALLE=codex-reports/T7_F19_C5_DISENO_TECNICO.md §12.7–§12.8 · COMPLETED_TASKS · GIT_DEPLOY_HISTORY · evidencia sin claves: deligo-testing-backups/F19-C5-EVIDENCIA-CERTIFICACION.txt
-PROXIMO=revisión independiente del diseño de C6 (codex-reports/T7_F19_C6_DISENO_TECNICO.md: M84, autoría sólo de la sesión vinculante, reautenticación ≤10 min, decisiones P1–P7) · implementación y migración no autorizadas
+PROXIMO=revisión independiente del diseño de C6, revisión 1 (codex-reports/T7_F19_C6_DISENO_TECNICO.md: H-C6-01..05 resueltos, P1–P7 incorporadas, decisión G1 para cuentas sólo Google, etapas 0–8 con F-C3-12 y F-C3-17 primero) · implementación y migración no autorizadas
 
 === PRECEDING HANDOFF — T7-F19-C5 · MC5 CERTIFICADA EN TESTING OFF + F-C5-03 CANDIDATA · F19_C5_MC5_CERTIFIED_F_C5_03_PENDING_REVIEW (2026-12-16)
 
