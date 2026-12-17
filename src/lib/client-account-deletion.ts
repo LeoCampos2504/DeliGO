@@ -8,7 +8,7 @@ import {
 } from "@/lib/chat-attachment-deletion"
 import { descartarEn, encolarBorradoEn } from "@/lib/adjuntos-chat/autoridad"
 import { decidirDestinoEvidencia } from "@/lib/adjuntos-chat/destino"
-import { ahoraTx, cargarRetenciones } from "@/lib/adjuntos-chat/evidencia"
+import { ahoraTx, bloquearPedidos, cargarRetenciones } from "@/lib/adjuntos-chat/evidencia"
 import {
   NEUTRAL_NOTIFICATION_COPY,
   NOTIFICATION_TYPES_WITH_CLIENT_PII,
@@ -29,6 +29,12 @@ export function isPedidoTerminalForClientAccountDeletion(estado: string): boolea
 
 export class ClientAccountDeletionConflictError extends Error {}
 export class ClientHasActiveOrdersError extends Error {}
+/**
+ * T7-F19-C6 etapa 2 (H-C6-06): entre la primera lectura de los pedidos de la cuenta y el bloqueo de la fila Cliente
+ * se confirmó un pedido nuevo de esa cuenta. El intento se descarta sin escribir nada y se repite: el siguiente lo
+ * bloquea en orden junto con los demás.
+ */
+export class ClientAccountDeletionNewOrderError extends Error {}
 
 export function isClientAccountDeletionSerializationConflict(error: unknown): boolean {
   return (
@@ -49,13 +55,11 @@ export async function retryClientAccountDeletion<T>(operation: () => Promise<T>)
     try {
       return await operation()
     } catch (error) {
-      if (
-        isClientAccountDeletionSerializationConflict(error) &&
-        attempt < CLIENT_ACCOUNT_DELETION_MAX_ATTEMPTS - 1
-      ) {
+      const reintentable = isClientAccountDeletionSerializationConflict(error) || error instanceof ClientAccountDeletionNewOrderError
+      if (reintentable && attempt < CLIENT_ACCOUNT_DELETION_MAX_ATTEMPTS - 1) {
         continue
       }
-      if (isClientAccountDeletionSerializationConflict(error)) {
+      if (reintentable) {
         throw new ClientAccountDeletionConflictError()
       }
       throw error
@@ -69,19 +73,33 @@ export async function deleteClientAccountInTransaction(
   tx: Prisma.TransactionClient,
   clienteId: string,
 ) {
-  // P2-T04 MODEL_S1 (certificado contra PostgreSQL real en Stage 1E): lock
-  // explícito y temprano sobre la fila Cliente, ANTES de cualquier otra
-  // lectura/escritura de esta transacción. Cierra la raza donde un mensaje
-  // de Chat del propio Cliente se crea concurrentemente entre el
-  // saneamiento de más abajo y el `cliente.delete` final — cualquier INSERT
-  // de ChatMensaje que referencie a este Cliente vía FK adquiere
-  // implícitamente un lock `FOR KEY SHARE` sobre esta misma fila, que
-  // conflictúa con este `FOR UPDATE`. Bajo SERIALIZABLE, el primer intento
-  // puede no ver una fila creada mientras esperaba el lock (snapshot ya
-  // fija) y Postgres aborta ese intento con P2034 — el retry completo de
-  // `retryClientAccountDeletion` (sin cambios) toma una snapshot nueva que
-  // sí la ve y sanea. Nunca `$queryRawUnsafe`: tagged template parametrizado.
+  // T7-F19-C6 etapa 2 (H-C6-06, F-C3-17): orden global de bloqueos — pedidos en orden ascendente de id → fila
+  // Cliente → mensajes → adjuntos —, el mismo que usan la autoridad de cuenta del chat (pedido → Cliente FOR SHARE),
+  // la limpieza, el marcado de leídos y la vinculación de C6. Antes este borrado tomaba primero la fila Cliente y
+  // después los pedidos (con el updateMany), al revés que las operaciones sobre un pedido: podían bloquearse
+  // mutuamente.
+  //
+  // 1. Pedidos de la cuenta, leídos sin bloqueo y bloqueados FOR UPDATE en orden de id. Con eso ningún escritor puede
+  //    cambiar su estado ni agregarles mensajes (todo INSERT de un mensaje toma FOR KEY SHARE sobre su pedido).
+  const pedidosAlInicio = await tx.pedido.findMany({ where: { clienteId }, select: { id: true } })
+  await bloquearPedidos(tx, pedidosAlInicio.map((p) => p.id))
+  const pedidosBloqueados = new Set(pedidosAlInicio.map((p) => p.id))
+
+  // 2. P2-T04 MODEL_S1: lock explícito sobre la fila Cliente, antes de cualquier escritura y de leer mensajes. Es la
+  //    barrera contra filas nuevas que referencian a la cuenta: todo INSERT (o UPDATE de la FK) de un Pedido, un
+  //    ChatMensaje, una Resena u otra tabla con FK a Cliente toma FOR KEY SHARE sobre esta fila, que conflictúa con
+  //    este FOR UPDATE. Un alta que ya la tenía termina antes de que este SELECT avance; una posterior espera a que
+  //    esta transacción confirme y falla por la FK. Nunca `$queryRawUnsafe`: tagged template parametrizado.
   await tx.$queryRaw`SELECT id FROM clientes WHERE id = ${clienteId} FOR UPDATE`
+
+  // 3. Relectura después de la barrera. La transacción corre en READ COMMITTED (deleteClientAccount): cada sentencia
+  //    ve lo confirmado hasta ese momento, así que esta lectura sí ve un pedido confirmado mientras se esperaba la
+  //    fila Cliente (bajo SERIALIZABLE seguiría con la instantánea del primer SELECT y no lo vería). Si aparece uno
+  //    que no se bloqueó en el paso 1, el intento se descarta sin escribir nada y se repite.
+  const clientPedidos = await tx.pedido.findMany({ where: { clienteId }, select: { id: true } })
+  if (clientPedidos.some((p) => !pedidosBloqueados.has(p.id))) {
+    throw new ClientAccountDeletionNewOrderError()
+  }
 
   // Bloquea la eliminación mientras exista al menos un pedido no terminal.
   const pedidoActivo = await tx.pedido.findFirst({
@@ -95,14 +113,9 @@ export async function deleteClientAccountInTransaction(
     throw new ClientHasActiveOrdersError()
   }
 
-  // 19-B0.2E1: se capturan los ids de TODOS los Pedidos del Cliente ANTES de
-  // que el `pedido.updateMany` de más abajo nulifique `Pedido.clienteId` —
-  // es el único puente determinista para localizar Notificacion de terceros
-  // (Negocio/Repartidor) que embeben datos de este Cliente. Sólo ids, sin PII.
-  const clientPedidos = await tx.pedido.findMany({
-    where: { clienteId },
-    select: { id: true },
-  })
+  // 19-B0.2E1: los ids de TODOS los Pedidos del Cliente (la relectura del paso 3, ya bloqueados) se capturan ANTES
+  // de que el `pedido.updateMany` de más abajo nulifique `Pedido.clienteId` — es el único puente determinista para
+  // localizar Notificacion de terceros (Negocio/Repartidor) que embeben datos de este Cliente. Sólo ids, sin PII.
   const clientPedidoIds = clientPedidos.map((p) => p.id)
 
   // No se borra la reseña: conserva rating, contenido y expediente, pero no identidad.
@@ -151,7 +164,7 @@ export async function deleteClientAccountInTransaction(
   // los jobs llegan a existir.
   //
   // T7-F19-C3-A1 (§3.13, DP-3): la regla única de destino decide primero la retención. Los pedidos del Cliente ya
-  // están bloqueados por el pedido.updateMany de arriba. Un mensaje cubierto por una retención vigente o en gracia se
+  // están bloqueados desde el paso 1. Un mensaje cubierto por una retención vigente o en gracia se
   // enmascara igual (clienteId = null) pero conserva texto, punteros y adjunto; el cleanup lo termina de borrar
   // cuando vence la gracia. Lo no cubierto se borra como siempre, y su adjunto privado pasa a eliminando con su job
   // en esta misma transacción.
@@ -240,8 +253,8 @@ export async function deleteClientAccountInTransaction(
 
   // Invalida chatRevision de cada pedido cuyo historial visible cambió por
   // el saneamiento de arriba — nunca de más (no se bumpea un pedido sin
-  // filas realmente saneadas), nunca de menos (bajo el lock temprano de
-  // arriba, ningún mensaje del Cliente puede escapar de este conjunto).
+  // filas realmente saneadas), nunca de menos (con los pedidos y la fila
+  // Cliente bloqueados, ningún mensaje del Cliente puede escapar de este conjunto).
   // Orden determinístico (ascendente) para reducir el riesgo de deadlock
   // por lock-order inverso frente a otras transactions que también
   // bumpeen múltiples pedidos.
@@ -344,7 +357,11 @@ export async function deleteClientAccount(clienteId: string) {
     db.$transaction(
       (tx) => deleteClientAccountInTransaction(tx, clienteId),
       {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        // T7-F19-C6 etapa 2 (H-C6-06): READ COMMITTED con bloqueos explícitos en el orden global. La exclusión la
+        // dan los FOR UPDATE de los pedidos y de la fila Cliente; la relectura después de la barrera necesita ver lo
+        // confirmado mientras se esperaba (bajo SERIALIZABLE conservaría la instantánea del primer SELECT). Un
+        // interbloqueo o un pedido nuevo se reintentan con retryClientAccountDeletion.
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
         timeout: 15_000,
       },
     ),

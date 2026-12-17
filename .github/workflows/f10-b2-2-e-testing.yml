@@ -403,6 +403,10 @@ jobs:
       # conexiones, envíos y marcados de leídos concurrentes, eliminación de cuenta y verificador de M82.
       - run: bun --no-env-file test src/lib/t7-f19-c3-d-chat.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c3-d-chat.integration.test.ts
+      # T7-F19-C6 etapa 2 (F-C3-17, H-C6-06): orden global de bloqueos (pedidos → Cliente → mensajes) medido con pg_locks
+      # en el borrado de cuenta, los tres marcados de leídos y la autoridad de cuenta; borrado contra el alta de un pedido
+      # de la misma cuenta en los dos órdenes; borrado con varios pedidos contra el chat de la cuenta en paralelo.
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-orden-bloqueos.integration.test.ts
       # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
       # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
       # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404

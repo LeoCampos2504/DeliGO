@@ -1,7 +1,7 @@
 # T7-F19-C6 — Vinculación de un pedido invitado a una cuenta · Diseño técnico
 
-**Estado:** DISEÑO, REVISIÓN 2, PARA REVISIÓN INDEPENDIENTE (2026-12-16). Etapa 1 (F-C3-12) implementada en `30ee8d08`;
-el resto sin código ni migración. Base relevada: rama funcional `fc39dbce`, TESTING `e8be76a9`, 83 migraciones. Actualiza F19-C §5.1–§5.2 y la fila C6 de §7
+**Estado:** DISEÑO, REVISIÓN 2 (2026-12-16). Etapa 1 (F-C3-12) implementada en `30ee8d08`; etapa 2 (F-C3-17 y
+H-C6-06) implementada para revisión independiente (§6.2); el resto sin código ni migración. Base relevada: rama funcional `fc39dbce`, TESTING `e8be76a9`, 83 migraciones. Actualiza F19-C §5.1–§5.2 y la fila C6 de §7
 ([T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md)). La migración prevista allí como «82» pasa a ser **M84**.
 La revisión 1 resuelve H-C6-01 a H-C6-05 e incorpora P1–P7; la revisión 2 resuelve H-C6-06 a H-C6-08, incorpora G1, G2 y
 F1, y agrega la etapa 0 y el resultado de la etapa 1 (§15).
@@ -373,6 +373,50 @@ otra conexión, con varios pedidos por cuenta):
   entra al workflow del CI.
 - **Commits separados** (§14): F-C3-12 (hecho), después el orden global (§6.0 y §6.1) con sus pruebas, antes de cualquier
   código de C6.
+
+### 6.2 Etapa 2 implementada (2026-12-16)
+
+**Cambios:**
+- **Borrado de cuenta** (`client-account-deletion.ts`): lee los pedidos de la cuenta sin bloqueo, los bloquea FOR UPDATE en
+  orden de id (`bloquearPedidos`), recién después bloquea la fila Cliente, y relee los pedidos. Corre en **READ COMMITTED**
+  con bloqueos explícitos (antes SERIALIZABLE).
+- **Alta de un pedido concurrente:** no se confía en una relectura dentro de SERIALIZABLE, que conservaría la instantánea
+  del primer SELECT. La garantía son dos piezas:
+  - **la barrera de la fila Cliente:** todo INSERT de un pedido de la cuenta toma FOR KEY SHARE sobre esa fila por la
+    FK. Un alta en curso termina antes de que el borrado obtenga su FOR UPDATE; una posterior espera y falla por la FK
+    cuando el borrado confirma;
+  - **la relectura en READ COMMITTED:** después de la barrera, ve todo pedido confirmado mientras se esperaba. Si
+    aparece uno que no se bloqueó, el intento se descarta sin escribir nada (`ClientAccountDeletionNewOrderError`) y
+    `retryClientAccountDeletion` lo repite. El siguiente intento lo bloquea en orden, y si está activo se detiene como
+    siempre (`ClientHasActiveOrdersError`).
+- **Marcado de leídos** (`chat-marcar-leidos.ts`, usado por el GET de la cuenta y el negocio, el de la Terminal PyR y el
+  del personal PyR): consulta previa sin bloqueo; si hay algo por marcar, bloquea el pedido, marca con `leido = false`
+  repetido bajo el bloqueo y sube `chatRevision` una vez. El GET invitado ya seguía ese orden.
+- **Sin cambios, verificados:** la autoridad de cuenta del chat (pedido → Cliente FOR SHARE), la limpieza y la migración
+  de heredados (pedidos en orden de id → mensajes).
+
+**Pruebas** (`t7-f19-c6-orden-bloqueos.integration.test.ts`, PostgreSQL efímero, rutas y funciones reales; agregada al CI):
+
+| Prueba | Qué comprueba |
+|---|---|
+| Orden del borrado | Esperando el pedido de id mayor, el borrado ya tiene el menor y no tiene la fila Cliente ni mensajes (`pg_locks`) |
+| Orden de los marcados | Dueño, cliente, Terminal y personal: esperando el pedido no tocaron `chat_mensajes`; 200 y `chatRevision` + 1 |
+| Sin pendientes | Con el pedido retenido por otra conexión, la lectura responde sin esperarlo y `chatRevision` no cambia |
+| Autoridad de cuenta | Esperando la fila Cliente, el envío ya tiene el pedido y no tocó mensajes |
+| Limpieza contra marcado | Las dos esperan el pedido sin tocar mensajes; el residuo queda saneado y leído; 200 |
+| Alta antes, terminal | El alta confirma mientras el borrado espera la fila Cliente: el pedido nuevo queda saneado |
+| Alta antes, activo | Mismo orden con un pedido activo: el borrado se detiene sin escribir nada |
+| Borrado antes | Con pedidos, Cliente y mensajes tomados por el borrado, el alta espera y falla por la FK (P2003): no queda ningún pedido con datos de la cuenta; el chat del dueño espera y responde 200 |
+| Paralelo | Cuatro vueltas: cuenta con tres pedidos, borrado contra nueve lecturas del dueño y del cliente; ningún error ni interbloqueo y todo saneado |
+
+- **Control:** con el código anterior (borrado y rutas de `HEAD` `6d6cbd92`) fallan 5 de las pruebas, entre ellas las
+  dos mediciones con `pg_locks` y los dos órdenes contra el alta. Con el código nuevo pasan las 9.
+- **Unitarias (F-C3-12):** 46/46. Las secuencias completas y las pruebas del guard listan el orden nuevo. La prueba del
+  lock temprano pasa a exigir el orden global: pedidos en orden ascendente → Cliente → relectura → guard, y el lock
+  Cliente antes de toda escritura y de leer mensajes. Se agregan: pedido nuevo en la relectura (descarte sin escrituras),
+  reintento acotado de ese caso y READ COMMITTED en el producto. Ninguna aserción quitada.
+- **Pendientes de etapas posteriores:** las pruebas contra la vinculación y contra la verificación diferida se escriben
+  con esas etapas (3 y 6).
 
 ## 7. Concurrencia de la vinculación
 

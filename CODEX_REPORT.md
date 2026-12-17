@@ -24,7 +24,7 @@ CI=testing-codex 49927884382 SUCCESS 193/193 (e8be76a9) · 49895128814 SUCCESS 1
 CERTIFICACION=MC5-1..MC5-7 · comprobación complementaria de regeneración sobre P2 · F-C5-03 aprobada en escritorio y móvil · limpieza de 4 pedidos de prueba sin efectos financieros ni de stock (deuda Burger King 1350; MC5 aportó 0)
 HALLAZGOS=F-C5-01 (residual en C1) · F-C5-02 · F-C5-04 (denuncia de invitados, obligatoria en F19-D antes de Production) · F-C5-03 CERRADO · se conservan F-C3-12/F-C3-17 (antes de Production), F-C3-13/15/16/18, F-C4-01..03
 DETALLE=codex-reports/T7_F19_C5_DISENO_TECNICO.md §12.7–§12.8 · COMPLETED_TASKS · GIT_DEPLOY_HISTORY · evidencia sin claves: deligo-testing-backups/F19-C5-EVIDENCIA-CERTIFICACION.txt
-PROXIMO=revisión independiente del diseño de C6, revisión 2 (codex-reports/T7_F19_C6_DISENO_TECNICO.md: H-C6-06 orden global de bloqueos, H-C6-07 verificación diferida al commit, H-C6-08 piso de rollback, G1-B con MC6-10, etapa 0 en §18) y del CI de la etapa 1 (F-C3-12, 30ee8d08) · el operador corre la etapa 0 (proyecto OAuth compartido o no, Session age claims, etapa0-auth-time-google.ps1) · etapa 2 y M84 sin autorizar
+PROXIMO=revisión independiente de la etapa 2 de C6 (F-C3-17 y H-C6-06: orden global pedidos → Cliente → mensajes, borrado de cuenta en READ COMMITTED con barrera y relectura, marcado de leídos pedido → mensajes; diseño C6 §6.2) · etapa 0 de Google a cargo del operador · M84 y etapas 3+ sin autorizar (antes de M84: revisar irreversibilidad y triggers de consistencia)
 
 === PRECEDING HANDOFF — T7-F19-C5 · MC5 CERTIFICADA EN TESTING OFF + F-C5-03 CANDIDATA · F19_C5_MC5_CERTIFIED_F_C5_03_PENDING_REVIEW (2026-12-16)
 

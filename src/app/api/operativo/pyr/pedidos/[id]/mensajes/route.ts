@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { OPERATIONAL_SESSION_COOKIE_NAME } from "@/lib/auth"
+import { marcarLeidosConRevision } from "@/lib/chat-marcar-leidos"
 import { db } from "@/lib/db"
 import { noStore, resolveOperativoAreaForSlug } from "@/lib/operativo-mozo"
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit"
@@ -130,18 +131,8 @@ export async function GET(
     const clienteMsgIds = rows.filter((m) => m.remitente === "cliente" && !m.leido).map((m) => m.id)
     if (clienteMsgIds.length > 0) {
       try {
-        await db.$transaction(async (tx) => {
-          const result = await tx.chatMensaje.updateMany({
-            where: { id: { in: clienteMsgIds }, pedidoId, remitente: "cliente", leido: false },
-            data: { leido: true },
-          })
-          if (result.count > 0) {
-            await tx.pedido.update({
-              where: { id: pedidoId },
-              data: { chatRevision: { increment: 1 } },
-            })
-          }
-        })
+        // T7-F19-C6 etapa 2 (F-C3-17): pedido → mensajes.
+        await marcarLeidosConRevision(pedidoId, { id: { in: clienteMsgIds }, remitente: "cliente" })
       } catch {
         console.error("[OperativoPyR] Fallo al marcar mensajes como leidos")
       }

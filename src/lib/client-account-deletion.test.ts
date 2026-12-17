@@ -9,6 +9,7 @@ import {
   CLIENT_ACCOUNT_DELETION_MAX_ATTEMPTS,
   CLIENT_ACCOUNT_DELETION_TERMINAL_STATES,
   ClientAccountDeletionConflictError,
+  ClientAccountDeletionNewOrderError,
   ClientHasActiveOrdersError,
   deleteClientAccountInTransaction,
   isPedidoTerminalForClientAccountDeletion,
@@ -43,6 +44,7 @@ function esSentenciaPrisma(x: unknown): x is Prisma.Sql {
 
 function operacionRaw(sql: Prisma.Sql): string {
   const texto = sql.sql
+  if (texto.includes("FROM \"pedidos\" WHERE \"id\" = ? FOR UPDATE")) return "pedidos.bloquear"
   if (texto.includes("fn_c3_inicio_tx_utc")) return "evidencia.ahora"
   if (texto.includes("FROM \"chat_mensajes\" m")) return "chat_mensajes.delCliente"
   if (texto.includes("FROM \"retenciones_pedido\"")) return "retenciones_pedido.select"
@@ -61,6 +63,7 @@ async function consultaRawMock(calls: Call[], sql: Prisma.Sql, opts: { mensajesD
   const operation = operacionRaw(sql)
   calls.push({ model: "raw", operation, args: { sql: sql.sql, values: sql.values } })
   if (operation === "evidencia.ahora") return [{ ahora: AHORA_EVIDENCIA_MOCK }]
+  if (operation === "pedidos.bloquear") return [{ entregadoFecha: null, canceladoFecha: null }]
   if (operation === "chat_mensajes.delCliente") return opts.mensajesDelCliente ?? []
   return []
 }
@@ -240,9 +243,11 @@ describe("19-B0.1 — core de eliminación de cuenta", () => {
     await deleteClientAccountInTransaction(tx, "cliente-test")
 
     expect(calls.map(({ model, operation }) => `${model}.${operation}`)).toEqual([
-      "cliente.$queryRaw",
-      "pedido.findFirst",
+      // T7-F19-C6 etapa 2 (H-C6-06): pedidos de la cuenta → fila Cliente → relectura → guard.
       "pedido.findMany",
+      "cliente.$queryRaw",
+      "pedido.findMany",
+      "pedido.findFirst",
       "resena.updateMany",
       "pedido.updateMany",
       // F19-C3-A1: mensajes del Cliente con su adjunto y hora de evidencia para la regla de retención.
@@ -271,15 +276,17 @@ describe("19-B0.1 — core de eliminación de cuenta", () => {
       "direccion.deleteMany",
       "cliente.delete",
     ])
-    expect(calls[1].args).toEqual({
+    expect(calls[0].args).toEqual({ where: { clienteId: "cliente-test" }, select: { id: true } })
+    expect(calls[2].args).toEqual({ where: { clienteId: "cliente-test" }, select: { id: true } })
+    expect(calls[3].args).toEqual({
       where: { clienteId: "cliente-test", estado: { notIn: ["entregado", "cancelado"] } },
       select: { id: true },
     })
-    expect(calls[3].args).toEqual({
+    expect(calls[4].args).toEqual({
       where: { clienteId: "cliente-test" },
       data: { clienteId: null, clienteNombre: ANONYMIZED_REVIEW_CLIENT_NAME },
     })
-    expect(calls[4].args).toEqual({
+    expect(calls[5].args).toEqual({
       where: { clienteId: "cliente-test" },
       data: {
         clienteId: null,
@@ -438,7 +445,9 @@ describe("19-B0.2B0 — deleteClientAccountInTransaction: guard de pedidos activ
       ClientHasActiveOrdersError,
     )
     expect(calls).toEqual([
+      { model: "pedido", operation: "findMany" },
       { model: "cliente", operation: "$queryRaw", args: expect.anything() },
+      { model: "pedido", operation: "findMany" },
       { model: "pedido", operation: "findFirst" },
     ])
   })
@@ -447,9 +456,11 @@ describe("19-B0.2B0 — deleteClientAccountInTransaction: guard de pedidos activ
     const { tx, calls } = txWithPedidoLookup(null)
     await deleteClientAccountInTransaction(tx, "cliente-test")
     expect(calls.map(({ model, operation }) => `${model}.${operation}`)).toEqual([
-      "cliente.$queryRaw",
-      "pedido.findFirst",
+      // T7-F19-C6 etapa 2 (H-C6-06): pedidos de la cuenta → fila Cliente → relectura → guard.
       "pedido.findMany",
+      "cliente.$queryRaw",
+      "pedido.findMany",
+      "pedido.findFirst",
       "resena.updateMany",
       "pedido.updateMany",
       // F19-C3-A1: mensajes del Cliente con su adjunto y hora de evidencia para la regla de retención.
@@ -571,6 +582,7 @@ describe("19-B0.2B1 — anonimización estructurada de Pedido + cleanup de Passw
     const order = calls.map((c) => `${c.model}.${c.operation}`)
     expect(order.indexOf("cliente.$queryRaw")).toBe(0)
     expect(order.indexOf("pedido.findFirst")).toBe(1)
+    // (Este mock no registra los findMany de los pedidos; el orden completo lo fija "orden global de bloqueos".)
     expect(order.indexOf("passwordResetToken.deleteMany")).toBeGreaterThan(order.indexOf("pedido.findFirst"))
     expect(order.indexOf("passwordResetToken.deleteMany")).toBeLessThan(order.indexOf("cliente.delete"))
 
@@ -590,7 +602,15 @@ describe("19-B0.2B1 — anonimización estructurada de Pedido + cleanup de Passw
         return []
       },
       resena: { updateMany: operation("resena.updateMany") },
-      pedido: { findFirst: async () => ({ id: "pedido-activo" }), updateMany: operation("pedido.updateMany"), update: operation("pedido.update") },
+      pedido: {
+        findFirst: async () => ({ id: "pedido-activo" }),
+        findMany: async () => {
+          calls.push("pedido.findMany")
+          return []
+        },
+        updateMany: operation("pedido.updateMany"),
+        update: operation("pedido.update"),
+      },
       chatMensaje: {
         findMany: operation("chatMensaje.findMany"),
         updateManyAndReturn: operation("chatMensaje.updateManyAndReturn"),
@@ -609,7 +629,7 @@ describe("19-B0.2B1 — anonimización estructurada de Pedido + cleanup de Passw
     )
     // El lock temprano ya corrió (es la primera operación, antes del
     // guard) — pero nada más se ejecutó.
-    expect(calls).toEqual(["cliente.$queryRaw"])
+    expect(calls).toEqual(["pedido.findMany", "cliente.$queryRaw", "pedido.findMany"])
   })
 })
 
@@ -659,7 +679,15 @@ describe("19-B0.2C — Denuncia: pseudonimización + FK SetNull (mock)", () => {
         return []
       },
       resena: { updateMany: operation("resena.updateMany") },
-      pedido: { findFirst: async () => ({ id: "pedido-activo" }), updateMany: operation("pedido.updateMany"), update: operation("pedido.update") },
+      pedido: {
+        findFirst: async () => ({ id: "pedido-activo" }),
+        findMany: async () => {
+          calls.push("pedido.findMany")
+          return []
+        },
+        updateMany: operation("pedido.updateMany"),
+        update: operation("pedido.update"),
+      },
       chatMensaje: {
         findMany: operation("chatMensaje.findMany"),
         updateManyAndReturn: operation("chatMensaje.updateManyAndReturn"),
@@ -676,7 +704,7 @@ describe("19-B0.2C — Denuncia: pseudonimización + FK SetNull (mock)", () => {
     await expect(deleteClientAccountInTransaction(tx, "cliente-test")).rejects.toBeInstanceOf(
       ClientHasActiveOrdersError,
     )
-    expect(calls).toEqual(["cliente.$queryRaw"])
+    expect(calls).toEqual(["pedido.findMany", "cliente.$queryRaw", "pedido.findMany"])
   })
 
   test("schema y migración: FK de Denuncia pasa de Cascade a SetNull, columna nullable, sin tocar datos", () => {
@@ -924,7 +952,15 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
         return []
       },
       resena: { updateMany: operation("resena.updateMany") },
-      pedido: { findFirst: async () => ({ id: "pedido-activo" }), updateMany: operation("pedido.updateMany"), update: operation("pedido.update") },
+      pedido: {
+        findFirst: async () => ({ id: "pedido-activo" }),
+        findMany: async () => {
+          calls.push("pedido.findMany")
+          return []
+        },
+        updateMany: operation("pedido.updateMany"),
+        update: operation("pedido.update"),
+      },
       chatMensaje: {
         findMany: operation("chatMensaje.findMany"),
         updateManyAndReturn: operation("chatMensaje.updateManyAndReturn"),
@@ -941,7 +977,7 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
     await expect(deleteClientAccountInTransaction(tx, "cliente-test")).rejects.toBeInstanceOf(
       ClientHasActiveOrdersError,
     )
-    expect(calls).toEqual(["cliente.$queryRaw"])
+    expect(calls).toEqual(["pedido.findMany", "cliente.$queryRaw", "pedido.findMany"])
   })
 
   test("schema y migración: tabla outbox nueva, sin FK a Cliente/ChatMensaje, dedupe por provider+resourceType+identifier", () => {
@@ -1117,7 +1153,15 @@ describe("19-B0.2E1 — Notificacion (propias + terceros) + ClienteBloqueado (mo
         return []
       },
       resena: { updateMany: operation("resena.updateMany") },
-      pedido: { findFirst: async () => ({ id: "pedido-activo" }), findMany: operation("pedido.findMany"), updateMany: operation("pedido.updateMany"), update: operation("pedido.update") },
+      pedido: {
+        findFirst: async () => ({ id: "pedido-activo" }),
+        findMany: async () => {
+          calls.push("pedido.findMany")
+          return []
+        },
+        updateMany: operation("pedido.updateMany"),
+        update: operation("pedido.update"),
+      },
       chatMensaje: {
         findMany: operation("chatMensaje.findMany"),
         updateManyAndReturn: operation("chatMensaje.updateManyAndReturn"),
@@ -1136,7 +1180,7 @@ describe("19-B0.2E1 — Notificacion (propias + terceros) + ClienteBloqueado (mo
     await expect(deleteClientAccountInTransaction(tx, "cliente-test")).rejects.toBeInstanceOf(
       ClientHasActiveOrdersError,
     )
-    expect(calls).toEqual(["cliente.$queryRaw"])
+    expect(calls).toEqual(["pedido.findMany", "cliente.$queryRaw", "pedido.findMany"])
   })
 
   test("schema: sourceClienteId es String? sin FK, con índice propio", () => {
@@ -1195,7 +1239,10 @@ describe("19-B0.2E1 — Notificacion (propias + terceros) + ClienteBloqueado (mo
 // design + PostgreSQL-certified rationale.
 // ============================================
 describe("P2-T04 MODEL_S1 — early Cliente lock", () => {
-  test("ACCOUNT_DELETION_EARLY_CLIENT_LOCK_IMPLEMENTED: $queryRaw is literally the first tx operation, every attempt", async () => {
+  // T7-F19-C6 etapa 2 (H-C6-06): el lock de la fila Cliente ya no es la primera operación — antes van los pedidos de
+  // la cuenta, en orden ascendente —, pero sigue antes de cualquier escritura y de leer mensajes, y después de él se
+  // relee la lista de pedidos.
+  test("ACCOUNT_DELETION_GLOBAL_LOCK_ORDER: pedidos de la cuenta FOR UPDATE en orden ascendente → Cliente FOR UPDATE → relectura → guard, antes de cualquier escritura", async () => {
     const calls: Call[] = []
     const operation = (model: string, name: string) => async () => {
       calls.push({ model, operation: name })
@@ -1205,7 +1252,7 @@ describe("P2-T04 MODEL_S1 — early Cliente lock", () => {
       $queryRaw: queryRawMock(calls),
       $executeRaw: executeRawMock(calls),
       resena: { updateMany: operation("resena", "updateMany") },
-      pedido: pedidoMock(calls),
+      pedido: pedidoMock(calls, { findManyResult: [{ id: "pedido-b" }, { id: "pedido-a" }] }),
       ...baseChatMocks(calls),
       passwordResetToken: { deleteMany: operation("passwordResetToken", "deleteMany") },
       denuncia: { updateMany: operation("denuncia", "updateMany") },
@@ -1215,7 +1262,85 @@ describe("P2-T04 MODEL_S1 — early Cliente lock", () => {
     } as unknown as Prisma.TransactionClient
 
     await deleteClientAccountInTransaction(tx, "cliente-test")
-    expect(calls[0]).toEqual({ model: "cliente", operation: "$queryRaw", args: expect.anything() })
+    expect(calls.slice(0, 6).map((c) => `${c.model}.${c.operation}`)).toEqual([
+      "pedido.findMany",
+      "raw.pedidos.bloquear",
+      "raw.pedidos.bloquear",
+      "cliente.$queryRaw",
+      "pedido.findMany",
+      "pedido.findFirst",
+    ])
+    expect(calls.slice(1, 3).map((c) => (c.args as { values: unknown[] }).values)).toEqual([["pedido-a"], ["pedido-b"]])
+    const indiceCliente = calls.findIndex((c) => c.model === "cliente" && c.operation === "$queryRaw")
+    const primeraEscritura = calls.findIndex((c) => /update|delete|create|rechazar|eliminando|descartar|encolar/i.test(c.operation))
+    const lecturaMensajes = calls.findIndex((c) => c.operation === "chat_mensajes.delCliente")
+    expect(indiceCliente).toBeLessThan(primeraEscritura)
+    expect(indiceCliente).toBeLessThan(lecturaMensajes)
+    expect(calls.filter((c) => c.model === "cliente" && c.operation === "$queryRaw")).toHaveLength(1)
+  })
+
+  test("ACCOUNT_DELETION_NEW_ORDER_RETRY: un pedido confirmado mientras se esperaba la fila Cliente descarta el intento sin escribir nada", async () => {
+    const calls: Call[] = []
+    const operation = (model: string, name: string) => async () => {
+      calls.push({ model, operation: name })
+      return { count: 1 }
+    }
+    let lecturas = 0
+    const tx = {
+      $queryRaw: queryRawMock(calls),
+      $executeRaw: executeRawMock(calls),
+      resena: { updateMany: operation("resena", "updateMany") },
+      pedido: {
+        ...pedidoMock(calls),
+        findMany: async (args?: unknown) => {
+          calls.push({ model: "pedido", operation: "findMany", args })
+          lecturas += 1
+          return lecturas === 1 ? [{ id: "pedido-a" }] : [{ id: "pedido-a" }, { id: "pedido-nuevo" }]
+        },
+      },
+      ...baseChatMocks(calls),
+      passwordResetToken: { deleteMany: operation("passwordResetToken", "deleteMany") },
+      denuncia: { updateMany: operation("denuncia", "updateMany") },
+      favorito: { deleteMany: operation("favorito", "deleteMany") },
+      direccion: { deleteMany: operation("direccion", "deleteMany") },
+      cliente: { delete: operation("cliente", "delete") },
+    } as unknown as Prisma.TransactionClient
+
+    await expect(deleteClientAccountInTransaction(tx, "cliente-test")).rejects.toBeInstanceOf(ClientAccountDeletionNewOrderError)
+    expect(calls.map((c) => `${c.model}.${c.operation}`)).toEqual([
+      "pedido.findMany",
+      "raw.pedidos.bloquear",
+      "cliente.$queryRaw",
+      "pedido.findMany",
+    ])
+  })
+
+  test("ACCOUNT_DELETION_NEW_ORDER_RETRY: el reintento acotado cubre el pedido nuevo y su agotamiento es un conflicto", async () => {
+    let attempts = 0
+    await expect(
+      retryClientAccountDeletion(async () => {
+        attempts += 1
+        if (attempts === 1) throw new ClientAccountDeletionNewOrderError()
+        return "ok"
+      }),
+    ).resolves.toBe("ok")
+    expect(attempts).toBe(2)
+
+    attempts = 0
+    await expect(
+      retryClientAccountDeletion(async () => {
+        attempts += 1
+        throw new ClientAccountDeletionNewOrderError()
+      }),
+    ).rejects.toBeInstanceOf(ClientAccountDeletionConflictError)
+    expect(attempts).toBe(CLIENT_ACCOUNT_DELETION_MAX_ATTEMPTS)
+  })
+
+  test("ACCOUNT_DELETION_READ_COMMITTED: la transacción del producto corre en READ COMMITTED con reintento (la relectura ve lo confirmado)", () => {
+    const fuente = read("src/lib/client-account-deletion.ts")
+    expect(fuente).toContain("isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted")
+    expect(fuente).not.toContain("TransactionIsolationLevel.Serializable")
+    expect(fuente).toContain("retryClientAccountDeletion(() =>")
   })
 
   test("ACCOUNT_DELETION_EARLY_LOCK_QUERY_SAFE: tagged-template parametrized — the clienteId value never appears inlined in the SQL text", async () => {

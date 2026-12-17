@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { marcarLeidosConRevision } from "@/lib/chat-marcar-leidos"
 import { db } from "@/lib/db"
 import { validateSession } from "@/lib/auth"
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
@@ -168,22 +169,8 @@ export async function GET(
         ? ["vendedor"]
         : ["cliente"]
 
-    await db.$transaction(async (tx) => {
-      const markReadResult = await tx.chatMensaje.updateMany({
-        where: {
-          pedidoId,
-          remitente: { in: otherRemitentes },
-          leido: false,
-        },
-        data: { leido: true },
-      })
-      if (markReadResult.count > 0) {
-        await tx.pedido.update({
-          where: { id: pedidoId },
-          data: { chatRevision: { increment: 1 } },
-        })
-      }
-    })
+    // T7-F19-C6 etapa 2 (F-C3-17): pedido → mensajes, como el resto de las escrituras sobre mensajes existentes.
+    await marcarLeidosConRevision(pedidoId, { remitente: { in: otherRemitentes } })
 
     return NextResponse.json({
       mensajes,
