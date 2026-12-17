@@ -11,8 +11,19 @@
 // - Limpieza de mensajes de cuentas eliminadas contra el marcado de leídos: las dos esperan el pedido sin tocar mensajes.
 // - Borrado con varios pedidos contra lecturas y marcados de leídos del chat de la cuenta (cliente y dueño) en
 //   paralelo: ningún interbloqueo (40P01) ni error, todo saneado.
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
+// Certificación complementaria (revisión independiente de e8b5ff8a/3992c653):
+// - Orden efectivo por fila (no sólo por tabla): con SELECT … FOR UPDATE NOWAIT desde otra conexión, el borrado que
+//   espera el pedido menor todavía no tomó el mayor, y el que espera el mayor ya tiene el menor.
+// - Pedido de otro titular con un mensaje de la cuenta (inconsistencia histórica): el borrado lo bloquea antes de la fila
+//   Cliente, sanea sólo ese mensaje y sube su chatRevision, sin tocar los datos del otro titular.
+// - Borrado contra cancelación, confirmación de recepción y envío de un mensaje del comprador por las rutas reales, en
+//   los dos órdenes sobre la fila del pedido; con el borrado en curso, esas acciones esperan y no encuentran el pedido.
+// - Descarga de un adjunto: no toma bloqueos, sirve el último estado confirmado (antes del borrado, 200; después, 404).
+// - Ningún interbloqueo en todo el archivo según pg_stat_database (los reintentos del borrado y de la confirmación
+//   absorben P2034, así que se mide en el servidor), con un control que provoca uno y comprueba que se cuenta.
+import { afterAll, beforeAll, expect, mock, setDefaultTimeout, test } from "bun:test"
 import { createHash, randomUUID } from "crypto"
+import sharp from "sharp"
 import { NextRequest } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
@@ -24,6 +35,11 @@ import { finalizarMensajesDeCuentasEliminadas } from "@/lib/adjuntos-chat/limpie
 import { GET as leerCuenta, POST as escribirCuenta } from "@/app/api/chat/mensajes/[pedidoId]/route"
 import { GET as leerTerminal } from "@/app/api/operaciones/pyr/mensajes/[pedidoId]/route"
 import { GET as leerPersonal } from "@/app/api/operativo/pyr/pedidos/[id]/mensajes/route"
+import { PUT as accionCuenta } from "@/app/api/cliente/pedidos/[id]/route"
+import { POST as subirCuenta } from "@/app/api/chat/mensajes/[pedidoId]/adjunto/route"
+import { GET as descargarCuenta } from "@/app/api/chat/mensajes/[pedidoId]/adjuntos/[adjuntoId]/route"
+import { usarAlmacenAdjuntosParaPruebas, type AlmacenAdjuntos } from "@/lib/adjuntos-chat/almacen"
+import { poolProcesador } from "@/lib/adjuntos-chat/procesador/pool"
 
 setDefaultTimeout(120_000)
 
@@ -40,6 +56,27 @@ const slug = `${prefijo}-slug`
 const PII = { clienteTelefono: "11 5555 0000", direccion: "Calle Falsa 123", referencia: "timbre 2", notas: "sin cebolla" }
 
 let cookieDueno: string
+let jpeg: Buffer
+let interbloqueosAlInicio = 0
+
+// --- almacén de adjuntos en memoria (sin red ni credenciales), como en t7-f19-c3-c-chat ---------------------------
+const objetos = new Map<string, Uint8Array>()
+const almacen: AlmacenAdjuntos = {
+  async put({ storageKey, bytes }) { if (!objetos.has(storageKey)) objetos.set(storageKey, bytes) },
+  async get({ storageKey, sha256 }) {
+    const b = objetos.get(storageKey)
+    if (!b) throw new Error("404")
+    if (sha256 && createHash("sha256").update(b).digest("hex") !== sha256) throw new Error("integridad")
+    return b
+  },
+  async exists({ storageKey }) { return objetos.has(storageKey) },
+  async delete({ storageKey }) { objetos.delete(storageKey) },
+  async list() { return { items: [...objetos.keys()].map((storageKey) => ({ storageKey, createdAt: null })), cursor: null } },
+}
+mock.module("@/lib/private-evidence-storage-runtime", () => ({
+  PrivateEvidenceStorageNotConfiguredError: class extends Error {},
+  getPrivateEvidenceStorage: () => almacen,
+}))
 let cookieTerminal: string
 let cookiePersonal: string
 
@@ -78,6 +115,17 @@ const postCuenta = (id: string, cookie: string, texto: string) =>
 const getTerminal = (id: string) => leerTerminal(solicitud(`/api/operaciones/pyr/mensajes/${id}`, cookieTerminal), { params: Promise.resolve({ pedidoId: id }) })
 const getPersonal = (id: string) =>
   leerPersonal(solicitud(`/api/operativo/pyr/pedidos/${id}/mensajes?slug=${slug}`, cookiePersonal), { params: Promise.resolve({ id }) })
+const accion = (id: string, cookie: string, action: "cancelar" | "confirmar") =>
+  accionCuenta(solicitud(`/api/cliente/pedidos/${id}`, cookie, { method: "PUT", body: { action } }), { params: Promise.resolve({ id }) })
+function subirAdjunto(id: string, cookie: string) {
+  const form = new FormData()
+  form.append("file", new File([jpeg as Uint8Array<ArrayBuffer>], "comprobante.jpg"))
+  form.append("texto", "Comprobante")
+  const headers = new Headers({ Origin: origen, Cookie: cookie, "Idempotency-Key": randomUUID() })
+  return subirCuenta(new NextRequest(origen + `/api/chat/mensajes/${id}/adjunto`, { method: "POST", headers, body: form }), { params: Promise.resolve({ pedidoId: id }) })
+}
+const descargar = (pedidoId: string, adjuntoId: string, cookie: string) =>
+  descargarCuenta(solicitud(`/api/chat/mensajes/${pedidoId}/adjuntos/${adjuntoId}`, cookie), { params: Promise.resolve({ pedidoId, adjuntoId }) })
 
 // --- bloqueos ----------------------------------------------------------------------------------------------------
 const pausa = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -119,6 +167,35 @@ async function tablasConBloqueoDeFila(pid: number): Promise<string[]> {
   return filas.map((f) => f.relname)
 }
 
+/** true si otra conexión puede tomar la fila del pedido sin esperar (nadie la tiene); false si está tomada (55P03). */
+async function libreSinEspera(id: string): Promise<boolean> {
+  try {
+    await db.$transaction(async (t) => { await t.$queryRaw(Prisma.sql`SELECT id FROM "pedidos" WHERE id = ${id} FOR UPDATE NOWAIT`) })
+    return true
+  } catch (error) {
+    if (/55P03|could not obtain lock/i.test(String((error as Error)?.message))) return false
+    throw error
+  }
+}
+
+/** Interbloqueos registrados por PostgreSQL en esta base (incluye los que un reintento haya absorbido). */
+async function contarInterbloqueos(): Promise<number> {
+  const [fila] = await db.$queryRaw<Array<{ deadlocks: bigint }>>`SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()`
+  return Number(fila.deadlocks)
+}
+
+/** Con el pedido retenido por otra conexión, encola sobre su fila primero `primera` y después `segunda`, y lo suelta. */
+async function enFila<A, B>(pedidoId: string, primera: () => Promise<A>, segunda: () => Promise<B>): Promise<[A, B]> {
+  const soltar = await retener(Prisma.sql`SELECT id FROM "pedidos" WHERE id = ${pedidoId} FOR UPDATE`)
+  const a = primera()
+  await esperando(1)
+  const b = segunda()
+  await esperando(2)
+  await soltar()
+  return [await a, await b]
+}
+const borrar = (clienteId: string) => deleteClientAccount(clienteId).then(() => null, (e: unknown) => e)
+
 const pedidoSaneado = async (id: string) =>
   db.pedido.findUniqueOrThrow({ where: { id }, select: { clienteId: true, clienteNombre: true, clienteTelefono: true, direccion: true, referencia: true, notas: true } })
 
@@ -127,6 +204,9 @@ function esperarSaneado(p: Awaited<ReturnType<typeof pedidoSaneado>>) {
 }
 
 beforeAll(async () => {
+  usarAlmacenAdjuntosParaPruebas(almacen)
+  jpeg = await sharp({ create: { width: 320, height: 200, channels: 3, background: "#3a6" } }).jpeg().toBuffer()
+  interbloqueosAlInicio = await contarInterbloqueos()
   await db.negocio.create({
     data: { id: negocioId, nombre: negocioId, slug, usuario: negocioId, email: `${negocioId}@example.test`, password: "fixture", aprobado: true, suspendido: false, empleadosActivos: true },
   })
@@ -148,6 +228,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  usarAlmacenAdjuntosParaPruebas(null)
+  await poolProcesador().apagar()
   // Base efímera: los datos ficticios se borran con el mejor esfuerzo.
   await db.sesion.deleteMany({ where: { userId: { startsWith: prefijo } } }).catch(() => undefined)
   await db.$disconnect()
@@ -362,4 +444,179 @@ test("borrado con tres pedidos contra lecturas y marcados de leídos de cliente 
     const restos = await db.chatMensaje.count({ where: { pedidoId: { in: ids }, remitente: "cliente", NOT: { texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT } } })
     expect(restos).toBe(0)
   }
+})
+
+// --- certificación complementaria: orden efectivo por fila ------------------------------------------------------
+test("borrado de cuenta: orden efectivo por fila — esperando el pedido menor no tomó el mayor; esperando el mayor ya tiene el menor (NOWAIT)", async () => {
+  const c1 = await cliente("fila-1")
+  const menor1 = await pedido(`${prefijo}-fila-1-a`, c1.id, "entregado")
+  const mayor1 = await pedido(`${prefijo}-fila-1-b`, c1.id, "entregado")
+  let soltar = await retener(Prisma.sql`SELECT id FROM "pedidos" WHERE id = ${menor1} FOR UPDATE`)
+  let borrado = deleteClientAccount(c1.id)
+  await esperando(1)
+  expect(await libreSinEspera(mayor1)).toBe(true)
+  await soltar()
+  await borrado
+
+  const c2 = await cliente("fila-2")
+  const menor2 = await pedido(`${prefijo}-fila-2-a`, c2.id, "entregado")
+  const mayor2 = await pedido(`${prefijo}-fila-2-b`, c2.id, "entregado")
+  soltar = await retener(Prisma.sql`SELECT id FROM "pedidos" WHERE id = ${mayor2} FOR UPDATE`)
+  borrado = deleteClientAccount(c2.id)
+  await esperando(1)
+  expect(await libreSinEspera(menor2)).toBe(false)
+  await soltar()
+  await borrado
+  for (const id of [menor1, mayor1, menor2, mayor2]) esperarSaneado(await pedidoSaneado(id))
+})
+
+// --- pedido de otro titular con un mensaje de la cuenta -----------------------------------------------------------
+test("borrado de cuenta: bloquea antes de la fila Cliente el pedido de otro titular donde la cuenta tiene un mensaje, y sanea sólo ese mensaje", async () => {
+  const c = await cliente("asociado")
+  const titular = await cliente("asociado-titular")
+  const propio = await pedido(`${prefijo}-asociado-a`, c.id, "entregado")
+  const ajeno = await pedido(`${prefijo}-asociado-z`, titular.id, "entregado")
+  const inconsistente = await db.chatMensaje.create({ data: { pedidoId: ajeno, remitente: "cliente", texto: "de la cuenta en un pedido ajeno", clienteId: c.id, leido: true } })
+  const delTitular = await db.chatMensaje.create({ data: { pedidoId: ajeno, remitente: "cliente", texto: "del titular", clienteId: titular.id, leido: true } })
+  const rev0 = (await db.pedido.findUniqueOrThrow({ where: { id: ajeno }, select: { chatRevision: true } })).chatRevision
+
+  const soltar = await retener(Prisma.sql`SELECT id FROM "pedidos" WHERE id = ${ajeno} FOR UPDATE`)
+  const borrado = deleteClientAccount(c.id)
+  const [pid] = await esperando(1)
+  const tablas = await tablasConBloqueoDeFila(pid)
+  expect(tablas).not.toContain("clientes")
+  expect(tablas).not.toContain("chat_mensajes")
+  expect(await libreSinEspera(propio)).toBe(false)
+  await soltar()
+  await borrado
+
+  expect(await db.chatMensaje.findUniqueOrThrow({ where: { id: inconsistente.id }, select: { texto: true, clienteId: true } }))
+    .toEqual({ texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT, clienteId: null })
+  expect(await db.chatMensaje.findUniqueOrThrow({ where: { id: delTitular.id }, select: { texto: true, clienteId: true } }))
+    .toEqual({ texto: "del titular", clienteId: titular.id })
+  const p = await db.pedido.findUniqueOrThrow({ where: { id: ajeno }, select: { clienteId: true, clienteTelefono: true, direccion: true, chatRevision: true } })
+  expect(p).toEqual({ clienteId: titular.id, clienteTelefono: PII.clienteTelefono, direccion: PII.direccion, chatRevision: rev0 + 1 })
+  esperarSaneado(await pedidoSaneado(propio))
+})
+
+// --- borrado contra las acciones del comprador, en los dos órdenes sobre la fila del pedido -----------------------
+test("borrado contra cancelación del comprador (ruta real), en los dos órdenes", async () => {
+  // Cancelación primero: el borrado espera el pedido, lo encuentra cancelado y borra la cuenta.
+  const c1 = await cliente("cancela-primero")
+  const p1 = await pedido(`${prefijo}-cancela-primero`, c1.id, "recibido")
+  const [r1, e1] = await enFila(p1, () => accion(p1, c1.cookie, "cancelar"), () => borrar(c1.id))
+  expect(r1.status).toBe(200)
+  expect(e1).toBeNull()
+  expect(await db.cliente.findUnique({ where: { id: c1.id } })).toBeNull()
+  expect(await db.pedido.findUniqueOrThrow({ where: { id: p1 }, select: { estado: true, canceladoPor: true } })).toEqual({ estado: "cancelado", canceladoPor: "cliente" })
+  esperarSaneado(await pedidoSaneado(p1))
+
+  // Borrado primero: encuentra el pedido activo y se detiene sin escribir; después la cancelación se aplica.
+  const c2 = await cliente("borra-primero-cancela")
+  const p2 = await pedido(`${prefijo}-borra-primero-cancela`, c2.id, "recibido")
+  const [e2, r2] = await enFila(p2, () => borrar(c2.id), () => accion(p2, c2.cookie, "cancelar"))
+  expect(e2).toBeInstanceOf(ClientHasActiveOrdersError)
+  expect(r2.status).toBe(200)
+  expect(await db.cliente.findUnique({ where: { id: c2.id } })).not.toBeNull()
+  expect(await db.pedido.findUniqueOrThrow({ where: { id: p2 }, select: { estado: true, clienteId: true, clienteTelefono: true } }))
+    .toEqual({ estado: "cancelado", clienteId: c2.id, clienteTelefono: PII.clienteTelefono })
+})
+
+test("borrado contra confirmación de recepción (ruta real), en los dos órdenes: la tarifa se acumula una sola vez y el borrado se detiene", async () => {
+  const deudaInicial = (await db.negocio.findUniqueOrThrow({ where: { id: negocioId }, select: { deudaTarifa: true } })).deudaTarifa
+  const casos: Array<[string, "accion" | "borrado"]> = [["confirma-primero", "accion"], ["borra-primero-confirma", "borrado"]]
+  for (const [codigo, primero] of casos) {
+    const c = await cliente(codigo)
+    const id = await pedido(`${prefijo}-${codigo}`, c.id, "en_camino")
+    await db.pedido.update({ where: { id }, data: { tarifaServicio: 100 } })
+    const confirmar = () => accion(id, c.cookie, "confirmar")
+    const [respuesta, error] = primero === "accion"
+      ? await enFila(id, confirmar, () => borrar(c.id))
+      : (await enFila(id, () => borrar(c.id), confirmar)).reverse() as [Response, unknown]
+    expect([codigo, respuesta.status]).toEqual([codigo, 200])
+    expect(error).toBeInstanceOf(ClientHasActiveOrdersError)
+    expect(await db.cliente.findUnique({ where: { id: c.id } })).not.toBeNull()
+    expect(await db.pedido.findUniqueOrThrow({ where: { id }, select: { clienteConfirmaRecibido: true, deudaAcumulada: true, clienteId: true } }))
+      .toEqual({ clienteConfirmaRecibido: true, deudaAcumulada: true, clienteId: c.id })
+  }
+  const deudaFinal = (await db.negocio.findUniqueOrThrow({ where: { id: negocioId }, select: { deudaTarifa: true } })).deudaTarifa
+  expect(deudaFinal - deudaInicial).toBe(200)
+})
+
+test("borrado contra envío de un mensaje del comprador (ruta real), en los dos órdenes: el mensaje queda intacto y el borrado se detiene", async () => {
+  const casos: Array<[string, "accion" | "borrado"]> = [["escribe-primero", "accion"], ["borra-primero-escribe", "borrado"]]
+  for (const [codigo, primero] of casos) {
+    const c = await cliente(codigo)
+    const id = await pedido(`${prefijo}-${codigo}`, c.id, "preparando")
+    const escribir = () => postCuenta(id, c.cookie, `hola ${codigo}`)
+    const [respuesta, error] = primero === "accion"
+      ? await enFila(id, escribir, () => borrar(c.id))
+      : (await enFila(id, () => borrar(c.id), escribir)).reverse() as [Response, unknown]
+    expect([codigo, respuesta.status]).toEqual([codigo, 200])
+    expect(error).toBeInstanceOf(ClientHasActiveOrdersError)
+    expect(await db.chatMensaje.findMany({ where: { pedidoId: id }, select: { texto: true, clienteId: true } }))
+      .toEqual([{ texto: `hola ${codigo}`, clienteId: c.id }])
+  }
+})
+
+test("con el borrado en curso, cancelar, confirmar y escribir esperan y no encuentran el pedido; la descarga no espera y sirve el último estado confirmado", async () => {
+  const c = await cliente("en-curso")
+  const entregado = await pedido(`${prefijo}-en-curso-a`, c.id, "preparando")
+  const subida = await subirAdjunto(entregado, c.cookie)
+  expect([200, 201]).toContain(subida.status)
+  const adjunto = await db.adjuntoChat.findFirstOrThrow({ where: { pedidoId: entregado, estado: "vinculado" }, select: { id: true } })
+  await db.pedido.update({ where: { id: entregado }, data: { estado: "entregado", entregadoFecha: new Date(), clienteConfirmaRecibido: false } })
+  const cancelado = await pedido(`${prefijo}-en-curso-b`, c.id, "cancelado")
+  expect((await descargar(entregado, adjunto.id, cookieDueno)).status).toBe(200)
+
+  // Una notificación propia retenida detiene el borrado con los pedidos, la fila Cliente y los mensajes ya tomados.
+  const notificacion = await db.notificacion.create({ data: { userId: c.id, userType: "cliente", tipo: "general", titulo: "t", cuerpo: "c" } })
+  const soltar = await retener(Prisma.sql`SELECT id FROM "notificaciones" WHERE id = ${notificacion.id} FOR UPDATE`)
+  const borrado = deleteClientAccount(c.id)
+  const [pidBorrado] = await esperando(1)
+  expect(await tablasConBloqueoDeFila(pidBorrado)).toEqual(expect.arrayContaining(["clientes", "pedidos", "chat_mensajes"]))
+
+  const cancelar = accion(cancelado, c.cookie, "cancelar")
+  const confirmar = accion(entregado, c.cookie, "confirmar")
+  const escribir = postCuenta(entregado, c.cookie, "durante el borrado")
+  await esperando(3)
+  // La descarga no toma bloqueos: con el borrado sin confirmar, sirve el adjunto del estado confirmado anterior.
+  expect((await descargar(entregado, adjunto.id, cookieDueno)).status).toBe(200)
+  await soltar()
+  await borrado
+
+  expect((await cancelar).status).toBe(404)
+  expect((await confirmar).status).toBe(404)
+  expect([400, 401, 403, 404]).toContain((await escribir).status)
+  expect(await db.chatMensaje.count({ where: { pedidoId: entregado, texto: "durante el borrado" } })).toBe(0)
+  expect(await db.pedido.findUniqueOrThrow({ where: { id: entregado }, select: { clienteConfirmaRecibido: true } })).toEqual({ clienteConfirmaRecibido: false })
+  // Después del borrado: el adjunto pasó a eliminando con su job y ya no se sirve.
+  expect(await db.adjuntoChat.findUniqueOrThrow({ where: { id: adjunto.id }, select: { estado: true } })).toEqual({ estado: "eliminando" })
+  expect((await descargar(entregado, adjunto.id, cookieDueno)).status).toBe(404)
+  expect([401, 404]).toContain((await descargar(entregado, adjunto.id, c.cookie)).status)
+  esperarSaneado(await pedidoSaneado(entregado))
+  esperarSaneado(await pedidoSaneado(cancelado))
+})
+
+// --- interbloqueos ocultos: medición en el servidor, al final del archivo ----------------------------------------
+test("ningún interbloqueo en todo el archivo (pg_stat_database), con un control que provoca uno y comprueba que se cuenta", async () => {
+  await pausa(2_500)
+  expect(await contarInterbloqueos()).toBe(interbloqueosAlInicio)
+
+  const x = await pedido(`${prefijo}-control-x`, null, "entregado")
+  const y = await pedido(`${prefijo}-control-y`, null, "entregado")
+  let tomados = 0
+  let seguir!: () => void
+  const ambos = new Promise<void>((resolve) => { seguir = resolve })
+  const cruce = (a: string, b: string) => db.$transaction(async (t) => {
+    await t.$queryRaw(Prisma.sql`SELECT id FROM "pedidos" WHERE id = ${a} FOR UPDATE`)
+    tomados += 1
+    if (tomados === 2) seguir()
+    await ambos
+    await t.$queryRaw(Prisma.sql`SELECT id FROM "pedidos" WHERE id = ${b} FOR UPDATE`)
+  }, { maxWait: 10_000, timeout: 30_000 })
+  const resultados = await Promise.allSettled([cruce(x, y), cruce(y, x)])
+  expect(resultados.filter((r) => r.status === "rejected")).toHaveLength(1)
+  for (let i = 0; i < 60 && (await contarInterbloqueos()) === interbloqueosAlInicio; i++) await pausa(250)
+  expect(await contarInterbloqueos()).toBe(interbloqueosAlInicio + 1)
 })

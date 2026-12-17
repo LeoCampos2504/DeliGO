@@ -1,10 +1,12 @@
 # T7-F19-C6 — Vinculación de un pedido invitado a una cuenta · Diseño técnico
 
-**Estado:** DISEÑO, REVISIÓN 2 (2026-12-16). Etapa 1 (F-C3-12) implementada en `30ee8d08`; etapa 2 (F-C3-17 y
-H-C6-06) implementada para revisión independiente (§6.2); el resto sin código ni migración. Base relevada: rama funcional `fc39dbce`, TESTING `e8be76a9`, 83 migraciones. Actualiza F19-C §5.1–§5.2 y la fila C6 de §7
+**Estado:** DISEÑO, REVISIÓN 3 (2026-12-16). Etapa 1 (F-C3-12) implementada en `30ee8d08`; etapa 2 (F-C3-17 y
+H-C6-06) implementada en `e8b5ff8a`/`3992c653` y completada con la certificación complementaria (§6.3); etapa 0
+relevada por el operador (§18.1); M84 sin código (revisión 3 de su diseño en §2.4.2–§2.4.5). Base relevada: rama funcional `fc39dbce`, TESTING `e8be76a9`, 83 migraciones. Actualiza F19-C §5.1–§5.2 y la fila C6 de §7
 ([T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md)). La migración prevista allí como «82» pasa a ser **M84**.
 La revisión 1 resuelve H-C6-01 a H-C6-05 e incorpora P1–P7; la revisión 2 resuelve H-C6-06 a H-C6-08, incorpora G1, G2 y
-F1, y agrega la etapa 0 y el resultado de la etapa 1 (§15).
+F1, y agrega la etapa 0 y el resultado de la etapa 1; la revisión 3 cierra las vías de incumplimiento de M84 señaladas en
+la revisión independiente y registra la etapa 0 (§15).
 
 ## 0. Decisiones del operador (2026-12-16)
 
@@ -114,13 +116,14 @@ consistente.
    `vinculadoClienteId`; asignar un `vinculadoClienteId` no nulo si `OLD.vinculadoEn` ya no era nulo (re-vincular
    después del borrado); cambiar `vinculadoClienteId` entre dos valores no nulos; cambiar `pedidoId` o
    `sesionOrigenId`; y, en la primera vinculación, que `pedidos.clienteId` no sea nulo. Admite el paso de no nulo a
-   `NULL` con `vinculadoEn` intacto (el `SET NULL` de la FK).
+   `NULL` con `vinculadoEn` intacto **sólo si la cuenta ya no existe** (el `SET NULL` de la FK al borrarla; §2.4.2).
 2. **`pedidos` `BEFORE UPDATE OF "clienteId"`**, con `WHEN (OLD."clienteId" IS DISTINCT FROM NEW."clienteId")`: un
-   pedido con fila en `pedidos_invitado` sólo puede pasar de `NULL` a una cuenta o de una cuenta a `NULL`; nunca de una
-   cuenta a otra. (Que la cuenta sea la vinculada lo verifica la capa diferida.)
+   pedido con fila en `pedidos_invitado` sólo puede pasar de `NULL` a una cuenta (y sólo mientras su `vinculadoEn` sea
+   nulo: la primera vinculación) o de una cuenta a `NULL`; nunca de una cuenta a otra. (Que la cuenta sea la vinculada,
+   y que el paso a `NULL` venga de un borrado real de la cuenta, lo verifica la capa diferida.)
 
-**Verificación diferida** (`fn_c6_verificar_pedido(pedidoId)`, una función, llamada al commit por triggers de
-restricción `AFTER INSERT OR UPDATE` en `pedidos` —sólo si cambia `clienteId`—, `pedidos_invitado`,
+**Verificación diferida** (`fn_c6_verificar_pedido(pedidoId)`, una función que primero toma el pedido `FOR UPDATE`
+(§2.4.3), llamada al commit por triggers de restricción `AFTER INSERT OR UPDATE` en `pedidos` —sólo si cambia `clienteId`—, `pedidos_invitado`,
 `accesos_pedido_invitado`, `claves_recuperacion_invitado`, `reservas_canje_invitado` y `chat_mensajes` —sólo si
 `borradoConClienteId` no es nulo—). Para un pedido con fila en `pedidos_invitado` exige:
 - **sin vincular** (`vinculadoEn` nulo): `pedidos.clienteId` nulo y ningún mensaje con `borradoConClienteId`;
@@ -148,6 +151,95 @@ Ambas capas sostienen las invariantes aunque se revierta el código (§9.2).
   asociación falla cerrado (la cuenta no se borra) en lugar de dejar mensajes sin enmascarar o perder la asociación por el
   `SET NULL`.
 - Ninguna versión anterior escribe `borradoConClienteId` ni vincula pedidos, así que no puede crear asociaciones nuevas.
+
+### 2.4.2 Revisión 3: vías de incumplimiento de la irreversibilidad y su cierre
+
+Regla general nueva: **un vínculo o una asociación sólo desaparece por un borrado real**: la fila del pedido borrada (la
+cascada desde `pedidos`) o la fila de la cuenta borrada (el `SET NULL` de la FK). Los triggers no confían en quién
+escribe: comprueban que el borrado ya ocurrió en la base. En una acción referencial (`CASCADE`/`SET NULL`), PostgreSQL
+la ejecuta después de borrar la fila referenciada, así que la consulta del trigger ya no la encuentra; una escritura
+directa la encuentra todavía y se rechaza.
+
+| Vía señalada | Antes (revisión 2) | Cierre (revisión 3) |
+|---|---|---|
+| Borrar la fila de `pedidos_invitado` de un pedido vinculado y recrearla sin marca | Ningún trigger de `DELETE`; el `INSERT` posterior nacía sin vincular | **`pedidos_invitado` `BEFORE DELETE`**: rechaza borrar cualquier fila mientras el pedido exista (`DELIGO_C6_FILA_INVITADA_PERMANENTE`); sólo pasa la cascada desde `pedidos`. **`BEFORE TRUNCATE`** (por sentencia): rechazado. **`BEFORE INSERT`**: nace sin vincular (`vinculadoEn` y `vinculadoClienteId` nulos) y con `pedidos.clienteId` nulo. Como la fila no se puede borrar, tampoco se puede recrear (clave primaria) |
+| Anular a la vez `vinculadoClienteId` y `pedidos.clienteId` sin borrar la cuenta | Admitido: el estado «ambos nulos» era válido al commit | **Inmediato:** `vinculadoClienteId` pasa a `NULL` sólo si la cuenta ya no existe; la misma escritura con la cuenta viva se rechaza (`DELIGO_C6_VINCULO_SIN_BORRADO`). **Diferido:** vinculado con `pedidos.clienteId` nulo exige `vinculadoClienteId` nulo, que sólo puede venir del `SET NULL`. Anular sólo `pedidos.clienteId` (el borrado de cuenta lo hace antes de borrar la fila) falla al commit si la cuenta no se borró en la misma transacción |
+| Quitar antes de tiempo `borradoConClienteId` y eludir el piso de §2.4.1 | Ningún trigger sobre esa columna | **`chat_mensajes` `BEFORE INSERT`**: nace nulo. **`BEFORE UPDATE OF "borradoConClienteId"`**: de `NULL` a una cuenta sólo si el pedido ya está vinculado a esa cuenta en la misma transacción (y el mensaje es invitado con `clienteId` nulo, por el CHECK); de una cuenta a `NULL` sólo si la cuenta ya no existe; nunca de una cuenta a otra (`DELIGO_C6_ASOCIACION_PERMANENTE`). **`BEFORE DELETE`** (además de la protección de evidencias de C3): un mensaje asociado y sin enmascarar no se borra mientras el pedido exista |
+| Transacciones concurrentes consistentes por separado e inconsistentes juntas | La verificación diferida leía sin bloquear: dos transacciones podían pasar cada una con la foto de antes de la otra | §2.4.3: la verificación toma el pedido `FOR UPDATE` antes de leer, así las verificaciones del mismo pedido se serializan y la segunda ve lo confirmado por la primera |
+| Confundir borrados directos con cascadas legítimas | Sin distinción explícita | Cada regla de borrado o anulación pregunta si la fila padre (pedido o cuenta) todavía existe; las cascadas legítimas se prueban una por una (§2.4.5) |
+
+**Alcance de la protección:** los triggers protegen frente a cualquier escritura del rol de la aplicación, incluido SQL
+directo. Un rol propietario puede desactivar triggers (`ALTER TABLE … DISABLE TRIGGER`, `session_replication_role`);
+eso queda fuera del modelo y se registra como riesgo R11.
+
+**Comprobación en el ensayo:** que dentro del `SET NULL` y de la cascada la consulta del trigger ya no ve la fila
+padre se prueba en la base efímera antes de dar por buena la regla (pruebas L4, N4 y B3 de §2.4.5). Si algún caso no se
+comportara así, la alternativa es que el trigger `BEFORE DELETE` de `clientes` (o de `pedidos`) marque el borrado con
+una variable local de la transacción (`set_config(…, true)`) y que las reglas lean esa marca; esa variante necesita otra
+revisión antes de implementarse.
+
+### 2.4.3 Concurrencia de la verificación diferida
+
+- **Lectura fresca bajo el bloqueo del pedido.** `fn_c6_verificar_pedido` (`VOLATILE`) empieza con
+  `SELECT … FROM "pedidos" WHERE "id" = p FOR UPDATE` y recién después lee `pedidos_invitado`, accesos, claves,
+  reservas y mensajes. En READ COMMITTED, cada sentencia de la función toma una instantánea nueva: si otra transacción del
+  mismo pedido confirmó mientras ésta esperaba el bloqueo, la verificación ve lo confirmado.
+- **Ejemplo:** T1 vincula el pedido y T2 inserta un acceso para el mismo pedido. Cada una pasaría su verificación con la
+  foto anterior a la otra. Con el bloqueo, la segunda en llegar al commit espera a la primera, ve su resultado y falla.
+- **REPEATABLE READ o SERIALIZABLE:** si una transacción así llega a un pedido cambiado por otra ya confirmada, el
+  `FOR UPDATE` falla con error de serialización (40001). Falla cerrado; ningún escritor de estas tablas corre hoy con
+  esos niveles.
+- **Sin inversión de bloqueos:** todo escritor legítimo de estas tablas ya tiene el pedido bloqueado por el orden global
+  de §6.0, así que el bloqueo de la verificación no espera nada nuevo. Los `DELETE` de accesos, claves y reservas (la
+  purga de sesiones y sus cascadas) no disparan la verificación, porque no pueden crear una inconsistencia, y así la purga
+  nunca pide el pedido al final. Si un escritor nuevo olvidara el orden, lo peor es un interbloqueo detectado, que
+  revierte una de las dos transacciones.
+- **Varios pedidos en una transacción:** la verificación de cada pedido toma sólo su fila. Los escritores ya los tienen
+  en orden ascendente; la prueba C5 de §2.4.5 lo comprueba.
+
+### 2.4.4 Orden obligatorio de las escrituras
+
+Los triggers inmediatos exigen este orden dentro de cada transacción (la verificación diferida mira sólo la foto final):
+
+| Operación | Orden |
+|---|---|
+| **Vinculación** (etapa 6) | 1. Bloqueos del orden global: pedido → `pedidos_invitado` → `clientes` FOR SHARE → sesión → acceso. 2. `UPDATE pedidos SET clienteId = cuenta` (todavía `vinculadoEn` nulo). 3. `UPDATE pedidos_invitado SET vinculadoClienteId, vinculadoEn` (exige el paso 2). 4. Revocar el acceso, la clave `ACTIVA` y las reservas del pedido. 5. `UPDATE chat_mensajes SET borradoConClienteId` para los mensajes de la sesión vinculante (exige el paso 3). 6. `AuditLog` |
+| **Borrado de cuenta** con pedidos vinculados | 1. Bloqueos de §6.2 (pedidos propios y asociados → `clientes`). 2. Enmascarar los mensajes con `borradoConClienteId` de la cuenta (`enmascaradoEn`). 3. `pedidos.clienteId = NULL` (ya existe). 4. `DELETE clientes` al final: el piso exige el paso 2 y el `SET NULL` anula `vinculadoClienteId` y `borradoConClienteId` |
+| **Canje de C5, emisión de clave, acceso de C1** | Sin cambios: excluyen el pedido vinculado antes de escribir (§4.1); si un error lo dejara pasar, la verificación diferida rechaza el commit |
+
+### 2.4.5 Pruebas SQL directas de M84 (etapa 3, base efímera)
+
+Cada caso con SQL directo en una transacción propia, sin pasar por la aplicación. «Error» es el código del trigger
+inmediato; «commit» es el error de la verificación diferida.
+
+| Id | Escritura | Resultado esperado |
+|---|---|---|
+| L1 | `DELETE` de la fila de `pedidos_invitado` de un pedido vinculado | Error `DELIGO_C6_FILA_INVITADA_PERMANENTE` |
+| L2 | `DELETE` de la fila de un pedido invitado sin vincular | Error (ninguna fila se borra mientras el pedido exista) |
+| L3 | `TRUNCATE pedidos_invitado` | Error |
+| L4 | `DELETE` del pedido (sin evidencias que lo protejan) | Pasa: la cascada borra su fila invitada |
+| L5 | `INSERT` en `pedidos_invitado` con `vinculadoEn` o `vinculadoClienteId`, o para un pedido con `clienteId` | Error |
+| N1 | `vinculadoClienteId = NULL` con la cuenta viva | Error `DELIGO_C6_VINCULO_SIN_BORRADO` |
+| N2 | `pedidos.clienteId = NULL` en un pedido vinculado, sin borrar la cuenta | Commit falla |
+| N3 | N1 y N2 en la misma transacción | Error en N1 |
+| N4 | Borrado legítimo: enmascarar, `pedidos.clienteId = NULL`, `DELETE clientes` | Pasa; `vinculadoEn` intacto, `vinculadoClienteId` y `pedidos.clienteId` nulos |
+| N5 | Después de N4: `pedidos.clienteId = otra cuenta` o `vinculadoClienteId = otra cuenta` | Error |
+| N6 | `vinculadoEn` a otro valor o a `NULL`; cambiar `sesionOrigenId` | Error |
+| B1 | `borradoConClienteId = NULL` con la cuenta viva | Error `DELIGO_C6_ASOCIACION_PERMANENTE` |
+| B2 | `DELETE clientes` con un mensaje asociado sin enmascarar | Error del piso (§2.4.1) |
+| B3 | Enmascarar y después `DELETE clientes` | Pasa: el `SET NULL` anula `borradoConClienteId` |
+| B4 | `INSERT` de un mensaje con `borradoConClienteId` | Error |
+| B5 | `borradoConClienteId` de una cuenta a otra, o hacia una cuenta que no es la vinculada | Error (o commit falla si el pedido no está vinculado) |
+| B6 | `DELETE` de un mensaje asociado sin enmascarar | Error |
+| I1 | Pedido vinculado con un acceso vigente, una clave `ACTIVA` o una reserva pendiente | Commit falla |
+| I2 | Vinculación sin el `UPDATE` de `pedidos` | Error inmediato (paso 3 sin el 2) |
+| C1 | T1 vincula y no confirma; T2 inserta un acceso del mismo pedido y llega al commit | T2 espera el pedido; cuando T1 confirma, T2 falla al commit |
+| C2 | Orden inverso: T2 inserta el acceso y no confirma; T1 vincula | T1 espera el pedido; cuando T2 confirma, T1 revoca ese acceso y confirma |
+| C3 | Dos vinculaciones del mismo pedido a cuentas distintas | La segunda falla (de una cuenta a otra) |
+| C4 | Como C1 con T2 en REPEATABLE READ | T2 falla con 40001 |
+| C5 | Una transacción que vincula dos pedidos en orden ascendente contra otra que escribe en los mismos | Ningún interbloqueo (`pg_stat_database`) |
+| K1 | Purga de una sesión invitada con accesos y reservas (cascada) | Pasa, sin pedir el pedido |
+| K2 | Borrado de cuenta sin pedidos vinculados ni mensajes asociados | Pasa igual que hoy |
 
 ### 2.5 Procedimiento
 
@@ -418,6 +510,39 @@ otra conexión, con varios pedidos por cuenta):
 - **Pendientes de etapas posteriores:** las pruebas contra la vinculación y contra la verificación diferida se escriben
   con esas etapas (3 y 6).
 
+### 6.3 Certificación complementaria de la etapa 2 (2026-12-16)
+
+Pedida por la revisión independiente de `e8b5ff8a`/`3992c653`.
+
+**Cambio de código:** el borrado también bloquea, junto con los propios y en el mismo orden ascendente, los pedidos de
+**otro titular** donde la cuenta tiene un mensaje (`chat_mensajes.clienteId`) o una subida en curso
+(`adjuntos_chat` `admitido`/`pendiente`), por inconsistencia histórica. Los relee después de la barrera (un mensaje
+nuevo en un pedido no bloqueado descarta el intento, como un pedido nuevo), y la regla de retención carga también las
+retenciones de esos pedidos. Antes, un pedido así no se bloqueaba: sus mensajes se escribían sin el bloqueo del pedido y
+el aumento de su `chatRevision` llegaba después de tocar mensajes.
+
+**Pruebas nuevas** (mismo archivo, ahora 16):
+
+| Prueba | Qué comprueba |
+|---|---|
+| Orden efectivo por fila | Con `FOR UPDATE NOWAIT` desde otra conexión: esperando el pedido menor, el borrado todavía no tomó el mayor (se obtiene sin esperar); esperando el mayor, ya tiene el menor (55P03). Complementa `pg_locks`, que sólo muestra tablas |
+| Pedido de otro titular | Esperando ese pedido, el borrado no tiene la fila Cliente ni mensajes y ya tiene el propio; después sanea sólo el mensaje de la cuenta, deja intacto el del titular y los datos del pedido, y sube su `chatRevision` una vez |
+| Cancelación, dos órdenes | Por la ruta real: cancelación primero → 200 y el borrado encuentra el pedido cancelado y borra la cuenta; borrado primero → se detiene por el pedido activo sin escribir y la cancelación da 200 |
+| Confirmación, dos órdenes | Por la ruta real: 200 en los dos órdenes; el borrado se detiene (el pedido sigue activo) y la tarifa se acumula exactamente una vez por pedido |
+| Envío de mensaje, dos órdenes | Por la ruta real: 200 en los dos órdenes, el mensaje queda intacto con su autoría y el borrado se detiene. El chat de un pedido terminado está cerrado, así que no hay un orden en el que el borrado y el envío terminen los dos con éxito |
+| Borrado en curso | Con pedidos, Cliente y mensajes tomados: cancelar y confirmar esperan y terminan en 404, escribir no deja ningún mensaje, nada cambia en el pedido; el adjunto pasa a `eliminando` |
+| Descarga de adjunto | No toma bloqueos: antes del commit del borrado sirve el adjunto (200, último estado confirmado); después, 404 al dueño y 401/404 al cliente |
+| Interbloqueos ocultos | `pg_stat_database.deadlocks` sin cambios en todo el archivo (los reintentos del borrado y de la confirmación absorben P2034, así que se mide en el servidor); un control provoca un interbloqueo y comprueba que el contador sube |
+
+- **Control:** con el borrado de `HEAD` (`3992c653`), la prueba del pedido de otro titular falla: esperando ese pedido,
+  el borrado ya tenía `clientes`, `chat_mensajes`, `adjuntos_chat` y `resenas`. Las demás pruebas nuevas certifican
+  propiedades que ya cumplía el código de `e8b5ff8a`.
+- **Unitarias:** 47/47 (las secuencias incluyen la consulta de pedidos asociados; caso nuevo: mensaje en un pedido no
+  bloqueado visto al releer). Ninguna aserción quitada.
+- **Observación sobre la descarga:** una descarga que leyó el adjunto antes del commit del borrado puede terminar de
+  enviarlo después; los bytes siguen en el almacén hasta que corre el job de borrado. Es la semántica de lectura de todo
+  el sistema y no se agregan bloqueos a las descargas.
+
 ## 7. Concurrencia de la vinculación
 
 Cada caso se prueba sobre PostgreSQL con dos conexiones y en los dos órdenes, forzados reteniendo el bloqueo del pedido
@@ -466,6 +591,10 @@ Reglas, con su garantía:
 - I7 `sesionOrigenId` nunca cambia — trigger 1.
 - I8 cada vinculación tiene su `AuditLog` — verificador.
 - I9 ninguna ruta invitada responde por un pedido con `vinculadoEn` no nulo — §4.1 y pruebas.
+- I10 la fila de `pedidos_invitado` no se borra ni se trunca mientras exista el pedido, y nace sin vincular — triggers
+  de §2.4.2.
+- I11 `vinculadoClienteId` y `borradoConClienteId` sólo vuelven a nulo por el borrado real de la cuenta — triggers
+  de §2.4.2 y verificador.
 
 ### 9.2 Rollback y piso seguro (H-C6-08)
 
@@ -587,7 +716,7 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 | 0 | Configuración de Google (operador): identificar el proyecto OAuth de cada entorno, estado de verificación y «Session age claims»; MC6-0 con `etapa0-auth-time-google.ps1` (§18) | — |
 | 1 | F-C3-12: mock corregido, 21 casos en verde, archivo al CI — **hecha en `30ee8d08`** | — |
 | 2 | Orden global de bloqueos (§6.0) y F-C3-17 (§6.1): borrado de cuenta, marcado de leídos y verificación del resto; medición con `pg_locks`; pruebas de concurrencia | 1 |
-| 3 | M84 completa (§2), con las dos capas de §2.4 y el piso de §2.4.1, verificador, ensayo en base efímera y pruebas de escrituras inconsistentes y cascadas. Sin uso todavía | 2 |
+| 3 | M84 completa (§2), con las dos capas de §2.4, el piso de §2.4.1 y las reglas de §2.4.2–§2.4.4, verificador, ensayo en base efímera y las pruebas SQL de §2.4.5. Sin uso todavía | 2 |
 | 4 | Evidencia de autenticación: `auth/reautenticar`, evidencia en el login con contraseña y flujo de Google con validación del `id_token` | 0 y 3 |
 | 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 | 3 |
 | 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` | 4 y 5 |
@@ -597,6 +726,14 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son obligatorios antes de Production.
 
 ## 15. Cambios de las revisiones
+
+**Revisión 3:**
+- **Etapa 2 completada** (§6.3): pedidos de otro titular con mensajes de la cuenta, orden efectivo por fila, las acciones
+  del comprador y la descarga contra el borrado en los dos órdenes, interbloqueos medidos en el servidor.
+- **M84** (§2.4.2–§2.4.5): fila de `pedidos_invitado` permanente; anulaciones sólo por borrado real de la cuenta;
+  `borradoConClienteId` protegido; verificación diferida serializada con el bloqueo del pedido; orden obligatorio de
+  escrituras; pruebas SQL directas con concurrencia.
+- **Etapa 0** registrada (§18.1).
 
 **Revisión 2:**
 - **H-C6-06:** orden global único (pedidos → pedido invitado → clientes → sesiones → acceso invitado → mensajes →
@@ -627,7 +764,7 @@ Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son ob
 
 | Id | Pregunta | Recomendación |
 |---|---|---|
-| E0 | Si TESTING y Production comparten proyecto o cliente OAuth: autorizar (o no) activar «Session age claims» y agregar la URI `localhost` de la etapa 0 y la del callback nuevo, cambios que alcanzarían a Production | Ver §18 |
+| E0 | TESTING y Production comparten proyecto y cliente OAuth (§18.1). G1-A queda bloqueada hasta verificar la marca; cuando se habilite «Session age claims», autorizar (o no) ese cambio y las URIs de la etapa 0 y del callback nuevo, que alcanzan a Production | Seguir con G1-B como vía certificable; preparar la verificación de la marca aparte (páginas legales, §18.1) |
 
 G1, G2 y F1 quedaron decididas (§0).
 
@@ -648,6 +785,10 @@ G1, G2 y F1 quedaron decididas (§0).
   ejemplos; la etapa 0 lo confirma antes de escribir código de Google.
 - **R9 — Triggers diferidos:** una invariante violada aparece recién al commit, como error de la transacción; las rutas
   lo traducen a 500 genérico y se registra. Las pruebas cubren que ningún flujo legítimo lo dispara.
+- **R11 — Rol propietario de la base:** puede desactivar triggers; las garantías de M84 cubren al rol de la aplicación y
+  a cualquier escritura que no altere el esquema. Separar un rol no propietario para la aplicación queda fuera de F19.
+- **R12 — Visibilidad dentro de las acciones referenciales:** las reglas de §2.4.2 suponen que el trigger ya no ve la
+  fila padre dentro del `SET NULL`/`CASCADE`; se comprueba en el ensayo (L4, N4, B3) antes de implementar el resto.
 - **R10 — Borrado de cuenta bloqueado por el piso:** si alguna vez se desplegara por error una versión anterior al piso,
   los borrados de cuentas con mensajes asociados fallarían; es el comportamiento buscado (fallar cerrado).
 
@@ -713,3 +854,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Leo Campos\Trabajo\delig
 **Resultado esperado para G1-A:** firma válida, `iss`/`aud`/`nonce` correctos, `auth_time presente : True` y una
 antigüedad coherente con tu último ingreso a Google. Si `auth_time` no aparece, G1-A no es viable en ese proyecto
 hasta verificar la app o activar el claim, y G1-B queda como vía.
+
+### 18.1 Resultado de la etapa 0 (operador, 2026-12-16)
+
+Relevado por el operador en Google Cloud, sin modificar clientes OAuth ni configuración de autenticación:
+- TESTING y Production comparten el proyecto OAuth **412850005080** y el **único cliente** `DeliGO Web`, que también
+  tiene las rutas de Operativo y SuperAdmin (caso «mismo cliente» de la tabla del punto 3).
+- La app está publicada en producción y admite usuarios externos.
+- La marca **no está verificada**. Google no exige verificar permisos sensibles porque la app no los pide.
+- «Session age claims» (configuración avanzada) está **deshabilitada hasta verificar la marca**.
+- El dominio `deligo.ar` quedó verificado en Google Search Console con un registro TXT nuevo en Cloudflare, sin tocar
+  los registros existentes.
+- **MC6-0 no se ejecutó**, por el bloqueo de la verificación de marca.
+
+**Consecuencia:** G1-A no se puede certificar todavía; **G1-B** sigue como alternativa y es la vía certificable mientras
+tanto (MC6-10). La verificación de la marca necesita páginas legales públicas: se prepara aparte, desde `main`, sin
+mezclarla con F19 (propuesta presentada al operador). Cualquier cambio en el cliente compartido o en «Session age claims»
+alcanza a Production y necesita autorización explícita.

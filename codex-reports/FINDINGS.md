@@ -71,7 +71,9 @@
 - **F-C3-17 — Orden de bloqueo mixto entre el marcado de leídos y la limpieza de mensajes (CORREGIDO en la rama
   funcional, etapa 2 de C6, 2026-12-16, pendiente de revisión independiente y promoción: orden global pedidos → Cliente →
   mensajes en el borrado de cuenta y en los tres marcados de leídos, con pruebas reales y `pg_locks`; diseño C6 §6.2.
-  Era obligatorio antes de Production).** Los GET con marcado de leídos (cuenta y PyR) y la eliminación de cuenta bloquean mensajes → pedido; la
+  Certificación complementaria (§6.3): el borrado también bloquea los pedidos de otro titular con mensajes de la cuenta,
+  orden efectivo por fila con NOWAIT, acciones del comprador y descarga en los dos órdenes, cero interbloqueos en
+  `pg_stat_database`. Era obligatorio antes de Production).** Los GET con marcado de leídos (cuenta y PyR) y la eliminación de cuenta bloquean mensajes → pedido; la
   limpieza de mensajes de cuentas eliminadas (`limpieza.ts`, por lotes) bloquea pedidos → mensajes. Un GET del negocio
   sobre un pedido viejo de una cuenta eliminada, simultáneo con la limpieza, puede terminar en un deadlock que
   PostgreSQL detecta y aborta (el GET responde 500 una vez; la limpieza reintenta en su próxima corrida). C3-D no

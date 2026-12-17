@@ -69,6 +69,21 @@ export async function retryClientAccountDeletion<T>(operation: () => Promise<T>)
   throw new ClientAccountDeletionConflictError()
 }
 
+/**
+ * Pedidos ajenos a la titularidad de la cuenta que el borrado igual toca: los de un mensaje con `clienteId` de la
+ * cuenta o de una subida suya en curso, aunque el pedido figure con otro titular o sin titular (inconsistencia
+ * histórica). Se bloquean junto con los propios para que ningún mensaje se escriba sin el bloqueo de su pedido y para
+ * que la regla de retención vea las retenciones de esos pedidos.
+ */
+async function pedidosAsociadosALaCuenta(tx: Prisma.TransactionClient, clienteId: string): Promise<string[]> {
+  const filas = await tx.$queryRaw<Array<{ pedidoId: string }>>(Prisma.sql`
+    SELECT "pedidoId" FROM "chat_mensajes" WHERE "clienteId" = ${clienteId}
+    UNION
+    SELECT "pedidoId" FROM "adjuntos_chat"
+    WHERE "autorTipo" = 'cliente' AND "autorRef" = ${clienteId} AND "estado" IN ('admitido', 'pendiente')`)
+  return filas.map((f) => f.pedidoId)
+}
+
 export async function deleteClientAccountInTransaction(
   tx: Prisma.TransactionClient,
   clienteId: string,
@@ -79,11 +94,13 @@ export async function deleteClientAccountInTransaction(
   // después los pedidos (con el updateMany), al revés que las operaciones sobre un pedido: podían bloquearse
   // mutuamente.
   //
-  // 1. Pedidos de la cuenta, leídos sin bloqueo y bloqueados FOR UPDATE en orden de id. Con eso ningún escritor puede
-  //    cambiar su estado ni agregarles mensajes (todo INSERT de un mensaje toma FOR KEY SHARE sobre su pedido).
+  // 1. Pedidos de la cuenta y pedidos asociados a ella por mensajes o subidas (pedidosAsociadosALaCuenta), leídos sin
+  //    bloqueo y bloqueados FOR UPDATE en orden ascendente de id. Con eso ningún escritor puede cambiar su estado ni
+  //    agregarles mensajes (todo INSERT de un mensaje toma FOR KEY SHARE sobre su pedido).
   const pedidosAlInicio = await tx.pedido.findMany({ where: { clienteId }, select: { id: true } })
-  await bloquearPedidos(tx, pedidosAlInicio.map((p) => p.id))
-  const pedidosBloqueados = new Set(pedidosAlInicio.map((p) => p.id))
+  const asociadosAlInicio = await pedidosAsociadosALaCuenta(tx, clienteId)
+  const pedidosBloqueados = new Set([...pedidosAlInicio.map((p) => p.id), ...asociadosAlInicio])
+  await bloquearPedidos(tx, [...pedidosBloqueados])
 
   // 2. P2-T04 MODEL_S1: lock explícito sobre la fila Cliente, antes de cualquier escritura y de leer mensajes. Es la
   //    barrera contra filas nuevas que referencian a la cuenta: todo INSERT (o UPDATE de la FK) de un Pedido, un
@@ -96,8 +113,10 @@ export async function deleteClientAccountInTransaction(
   //    ve lo confirmado hasta ese momento, así que esta lectura sí ve un pedido confirmado mientras se esperaba la
   //    fila Cliente (bajo SERIALIZABLE seguiría con la instantánea del primer SELECT y no lo vería). Si aparece uno
   //    que no se bloqueó en el paso 1, el intento se descarta sin escribir nada y se repite.
+  //    Lo mismo para un mensaje nuevo de la cuenta en un pedido que no estaba en el conjunto.
   const clientPedidos = await tx.pedido.findMany({ where: { clienteId }, select: { id: true } })
-  if (clientPedidos.some((p) => !pedidosBloqueados.has(p.id))) {
+  const asociados = await pedidosAsociadosALaCuenta(tx, clienteId)
+  if (clientPedidos.some((p) => !pedidosBloqueados.has(p.id)) || asociados.some((id) => !pedidosBloqueados.has(id))) {
     throw new ClientAccountDeletionNewOrderError()
   }
 
@@ -163,8 +182,8 @@ export async function deleteClientAccountInTransaction(
   // transacción: si el account delete hace rollback, ni el Chat cambia ni
   // los jobs llegan a existir.
   //
-  // T7-F19-C3-A1 (§3.13, DP-3): la regla única de destino decide primero la retención. Los pedidos del Cliente ya
-  // están bloqueados desde el paso 1. Un mensaje cubierto por una retención vigente o en gracia se
+  // T7-F19-C3-A1 (§3.13, DP-3): la regla única de destino decide primero la retención. Los pedidos del Cliente y los
+  // asociados a él ya están bloqueados desde el paso 1. Un mensaje cubierto por una retención vigente o en gracia se
   // enmascara igual (clienteId = null) pero conserva texto, punteros y adjunto; el cleanup lo termina de borrar
   // cuando vence la gracia. Lo no cubierto se borra como siempre, y su adjunto privado pasa a eliminando con su job
   // en esta misma transacción.
@@ -176,7 +195,8 @@ export async function deleteClientAccountInTransaction(
     WHERE m."clienteId" = ${clienteId} AND m."remitente" = 'cliente'
     ORDER BY m."id"`)
   const ahoraEvidencia = await ahoraTx(tx)
-  const retencionesPorPedido = await cargarRetenciones(tx, clientPedidoIds)
+  // Retenciones de todos los pedidos bloqueados, incluidos los asociados con otro titular.
+  const retencionesPorPedido = await cargarRetenciones(tx, [...new Set([...clientPedidoIds, ...asociados])])
   const retenidos = new Set(
     mensajesDelCliente
       .filter(
