@@ -24,6 +24,8 @@ let chatMensajesRecord: Array<{
   leido: boolean
 }>
 let markReadUpdateCount: number
+// T7-F19-C6 etapa 2 (F-C3-17): orden del marcado de leídos (consulta previa, bloqueo del pedido, updateMany, bump).
+let marcadoOrden: string[] = []
 let pedidoUpdateCalls: Array<Record<string, unknown>>
 let createCallCount: number
 let createShouldThrow: Error | null
@@ -34,7 +36,13 @@ const FIXED_DATE = new Date("2026-08-23T00:00:00.000Z")
 mock.module("@/lib/db", () => {
   const chatMensaje = {
     findMany: async () => chatMensajesRecord,
+    // Consulta previa sin bloqueo: hay algo por marcar mientras el próximo updateMany vaya a cambiar filas.
+    findFirst: async () => {
+      marcadoOrden.push("chatMensaje.findFirst")
+      return markReadUpdateCount > 0 ? { id: "pendiente" } : null
+    },
     updateMany: async () => {
+      marcadoOrden.push("chatMensaje.updateMany")
       const count = markReadUpdateCount
       markReadUpdateCount = 0
       return { count }
@@ -48,11 +56,19 @@ mock.module("@/lib/db", () => {
   const pedido = {
     findFirst: async () => pedidoFindFirstResult,
     update: async (args: Record<string, unknown>) => {
+      marcadoOrden.push("pedido.update")
       pedidoUpdateCalls.push(args)
       return {}
     },
   }
-  const queryRaw = async (_strings: TemplateStringsArray, ..._values: unknown[]) => queryRawLockResult
+  const queryRaw = async (strings: TemplateStringsArray | { sql?: string }, ..._values: unknown[]) => {
+    // Bloqueo del pedido del marcado de leídos (Prisma.sql); las demás sentencias son el bloqueo del núcleo.
+    if (!Array.isArray(strings) && /FROM "pedidos" WHERE "id" = \? FOR UPDATE/.test((strings as { sql?: string }).sql ?? "")) {
+      marcadoOrden.push("pedidos.forUpdate")
+      return [{ id: "pedido-1" }]
+    }
+    return queryRawLockResult
+  }
   const db = {
     pedido,
     chatMensaje,
@@ -159,6 +175,7 @@ beforeEach(() => {
     { id: "m1", remitente: "cliente", texto: "hola", imagenUrl: null, archivoUrl: null, archivoNombre: null, archivoTipo: null, fecha: FIXED_DATE, leido: false },
   ]
   markReadUpdateCount = 1
+  marcadoOrden = []
   pedidoUpdateCalls = []
   createCallCount = 0
   createShouldThrow = null
@@ -193,6 +210,8 @@ describe("Operativo PyR mensajes — P2-T04 Stage 3B chatRevision invalidation",
       where: { id: "pedido-1" },
       data: { chatRevision: { increment: 1 } },
     })
+    // F-C3-17: el pedido se bloquea antes de tocar los mensajes.
+    expect(marcadoOrden).toEqual(["chatMensaje.findFirst", "pedidos.forUpdate", "chatMensaje.updateMany", "pedido.update"])
   })
 
   test("PYR-REV-13: mark-read with count=0 never bumps the revision", async () => {
@@ -200,6 +219,8 @@ describe("Operativo PyR mensajes — P2-T04 Stage 3B chatRevision invalidation",
     const res = await callGet()
     expect(res.status).toBe(200)
     expect(pedidoUpdateCalls).toHaveLength(0)
+    // Sin nada por marcar no se bloquea el pedido.
+    expect(marcadoOrden).not.toContain("pedidos.forUpdate")
   })
 
   test("PYR-REV-14: authorization/areaOperativa failure produces zero ChatMensaje mutation and zero revision bump", async () => {

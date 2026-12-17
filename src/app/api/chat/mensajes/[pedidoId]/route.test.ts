@@ -28,6 +28,9 @@ let pedidoUpdateCalls: Array<Record<string, unknown>>
 let chatMensajesRecord: Array<Record<string, unknown>>
 let findManyCallCount: number
 let markReadUpdateCount: number
+// T7-F19-C6 etapa 2 (F-C3-17): orden de las operaciones del marcado de leídos (consulta previa, bloqueo del pedido,
+// updateMany, bump) para comprobar pedido → mensajes.
+let marcadoOrden: string[]
 let dbRef: any
 let nucleoCalls: Array<{ autoridad: { autorTipo: string; autorRef: string; remitente: string }; pedidoId: string; texto: string; clave: string | null; limites: unknown }>
 let nucleoResultado: { tipo: "cerrado" | "sin_acceso" } | null
@@ -58,7 +61,13 @@ mock.module("@/lib/db", () => {
       findManyCallCount += 1
       return chatMensajesRecord
     },
+    // Consulta previa sin bloqueo: hay algo por marcar mientras el próximo updateMany vaya a cambiar filas.
+    findFirst: async () => {
+      marcadoOrden.push("chatMensaje.findFirst")
+      return markReadUpdateCount > 0 ? { id: "pendiente" } : null
+    },
     updateMany: async () => {
+      marcadoOrden.push("chatMensaje.updateMany")
       const count = markReadUpdateCount
       markReadUpdateCount = 0
       return { count }
@@ -69,9 +78,15 @@ mock.module("@/lib/db", () => {
     // P2-T04 MODEL_R: chatRevision increment, same transaction as create
     // (POST) or as a conditional mark-read bump (GET semantic).
     update: async (args: Record<string, unknown>) => {
+      marcadoOrden.push("pedido.update")
       pedidoUpdateCalls.push(args)
       return { chatRevision: 1 }
     },
+  }
+  // Bloqueo del pedido (FOR UPDATE) dentro de la transacción del marcado.
+  const $queryRaw = async (sql: { sql?: string }) => {
+    marcadoOrden.push(/FROM "pedidos" WHERE "id" = \? FOR UPDATE/.test(sql?.sql ?? "") ? "pedidos.forUpdate" : "raw.otro")
+    return [{ id: "pedido-1" }]
   }
   const db = {
     pedido,
@@ -86,8 +101,8 @@ mock.module("@/lib/db", () => {
     // receives the SAME chatMensaje/pedido mocks above, so a thrown error
     // (e.g. createShouldThrow) propagates out of $transaction exactly like
     // a real Prisma rollback — no standalone successful create path exists.
-    $transaction: async (fn: (tx: { chatMensaje: typeof chatMensaje; pedido: typeof pedido }) => Promise<unknown>) =>
-      fn({ chatMensaje, pedido }),
+    $transaction: async (fn: (tx: { chatMensaje: typeof chatMensaje; pedido: typeof pedido; $queryRaw: typeof $queryRaw }) => Promise<unknown>) =>
+      fn({ chatMensaje, pedido, $queryRaw }),
   }
   dbRef = db
   return { db }
@@ -223,6 +238,7 @@ beforeEach(() => {
   chatMensajesRecord = []
   findManyCallCount = 0
   markReadUpdateCount = 0
+  marcadoOrden = []
   nucleoCalls = []
   nucleoResultado = null
   ultimoCreado = null
@@ -532,6 +548,8 @@ describe("GET /api/chat/mensajes/[pedidoId] — P2-T04 MODEL_R safety/semantic c
       where: { id: "pedido-1" },
       data: { chatRevision: { increment: 1 } },
     })
+    // F-C3-17: el pedido se bloquea antes de tocar los mensajes.
+    expect(marcadoOrden).toEqual(["chatMensaje.findFirst", "pedidos.forUpdate", "chatMensaje.updateMany", "pedido.update"])
   })
 
   test("G: semantic mark-read with count=0 (nothing was unread) never bumps chatRevision", async () => {
@@ -539,6 +557,8 @@ describe("GET /api/chat/mensajes/[pedidoId] — P2-T04 MODEL_R safety/semantic c
     const res = await callGet("pedido-1", "")
     expect(res.status).toBe(200)
     expect(pedidoUpdateCalls).toHaveLength(0)
+    // Sin nada por marcar no se bloquea el pedido ni se abre la transacción.
+    expect(marcadoOrden).toEqual(["chatMensaje.findFirst"])
   })
 
   test("J: cross-pedido auth stays fail-closed — a cliente without access to this pedido is rejected on both safety and semantic paths", async () => {
@@ -566,11 +586,13 @@ describe("GET /api/chat/mensajes/[pedidoId] — P2-T04 MODEL_R safety/semantic c
     markReadUpdateCount = 5
     await callGet("pedido-1", "?mode=safety&knownRevision=5")
     expect(pedidoUpdateCalls).toHaveLength(0)
+    expect(marcadoOrden).toEqual([])
   })
 
   test("safety mismatch full response never includes unread messages count changes (no mark-read bleed)", async () => {
     markReadUpdateCount = 5
     await callGet("pedido-1", "?mode=safety&knownRevision=0")
     expect(pedidoUpdateCalls).toHaveLength(0)
+    expect(marcadoOrden).toEqual([])
   })
 })
