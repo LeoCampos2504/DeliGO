@@ -27,7 +27,7 @@ describe("LEGAL-TERMS-ACCEPTANCE-VERSIONING-R1 — static contracts", () => {
   test("acceptedAt is never taken from the request — the model's own server-side default is the only source", () => {
     expect(REGISTER).not.toContain("acceptedAt:")
     expect(VERSIONS).toContain('export const CURRENT_TERMS_VERSION = "2026-09"')
-    expect(VERSIONS).toContain('export const CURRENT_PRIVACY_VERSION = "2026-09"')
+    expect(VERSIONS).toContain('export const CURRENT_PRIVACY_VERSION = "2026-12"')
   })
 
   test("userId for the acceptance record always comes from the just-created account, never the request body", () => {

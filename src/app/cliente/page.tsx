@@ -37,6 +37,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Logo } from "@/components/shared/logo"
 import { BottomNav } from "@/components/shared/bottom-nav"
+import { LegalFooterLinks } from "@/components/shared/legal-footer-links"
 import { AuthModal } from "@/components/auth/auth-modal"
 import { WrongRoleNotice } from "@/components/shared/wrong-role-notice"
 import { PromotedBusinessesSection } from "@/components/home/promoted-businesses-section"
@@ -979,6 +980,12 @@ function HomePageContent() {
             ))}
           </div>
         </div>
+
+        {/* LEGAL-PAGINAS-PUBLICAS: enlaces públicos a los documentos legales,
+            visibles también sin iniciar sesión. */}
+        <footer className="px-4 pt-2 pb-6">
+          <LegalFooterLinks />
+        </footer>
 
         {/* Bottom spacer for the floating nav dock — accounts for its height
             (h-16) + the safe-area/gap it now floats above (IOS-24-NAV-DOCK).

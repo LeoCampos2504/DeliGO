@@ -168,7 +168,7 @@ export function TermsContent() {
 export function PrivacyContent() {
   return (
     <div className="space-y-4 text-sm text-muted-foreground">
-      <p><strong>Última actualización:</strong> Septiembre 2026</p>
+      <p><strong>Última actualización:</strong> Diciembre 2026</p>
 
       <h3 className="font-semibold text-foreground">1. Responsable del tratamiento</h3>
       <p>
@@ -179,12 +179,12 @@ export function PrivacyContent() {
       <h3 className="font-semibold text-foreground">2. Datos que recopilamos</h3>
       <p>Recopilamos los siguientes datos personales:</p>
       <ul className="list-disc pl-4 space-y-1">
-        <li><strong>Datos de registro:</strong> Nombre, email, teléfono y contraseña (encriptada).</li>
+        <li><strong>Datos de registro:</strong> Nombre, email, teléfono y contraseña. La contraseña nunca se guarda en texto plano: se guarda sólo su hash (ver &quot;Seguridad de los datos&quot;).</li>
         <li><strong>Datos de ubicación:</strong> Direcciones de entrega guardadas y coordenadas GPS cuando usás la función &quot;Mi ubicación&quot;.</li>
         <li><strong>Datos de pedidos:</strong> Historial de pedidos, productos solicitados, montos, métodos de pago.</li>
         <li><strong>Datos de reseñas:</strong> Calificaciones y comentarios sobre negocios.</li>
-        <li><strong>Datos de dispositivo:</strong> Información del navegador, sistema operativo, y preferencias de notificaciones push.</li>
-        <li><strong>Datos de autenticación Google:</strong> Si elegís ingresar con Google, recibimos tu nombre y email de Google.</li>
+        <li><strong>Datos de dispositivo:</strong> Información del navegador, sistema operativo, preferencias de notificaciones push y un identificador aleatorio del navegador que usamos para seguridad y prevención de abusos (no identifica el hardware de tu dispositivo; ver la Política de Cookies).</li>
+        <li><strong>Datos de autenticación Google:</strong> Si elegís ingresar con Google, recibimos tu nombre, tu email, la confirmación de que Google verificó ese email y el identificador de tu cuenta de Google. Guardamos el nombre, el email y ese identificador, que usamos para reconocer tu cuenta cuando volvés a ingresar con Google. No recibimos tu contraseña de Google ni guardamos tu foto de perfil.</li>
         <li><strong>Datos operativos y de uso:</strong> Información sobre el uso de la plataforma, incluyendo pedidos procesados (fecha, estado, modalidad —por ejemplo retiro, domicilio o mesa/salón cuando el negocio ofrece esa función—, montos totales), funciones utilizadas del panel y frecuencia de uso.</li>
       </ul>
 
@@ -257,7 +257,7 @@ export function PrivacyContent() {
         Implementamos medidas de seguridad técnicas y organizativas para proteger tus datos:
       </p>
       <ul className="list-disc pl-4 space-y-1">
-        <li>Contraseñas encriptadas con algoritmo PBKDF2 (100,000 iteraciones).</li>
+        <li>Contraseñas protegidas con PBKDF2-HMAC-SHA256 y una sal aleatoria por contraseña: las contraseñas nuevas se procesan con 600.000 iteraciones, y las guardadas con el formato anterior (100.000 iteraciones) se actualizan al nuevo formato la próxima vez que iniciás sesión.</li>
         <li>Comunicaciones protegidas con HTTPS/TLS.</li>
         <li>Cookies de sesión httpOnly y seguras.</li>
         <li>Acceso restringido a datos personales por personal autorizado.</li>
@@ -286,7 +286,7 @@ export function PrivacyContent() {
         <li><strong>Revocar</strong> tu consentimiento en cualquier momento.</li>
       </ul>
       <p>
-        Para ejercer tus derechos, podés usar las opciones de tu perfil o contactarnos a soporte@deligo.app.
+        Para ejercer tus derechos, podés usar las opciones de tu perfil o escribirnos a contacto@deligo.ar.
       </p>
 
       <h3 className="font-semibold text-foreground">10. Menores de edad</h3>
@@ -301,7 +301,7 @@ export function PrivacyContent() {
 
       <h3 className="font-semibold text-foreground">12. Contacto</h3>
       <p>
-        Para consultas sobre privacidad: <strong>soporte@deligo.app</strong>
+        Para consultas sobre privacidad: <strong>contacto@deligo.ar</strong>
       </p>
     </div>
   )
@@ -311,58 +311,91 @@ export function PrivacyContent() {
 // LEGAL CONTENT — Cookies Policy
 // ============================================
 export function CookiesContent() {
+  const code = "bg-muted px-1 rounded text-xs"
   return (
     <div className="space-y-4 text-sm text-muted-foreground">
-      <p><strong>Última actualización:</strong> Marzo 2025</p>
+      <p><strong>Última actualización:</strong> Diciembre 2026</p>
 
       <h3 className="font-semibold text-foreground">1. ¿Qué son las cookies?</h3>
       <p>
         Las cookies son pequeños archivos de texto que se almacenan en tu dispositivo cuando visitás
-        nuestro sitio. Nos ayudan a recordar tus preferencias y mejorar tu experiencia.
+        nuestro sitio. DeliGO usa cookies sólo para que la plataforma funcione de forma segura. También
+        usa el almacenamiento local del navegador, que no es una cookie (ver punto 3).
       </p>
 
       <h3 className="font-semibold text-foreground">2. Cookies que usamos</h3>
+      <p>
+        Todas las cookies de DeliGO son propias y esenciales: las crea nuestro servidor, no se pueden
+        leer desde el código de la página (httpOnly), viajan sólo por conexiones seguras (HTTPS) y no
+        se usan con fines publicitarios.
+      </p>
 
       <div className="space-y-3">
         <div>
-          <p className="font-medium text-foreground">Cookies esenciales</p>
-          <p>Necesarias para el funcionamiento de la plataforma:</p>
+          <p className="font-medium text-foreground">Sesión</p>
           <ul className="list-disc pl-4 space-y-1">
-            <li><code className="bg-muted px-1 rounded text-xs">deligo_session</code> — Token de sesión httpOnly. Sin esta cookie, no podés estar logueado.</li>
-            <li><code className="bg-muted px-1 rounded text-xs">deligo-auth</code> — Estado de autenticación (Zustand persist).</li>
-            <li><code className="bg-muted px-1 rounded text-xs">deligo-nav</code> — Última pestaña activa en la navegación.</li>
+            <li><code className={code}>deligo_session_cliente</code>, <code className={code}>deligo_session_negocio</code> y <code className={code}>deligo_session_repartidor</code> — Mantienen iniciada la sesión de cada tipo de cuenta. Duran hasta 12 horas.</li>
+            <li><code className={code}>deligo_session</code> — Sesión que se inicia al verificar tu email. Dura hasta 12 horas.</li>
+            <li><code className={code}>deligo_operativo_session</code> — Sesión del personal de un negocio. Dura hasta 12 horas.</li>
+            <li><code className={code}>deligo_operaciones_terminal</code> — Mantiene autorizado el dispositivo que un negocio usa como terminal de operaciones. Dura hasta 90 días.</li>
+            <li><code className={code}>deligo_mesa_occupancy</code> — Recuerda la ocupación de una mesa del salón después de escanear su código QR, para pedir desde esa mesa. Dura hasta 6 horas.</li>
           </ul>
         </div>
 
         <div>
-          <p className="font-medium text-foreground">Cookies de preferencias</p>
-          <p>Recordán tus configuraciones:</p>
+          <p className="font-medium text-foreground">Seguridad y prevención de abusos</p>
           <ul className="list-disc pl-4 space-y-1">
-            <li><code className="bg-muted px-1 rounded text-xs">deligo-cart</code> — Tu carrito de compras guardado.</li>
-            <li><code className="bg-muted px-1 rounded text-xs">theme</code> — Tu preferencia de tema (claro/oscuro).</li>
+            <li><code className={code}>deligo_device</code> y <code className={code}>deligo_operativo_device</code> — Identificador aleatorio del navegador. No identifica el hardware de tu dispositivo ni contiene datos personales; lo usamos para seguridad y para prevenir abusos. Si borrás las cookies o usás otro navegador se genera uno nuevo. Duran hasta un año.</li>
+          </ul>
+        </div>
+
+        <div>
+          <p className="font-medium text-foreground">Temporales</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li><code className={code}>google_oauth_state</code>, <code className={code}>google_oauth_role</code>, <code className={code}>google_oauth_pending</code>, <code className={code}>operativo_google_oauth_state</code> y <code className={code}>operativo_google_oauth_mode</code> — Protegen el ingreso con Google mientras se completa. Duran hasta 10 minutos.</li>
+            <li><code className={code}>deligo_push_handoff</code> — Permite pasar las notificaciones push de una cuenta a otra en el mismo dispositivo. Dura hasta 10 minutos.</li>
           </ul>
         </div>
 
         <div>
           <p className="font-medium text-foreground">Cookies de terceros</p>
-          <p>No usamos cookies de seguimiento de terceros (Google Analytics, Meta Pixel, etc.).</p>
+          <p>
+            No usamos cookies de seguimiento ni de publicidad de terceros (Google Analytics, Meta Pixel,
+            etc.). Si elegís ingresar con Google, la página de Google usa sus propias cookies, según la
+            política de privacidad de Google.
+          </p>
         </div>
+
+        <p>
+          El personal de DeliGO que administra la plataforma usa además cookies de sesión propias de su
+          panel interno.
+        </p>
       </div>
 
       <h3 className="font-semibold text-foreground">3. Almacenamiento local</h3>
       <p>
-        Además de cookies, usamos <code className="bg-muted px-1 rounded text-xs">localStorage</code> para:
+        Además de cookies, guardamos en tu navegador (<code className={code}>localStorage</code>) datos
+        que sólo quedan en tu dispositivo:
       </p>
       <ul className="list-disc pl-4 space-y-1">
-        <li>Guardar datos del carrito de compras.</li>
-        <li>Mantener la sesión del usuario entre recargas.</li>
-        <li>Guardar preferencias de navegación.</li>
+        <li><code className={code}>deligo-auth</code> — Datos básicos de tu perfil para mostrar la aplicación entre recargas. No contiene tu contraseña ni la sesión.</li>
+        <li><code className={code}>deligo-cart-v2</code> — Tu carrito de compras.</li>
+        <li><code className={code}>deligo-exploracion-v1</code> — La ubicación que elegiste para explorar locales.</li>
+        <li><code className={code}>deligo-nav</code> — La última pestaña activa en la navegación.</li>
+        <li><code className={code}>deligo-theme</code> — Tu preferencia de tema (claro/oscuro).</li>
+        <li>Preferencias de la aplicación: si ya respondiste el aviso de instalación o de permisos, el sonido del escáner y el progreso de los tutoriales del panel del negocio.</li>
+        <li>En el panel del negocio, borradores y operaciones pendientes, para no perderlos ni repetirlos si se corta la conexión.</li>
       </ul>
+      <p>
+        La aplicación instalable (PWA) también guarda en caché archivos de la interfaz para cargar más
+        rápido.
+      </p>
 
       <h3 className="font-semibold text-foreground">4. Gestión de cookies</h3>
       <p>
-        Podés gestionar o eliminar cookies desde la configuración de tu navegador. Tené en cuenta que
-        desactivar las cookies esenciales puede afectar el funcionamiento de la plataforma.
+        Podés gestionar o eliminar las cookies y el almacenamiento local desde la configuración de tu
+        navegador. Como todas nuestras cookies son esenciales, si las desactivás no vas a poder iniciar
+        sesión ni hacer pedidos.
       </p>
 
       <h3 className="font-semibold text-foreground">5. Push notifications</h3>
@@ -373,7 +406,7 @@ export function CookiesContent() {
 
       <h3 className="font-semibold text-foreground">6. Contacto</h3>
       <p>
-        Para consultas sobre cookies: <strong>soporte@deligo.app</strong>
+        Para consultas sobre cookies: <strong>contacto@deligo.ar</strong>
       </p>
     </div>
   )

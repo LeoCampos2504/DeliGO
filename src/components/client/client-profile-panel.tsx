@@ -1186,7 +1186,7 @@ function HelpSection() {
           size="sm"
           className="h-8 gap-1.5 text-xs flex-1"
           onClick={() => {
-            navigator.clipboard.writeText("soporte@deligo.app")
+            navigator.clipboard.writeText("contacto@deligo.ar")
             toast.success("Email copiado al portapapeles")
           }}
         >

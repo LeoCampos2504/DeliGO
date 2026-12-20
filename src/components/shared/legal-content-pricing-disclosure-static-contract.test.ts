@@ -102,6 +102,11 @@ describe("no invented legal identity", () => {
   })
 
   test("the only contact address used across the legal documents is the real existing one", () => {
-    expect(LEGAL).toContain("soporte@deligo.app")
+    // LEGAL-PAGINAS-PUBLICAS (2026-12): the operator confirmed contacto@deligo.ar works (sent and received);
+    // soporte@deligo.app was never confirmed and is no longer used.
+    expect(LEGAL).toContain("contacto@deligo.ar")
+    expect(LEGAL).not.toContain("soporte@deligo.app")
+    const direcciones = new Set(LEGAL.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) ?? [])
+    expect([...direcciones]).toEqual(["contacto@deligo.ar"])
   })
 })
