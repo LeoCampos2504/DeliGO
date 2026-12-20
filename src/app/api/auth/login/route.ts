@@ -16,6 +16,7 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 import { signPushOwnerHandoff, setPushOwnerHandoffCookie, safeFingerprint } from "@/lib/push-owner-handoff"
 import type { PushSubscriptionOwnerType } from "@/lib/push-subscription-repository"
 import { setFamilySessionCookie } from "@/lib/auth-session-cookie"
+import { registrarAutenticacionConPassword } from "@/lib/autenticacion-reciente"
 
 // P2-T18-BLOCKER-AUTH2-R2 (Phase 1): escribe SÓLO la cookie de la familia
 // autenticada — nunca toca la cookie de ninguna otra familia (login Cliente
@@ -205,6 +206,10 @@ async function loginCliente(data: { email: string; password: string }, req: Next
   // fingerprint ni evidencia de bloqueo huérfanos.
   const token = await db.$transaction(async (tx) => {
     const sessionToken = await createSessionWithClient(tx, cliente.id, "cliente")
+
+    // T7-F19-C6 etapa 4 (§3.2): un login con contraseña es autenticación real; la evidencia queda atada a ESTA
+    // sesión y a este cliente, en la misma transacción (si falla, no queda sesión sin evidencia ni al revés).
+    await registrarAutenticacionConPassword(tx, { sessionToken, clienteId: cliente.id })
 
     // Sólo rellena el device id si la cuenta todavía no tiene ninguno
     // (cuentas creadas antes de esta tarea, o cuya cookie se perdió antes

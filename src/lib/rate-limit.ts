@@ -137,6 +137,9 @@ export const RATE_LIMITS = {
   superadminPrivilegedMutation: { maxRequests: 30, windowMs: 5 * 60 * 1000 }, // 30 per admin/IP per 5 min
   superadminDestructiveMutation: { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // 5 per admin/IP per 15 min
   superadminBackup: { maxRequests: 2, windowMs: 15 * 60 * 1000 }, // 2 per admin/IP per 15 min
+  // T7-F19-C6 etapa 4: reautenticación (contraseña o inicio y vuelta de Google) por IP y cuenta. Además del límite
+  // persistente por cuenta del login (src/lib/auth-login-throttle.ts), que comparte con el login normal.
+  reautenticar: { maxRequests: 10, windowMs: 10 * 60 * 1000 }, // 10 per IP+cuenta per 10 min
   // T7-F19-C4: token de socket y capacidad de sala del comprador invitado (por sesión e IP).
   invitadoRealtimeToken: { maxRequests: 10, windowMs: 60 * 1000 },
   invitadoRealtimeSala: { maxRequests: 20, windowMs: 60 * 1000 },

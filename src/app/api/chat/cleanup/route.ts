@@ -7,6 +7,7 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 import { purgarEvaluacionesVencidas } from "@/lib/cobertura-servicio"
 import { purgarSesionesInvitadoVacias } from "@/lib/sesion-invitado"
 import { purgarIntentosCompraInvitado } from "@/lib/intento-compra-invitado"
+import { purgarAutenticacionesRecientes } from "@/lib/autenticacion-reciente"
 
 // ============================================
 // GET/POST /api/chat/cleanup
@@ -117,6 +118,13 @@ async function runCleanup(req: NextRequest) {
       await purgarIntentosCompraInvitado(db)
     } catch (error) {
       console.error("[Invitado] Purga de intentos vencidos falló:", safeErrorForLog(error))
+    }
+
+    // T7-F19-C6 etapa 4 (§2.2): evidencia de autenticación reciente registrada hace más de 24 h. Aislado.
+    try {
+      await purgarAutenticacionesRecientes(db)
+    } catch (error) {
+      console.error("[Reautenticacion] Purga de evidencias falló:", safeErrorForLog(error))
     }
 
     return NextResponse.json({

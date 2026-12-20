@@ -411,6 +411,12 @@ jobs:
       # que sólo vuelven a nulo por el borrado real de la cuenta, verificación diferida al commit serializada con el pedido,
       # concurrencia en ambos órdenes (FK, REPEATABLE READ, interbloqueo de control), cambios de clave, TRUNCATE y rollback.
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-m84.integration.test.ts
+      # T7-F19-C6 etapa 4: autenticación reciente. Evidencia atada a la sesión y al cliente (sesiones y cuentas cruzadas,
+      # otro actor, sesión vencida), ventana de 10 minutos con la hora de la base, desaparición con la sesión, purga de 24 h,
+      # FOR SHARE contra un logout concurrente, auth_time de Google, POST /api/cliente/reautenticar (origen, fuerza bruta
+      # compartida con el login, sin cookies nuevas) y login real; G1-A con claves y tokens simulados, apagada por defecto.
+      - run: bun --no-env-file test src/lib/google-reautenticacion.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-autenticacion-reciente.integration.test.ts
       # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
       # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
       # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404

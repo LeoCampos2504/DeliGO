@@ -425,6 +425,62 @@ confirmarlo:
 Si el restablecimiento no genera evidencia por sí mismo (no la genera: no es un login), el usuario tiene que iniciar sesión
 con la contraseña para obtenerla.
 
+### 3.6 Implementación de la etapa 4 (rama funcional, 2026-12-20)
+
+**Archivos.** `src/lib/autenticacion-reciente.ts` (registro, lectura, purga y resolución de la sesión de cuenta),
+`src/app/api/cliente/reautenticar/route.ts` (contraseña), `src/lib/google-reautenticacion.ts` y
+`src/app/api/cliente/reautenticar/google/{route,callback/route}.ts` (G1-A), una línea en `loginCliente`
+(`auth/login`), la purga en `/api/chat/cleanup` y el cupo `reautenticar` en `rate-limit.ts`. Sin migración: la tabla
+`autenticaciones_recientes` ya está en M84.
+
+**Rutas bajo `/api/cliente` (cambio respecto de §3.2–§3.3).** El diseño las ubicaba en `/api/auth/...`. Bajo `/api/cliente`
+el proxy presenta la cookie de la familia cliente por path (nunca anulable) y exige el mismo origen; la ruta lo
+corrobora además con Origin y Fetch Metadata. En `/api/auth` la sesión de cuenta no queda resuelta sin ambigüedad cuando
+el navegador tiene cookies de varias familias. URIs: `POST /api/cliente/reautenticar`, `GET
+/api/cliente/reautenticar/google` y `GET /api/cliente/reautenticar/google/callback`.
+
+**Garantías implementadas.**
+- **Sesión y cliente:** se inserta con `INSERT … SELECT` desde `sesiones` exigiendo token (hash), `userId` = cliente,
+  `userType = cliente` y `expiresAt` futuro; si no hay exactamente una fila, error y nada escrito. La lectura une
+  `sesiones` con `autenticaciones_recientes` y exige las mismas cuatro condiciones más `a.clienteId` = cliente. Una fila
+  cruzada escrita a mano (sesión de A, cliente B) no cuenta para nadie. La regla vive en la aplicación; atarla también
+  con un trigger requeriría un cambio de esquema (M85 o editar M84 aprobada), que no se hizo y queda a decisión del
+  operador.
+- **10 minutos con la hora de la base:** `clock_timestamp() AT TIME ZONE UTC` (como guarda Prisma), independiente de la
+  zona de la sesión de PostgreSQL. Leer la evidencia no la renueva; la rotación de sesión no existe en este flujo.
+- **Desaparece con la sesión:** FK `ON DELETE CASCADE` (logout, revocación, restablecimiento de contraseña, borrado de
+  cuenta). Una sesión vencida no cuenta aunque su fila siga. `tieneAutenticacionReciente(…, bloquearSesion)` toma la
+  sesión `FOR SHARE` para que un logout concurrente espere al commit de la operación protegida (la usará la etapa 6).
+- **Qué no da evidencia:** verificación de correo, restablecimiento de contraseña, login y consentimiento de Google (una
+  prueba fija que sólo el login, la reautenticación y la vuelta de G1-A llaman a `registrarAutenticacionCon*`).
+- **Fuerza bruta:** cupo en memoria `reautenticar` (10 por IP y cuenta cada 10 min) y el MISMO límite persistente por
+  cuenta del login (`loginThrottleKey("cliente", email)`): los fallos de una vía consumen el cupo de la otra; con el cupo
+  agotado ni la contraseña correcta da evidencia.
+- **Cookies:** la reautenticación no crea ni rota sesiones y no escribe ninguna cookie (la invitada queda intacta). G1-B no
+  necesitó cambios: el restablecimiento ya borra las sesiones sin tocar la cookie invitada (§3.4), y el login posterior
+  con contraseña crea la evidencia.
+- **Cuenta sólo Google:** `POST /api/cliente/reautenticar` responde 409 `SIN_CONTRASENA`; la vía hoy es G1-B (MC6-10).
+- **Purga:** filas registradas hace más de 24 h, en `/api/chat/cleanup` (aislada) y de forma oportunista por cliente al
+  insertar.
+
+**G1-A (Google con `auth_time`): preparada, apagada.** Las dos rutas responden 404 salvo
+`GOOGLE_REAUTH_AUTH_TIME_HABILITADA=1`, que no se configura hasta verificar la marca, activar «Session age claims», registrar
+la URI de vuelta en el cliente OAuth y aprobar MC6-0 con un `auth_time` real. Validación: RS256 con las claves de Google,
+`iss`, `aud`, `azp`, `exp`, `iat` no futuro, `nonce` en tiempo constante, `sub` = googleId, `email_verified` y `auth_time`
+entero, no futuro y de 600 s o menos; la base vuelve a comprobar la ventana con su hora. State, nonce y verificador PKCE
+en una cookie HS256 de 10 min atada a la huella de la sesión y al cliente. Nunca `iat`, `createdAt` ni el consentimiento.
+
+**Pruebas.** `src/lib/t7-f19-c6-autenticacion-reciente.integration.test.ts` (24, PostgreSQL real, al CI) y
+`src/lib/google-reautenticacion.test.ts` (11, claves y tokens simulados, al CI). Regresiones locales en verde: integraciones
+de login y sesiones (`actor-family-session-coexistence` 5, `session-login-atomicity` 7, `auth-login-throttle` 27,
+`client-block-security` 19), `client-account-deletion-chat` 18, M84 39, orden de bloqueos 16 y los contratos de login y
+límites que están en el CI. Observaciones locales preexistentes, fuera del CI y sin relación con este cambio: dos contratos
+estáticos (`session-login-atomicity-wiring` caso 7 y `password-hash-workfactor-wiring` caso «Cliente») buscan
+`setCookie(res, token…)`, que ya no existe en `HEAD` (hoy `applyLoginCookies`); `superadmin-auth.test.ts` depende de
+variables de su flujo. La primera corrida local de la fuerza bruta falló porque el clúster local estaba en
+America/Buenos_Aires (el límite del login compara `timestamp` con `NOW()`); con UTC, como el CI y Railway, pasa. La
+evidencia de C6 no depende de la zona.
+
 ### 3.5 Flujo de interfaz
 
 Si la ruta responde 401 `REAUTENTICACION_REQUERIDA`, un diálogo pide la contraseña (§3.2) o lleva al flujo de Google
@@ -820,7 +876,7 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 | 1 | F-C3-12: mock corregido, 21 casos en verde, archivo al CI — **hecha en `30ee8d08`** | — |
 | 2 | Orden global de bloqueos (§6.0) y F-C3-17 (§6.1): borrado de cuenta, marcado de leídos y verificación del resto; medición con `pg_locks`; pruebas de concurrencia | 1 |
 | 3 | M84 completa (§2), con las dos capas de §2.4, el piso de §2.4.1 y las reglas de §2.4.2–§2.4.4, verificador, ensayo en base efímera y las pruebas SQL de §2.4.5. Sin uso todavía — **implementada en la rama funcional (§2.6)** | 2 |
-| 4 | Evidencia de autenticación: `auth/reautenticar`, evidencia en el login con contraseña y flujo de Google con validación del `id_token` | 0 y 3 |
+| 4 | Evidencia de autenticación: `auth/reautenticar`, evidencia en el login con contraseña y flujo de Google con validación del `id_token` — **implementada en la rama funcional (§3.6); G1-A apagada hasta MC6-0** | 0 y 3 |
 | 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 | 3 |
 | 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` | 4 y 5 |
 | 7 | Interfaz: botón, diálogos, reautenticación, cachés y etiqueta | 6 |
