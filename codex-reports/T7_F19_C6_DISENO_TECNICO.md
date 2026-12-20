@@ -1,6 +1,6 @@
 # T7-F19-C6 — Vinculación de un pedido invitado a una cuenta · Diseño técnico
 
-**Estado:** DISEÑO, REVISIÓN 4 (2026-12-20). Etapa 1 (F-C3-12) implementada en `30ee8d08`; etapa 2 (F-C3-17 y
+**Estado:** DISEÑO, REVISIÓN 5 (2026-12-20). Etapa 1 (F-C3-12) implementada en `30ee8d08`; etapa 2 (F-C3-17 y
 H-C6-06) implementada en `e8b5ff8a`/`3992c653` y completada con la certificación complementaria (§6.3); etapa 0
 relevada por el operador (§18.1); **etapa 3 (M84) implementada en la rama funcional (§2.6)**, sin aplicar en Railway. Base relevada: rama funcional `fc39dbce`, TESTING `e8be76a9`, 83 migraciones. Actualiza F19-C §5.1–§5.2 y la fila C6 de §7
 ([T7_F19_C_DISENO_TECNICO.md](T7_F19_C_DISENO_TECNICO.md)). La migración prevista allí como «82» pasa a ser **M84**.
@@ -124,6 +124,13 @@ inmediatos, en cambio, sí imponen un orden de escrituras, que es único y oblig
    pedido con fila en `pedidos_invitado` sólo puede pasar de `NULL` a una cuenta (y sólo mientras su `vinculadoEn` sea
    nulo: la primera vinculación) o de una cuenta a `NULL`; nunca de una cuenta a otra. (Que la cuenta sea la vinculada,
    y que el paso a `NULL` venga de un borrado real de la cuenta, lo verifica la capa diferida.)
+3. **Referencias inmutables** (revisión 5): `claves_recuperacion_invitado.pedidoId`, `accesos_pedido_invitado.pedidoId` y
+   `reservas_canje_invitado.claveId` no cambian (`BEFORE UPDATE OF`, también ante la cascada de un cambio de clave del
+   padre). La verificación diferida mira el pedido de la fila escrita y sólo se dispara cuando esa fila puede crear una
+   inconsistencia. Sin esta regla, mover a un pedido vinculado una clave `REVOCADA` o `CONSUMIDA` que conserva una
+   reserva no disparaba ninguna verificación y dejaba la reserva en ese pedido (I5). Se reprodujo sobre la M84 anterior.
+   Ninguna operación de la aplicación reasigna estas referencias: C5 sólo cambia el estado de la clave, el vencimiento de
+   la reserva y la revocación del acceso. Los mensajes ya no podían cambiar de pedido (`c3_mensaje_pedido_inmutable`).
 
 **Verificación diferida** (`fn_c6_verificar_pedido(pedidoId)`, una función que primero toma el pedido
 `FOR NO KEY UPDATE` (§2.4.3), llamada al commit por seis triggers de restricción, sólo en las escrituras que pueden
@@ -268,22 +275,33 @@ inmediato; «commit» es el error de la verificación diferida.
 | X3 | `TRUNCATE chat_mensajes` o `TRUNCATE clientes` con asociaciones sin enmascarar | Error |
 | R1 | Borrado de cuenta de una versión anterior (sin enmascarar los asociados) | Falla cerrado, sin cambios |
 | R2 | Vinculación revertida con `ROLLBACK` | Sin rastro |
+| Y1 | Mover a un pedido vinculado una clave `REVOCADA` o `CONSUMIDA` que conserva una reserva | Error `DELIGO_C6_CLAVE_PEDIDO_INMUTABLE`; ninguna reserva en el pedido vinculado |
+| Y2 | Cambiar el pedido de un acceso vigente o revocado | Error `DELIGO_C6_ACCESO_PEDIDO_INMUTABLE` |
+| Y3 | Cambiar la clave de una reserva, directamente o por la cascada de un cambio de `id` de la clave | Error `DELIGO_C6_RESERVA_CLAVE_INMUTABLE` |
+| Y4 | Cambiar el pedido de un mensaje | Error `DELIGO_C3_MENSAJE_PEDIDO_INMUTABLE` (protección de C3) |
 
 ### 2.6 Etapa 3 implementada (2026-12-20)
 
 - **Archivos:** `prisma/migrations/20261220120000_t7_f19_c6_vinculacion_invitado/migration.sql` (M84, aditiva, sin
-  backfill, SHA-256 `dc40baa9…83bc09`); `prisma/schema.prisma` (columnas, relaciones y modelo `AutenticacionReciente`);
+  backfill, SHA-256 `7e18e9bb…ea8875` desde la revisión 5; era `dc40baa9…83bc09` en `439ed69f`); `prisma/schema.prisma` (columnas, relaciones y modelo `AutenticacionReciente`);
   `src/lib/t7-f19-c6-m84.integration.test.ts` (agregada al CI). Objetos nuevos: tabla `autenticaciones_recientes`,
-  tres columnas, 4 restricciones y 2 índices parciales en tablas existentes, 16 triggers (6 de ellos triggers de restricción diferidos) y 13 funciones
+  tres columnas, 4 restricciones y 2 índices parciales en tablas existentes, 19 triggers (6 de ellos triggers de restricción diferidos) y 14 funciones
   `fn_c6_*`. Las claves foráneas nuevas son `ON DELETE SET NULL ON UPDATE RESTRICT`.
-- **Pruebas SQL directas sobre PostgreSQL 18.7:** 35/35, dos corridas, en una transacción por caso. Son las 26 de §2.4.5
-  más C6, C6b, C7, X1–X3, R1, R2 y un control final de interbloqueos (el único es el provocado en C6b).
-- **Controles de que las pruebas detectan el defecto:**
-  - **Sin el bloqueo de la verificación:** en una copia sin el `FOR NO KEY UPDATE`, C1, C4 y C5 fallan (no se observa
-    la espera).
-  - **Commits simultáneos:** con un trigger de pausa de 3 s detrás de la verificación, una vinculación y un acceso
-    directo llegan juntos al commit. Sin el bloqueo, los dos confirman y queda 1 pedido inconsistente; con M84 tal como
-    está, el acceso falla y quedan 0.
+- **Pruebas SQL directas sobre PostgreSQL 18.7:** 39/39 en la revisión 5 (35/35 en `439ed69f`, dos corridas), en una
+  transacción por caso. Son las 26 de §2.4.5 más C6, C6b, C7, X1–X3, R1, R2, Y1–Y4 y un control final de interbloqueos (el
+  único es el provocado en C6b).
+- **Controles de que las pruebas detectan el defecto:** son dos controles distintos, que no se contradicen.
+  - **Sin el bloqueo, en el orden de las pruebas:** en una copia sin el `FOR NO KEY UPDATE`, C1, C4 y C5 fallan, porque
+    afirman que la segunda transacción espera y esa espera ya no ocurre. En ese orden los datos quedan igual
+    consistentes: la segunda verificación corre después de que la primera transacción confirmó, y la ve.
+  - **Sin el bloqueo, con commits simultáneos:** la anomalía necesita que las dos verificaciones corran a la vez, antes
+    de que la otra confirme. Para forzarlo, un trigger de pausa de 3 s detrás de la verificación hace que una vinculación
+    y un acceso directo lleguen juntos al commit. Sin el bloqueo, los dos confirman y queda 1 pedido inconsistente; con
+    M84 tal como está, el acceso falla y quedan 0.
+  - Conclusión: el bloqueo es lo que impide la anomalía. C1, C4 y C5 detectan que falta, aunque en su orden la
+    inconsistencia no llegue a materializarse.
+  - **Referencias inmutables (revisión 5):** en una copia sin `fn_c6_referencia_inmutable` y sus tres triggers, Y1, Y2 e
+    Y3 fallan. Y4 pasa igual, porque C3 ya protegía los mensajes.
 - **Compatibilidad con las 83 migraciones y el código de TESTING:**
   - M84 se aplicó con `migrate deploy` sobre las 83 anteriores, sin cambios fuera de las tablas que toca.
   - Entre `e8be76a9` (TESTING) y la rama, el código de ejecución sólo cambia en el marcado de leídos y el borrado de cuenta
@@ -305,7 +323,7 @@ inmediato; «commit» es el error de la verificación diferida.
 - **Procedimiento:** `respaldar-y-verificar-m84-f19-c6-testing.ps1`, derivado del de M83, con las fases Conteo,
   Respaldo con ensayo, Ensayo, Postdeploy y una fase nueva Simulacro (el mismo ensayo sobre un volcado local de 83
   migraciones). El verificador espera 16 valores (§2.5).
-- **Simulacro del procedimiento (2026-12-20, sobre la candidata `439ed69f`):** PASS. Sobre un volcado local ficticio de 83
+- **Simulacro del procedimiento, primera versión de M84 (2026-12-20, candidata `439ed69f`):** PASS. Sobre un volcado local ficticio de 83
   migraciones (pedido de cuenta, pedido invitado con sesión, acceso y mensajes), con PostgreSQL 18.7:
   - restauración y `migrate deploy` de sólo M84 en 2,2 s;
   - datos históricos (121 tablas) y catálogo histórico (3737 elementos) idénticos;
@@ -320,8 +338,8 @@ inmediato; «commit» es el error de la verificación diferida.
 ### 2.5 Procedimiento
 
 El mismo de M83: conteo, respaldo, ensayo aislado con PostgreSQL 18.7, verificador de catálogo e invariantes y
-Postdeploy. El código anterior no escribe ninguna columna nueva, así que los triggers 1 y 3 no lo afectan; el 2 sólo
-actúa sobre pedidos invitados, que el código anterior nunca reasigna.
+Postdeploy. El código anterior no escribe ninguna columna nueva ni reasigna claves, accesos o reservas, así que los
+triggers 1 y 3 de §2.4 no lo afectan; el 2 sólo actúa sobre pedidos invitados, que el código anterior nunca reasigna.
 
 ## 3. Autenticación reciente (H-C6-01)
 
@@ -661,8 +679,8 @@ Reglas, con su garantía:
 - I2 `vinculadoEn` se escribe una vez y no cambia ni vuelve a nulo — trigger 1.
 - I3 no se puede re-vincular ni reasignar el pedido a otra cuenta, tampoco después del borrado — triggers 1 y 2.
 - I4 `vinculadoClienteId` no nulo ⇒ `pedidos.clienteId` igual — trigger 2 y verificador.
-- I5 `vinculadoEn` no nulo ⇒ ningún acceso vigente, ninguna clave `ACTIVA`, ninguna reserva pendiente — trigger 3 y
-  verificador.
+- I5 `vinculadoEn` no nulo ⇒ ningún acceso vigente, ninguna clave `ACTIVA`, ninguna reserva pendiente — verificación
+  diferida de §2.4, con las referencias inmutables del trigger 3.
 - I6 `borradoConClienteId` sólo en mensajes invitados con `clienteId` nulo — CHECK; y sólo en pedidos cuyo
   `vinculadoClienteId` es esa cuenta — verificador.
 - I7 `sesionOrigenId` nunca cambia — trigger 1.
@@ -672,6 +690,8 @@ Reglas, con su garantía:
   de §2.4.2.
 - I11 `vinculadoClienteId` y `borradoConClienteId` sólo vuelven a nulo por el borrado real de la cuenta — triggers
   de §2.4.2 y verificador.
+- I12 el pedido de una clave o de un acceso, la clave de una reserva y el pedido de un mensaje no cambian — trigger 3 de
+  §2.4 y `c3_mensaje_pedido_inmutable`.
 
 ### 9.2 Rollback y piso seguro (H-C6-08)
 
@@ -687,7 +707,7 @@ Reglas, con su garantía:
   aplicada es seguro. Comprobado en la etapa 3: el código de TESTING (`e8be76a9`) sólo difiere de la rama en el marcado
   de leídos y el borrado de cuenta, y sus suites invitadas pasan sobre la base con M84 (§2.6).
 - **De código, con M84 aplicada (anterior al piso):** El código anterior no tiene la exclusión de §4.1,
-  pero no puede crear accesos, claves ni reservas en un pedido vinculado (trigger 3) ni reasignarlo (trigger 2). Un
+  pero no puede crear accesos, claves ni reservas en un pedido vinculado (verificación diferida y trigger 3 de §2.4) ni reasignarlo (trigger 2). Un
   pedido vinculado con la cuenta borrada tiene `clienteId` nulo y el resolver anterior lo vería de la familia invitada,
   pero sin acceso vigente responde 404. El borrado de cuenta anterior no conoce `borradoConClienteId`: con asociaciones
   existentes, el trigger de §2.4.1 lo hace fallar cerrado.
@@ -804,6 +824,15 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son obligatorios antes de Production.
 
 ## 15. Cambios de las revisiones
+
+**Revisión 5 (revisión independiente de `439ed69f`):**
+- **Hallazgo confirmado y corregido:** una clave `REVOCADA` o `CONSUMIDA` con reserva podía moverse a un pedido vinculado
+  sin disparar la verificación (I5). M84 agrega `fn_c6_referencia_inmutable` y tres triggers: el pedido de una clave o de
+  un acceso y la clave de una reserva no cambian (§2.4, trigger 3; I12).
+- Pruebas Y1–Y4 con control (§2.4.5 y §2.6).
+- **Aclaración de los controles de concurrencia:** C1, C4 y C5 detectan que falta el bloqueo; la inconsistencia aparece
+  sólo con commits simultáneos (§2.6).
+- El checksum de M84 cambia: M84 todavía no está desplegada en ningún entorno.
 
 **Revisión 4 (etapa 3):**
 - **§2.4.4 y §4 unificados:** `pedidos` antes que `pedidos_invitado`; la fila invitada se bloquea `FOR NO KEY UPDATE`; la

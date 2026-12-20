@@ -615,6 +615,63 @@ test("X3: TRUNCATE de chat_mensajes o de clientes con asociaciones sin enmascara
 })
 
 // ---------------------------------------------------------------------------------------------------------
+// Y — referencias inmutables (revisión independiente de M84): ninguna fila hija cambia de pedido o de clave
+// ---------------------------------------------------------------------------------------------------------
+
+async function reservasEnPedidosVinculados(pedidoId: string): Promise<number> {
+  const [fila] = await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*)::bigint AS n FROM "reservas_canje_invitado" r
+    JOIN "claves_recuperacion_invitado" k ON k."id" = r."claveId" JOIN "pedidos_invitado" i ON i."pedidoId" = k."pedidoId"
+    WHERE i."pedidoId" = $1 AND i."vinculadoEn" IS NOT NULL`, pedidoId)
+  return Number(fila.n)
+}
+
+test("Y1: una clave REVOCADA o CONSUMIDA con reserva no se mueve a un pedido vinculado (I5)", async () => {
+  const origen = await invitado()
+  for (const estadoClave of ["REVOCADA", "CONSUMIDA"] as const) {
+    const k = await clave(db, origen.pedidoId, origen.sesionId, "REVOCADA")
+    if (estadoClave === "CONSUMIDA") {
+      await sql(db, `UPDATE "claves_recuperacion_invitado" SET "estado" = 'CONSUMIDA', "consumidaEn" = now(), "consumidaPorSesionId" = $2,
+        "revocadaEn" = NULL, "motivoRevocacion" = NULL WHERE "id" = $1`, k, origen.sesionId)
+    }
+    await sql(db, `INSERT INTO "reservas_canje_invitado" ("claveId", "sesionId", "venceEn", "topeEn") VALUES ($1, $2, now() + interval '5 minutes', now() + interval '10 minutes')`,
+      k, origen.sesionId)
+    const destino = await invitado()
+    await vincular(destino.pedidoId, await cliente())
+    await fallaCon("DELIGO_C6_CLAVE_PEDIDO_INMUTABLE", (t) => sql(t, `UPDATE "claves_recuperacion_invitado" SET "pedidoId" = $2 WHERE "id" = $1`, k, destino.pedidoId))
+    expect(await reservasEnPedidosVinculados(destino.pedidoId)).toBe(0)
+  }
+})
+
+test("Y2: un acceso (vigente o revocado) no cambia de pedido", async () => {
+  const origen = await invitado()
+  const destino = await invitado()
+  await sinAccesoVigente(destino.pedidoId)
+  await fallaCon("DELIGO_C6_ACCESO_PEDIDO_INMUTABLE", (t) => sql(t,
+    `UPDATE "accesos_pedido_invitado" SET "pedidoId" = $2 WHERE "pedidoId" = $1 AND "revocadoEn" IS NULL`, origen.pedidoId, destino.pedidoId))
+  await vincular(destino.pedidoId, await cliente())
+  await sinAccesoVigente(origen.pedidoId)
+  await fallaCon("DELIGO_C6_ACCESO_PEDIDO_INMUTABLE", (t) => sql(t,
+    `UPDATE "accesos_pedido_invitado" SET "pedidoId" = $2 WHERE "pedidoId" = $1`, origen.pedidoId, destino.pedidoId))
+})
+
+test("Y3: una reserva no cambia de clave, tampoco por la cascada de un cambio de id de la clave", async () => {
+  const p = await invitado()
+  const k1 = await clave(db, p.pedidoId, p.sesionId, "REVOCADA")
+  const k2 = await clave(db, p.pedidoId, p.sesionId, "REVOCADA")
+  await sql(db, `INSERT INTO "reservas_canje_invitado" ("claveId", "sesionId", "venceEn", "topeEn") VALUES ($1, $2, now() + interval '5 minutes', now() + interval '10 minutes')`,
+    k1, p.sesionId)
+  await fallaCon("DELIGO_C6_RESERVA_CLAVE_INMUTABLE", (t) => sql(t, `UPDATE "reservas_canje_invitado" SET "claveId" = $2 WHERE "claveId" = $1`, k1, k2))
+  await fallaCon("DELIGO_C6_RESERVA_CLAVE_INMUTABLE", (t) => sql(t, `UPDATE "claves_recuperacion_invitado" SET "id" = $2 WHERE "id" = $1`, k1, `${k1}-x`))
+})
+
+test("Y4: un mensaje no cambia de pedido (protección de C3, también para los asociados)", async () => {
+  const origen = await invitado()
+  const destino = await invitado()
+  const msg = await mensajeInvitado(db, origen.pedidoId, origen.sesionId)
+  await fallaCon("DELIGO_C3_MENSAJE_PEDIDO_INMUTABLE", (t) => sql(t, `UPDATE "chat_mensajes" SET "pedidoId" = $2 WHERE "id" = $1`, msg, destino.pedidoId))
+})
+
+// ---------------------------------------------------------------------------------------------------------
 // R — rollback
 // ---------------------------------------------------------------------------------------------------------
 

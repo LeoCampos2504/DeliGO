@@ -366,3 +366,25 @@ CREATE CONSTRAINT TRIGGER "c6_verificar_mensajes" AFTER INSERT OR UPDATE ON "cha
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
     WHEN (NEW."borradoConClienteId" IS NOT NULL)
     EXECUTE FUNCTION "fn_c6_verificar_por_pedido"();
+
+-- ---------------------------------------------------------------------------------------------------------
+-- 7. Referencias inmutables (revisión independiente de M84): el pedido de una clave o de un acceso y la clave de una
+--    reserva no cambian. La verificación diferida mira el pedido de la fila escrita y sólo se dispara cuando la fila
+--    puede crear una inconsistencia (acceso vigente, clave ACTIVA); sin esto, mover una clave REVOCADA o CONSUMIDA que
+--    conserva una reserva a un pedido vinculado dejaría la reserva en ese pedido sin disparar ninguna verificación (I5).
+--    Ninguna operación de la aplicación los reasigna; también rechaza la cascada de un cambio de clave del padre.
+-- ---------------------------------------------------------------------------------------------------------
+CREATE FUNCTION "fn_c6_referencia_inmutable"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF to_jsonb(NEW) ->> TG_ARGV[0] IS DISTINCT FROM to_jsonb(OLD) ->> TG_ARGV[0] THEN
+        RAISE EXCEPTION '%', TG_ARGV[1];
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER "c6_clave_pedido_inmutable" BEFORE UPDATE OF "pedidoId" ON "claves_recuperacion_invitado"
+    FOR EACH ROW EXECUTE FUNCTION "fn_c6_referencia_inmutable"('pedidoId', 'DELIGO_C6_CLAVE_PEDIDO_INMUTABLE');
+CREATE TRIGGER "c6_acceso_pedido_inmutable" BEFORE UPDATE OF "pedidoId" ON "accesos_pedido_invitado"
+    FOR EACH ROW EXECUTE FUNCTION "fn_c6_referencia_inmutable"('pedidoId', 'DELIGO_C6_ACCESO_PEDIDO_INMUTABLE');
+CREATE TRIGGER "c6_reserva_clave_inmutable" BEFORE UPDATE OF "claveId" ON "reservas_canje_invitado"
+    FOR EACH ROW EXECUTE FUNCTION "fn_c6_referencia_inmutable"('claveId', 'DELIGO_C6_RESERVA_CLAVE_INMUTABLE');
