@@ -178,7 +178,8 @@ test("un permiso explícito sólo abre el pedido propio, sin inferir acceso desd
   await conceder(ajeno.id, b.id)
   // Defensa en profundidad ante asociaciones inconsistentes.
   await conceder(mesa.id, a.id)
-  await conceder(registrado.id, a.id)
+  // T7-F19-C6 (M84): la base rechaza la fila invitada de un pedido que ya tiene cuenta (sólo la vinculación la admite).
+  await expect(conceder(registrado.id, a.id)).rejects.toThrow("DELIGO_C6_ALTA_CON_CUENTA")
   expect(await acceso(a.cookie, propio.id)).toEqual({ pedidoId: propio.id, sesionId: a.id })
   for (const pedido of [ajeno, historicoSinCuenta, mesa, registrado]) expect(await acceso(a.cookie, pedido.id)).toBeNull()
   expect(await acceso(clienteCookie, propio.id)).toBeNull()

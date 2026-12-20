@@ -28,6 +28,14 @@
   F19-D debe incluir explícitamente: denuncia por pedido invitado sin identidad de cuenta, moderación de SuperAdmin,
   bloqueo reversible por sesión/navegador con ámbito negocio o global, permisos y pruebas contra falsos positivos.
 
+- **F-C5-05 — Prueba de presupuesto de claves inválidas inestable en el cambio de minuto (ABIERTO, preexistente;
+  observado en la etapa 3 de C6, 2026-12-20).** «claves inválidas … al agotarse dan 429» de
+  `t7-f19-c5-recuperacion.integration.test.ts` falló una vez y pasó en las demás corridas sobre la misma base. El
+  presupuesto `invalidas_min` usa ventanas fijas de 60 s (`ventanaInicio` truncada al minuto): si las 23 solicitudes de la
+  prueba cruzan el cambio de minuto, el contador se reinicia y la solicitud esperada como 429 recibe 200. No depende de
+  M84 ni cambia el comportamiento del servidor. Endurecimiento posterior de la prueba (empezar al inicio de una ventana o
+  inyectar la hora), sin debilitar la aserción.
+
 ## Promoción de F19-C4 a TESTING (2026-12-15)
 
 - **F-C4-01 — Alta concurrente de producto por empleado: un P2034 definitivo no se reconcilia (ABIERTO, preexistente

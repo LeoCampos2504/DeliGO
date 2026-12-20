@@ -407,6 +407,10 @@ jobs:
       # en el borrado de cuenta, los tres marcados de leídos y la autoridad de cuenta; borrado contra el alta de un pedido
       # de la misma cuenta en los dos órdenes; borrado con varios pedidos contra el chat de la cuenta en paralelo.
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-orden-bloqueos.integration.test.ts
+      # T7-F19-C6 etapa 3 (M84): SQL directo sobre PostgreSQL. Fila invitada permanente, vínculo y asociación de mensajes
+      # que sólo vuelven a nulo por el borrado real de la cuenta, verificación diferida al commit serializada con el pedido,
+      # concurrencia en ambos órdenes (FK, REPEATABLE READ, interbloqueo de control), cambios de clave, TRUNCATE y rollback.
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-m84.integration.test.ts
       # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
       # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
       # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404

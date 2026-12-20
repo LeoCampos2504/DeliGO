@@ -5,6 +5,7 @@
   comprobación de regeneración y F-C5-03 aprobadas; limpieza de los cuatro pedidos de prueba sin efectos.
 - Nuevo F-C5-04: el negocio no puede denunciar a un comprador invitado; queda dentro de F19-D, obligatorio antes de
   Production. Siguen C6, C7 y F19-D. **Production** intacta (`35c3b2d8`). Detalle: diseño C5 §12.8.
+- **C6 etapa 3 (M84) implementada en la rama funcional** (diseño C6 revisión 4, §2.6): 35 pruebas SQL directas, suites invitadas compatibles, script de respaldo/ensayo/Postdeploy de M84 con simulacro local; sin aplicar en Railway, pendiente de revisión independiente. Nuevo F-C5-05 (prueba de presupuesto inestable, preexistente).
 - Diseño de C6 (vinculación a una cuenta), revisión 3 para revisión independiente (M84 §2.4.2–§2.4.5, etapa 0 en §18.1): [T7_F19_C6_DISENO_TECNICO.md](codex-reports/T7_F19_C6_DISENO_TECNICO.md) (H-C6-06 orden global de bloqueos, H-C6-07 verificación diferida al commit, H-C6-08 piso de rollback, G1-B con MC6-10, etapa 0 en §18). Etapa 1 (F-C3-12) hecha en `30ee8d08`; etapa 2 (F-C3-17 y H-C6-06, orden global de bloqueos) implementada (§6.2) y completada con la certificación complementaria (§6.3); etapa 0 relevada por el operador (marca sin verificar, MC6-0 no ejecutada; G1-B como vía); M84 sin autorizar.
 
 ## PRECEDING UPDATE — T7-F19-C5 · MC5 certificada en TESTING OFF, F-C5-03 candidata (2026-12-16)

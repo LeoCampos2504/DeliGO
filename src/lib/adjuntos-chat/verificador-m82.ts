@@ -35,10 +35,14 @@ export const INVARIANTES_M82: ReadonlyArray<{ nombre: string; sql: string }> = [
   },
   {
     nombre: "autor_invitado_en_pedido_de_cuenta_no_vinculado",
-    // Un mensaje invitado nace en un pedido sin cuenta; si el pedido tiene cuenta, sólo por la vinculación futura
-    // (C4), que también fija clienteId en el mensaje.
+    // Un mensaje invitado nace en un pedido sin cuenta; si el pedido tiene cuenta, sólo por la vinculación de C6, que
+    // NO fija clienteId en el mensaje (la autoría invitada se conserva; M84 sólo asocia borradoConClienteId) y deja
+    // pedidos_invitado.vinculadoClienteId igual a la cuenta del pedido. La columna se lee con to_jsonb para que el
+    // verificador siga funcionando antes de M84: sin ella, todo mensaje así cuenta como violación (semántica de M82).
     sql: `SELECT m."id" FROM "chat_mensajes" m JOIN "pedidos" p ON p."id" = m."pedidoId"
-          WHERE m."autorTipo" = 'invitado' AND p."clienteId" IS NOT NULL AND m."clienteId" IS NULL`,
+          WHERE m."autorTipo" = 'invitado' AND p."clienteId" IS NOT NULL AND m."clienteId" IS NULL
+            AND NOT EXISTS (SELECT 1 FROM "pedidos_invitado" i WHERE i."pedidoId" = p."id"
+                            AND to_jsonb(i) ->> 'vinculadoClienteId' = p."clienteId")`,
   },
   {
     // Con la cuenta eliminada clienteId queda null (enmascarado); con clienteId, siempre la cuenta autora.

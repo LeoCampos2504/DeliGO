@@ -9,9 +9,9 @@ const MIG = "20261201120000_t7_f4_stock_inicial"
 describe("T7-F4 — migración del stock inicial", () => {
   test("es la 73.ª y sólo agrega una columna con DEFAULT false y dos tablas nuevas", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
-    expect(dirs).toHaveLength(83)
+    expect(dirs).toHaveLength(84)
     expect(dirs[72]).toBe(MIG)
-    expect(dirs.slice(73)).toEqual(["20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado", "20261205000000_t7_f19_a_limite_y_renovacion", "20261205150000_t7_f19_b_resolver_intentos", "20261210000000_t7_f19_c2_estado_revisado", "20261213000000_t7_f19_c3_a0_adjuntos_privados", "20261213120000_t7_f19_c3_a1_endurecimiento_borrado", "20261214200000_t7_f19_c3_c_chat_invitado", "20261216200000_t7_f19_c5_recuperacion_invitado"])
+    expect(dirs.slice(73)).toEqual(["20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado", "20261205000000_t7_f19_a_limite_y_renovacion", "20261205150000_t7_f19_b_resolver_intentos", "20261210000000_t7_f19_c2_estado_revisado", "20261213000000_t7_f19_c3_a0_adjuntos_privados", "20261213120000_t7_f19_c3_a1_endurecimiento_borrado", "20261214200000_t7_f19_c3_c_chat_invitado", "20261216200000_t7_f19_c5_recuperacion_invitado", "20261220120000_t7_f19_c6_vinculacion_invitado"])
     const sql = read(`prisma/migrations/${MIG}/migration.sql`).replace(/--.*$/gm, "")
     // Sin DROP, sin escribir datos y sin restricciones NOT VALID.
     expect(sql).not.toMatch(/\bDROP\b|^\s*UPDATE\b|^\s*DELETE\b|\bINSERT\b|NOT VALID/im)

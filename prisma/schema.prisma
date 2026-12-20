@@ -37,8 +37,13 @@ model Cliente {
   favoritos    Favorito[]
   pedidos      Pedido[]
   resenas      Resena[]
-  chatMensajes ChatMensaje[]
+  chatMensajes ChatMensaje[] @relation("ChatMensajeCliente")
   denuncias    Denuncia[]
+  /// T7-F19-C6 (M84): pedidos invitados vinculados a esta cuenta, mensajes invitados asociados para su borrado y
+  /// evidencias de autenticación reciente.
+  pedidosInvitadoVinculados PedidoInvitado[]          @relation("PedidoInvitadoVinculado")
+  chatMensajesBorradoCon    ChatMensaje[]             @relation("ChatMensajeBorradoCon")
+  autenticacionesRecientes  AutenticacionReciente[]
 
   @@map("clientes")
 }
@@ -2158,6 +2163,12 @@ model PedidoInvitado {
   sesionOrigenId String
   pedido         Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
   accesos        AccesoPedidoInvitado[]
+  /// T7-F19-C6 (M84): vínculo irreversible a una cuenta. vinculadoEn se escribe una vez; vinculadoClienteId sólo vuelve
+  /// a NULL por el borrado real de la cuenta (SET NULL). Transiciones, permanencia de la fila y verificación al commit
+  /// por triggers en la migración; índice parcial sólo en SQL.
+  vinculadoClienteId String?
+  vinculadoEn        DateTime?
+  vinculadoCliente   Cliente?  @relation("PedidoInvitadoVinculado", fields: [vinculadoClienteId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   /// T7-F19-C5 (M83): claves de recuperación (a lo sumo una ACTIVA, índice único parcial en SQL).
   claves         ClaveRecuperacionInvitado[]
 
@@ -2272,8 +2283,13 @@ model ChatMensaje {
   fecha         DateTime @default(now())
 
   pedido    Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
-  cliente   Cliente? @relation(fields: [clienteId], references: [id])
+  cliente   Cliente? @relation("ChatMensajeCliente", fields: [clienteId], references: [id])
   clienteId String?
+
+  // T7-F19-C6 (M84): alcance de borrado (no autoría) de un mensaje invitado de la sesión que vinculó el pedido. Nace
+  // nulo, sólo se asocia a la cuenta vinculada y sólo vuelve a NULL por el borrado real de la cuenta (triggers).
+  borradoConClienteId String?
+  borradoConCliente   Cliente? @relation("ChatMensajeBorradoCon", fields: [borradoConClienteId], references: [id], onDelete: SetNull, onUpdate: Restrict)
 
   // T7-F19-C3-A0 (M80): adjunto privado vinculado, adjunto heredado migrado desde este mensaje y retenciones.
   adjunto            AdjuntoChat?        @relation("AdjuntoChatMensaje")
@@ -2695,7 +2711,27 @@ model Sesion {
   expiresAt DateTime
   createdAt DateTime @default(now())
 
+  autenticacionesRecientes AutenticacionReciente[]
+
   @@map("sesiones")
+}
+
+/// T7-F19-C6 (M84): evidencia de autenticación real reciente de una sesión de cuenta (contraseña o Google con
+/// auth_time verificado). autenticadaEn es el instante real; nunca createdAt de la sesión ni iat. CHECK de método y de
+/// instante no futuro en la migración.
+model AutenticacionReciente {
+  id            String   @id @default(cuid())
+  sesionId      String
+  clienteId     String
+  metodo        String
+  autenticadaEn DateTime
+  registradaEn  DateTime @default(now())
+
+  sesion  Sesion  @relation(fields: [sesionId], references: [id], onDelete: Cascade)
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+
+  @@index([sesionId, autenticadaEn(sort: Desc)])
+  @@map("autenticaciones_recientes")
 }
 
 // ============================================

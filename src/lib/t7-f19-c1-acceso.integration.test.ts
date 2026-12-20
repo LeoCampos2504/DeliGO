@@ -135,7 +135,15 @@ beforeAll(async () => {
   await pedido("a-terminal-futuro", { estado: "entregado", entregadoFecha: new Date(ahora + 24 * HORA) }, { sesion: A })
   await pedido("a-permiso-revocado", { estado: "preparando" }, { sesion: A, revocado: true })
   await pedido("a-mesa", { metodoEntrega: "mesa", estado: "recibido", direccion: null, lat: null, lng: null }, { sesion: A })
-  await pedido("a-vinculado-cuenta", { estado: "preparando", clienteId: duenoId }, { sesion: A })
+  // Vinculado de verdad (C6/M84): la base ya no admite una fila invitada en un pedido con cuenta salvo por la
+  // vinculación, que revoca el acceso invitado en la misma transacción (READ COMMITTED, orden de §2.4.4).
+  const vinculado = await pedido("a-vinculado-cuenta", { estado: "preparando" }, { sesion: A })
+  await db.$transaction(async (t) => {
+    await t.$executeRaw`UPDATE "pedidos" SET "clienteId" = ${duenoId} WHERE "id" = ${vinculado} AND "clienteId" IS NULL`
+    await t.$executeRaw`UPDATE "pedidos_invitado" SET "vinculadoClienteId" = ${duenoId}, "vinculadoEn" = clock_timestamp() WHERE "pedidoId" = ${vinculado}`
+    await t.$executeRaw`UPDATE "accesos_pedido_invitado" SET "revocadoEn" = now(), "motivoRevocacion" = 'vinculacion'
+      WHERE "pedidoId" = ${vinculado} AND "revocadoEn" IS NULL`
+  }, { isolationLevel: "ReadCommitted" })
   await pedido("b-activo", { estado: "preparando" }, { sesion: B })
   await pedido("revocada-activo", { estado: "preparando" }, { sesion: revocada })
   await pedido("cuenta", { metodoEntrega: "retiro", estado: "recibido", clienteId: duenoId, direccion: null, lat: null, lng: null })
