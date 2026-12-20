@@ -126,7 +126,7 @@ inmediatos, en cambio, sí imponen un orden de escrituras, que es único y oblig
    y que el paso a `NULL` venga de un borrado real de la cuenta, lo verifica la capa diferida.)
 
 **Verificación diferida** (`fn_c6_verificar_pedido(pedidoId)`, una función que primero toma el pedido
-`FOR NO KEY UPDATE` (§2.4.3), llamada al commit por siete triggers de restricción, sólo en las escrituras que pueden
+`FOR NO KEY UPDATE` (§2.4.3), llamada al commit por seis triggers de restricción, sólo en las escrituras que pueden
 crear una inconsistencia: `pedidos` `AFTER UPDATE OF "clienteId"` cuando cambia; `pedidos_invitado` `AFTER INSERT OR
 UPDATE`; `accesos_pedido_invitado` cuando la fila queda vigente (`revocadoEn` nulo); `claves_recuperacion_invitado`
 cuando queda `ACTIVA`; `reservas_canje_invitado` en todo `INSERT` o `UPDATE`; y `chat_mensajes` cuando
@@ -274,7 +274,7 @@ inmediato; «commit» es el error de la verificación diferida.
 - **Archivos:** `prisma/migrations/20261220120000_t7_f19_c6_vinculacion_invitado/migration.sql` (M84, aditiva, sin
   backfill, SHA-256 `dc40baa9…83bc09`); `prisma/schema.prisma` (columnas, relaciones y modelo `AutenticacionReciente`);
   `src/lib/t7-f19-c6-m84.integration.test.ts` (agregada al CI). Objetos nuevos: tabla `autenticaciones_recientes`,
-  tres columnas, 4 restricciones y 2 índices parciales en tablas existentes, 16 triggers (7 diferidos) y 13 funciones
+  tres columnas, 4 restricciones y 2 índices parciales en tablas existentes, 16 triggers (6 de ellos triggers de restricción diferidos) y 13 funciones
   `fn_c6_*`. Las claves foráneas nuevas son `ON DELETE SET NULL ON UPDATE RESTRICT`.
 - **Pruebas SQL directas sobre PostgreSQL 18.7:** 35/35, dos corridas, en una transacción por caso. Son las 26 de §2.4.5
   más C6, C6b, C7, X1–X3, R1, R2 y un control final de interbloqueos (el único es el provocado en C6b).
@@ -305,6 +305,17 @@ inmediato; «commit» es el error de la verificación diferida.
 - **Procedimiento:** `respaldar-y-verificar-m84-f19-c6-testing.ps1`, derivado del de M83, con las fases Conteo,
   Respaldo con ensayo, Ensayo, Postdeploy y una fase nueva Simulacro (el mismo ensayo sobre un volcado local de 83
   migraciones). El verificador espera 16 valores (§2.5).
+- **Simulacro del procedimiento (2026-12-20, sobre la candidata `439ed69f`):** PASS. Sobre un volcado local ficticio de 83
+  migraciones (pedido de cuenta, pedido invitado con sesión, acceso y mensajes), con PostgreSQL 18.7:
+  - restauración y `migrate deploy` de sólo M84 en 2,2 s;
+  - datos históricos (121 tablas) y catálogo histórico (3737 elementos) idénticos;
+  - 63 objetos nuevos y verificador de M84 en PASS;
+  - cluster detenido, copia retirada y respaldo de M83 conservado.
+  Los 63 objetos: 9 columnas, 15 restricciones, 6 filas de `pg_constraint` de los triggers de restricción, 4 índices, 16
+  triggers y 13 funciones. La primera corrida falló en este punto porque el script esperaba 57 y 7 triggers diferidos (el
+  commit `439ed69f` también dice 7); son 6, y el script se corrigió.
+  Evidencia: `deligo-testing-backups/m84-f19-c6-simulacro-20261220T193059Z/`. No usa TESTING, así que no sirve como
+  referencia de Postdeploy.
 
 ### 2.5 Procedimiento
 
