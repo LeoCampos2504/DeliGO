@@ -4,7 +4,8 @@ import { join } from "path"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { CookiesContent, PrivacyContent, TermsContent } from "./legal-content"
-import { LegalFooterLinks, LEGAL_PUBLIC_LINKS } from "./legal-footer-links"
+import { DeligoAboutBlurb, LegalFooterLinks, LEGAL_PUBLIC_LINKS } from "./legal-footer-links"
+import { isLegalPublicRoute } from "./install-prompt"
 import LegalLayout from "@/app/legal/layout"
 import TerminosPage from "@/app/legal/terminos/page"
 import PrivacidadPage from "@/app/legal/privacidad/page"
@@ -64,7 +65,7 @@ describe("páginas legales públicas", () => {
   })
 
   test("los enlaces al pie de /cliente están fuera de toda condición de sesión", () => {
-    expect(CLIENTE).toContain(`import { LegalFooterLinks } from "@/components/shared/legal-footer-links"`)
+    expect(CLIENTE).toContain(`import { DeligoAboutBlurb, LegalFooterLinks } from "@/components/shared/legal-footer-links"`)
     const pie = CLIENTE.indexOf("<LegalFooterLinks />")
     expect(pie).toBeGreaterThan(0)
     const tramo = CLIENTE.slice(CLIENTE.lastIndexOf("<footer", pie), pie)
@@ -76,6 +77,23 @@ describe("páginas legales públicas", () => {
     expect(enlaces).toContain(`href="/legal/terminos"`)
     expect(enlaces).toContain(`href="/legal/privacidad"`)
     expect(enlaces).toContain(`href="/legal/cookies"`)
+  })
+
+  test("el aviso de instalación de la PWA no aparece sobre los documentos legales, sí en el resto", () => {
+    for (const p of ["/legal", "/legal/terminos", "/legal/privacidad", "/legal/cookies"]) expect(isLegalPublicRoute(p)).toBe(true)
+    for (const p of ["/cliente", "/", "/legales", "/negocio/legal"]) expect(isLegalPublicRoute(p)).toBe(false)
+    expect(leer("src/components/shared/install-prompt.tsx")).toContain("if (isLegalPublicRoute(pathname)) return null")
+  })
+
+  test("la portada identifica a DeliGO, explica su finalidad y enlaza Privacidad, sin condición de sesión", () => {
+    const pie = CLIENTE.indexOf("<DeligoAboutBlurb")
+    expect(pie).toBeGreaterThan(0)
+    expect(CLIENTE.slice(CLIENTE.lastIndexOf("<footer", pie), pie)).not.toMatch(/isAuthenticated|userType\(|&&/)
+    const texto = html(createElement(DeligoAboutBlurb))
+    expect(texto).toContain("DeliGO")
+    expect(texto).toContain("restaurantes y")
+    expect(texto).toContain("ingresar con Google")
+    expect(texto).toContain(`href="/legal/privacidad"`)
   })
 })
 
@@ -107,7 +125,7 @@ describe("textos contrastados con el código", () => {
     expect(leer("src/app/api/auth/google/route.ts")).toContain(`"openid email profile"`)
     const privacidad = html(createElement(PrivacyContent))
     expect(privacidad).toContain("identificador de tu cuenta de Google")
-    expect(privacidad).toContain("No recibimos tu contraseña de Google ni guardamos tu foto de perfil")
+    expect(privacidad).toContain("No recibimos tu contraseña de Google, no guardamos tu foto de perfil")
     // La foto llega en userinfo pero no se guarda.
     expect(leer("src/app/api/auth/google/consent/route.ts")).not.toContain("picture")
   })
@@ -151,6 +169,47 @@ describe("textos contrastados con el código", () => {
     expect(VERSIONES).toContain(`export const CURRENT_PRIVACY_VERSION = "2026-12"`)
     expect(html(createElement(TermsContent))).toContain("Septiembre 2026")
     expect(html(createElement(PrivacyContent))).toContain("Diciembre 2026")
+  })
+
+  test("identificador del navegador: seudónimo y asociable a la cuenta, como hacen login, registro y pedidos", () => {
+    expect(leer("src/app/api/auth/register/route.ts")).toContain("dispositivoFingerprint: deviceIdentity.deviceId")
+    expect(leer("src/app/api/auth/login/route.ts")).toContain("dispositivoFingerprint: deviceIdentity.deviceId")
+    expect(leer("src/app/api/pedidos/route.ts")).toContain("dispositivoFingerprint")
+    for (const el of [PrivacyContent, CookiesContent]) expect(html(createElement(el))).toContain("seudónimo")
+    expect(LEGAL).not.toContain("ni contiene datos personales")
+  })
+
+  test("proveedores nombrados: los que usa el código", () => {
+    expect(leer("src/lib/email.ts")).toContain(`import { Resend } from "resend"`)
+    expect(leer("src/components/location/address-map-picker.tsx")).toContain("nominatim.openstreetmap.org")
+    const politica = html(createElement(PrivacyContent))
+    for (const p of ["Railway", "Cloudinary", "Resend", "OpenStreetMap", "Google"]) expect(politica).toContain(p)
+  })
+
+  test("baja de cuenta: lo que hace client-account-deletion.ts, sin plazos ni obligaciones que el código no aplica", () => {
+    const baja = leer("src/lib/client-account-deletion.ts")
+    expect(baja).toContain("const pedidoActivo = await tx.pedido.findFirst(")
+    expect(baja).toContain("clienteTelefono: \"\"")
+    expect(baja).toContain("texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT")
+    expect(baja).toContain("await tx.direccion.deleteMany(")
+    expect(baja).toContain("await tx.favorito.deleteMany(")
+    expect(baja).toContain("await tx.cliente.delete(")
+    expect(leer("src/lib/chat-attachment-deletion.ts")).toContain(`DELETED_CLIENT_CHAT_MESSAGE_TEXT = "Mensaje no disponible"`)
+    expect(leer("src/lib/client-account-deletion.ts")).toContain(`"Usuario eliminado"`)
+    const politica = html(createElement(PrivacyContent))
+    expect(politica).toContain("la eliminación es inmediata")
+    expect(politica).toContain("Usuario eliminado")
+    expect(politica).toContain("Mensaje no disponible")
+    expect(politica).not.toMatch(/30 días|5 años|intereses legítimos|promociones relevantes|garantías adecuadas/)
+  })
+
+  test("derechos: exportación real y plazos de la Ley 25.326", () => {
+    expect(leer("src/app/api/cliente/cuenta/route.ts")).toContain("export async function GET(")
+    expect(leer("src/components/client/client-profile-panel.tsx")).toContain("Exportar mis datos")
+    const politica = html(createElement(PrivacyContent))
+    expect(politica).toContain("10 días corridos")
+    expect(politica).toContain("5 días hábiles")
+    expect(politica).toContain("Exportar mis datos")
   })
 
   test("no se incluyen funcionalidades que todavía no están en Production (compras sin cuenta)", () => {

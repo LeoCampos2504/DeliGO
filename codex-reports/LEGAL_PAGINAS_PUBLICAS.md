@@ -1,6 +1,6 @@
 # LEGAL-PAGINAS-PUBLICAS — Páginas legales públicas y textos verificados contra el código
 
-**Estado:** CANDIDATA PARA REVISIÓN INDEPENDIENTE (2026-12-20). Rama `codex/legal-paginas-publicas`, worktree
+**Estado:** CANDIDATA PARA REVISIÓN INDEPENDIENTE, con los ajustes de la primera revisión (§7) (2026-12-20). Rama `codex/legal-paginas-publicas`, worktree
 `C:\Leo Campos\Trabajo\deligo-legal`, creada desde `main` (`35c3b2d8`). Línea de trabajo independiente de T7-F19: no
 contiene ningún commit de la rama funcional `codex/t7-f19-c-acceso-invitado` y no está promovida a `testing-codex` ni a
 `main`.
@@ -39,9 +39,8 @@ La prueba `legal-public-pages.test.tsx` ata cada afirmación a su fuente: si el 
 de iteraciones, otro dato de Google), la prueba falla. Para las cookies recorre todo `src` y exige que cada nombre de
 cookie que crea el código figure en la política, salvo las del panel interno de SuperAdmin.
 
-**No verificado en esta tarea** (fuera del alcance pedido, queda para la revisión legal): plazo de 30 días para la
-eliminación de datos, conservación fiscal de 5 años, exportación de datos, edad mínima de 13 años, proveedores fuera de
-Argentina y el resto de los Términos.
+Los puntos que esta sección dejaba sin verificar (plazos, exportación, edad, base legal, proveedores y cambios) se
+contrastaron en la segunda pasada: ver §7.
 
 ## 3. Aceptaciones y revisión legal antes de publicar
 
@@ -85,7 +84,7 @@ TESTING corre la rama funcional de F19, así que esta rama no puede certificarse
 dos opciones, a elección del operador:
 
 - **A (recomendada, sin infraestructura nueva):** las páginas son estáticas, no leen datos ni cambian el esquema.
-  1. El CI de esta rama ejecuta además el build de producción completo.
+  1. Build de producción local de esta rama (el CI no ejecuta `next build`; Railway lo hace al desplegar): hecho, ver §7.8.
   2. Certificación manual sobre un build local de producción de esta rama (`next build` + `next start`, sin `.env` ni
      base de datos): las tres URLs, el pie de `/cliente` y la vista móvil.
   3. Con autorización explícita: fast-forward de `main` a la candidata y verificación técnica en Production. Las tres
@@ -104,3 +103,120 @@ Production.
 `DEVELOPMENT_WORKFLOW.md` pide una única rama funcional activa y certificar en TESTING antes de Production. Esta rama es
 una excepción autorizada por el operador (2026-12-20): línea independiente desde `main`, con commits, pruebas y
 documentación separados de F19. Su paso a Production necesita una autorización aparte.
+
+## 7. Ajustes de la primera revisión independiente (2026-12-20)
+
+### 7.1 Ley 25.326: qué pide y cómo queda el texto
+
+Fuente: texto original de la ley en argentina.gob.ar (`/normativa/nacional/ley-25326-64790/texto`; InfoLEG no respondió).
+No se revisaron decretos reglamentarios ni disposiciones de la autoridad de control.
+
+| Artículo | Qué pide (paráfrasis) | Estado del texto |
+|---|---|---|
+| 2 (definiciones) | Dato personal: información de personas determinadas o determinables | El identificador del navegador pasa a describirse como seudónimo: no revela el nombre, pero se asocia a la cuenta al registrarse, iniciar sesión o pedir (`register`, `login`, `pedidos`), y desde ahí es dato personal. Corregido en Privacidad y Cookies; ya no dice «no contiene datos personales» |
+| 5 (consentimiento) | Libre, expreso e informado, por escrito o equiparable; excepciones del 5.2, entre ellas la relación contractual necesaria (inc. d) | Base legal reescrita: consentimiento al registrarse y, para lo necesario para el pedido, la relación contractual (5.2.d). Se quitó «intereses legítimos», que no es una base de esta ley |
+| 6 (información al recabar) | a) finalidad y destinatarios; b) existencia del archivo, identidad y domicilio del responsable; c) obligatoriedad de las respuestas; d) consecuencias de no darlas; e) derechos de acceso, rectificación y supresión | a) finalidades y destinatarios con nombre (negocios, repartidor, proveedores); c) y d) agregadas (sin los datos obligatorios no hay cuenta ni pedido); e) con plazos. **b) incompleto: faltan los datos del responsable (§7.2)** |
+| 12 (transferencia internacional) | Prohibida a países sin protección adecuada, salvo excepciones | Se nombran los proveedores y se informa que pueden procesar fuera de Argentina. Se quitó «DeliGO procura garantías adecuadas» (no hay contratos ni cláusulas verificados). **Decisión legal (§7.3)** |
+| 14 (acceso) | Respuesta en 10 días corridos; gratuito cada 6 meses salvo interés legítimo | Agregado, con «Exportar mis datos» (existe: `GET /api/cliente/cuenta`) como vía inmediata |
+| 16 (rectificación y supresión) | 5 días hábiles; no procede si perjudica a terceros o hay obligación legal de conservar | Agregado. La conservación describe lo que hace `client-account-deletion.ts` |
+| 21 (registro) | Inscribir las bases destinadas a dar informes; el art. 24 alcanza a archivos no personales de particulares | **Decisión legal (§7.3)** |
+
+### 7.2 Datos del responsable que faltan (los provee el operador; no se inventaron)
+
+El art. 6.b exige informar la identidad y el domicilio del responsable. Hoy el texto dice sólo «DeliGO … Nuestro
+domicilio legal se encuentra en la República Argentina». Falta:
+1. **Nombre o razón social del titular** (persona humana o sociedad) que opera DeliGO.
+2. **CUIT** (si se decide publicarlo).
+3. **Domicilio legal completo** (calle, número, localidad, provincia).
+4. **Número de inscripción** en el registro de bases de datos de la autoridad de control, si corresponde (§7.3).
+
+Hasta tenerlos, §1 de Privacidad queda como está. Publicar datos de una persona humana requiere su autorización expresa.
+
+### 7.3 Decisiones legales pendientes antes de publicar
+
+1. **Cambios significativos y aceptaciones:** si los cambios de Privacidad 2026-12 son significativos (Google, identificador
+   del navegador, proveedores con nombre, plazos). La política dice ahora que esos cambios se avisan por email o en la app
+   antes de entrar en vigencia: **no hay un mecanismo automático**; el aviso sería manual (o una tarea de código aparte).
+   Las aceptaciones existentes conservan `2026-09`; no se registra ninguna.
+2. **Transferencias internacionales (art. 12):** Railway, Cloudinary, Resend, Google, los servicios push y OpenStreetMap
+   pueden procesar fuera del país. Falta decidir si alcanza con informar y consentir o si hacen falta cláusulas
+   contractuales con cada proveedor, y en qué región está la base de Railway.
+3. **Registro de la base (art. 21) y leyenda de la autoridad de control:** si corresponde inscribir la base y publicar el
+   número y la leyenda que exige la autoridad (hoy la AAIP; confirmar).
+4. **Edad mínima:** Términos y Privacidad dicen 13 años; **el código no verifica la edad**. Falta decidir la edad (capacidad
+   para contratar y consentimiento de menores) y si se pide una declaración en el registro.
+5. **Cookies esenciales sin banner:** confirmar que no hace falta consentimiento aparte.
+6. **Bloqueos y seudónimos:** se informa que un bloqueo puesto por un negocio se conserva tras la baja, asociado al
+   identificador del navegador, para evitar que se eluda; confirmar la base y el plazo.
+
+### 7.4 Contraste con el código (lo que el texto promete y el código cumple)
+
+| Tema | Código (`main`) | Texto nuevo |
+|---|---|---|
+| Baja de cuenta | Inmediata (`deleteClientAccountInTransaction`), bloqueada si hay un pedido en curso; borra cuenta (con `googleId`), direcciones, favoritos, sesiones, notificaciones y tokens de recuperación; pedidos y reseñas con «Usuario eliminado», sin teléfono ni dirección; mensajes del cliente → «Mensaje no disponible» sin archivos; bloqueos conservados sin nombre con el identificador del navegador; `LegalAcceptance` se conserva | Lo mismo. Se quitaron «dentro de los 30 días» y «datos fiscales durante 5 años» (el código no aplica esos plazos; DeliGO no es el vendedor) |
+| Exportación | `GET /api/cliente/cuenta` y «Exportar mis datos» en el perfil: perfil, direcciones, favoritos, pedidos e ítems, reseñas | «Descargar una copia de los datos principales…» con ese alcance, sin decir «todos» |
+| Promociones | No hay envíos promocionales (email ni push) | Se quitó «promociones relevantes»; queda pedidos y avisos de cuenta |
+| Proveedores | `resend` (`src/lib/email.ts`), `cloudinary`, `web-push`, Nominatim/OpenStreetMap desde el navegador (`address-map-picker`, `location-map-picker`), Google OAuth, Railway | Nombrados |
+| Datos de Google | Se guardan nombre, email y `googleId`; no se lee nada más; se borra con la cuenta | Uso sólo para la cuenta, sin compartir con negocios ni terceros, borrado con la cuenta, revocable desde Google |
+| Repartidor | `/api/repartidor/pedidos` devuelve nombre, teléfono y dirección del pedido | Informado |
+
+**Hallazgo F-LEGAL-01 (no corregido, fuera del alcance de textos):** la baja de cuenta no borra las suscripciones push de
+la cuenta (`PushSubscription` con `ownerType/ownerId`). La política no promete borrarlas. Corregir en una tarea de código
+aparte (borrarlas en `deleteClientAccountInTransaction`) o informarlo.
+
+### 7.5 Portada pública
+
+`/cliente` (adonde redirige `/`) suma al pie, sin condición de sesión, un párrafo que identifica a DeliGO, explica su
+finalidad (pedidos a restaurantes y comercios, envío o retiro; gestión de pedidos y entregas para negocios), menciona el
+ingreso con Google y enlaza la Política de Privacidad (`DeligoAboutBlurb`). **Confirmar con el operador** qué URL figura
+como página principal en la pantalla de consentimiento de Google: tiene que ser la que muestra este contenido.
+
+**Limitación anterior a este cambio:** `/cliente` se arma en el navegador; su HTML inicial (sin JavaScript) no trae el
+contenido de la portada, tampoco este párrafo ni los enlaces. Un revisor con navegador los ve; un rastreador sin
+JavaScript, no. Las páginas `/legal/*` sí son HTML estático completo. Si Google lo objeta, la alternativa es un pie
+renderizado en el servidor (tarea aparte).
+
+**Aviso de instalación de la PWA:** en móvil tapaba el texto de las páginas legales. `InstallPrompt` ya no se muestra
+en `/legal` ni `/legal/*` (`isLegalPublicRoute`, mismo patrón que `/mozo`); el resto de las rutas no cambia.
+
+### 7.6 Pruebas de esta pasada
+
+`legal-public-pages.test.tsx` pasa de 11 a 17 casos (incluye la exclusión del aviso de instalación en `/legal`): identificador seudónimo atado a `register`, `login` y `pedidos`;
+proveedores atados a sus imports; la baja atada a `client-account-deletion.ts` y sin «30 días», «5 años», «intereses
+legítimos», «promociones relevantes» ni «garantías adecuadas»; exportación y plazos; portada sin condición de sesión.
+Locales: los cinco archivos legales en verde (la integración `legal-acceptance-versioning` necesita base y corre en el
+CI); `mesa-cliente-cuenta-panel` falla sólo cuando se corre junto con otros archivos y pasa sola (10/10), sin relación
+con este cambio. TypeScript sin errores fuera de `.next/dev/types` (generado por el servidor de desarrollo local, ignorado
+por Git); ESLint sin errores.
+
+### 7.8 Build de producción local y revisión visual (2026-12-20)
+
+`next build --webpack` sin `.env` ni base de datos: termina sin errores; `/cliente`, `/legal/terminos`,
+`/legal/privacidad` y `/legal/cookies` salen prerenderizadas como estáticas. Con `next start` (puerto local 3912):
+- Las tres páginas legales responden 200 sin sesión y su HTML ya trae el texto (sin depender de JavaScript).
+- Escritorio: el pie de `/cliente` muestra el párrafo de DeliGO y «Términos y condiciones · Privacidad · Cookies».
+- Móvil (375×812): `/legal/privacidad` sin el aviso de instalación y sin desborde horizontal; `/cliente` con el
+  párrafo, los tres enlaces y sin desborde; el aviso de instalación sigue apareciendo en `/cliente`, como antes.
+- Los 401 y 500 de la consola vienen de las APIs de datos de `/cliente`, sin base de datos en este build local.
+
+### 7.7 Procedimiento de publicación independiente y vuelta atrás
+
+**Publicación** (sólo con autorización explícita del operador para Production):
+1. CI verde de la candidata en `codex/legal-paginas-publicas` y revisión independiente aprobada.
+2. Datos del responsable incorporados (§7.2) y decisiones de §7.3 tomadas; nuevo commit, CI y revisión.
+3. Comprobar que `main` sigue en `35c3b2d8` (o que la candidata desciende del `main` vigente).
+4. `git push origin <sha-candidata>:main` por fast-forward, sin force. Railway despliega Production solo.
+5. Verificación técnica en Production: despliegue SUCCESS con el SHA; `/legal/terminos`, `/legal/privacidad` y
+   `/legal/cookies` con 200 sin sesión; el pie y el párrafo de `/cliente`; `/api/auth/register` responde; sin 5xx
+   nuevos en Railway.
+6. El operador envía la verificación de marca en Google.
+7. Antes de la próxima promoción de F19, `main` se integra en `codex/t7-f19-c-acceso-invitado` con un merge.
+
+**Vuelta atrás:** los cambios son de texto e interfaz, sin migraciones, variables ni datos. Si algo falla:
+1. En Railway, «Redeploy» del despliegue anterior de Production (el de `35c3b2d8`): restaura el servicio en minutos, sin
+   tocar Git.
+2. Después, un commit de reversión en `main` (`git revert` del commit legal, sin force) para que Git y Production
+   coincidan.
+3. Las aceptaciones registradas con `privacyVersion = 2026-12` mientras estuvo publicada se conservan (`LegalAcceptance`
+   es de sólo inserción): reflejan lo que el usuario aceptó, y no se borran ni reescriben.
+4. Si la verificación de marca ya se envió, avisar a Google o reenviarla cuando las páginas vuelvan a estar públicas.

@@ -50,6 +50,7 @@ export function InstallPrompt() {
   const pathname = usePathname()
   if (isMozoRoute(pathname)) return null
   if (isLegacyOperationsTombstoneRoute(pathname)) return null
+  if (isLegalPublicRoute(pathname)) return null
 
   return <InstallPromptInner pathname={pathname} />
 }
@@ -76,6 +77,12 @@ export function isLegacyOperationsTombstoneRoute(pathname: string) {
     pathname === "/s" ||
     pathname.startsWith("/s/")
   )
+}
+
+// LEGAL-PAGINAS-PUBLICAS: los documentos legales públicos se leen sin interrupciones (en móvil el aviso tapaba el
+// texto de la Política de Privacidad). El resto de las rutas no cambia.
+export function isLegalPublicRoute(pathname: string) {
+  return pathname === "/legal" || pathname.startsWith("/legal/")
 }
 
 function InstallPromptInner({ pathname }: { pathname: string }) {
