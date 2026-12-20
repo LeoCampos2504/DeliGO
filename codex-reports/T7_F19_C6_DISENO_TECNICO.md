@@ -323,6 +323,11 @@ inmediato; «commit» es el error de la verificación diferida.
 - **Procedimiento:** `respaldar-y-verificar-m84-f19-c6-testing.ps1`, derivado del de M83, con las fases Conteo,
   Respaldo con ensayo, Ensayo, Postdeploy y una fase nueva Simulacro (el mismo ensayo sobre un volcado local de 83
   migraciones). El verificador espera 16 valores (§2.5).
+- **Simulacro de la M84 corregida (revisión 5, candidata `0a0ddd73`, checksum `7e18e9bb…ea8875`):** PASS, sobre el mismo
+  volcado ficticio de 83 migraciones, reconstruido. Aplicó sólo M84 en 2,2 s; datos (121 tablas) y catálogo histórico
+  (3737 elementos) idénticos; 67 objetos nuevos, los 63 anteriores más la función `fn_c6_referencia_inmutable` y sus tres
+  triggers; verificador en PASS con 19 triggers c6, 6 diferidos y 14 funciones. Evidencia:
+  `deligo-testing-backups/m84-f19-c6-simulacro-20261220T195248Z/`.
 - **Simulacro del procedimiento, primera versión de M84 (2026-12-20, candidata `439ed69f`):** PASS. Sobre un volcado local ficticio de 83
   migraciones (pedido de cuenta, pedido invitado con sesión, acceso y mensajes), con PostgreSQL 18.7:
   - restauración y `migrate deploy` de sólo M84 en 2,2 s;
