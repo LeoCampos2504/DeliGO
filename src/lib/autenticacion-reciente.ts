@@ -13,9 +13,14 @@
 //     contraseña y borrado de cuenta borran la fila de la sesión). Una sesión vencida no cuenta aunque su fila siga.
 //   - La hora es la de PostgreSQL (`clock_timestamp()` en UTC, como guarda Prisma), nunca la de la aplicación.
 //   - Purga: filas de más de 24 h, en el mantenimiento periódico y de forma oportunista al insertar.
+//   - Concurrencia (revisión complementaria H1/H2): la vigencia (de la evidencia y de la sesión) se evalúa SIEMPRE en una
+//     sentencia posterior a obtener los bloqueos, nunca en la misma sentencia que espera el bloqueo (PostgreSQL evalúa
+//     el WHERE antes de esperar y no lo repite si quien tenía el bloqueo no modificó la fila). La contraseña verificada
+//     fuera de la transacción se reconfirma dentro, con la fila del cliente bloqueada (confirmarContrasenaVigente).
+//     Orden global de C6 (§6.0): clientes → sesiones → autenticaciones_recientes.
 import { randomUUID } from "crypto"
 import { Prisma, type PrismaClient } from "@prisma/client"
-import { findSesionByToken, hashSessionToken } from "@/lib/auth"
+import { evaluatePasswordHash, findSesionByToken, hashSessionToken } from "@/lib/auth"
 
 export const VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS = 600
 export const TOLERANCIA_RELOJ_SEGUNDOS = 60
@@ -41,6 +46,32 @@ export class AutenticacionGoogleNoReciente extends Error {
   }
 }
 
+/**
+ * H2: reconfirma, dentro de la transacción y con la fila del cliente bloqueada (FOR NO KEY UPDATE, nivel 3 del orden
+ * global, antes de cualquier sesión), que la contraseña verificada fuera de la transacción sigue siendo la vigente. Un
+ * restablecimiento o un cambio confirmado en el medio cambia el hash: entonces se vuelve a verificar la contraseña contra
+ * el hash nuevo (cubre también el rehash del factor de trabajo, que conserva la contraseña). Devuelve false si la
+ * cuenta ya no existe, no tiene contraseña o la contraseña dejó de ser válida. Debe ser la PRIMERA escritura o bloqueo
+ * de la transacción que crea la sesión o la evidencia.
+ */
+export async function confirmarContrasenaVigente(
+  tx: Prisma.TransactionClient,
+  { clienteId, password, hashVerificado }: { clienteId: string; password: string; hashVerificado: string },
+): Promise<boolean> {
+  const [fila] = await tx.$queryRaw<Array<{ password: string | null }>>`
+    SELECT "password" FROM "clientes" WHERE "id" = ${clienteId} FOR NO KEY UPDATE`
+  if (!fila?.password) return false
+  if (fila.password === hashVerificado) return true
+  return (await evaluatePasswordHash(password, fila.password)).valid
+}
+
+/** La sesión de cuenta, bloqueada FOR SHARE sin condiciones de tiempo (la vigencia se evalúa en la sentencia siguiente). */
+async function bloquearFilaSesion(db: Db, condicion: Prisma.Sql): Promise<string | null> {
+  const [fila] = await db.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "sesiones" WHERE ${condicion} FOR SHARE`
+  return fila?.id ?? null
+}
+
 async function purgarDelCliente(db: Db, clienteId: string) {
   await db.$executeRaw`
     DELETE FROM "autenticaciones_recientes"
@@ -50,17 +81,20 @@ async function purgarDelCliente(db: Db, clienteId: string) {
 
 /**
  * Evidencia `password` para la sesión cuyo token (en claro, el de la cookie) se acaba de crear o se está usando.
- * Debe llamarse DENTRO de la transacción que crea la sesión (login) o con la sesión vigente (reautenticación).
+ * Debe llamarse DENTRO de la transacción que crea la sesión (login) o que reautentica, después de
+ * confirmarContrasenaVigente. Una revocación concurrente de la sesión hace esperar y después no registra nada.
  */
 export async function registrarAutenticacionConPassword(
   db: Db,
   { sessionToken, clienteId }: { sessionToken: string; clienteId: string },
 ): Promise<void> {
+  const sesionId = await bloquearFilaSesion(db, Prisma.sql`"token" = ${hashSessionToken(sessionToken)}`)
+  if (!sesionId) throw new SesionSinEvidenciaPosible()
   const filas = await db.$executeRaw`
     INSERT INTO "autenticaciones_recientes" ("id", "sesionId", "clienteId", "metodo", "autenticadaEn", "registradaEn")
     SELECT ${randomUUID()}, s."id", s."userId", 'password', ${AHORA}, ${AHORA}
     FROM "sesiones" s
-    WHERE s."token" = ${hashSessionToken(sessionToken)}
+    WHERE s."id" = ${sesionId}
       AND s."userId" = ${clienteId}
       AND s."userType" = 'cliente'
       AND s."expiresAt" > ${AHORA}`
@@ -83,6 +117,7 @@ export async function registrarAutenticacionConGoogle(
     SELECT (${authTime} >= ${AHORA} - make_interval(secs => ${VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS}::int)
         AND ${authTime} <= ${AHORA} + make_interval(secs => ${TOLERANCIA_RELOJ_SEGUNDOS}::int)) AS dentro`
   if (!ventana?.dentro) throw new AutenticacionGoogleNoReciente()
+  if (!(await bloquearFilaSesion(db, Prisma.sql`"id" = ${sesionId}`))) throw new SesionSinEvidenciaPosible()
   const filas = await db.$executeRaw`
     INSERT INTO "autenticaciones_recientes" ("id", "sesionId", "clienteId", "metodo", "autenticadaEn", "registradaEn")
     SELECT ${randomUUID()}, s."id", s."userId", 'google', LEAST(${authTime}, ${AHORA}), ${AHORA}
@@ -97,15 +132,18 @@ export async function registrarAutenticacionConGoogle(
 
 /**
  * ¿La sesión tiene autenticación real de hace 10 minutos o menos? Lee con la hora de la base dentro de la transacción
- * de quien la consulta. Con `bloquearSesion` toma la fila de la sesión FOR SHARE (orden global de bloqueos de C6:
- * después de clientes): un logout o una revocación concurrente espera al commit, así que la evidencia no puede
- * desaparecer entre la comprobación y el efecto.
+ * de quien la consulta. Con `bloquearSesion` toma primero la fila de la sesión FOR SHARE (orden global de C6: después
+ * de pedidos, pedidos invitados y clientes, que quien llama ya debe tener bloqueados) y RECIÉN DESPUÉS evalúa, en otra
+ * sentencia y con la hora de ese momento, la vigencia de la sesión y de la evidencia (H1): una espera larga del bloqueo
+ * no puede hacer pasar una evidencia o una sesión que venció mientras tanto. Un logout o una revocación concurrente
+ * espera al commit, así que la evidencia no puede desaparecer entre la comprobación y el efecto. Llamarla como último
+ * paso antes del efecto protegido.
  */
 export async function tieneAutenticacionReciente(
   db: Db,
   { sesionId, clienteId, bloquearSesion = false }: { sesionId: string; clienteId: string; bloquearSesion?: boolean },
 ): Promise<boolean> {
-  const bloqueo = bloquearSesion ? Prisma.sql`FOR SHARE OF s` : Prisma.empty
+  if (bloquearSesion && !(await bloquearSesionPorId(db, sesionId))) return false
   const filas = await db.$queryRaw<Array<{ ok: number }>>`
     SELECT 1 AS ok
     FROM "sesiones" s
@@ -118,10 +156,11 @@ export async function tieneAutenticacionReciente(
       AND a."metodo" IN ('password', 'google')
       AND a."autenticadaEn" >= ${AHORA} - make_interval(secs => ${VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS}::int)
       AND a."autenticadaEn" <= ${AHORA} + make_interval(secs => ${TOLERANCIA_RELOJ_SEGUNDOS}::int)
-    LIMIT 1
-    ${bloqueo}`
+    LIMIT 1`
   return filas.length > 0
 }
+
+const bloquearSesionPorId = (db: Db, sesionId: string) => bloquearFilaSesion(db, Prisma.sql`"id" = ${sesionId}`)
 
 /** Purga periódica (mantenimiento de /api/chat/cleanup): filas registradas hace más de 24 h. Devuelve el conteo. */
 export async function purgarAutenticacionesRecientes(db: Db): Promise<number> {

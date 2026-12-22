@@ -16,10 +16,13 @@ import { randomUUID } from "crypto"
 import { readFileSync } from "fs"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
-import { createSession, findSesionByToken, hashPassword, SESSION_COOKIE_NAME } from "@/lib/auth"
+import type { Prisma } from "@prisma/client"
+import { createSession, createSessionWithClient, evaluatePasswordHash, findSesionByToken, hashPassword, SESSION_COOKIE_NAME } from "@/lib/auth"
+import { hashPasswordResetToken } from "@/lib/password-reset"
 import { loginThrottleKey } from "@/lib/auth-login-throttle"
 import {
   AutenticacionGoogleNoReciente,
+  confirmarContrasenaVigente,
   purgarAutenticacionesRecientes,
   registrarAutenticacionConGoogle,
   registrarAutenticacionConPassword,
@@ -43,6 +46,11 @@ const clientes: string[] = []
 let contador = 0
 let reautenticar: (req: NextRequest) => Promise<Response>
 let login: (req: NextRequest) => Promise<Response>
+let restablecer: (req: NextRequest) => Promise<Response>
+let cambiarPassword: (req: NextRequest) => Promise<Response>
+const NUEVA = "Clave-nueva-de-prueba-5678"
+const OTRA = "Otra-clave-de-prueba-9012"
+let hashOtra = ""
 
 const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -96,18 +104,88 @@ function setCookies(res: Response): string[] {
   return (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ?? []
 }
 
+/**
+ * Concurrencia determinista: transacción que hace su trabajo y se queda abierta (con sus bloqueos) hasta `soltar()`.
+ */
+function retenida(cuerpo: (t: Prisma.TransactionClient) => Promise<unknown>) {
+  let soltar!: () => void
+  const espera = new Promise<void>((r) => { soltar = r })
+  let lista!: () => void
+  const preparada = new Promise<void>((r) => { lista = r })
+  const tx = db.$transaction(async (t) => { await cuerpo(t); lista(); await espera }, { timeout: 30_000 })
+  return { preparada: Promise.race([preparada, tx]), soltar: () => soltar(), tx }
+}
+
+/** Espera hasta que otra conexión de esta base quede esperando un bloqueo, o hasta que la operación termine. */
+async function bloqueadaOTerminada(p: Promise<unknown>, ms = 15_000): Promise<"bloqueada" | "terminada"> {
+  let terminada = false
+  p.then(() => { terminada = true }, () => { terminada = true })
+  const limite = Date.now() + ms
+  while (Date.now() < limite) {
+    if (terminada) return "terminada"
+    const [fila] = await db.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*) AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`
+    if (Number(fila!.n) > 0) return "bloqueada"
+    await pausa(20)
+  }
+  throw new Error("la operación ni terminó ni quedó esperando un bloqueo")
+}
+
+async function evidenciasDeLaCuenta(clienteId: string) {
+  const [fila] = await db.$queryRaw<Array<{ n: bigint }>>`
+    SELECT count(*) AS n FROM "autenticaciones_recientes" WHERE "clienteId" = ${clienteId}`
+  return Number(fila!.n)
+}
+
+function loginReq(email: string, password: string) {
+  return new NextRequest(ORIGEN + "/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": randomUUID() },
+    body: JSON.stringify({ tipo: "cliente", email, password }),
+  })
+}
+
+/** Reset como el de /api/auth/reset-password (misma escritura: contraseña nueva y borrado de sesiones), retenido. */
+const resetRetenido = (clienteId: string, hash: string) => retenida(async (t) => {
+  await t.cliente.update({ where: { id: clienteId }, data: { password: hash } })
+  await t.sesion.deleteMany({ where: { userId: clienteId, userType: "cliente" } })
+})
+
+/** Restablecimiento real por /api/auth/reset-password con un token emitido para la cuenta. */
+async function restablecerPorRuta(clienteId: string, nueva: string) {
+  const claro = randomUUID() + randomUUID()
+  await db.passwordResetToken.create({
+    data: { userId: clienteId, userType: "cliente", tokenHash: hashPasswordResetToken(claro), expiresAt: new Date(Date.now() + 3_600_000) },
+  })
+  return restablecer(new NextRequest(ORIGEN + "/api/auth/reset-password", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": randomUUID() },
+    body: JSON.stringify({ token: claro, password: nueva, confirmPassword: nueva }),
+  }))
+}
+
+async function contrasenaGuardadaEs(clienteId: string, password: string) {
+  const c = await db.cliente.findUnique({ where: { id: clienteId }, select: { password: true } })
+  return (await evaluatePasswordHash(password, c!.password!)).valid
+}
+
 async function limpiar() {
   if (!clientes.length) return
   await db.sesion.deleteMany({ where: { userId: { in: clientes } } })
   await db.loginThrottle.deleteMany({
     where: { throttleKey: { in: clientes.map((_, i) => loginThrottleKey("cliente", `${prefijo}-${i + 1}@example.test`)) } },
   })
+  await db.passwordResetToken.deleteMany({ where: { userId: { in: clientes } } })
   await db.cliente.deleteMany({ where: { id: { in: clientes } } })
 }
 
 beforeAll(async () => {
   reautenticar = (await import("@/app/api/cliente/reautenticar/route")).POST as (r: NextRequest) => Promise<Response>
   login = (await import("@/app/api/auth/login/route")).POST as (r: NextRequest) => Promise<Response>
+  restablecer = (await import("@/app/api/auth/reset-password/route")).POST as (r: NextRequest) => Promise<Response>
+  cambiarPassword = (await import("@/app/api/cliente/password/route")).PUT as (r: NextRequest) => Promise<Response>
+  hashOtra = await hashPassword(OTRA)
 })
 
 afterAll(async () => {
@@ -400,5 +478,225 @@ describe("E7 · login real y caminos que NO dan evidencia", () => {
       expect(fuente).not.toContain("autenticaciones_recientes")
       expect(fuente).not.toContain("autenticacion-reciente")
     }
+  })
+})
+
+describe("E8 · (H1) la vigencia se evalúa después de obtener el bloqueo de la sesión", () => {
+  test("E8.1 la evidencia vence mientras se espera el bloqueo: no cuenta", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    await evidenciaConEdad(s.sesionId, c.id, 596)
+    const t0 = Date.now()
+    const otra = retenida((t) => t.$queryRaw`SELECT "id" FROM "sesiones" WHERE "id" = ${s.sesionId} FOR UPDATE`)
+    await otra.preparada
+    const chequeo = db.$transaction(
+      (t) => tieneAutenticacionReciente(t, { sesionId: s.sesionId, clienteId: c.id, bloquearSesion: true }),
+      { timeout: 30_000 },
+    )
+    expect(await bloqueadaOTerminada(chequeo)).toBe("bloqueada")
+    await pausa(Math.max(0, 6_000 - (Date.now() - t0))) // de 596 s a más de 601 s mientras espera
+    otra.soltar()
+    await otra.tx
+    expect(await chequeo).toBe(false)
+  })
+
+  test("E8.2 la sesión vence mientras se espera el bloqueo: no cuenta", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    await evidenciaConEdad(s.sesionId, c.id, 0)
+    await db.$executeRaw`
+      UPDATE "sesiones" SET "expiresAt" = (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => 3)
+      WHERE "id" = ${s.sesionId}`
+    const t0 = Date.now()
+    const otra = retenida((t) => t.$queryRaw`SELECT "id" FROM "sesiones" WHERE "id" = ${s.sesionId} FOR UPDATE`)
+    await otra.preparada
+    const chequeo = db.$transaction(
+      (t) => tieneAutenticacionReciente(t, { sesionId: s.sesionId, clienteId: c.id, bloquearSesion: true }),
+      { timeout: 30_000 },
+    )
+    expect(await bloqueadaOTerminada(chequeo)).toBe("bloqueada")
+    await pausa(Math.max(0, 5_000 - (Date.now() - t0)))
+    otra.soltar()
+    await otra.tx
+    expect(await chequeo).toBe(false)
+  })
+
+  test("E8.3 control: una espera corta que no cruza ningún vencimiento sigue contando", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    await evidenciaConEdad(s.sesionId, c.id, 0)
+    const otra = retenida((t) => t.$queryRaw`SELECT "id" FROM "sesiones" WHERE "id" = ${s.sesionId} FOR UPDATE`)
+    await otra.preparada
+    const chequeo = db.$transaction(
+      (t) => tieneAutenticacionReciente(t, { sesionId: s.sesionId, clienteId: c.id, bloquearSesion: true }),
+      { timeout: 30_000 },
+    )
+    expect(await bloqueadaOTerminada(chequeo)).toBe("bloqueada")
+    otra.soltar()
+    await otra.tx
+    expect(await chequeo).toBe(true)
+  })
+})
+
+describe("E9 · (H2) contraseñas que cambian durante el login o la reautenticación", () => {
+  test("E9.1 restablecimiento confirmado mientras el login verificaba la contraseña anterior: 401, ni sesión ni evidencia", async () => {
+    const c = await cuenta()
+    const reset = resetRetenido(c.id, await hashPassword(NUEVA))
+    await reset.preparada
+    const respuesta = login(loginReq(c.email, PASSWORD))
+    await bloqueadaOTerminada(respuesta)
+    reset.soltar()
+    await reset.tx
+    expect((await respuesta).status).toBe(401)
+    expect(await db.sesion.count({ where: { userId: c.id } })).toBe(0)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+  })
+
+  test("E9.2 login confirmado antes: el restablecimiento (ruta real) espera la fila del cliente y después borra esa sesión y su evidencia", async () => {
+    const c = await cuenta()
+    const loginEnCurso = retenida(async (t) => {
+      expect(await confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! })).toBe(true)
+      const token = await createSessionWithClient(t, c.id, "cliente")
+      await registrarAutenticacionConPassword(t, { sessionToken: token, clienteId: c.id })
+    })
+    await loginEnCurso.preparada
+    const reset = restablecerPorRuta(c.id, NUEVA)
+    expect(await bloqueadaOTerminada(reset)).toBe("bloqueada")
+    loginEnCurso.soltar()
+    await loginEnCurso.tx
+    expect((await reset).status).toBe(200)
+    expect(await db.sesion.count({ where: { userId: c.id } })).toBe(0)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+    expect(await contrasenaGuardadaEs(c.id, NUEVA)).toBe(true)
+  })
+
+  test("E9.3 restablecimiento confirmado mientras se reautenticaba con la contraseña anterior: 401 sin evidencia", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    const reset = resetRetenido(c.id, await hashPassword(NUEVA))
+    await reset.preparada
+    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    await bloqueadaOTerminada(respuesta)
+    reset.soltar()
+    await reset.tx
+    expect((await respuesta).status).toBe(401)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+  })
+
+  test("E9.4 reautenticación confirmada antes: el restablecimiento (ruta real) espera y después borra la sesión y su evidencia", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    const reaut = retenida(async (t) => {
+      expect(await confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! })).toBe(true)
+      await registrarAutenticacionConPassword(t, { sessionToken: s.token, clienteId: c.id })
+    })
+    await reaut.preparada
+    const reset = restablecerPorRuta(c.id, NUEVA)
+    expect(await bloqueadaOTerminada(reset)).toBe("bloqueada")
+    reaut.soltar()
+    await reaut.tx
+    expect((await reset).status).toBe(200)
+    expect(await evidencias(s.sesionId)).toHaveLength(0)
+    expect(await db.sesion.count({ where: { userId: c.id } })).toBe(0)
+  })
+
+  test("E9.5 un cambio normal verificado con la contraseña anterior no pisa un restablecimiento confirmado: 409", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    const reset = resetRetenido(c.id, await hashPassword(NUEVA))
+    await reset.preparada
+    const respuesta = cambiarPassword(new NextRequest(ORIGEN + "/api/cliente/password", {
+      method: "PUT",
+      headers: { "content-type": "application/json", "x-forwarded-for": randomUUID(), cookie: `${SESSION_COOKIE_NAME}=${s.token}` },
+      body: JSON.stringify({ passwordActual: PASSWORD, passwordNueva: OTRA }),
+    }))
+    await bloqueadaOTerminada(respuesta)
+    reset.soltar()
+    await reset.tx
+    expect((await respuesta).status).toBe(409)
+    expect(await contrasenaGuardadaEs(c.id, NUEVA)).toBe(true)
+  })
+
+  test("E9.6 cambio normal confirmado mientras el login verificaba la contraseña anterior: 401 sin sesión", async () => {
+    const c = await cuenta()
+    const cambio = retenida((t) => t.cliente.update({ where: { id: c.id }, data: { password: hashOtra } }))
+    await cambio.preparada
+    const respuesta = login(loginReq(c.email, PASSWORD))
+    await bloqueadaOTerminada(respuesta)
+    cambio.soltar()
+    await cambio.tx
+    expect((await respuesta).status).toBe(401)
+    expect(await db.sesion.count({ where: { userId: c.id } })).toBe(0)
+  })
+
+  test("E9.7 cambio normal confirmado mientras se reautenticaba con la contraseña anterior: 401 sin evidencia", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    const cambio = retenida((t) => t.cliente.update({ where: { id: c.id }, data: { password: hashOtra } }))
+    await cambio.preparada
+    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    await bloqueadaOTerminada(respuesta)
+    cambio.soltar()
+    await cambio.tx
+    expect((await respuesta).status).toBe(401)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+  })
+
+  test("E9.8 cambio normal por la ruta: conserva las sesiones (como antes) e invalida todas las evidencias de la cuenta", async () => {
+    const c = await cuenta()
+    const s1 = await sesionDe(c.id)
+    const s2 = await sesionDe(c.id)
+    await registrarAutenticacionConPassword(db, { sessionToken: s1.token, clienteId: c.id })
+    await registrarAutenticacionConPassword(db, { sessionToken: s2.token, clienteId: c.id })
+    const res = await cambiarPassword(new NextRequest(ORIGEN + "/api/cliente/password", {
+      method: "PUT",
+      headers: { "content-type": "application/json", "x-forwarded-for": randomUUID(), cookie: `${SESSION_COOKIE_NAME}=${s1.token}` },
+      body: JSON.stringify({ passwordActual: PASSWORD, passwordNueva: OTRA }),
+    }))
+    expect(res.status).toBe(200)
+    expect(await db.sesion.count({ where: { userId: c.id, userType: "cliente" } })).toBe(2)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+    const otraVez = await reautenticar(req("/api/cliente/reautenticar", { token: s1.token, body: { password: OTRA } }))
+    expect(otraVez.status).toBe(200)
+    expect(await tieneAutenticacionReciente(db, { sesionId: s1.sesionId, clienteId: c.id })).toBe(true)
+  })
+
+  test("E9.9 revocación confirmada mientras se reautenticaba: 401 sin evidencia (nunca un error 500)", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    const logout = retenida((t) => t.sesion.delete({ where: { id: s.sesionId } }))
+    await logout.preparada
+    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    await bloqueadaOTerminada(respuesta)
+    logout.soltar()
+    await logout.tx
+    expect((await respuesta).status).toBe(401)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+  })
+
+  test("E9.10 revocación posterior a la reautenticación: espera su commit y después borra la evidencia", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    const reaut = retenida(async (t) => {
+      expect(await confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! })).toBe(true)
+      await registrarAutenticacionConPassword(t, { sessionToken: s.token, clienteId: c.id })
+    })
+    await reaut.preparada
+    const logout = db.sesion.delete({ where: { id: s.sesionId } })
+    expect(await bloqueadaOTerminada(logout)).toBe("bloqueada")
+    reaut.soltar()
+    await reaut.tx
+    await logout
+    expect(await evidencias(s.sesionId)).toHaveLength(0)
+  })
+
+  test("E9.11 el rehash del factor de trabajo (otro hash, misma contraseña) no rechaza; una contraseña nueva sí", async () => {
+    const c = await cuenta()
+    await db.cliente.update({ where: { id: c.id }, data: { password: await hashPassword(PASSWORD) } })
+    expect(await db.$transaction((t) => confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! }))).toBe(true)
+    await db.cliente.update({ where: { id: c.id }, data: { password: hashOtra } })
+    expect(await db.$transaction((t) => confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! }))).toBe(false)
+    await db.cliente.update({ where: { id: c.id }, data: { password: null } })
+    expect(await db.$transaction((t) => confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! }))).toBe(false)
   })
 })

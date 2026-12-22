@@ -21,6 +21,7 @@ import {
 } from "@/lib/auth-login-throttle"
 import { rechazarMutacionInvitadoDeOtroOrigen } from "@/lib/invitado-http"
 import {
+  confirmarContrasenaVigente,
   registrarAutenticacionConPassword,
   resolverSesionCliente,
   SesionSinEvidenciaPosible,
@@ -69,12 +70,20 @@ export async function POST(req: NextRequest) {
   }
   if (throttle.hadActiveFailures) await clearLoginFailures(throttleKey)
 
+  // H2: la contraseña se reconfirma con la fila del cliente bloqueada; un restablecimiento o un cambio confirmado en el
+  // medio la invalida. La sesión se bloquea antes de evaluar su vigencia (una revocación concurrente: 401, nunca 500).
+  let vigente = true
   try {
-    await registrarAutenticacionConPassword(db, { sessionToken: sesion.sessionToken, clienteId: cliente.id })
+    await db.$transaction(async (tx) => {
+      vigente = await confirmarContrasenaVigente(tx, { clienteId: cliente.id, password, hashVerificado: cliente.password! })
+      if (vigente) await registrarAutenticacionConPassword(tx, { sessionToken: sesion.sessionToken, clienteId: cliente.id })
+    })
   } catch (error) {
     if (error instanceof SesionSinEvidenciaPosible) return json({ error: "No autenticado", code: "NO_AUTENTICADO" }, 401)
     console.error("[Reautenticar] No se pudo registrar la evidencia:", safeErrorForLog(error))
     return json({ error: "No se pudo confirmar tu identidad. Intentá de nuevo." }, 500)
   }
+  // Válida al verificarla y cambiada en el medio: 401 como una contraseña incorrecta, sin sumar un fallo (igual que el login).
+  if (!vigente) return json({ error: "Contraseña incorrecta", code: "CONTRASENA_INCORRECTA" }, 401)
   return json({ ok: true, metodo: "password", vigenciaSegundos: VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS })
 }

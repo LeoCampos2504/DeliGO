@@ -16,7 +16,7 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 import { signPushOwnerHandoff, setPushOwnerHandoffCookie, safeFingerprint } from "@/lib/push-owner-handoff"
 import type { PushSubscriptionOwnerType } from "@/lib/push-subscription-repository"
 import { setFamilySessionCookie } from "@/lib/auth-session-cookie"
-import { registrarAutenticacionConPassword } from "@/lib/autenticacion-reciente"
+import { confirmarContrasenaVigente, registrarAutenticacionConPassword } from "@/lib/autenticacion-reciente"
 
 // P2-T18-BLOCKER-AUTH2-R2 (Phase 1): escribe SÓLO la cookie de la familia
 // autenticada — nunca toca la cookie de ninguna otra familia (login Cliente
@@ -205,6 +205,14 @@ async function loginCliente(data: { email: string; password: string }, req: Next
   // o SEC-BLOCK-1) revierta los tres writes juntos — nunca queda sesión,
   // fingerprint ni evidencia de bloqueo huérfanos.
   const token = await db.$transaction(async (tx) => {
+    // T7-F19-C6 revisión complementaria H2: la contraseña se verificó antes de la transacción; si un restablecimiento
+    // o un cambio de contraseña se confirmó en el medio, no se crea sesión (ni evidencia) con la contraseña anterior.
+    // Bloquea la fila del cliente primero (orden global: clientes → sesiones); un restablecimiento posterior espera
+    // al commit y borra esta sesión.
+    if (!(await confirmarContrasenaVigente(tx, { clienteId: cliente.id, password, hashVerificado: cliente.password! }))) {
+      return null
+    }
+
     const sessionToken = await createSessionWithClient(tx, cliente.id, "cliente")
 
     // T7-F19-C6 etapa 4 (§3.2): un login con contraseña es autenticación real; la evidencia queda atada a ESTA
@@ -244,6 +252,11 @@ async function loginCliente(data: { email: string; password: string }, req: Next
 
     return sessionToken
   })
+  if (token === null) {
+    // La contraseña era válida al verificarla y dejó de serlo por un cambio confirmado en el medio: mismo 401 genérico,
+    // sin sumar un fallo al límite por cuenta (no fue un intento de adivinarla; el conteo sigue siendo sólo de fallos).
+    return NextResponse.json({ error: "Email o contraseña incorrectos" }, { status: 401 })
+  }
 
   const res = NextResponse.json({
     ok: true,

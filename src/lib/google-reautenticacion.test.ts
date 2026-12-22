@@ -81,6 +81,36 @@ describe("G1 · id_token", () => {
     expect(await validar(await idToken({ iat: AHORA + 120 }))).toEqual({ ok: false, motivo: "IAT" })
   })
 
+  test("G1.8 (H3) exp obligatorio: sin exp, vencido, no numérico, nulo o no finito: rechazado", async () => {
+    for (const exp of [undefined, AHORA - 61, String(AHORA + 3600), null, true, [AHORA + 3600]]) {
+      expect((await validar(await idToken({ exp }))).ok).toBe(false)
+    }
+    // sin exp: lo rechaza la verificación del JWT antes que cualquier otra regla
+    expect(await validar(await idToken({ exp: undefined }))).toEqual({ ok: false, motivo: "TOKEN_INVALIDO" })
+    // el borde: dentro de la tolerancia de reloj (60 s) todavía vale; pasada, no
+    expect((await validar(await idToken({ exp: AHORA - 30 }))).ok).toBe(true)
+    expect((await validar(await idToken({ exp: AHORA - 61 }))).ok).toBe(false)
+  })
+
+  test("G1.9 (H3) los demás claims obligatorios ausentes o inválidos: rechazados", async () => {
+    const casos: Array<Record<string, unknown>> = [
+      { iss: undefined }, { iss: "accounts.google.com.evil" }, { iss: 1 },
+      { aud: undefined }, { aud: ["otro-cliente"] }, { aud: 1 },
+      { sub: undefined }, { sub: 123 }, { sub: "" },
+      { iat: undefined }, { iat: String(AHORA) }, { iat: null },
+      { nonce: undefined }, { nonce: 1 }, { nonce: "" },
+      { email_verified: undefined }, { email_verified: 1 },
+      { azp: 1 }, { azp: "" },
+      { auth_time: undefined }, { auth_time: null }, { auth_time: 0 }, { auth_time: -5 },
+    ]
+    for (const cambio of casos) {
+      const r = await validar(await idToken(cambio))
+      if (r.ok) throw new Error("aceptó un token con " + JSON.stringify(cambio))
+    }
+    // ninguna de las fechas de la sesión o del consentimiento reemplaza a auth_time: sin auth_time, nunca vale
+    expect(await validar(await idToken({ auth_time: undefined, iat: AHORA - 1 }))).toEqual({ ok: false, motivo: "AUTH_TIME_AUSENTE" })
+  })
+
   test("G1.7 firma, emisor, audiencia, vencimiento y algoritmo: TOKEN_INVALIDO", async () => {
     const invalido = { ok: false, motivo: "TOKEN_INVALIDO" } as const
     expect(await validar(await idToken({}, { clave: otraPrivada }))).toEqual(invalido)

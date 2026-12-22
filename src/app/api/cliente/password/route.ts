@@ -59,12 +59,29 @@ export async function PUT(req: NextRequest) {
       )
     }
 
-    // Hash and save new password
+    // Hash and save new password.
+    // T7-F19-C6 revisión complementaria H2:
+    //   - Escritura condicionada al hash que se verificó: si un restablecimiento (o otro cambio) se confirmó en el
+    //     medio, este cambio, verificado con la contraseña anterior, no lo pisa (409, se vuelve a intentar).
+    //   - Política del cambio normal: las sesiones abiertas se conservan, como antes; las evidencias de autenticación
+    //     reciente de TODAS las sesiones de la cuenta se invalidan, porque se obtuvieron con la contraseña anterior.
+    //     Para una operación sensible (vinculación) hay que reautenticarse con la nueva.
     const hashedPassword = await hashPassword(passwordNueva)
-    await db.cliente.update({
-      where: { id: cliente.id },
-      data: { password: hashedPassword },
+    const actualizado = await db.$transaction(async (tx) => {
+      const { count } = await tx.cliente.updateMany({
+        where: { id: cliente.id, password: cliente.password },
+        data: { password: hashedPassword },
+      })
+      if (count !== 1) return false
+      await tx.autenticacionReciente.deleteMany({ where: { clienteId: cliente.id } })
+      return true
     })
+    if (!actualizado) {
+      return NextResponse.json(
+        { error: "Tu contraseña cambió mientras tanto. Volvé a intentarlo.", code: "CONTRASENA_CAMBIADA" },
+        { status: 409, headers: NO_STORE_HEADERS }
+      )
+    }
 
     return NextResponse.json({ ok: true, message: "Contraseña actualizada correctamente" }, { headers: NO_STORE_HEADERS })
   } catch (error) {

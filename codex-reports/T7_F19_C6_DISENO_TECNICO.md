@@ -481,6 +481,51 @@ variables de su flujo. La primera corrida local de la fuerza bruta falló porque
 America/Buenos_Aires (el límite del login compara `timestamp` con `NOW()`); con UTC, como el CI y Railway, pasa. La
 evidencia de C6 no depende de la zona.
 
+### 3.7 Revisión complementaria de la etapa 4: H1–H3 (2026-12-22)
+
+Decisiones del operador: rutas bajo `/api/cliente` aprobadas; la regla sesión + cliente sigue en la aplicación (sin tocar
+M84) y la lectura rechaza cualquier evidencia cruzada; G1-B (contraseña) es la vía certificable mientras Google no esté
+verificado; M84 sin aplicar.
+
+**H1 — vencimiento durante la espera del bloqueo (confirmado).** `tieneAutenticacionReciente(…, bloquearSesion)` evaluaba
+la vigencia en la misma sentencia que esperaba `FOR SHARE`: PostgreSQL evalúa el WHERE antes de esperar y no lo repite si
+quien tenía el bloqueo no modificó la fila. Reproducido: con la sesión bloqueada por otra conexión durante 6 s, una
+evidencia de 596 s (o una sesión que vencía a los 3 s) seguía contando al obtener el bloqueo. **Corrección:** primero
+`SELECT … FROM sesiones WHERE id = … FOR SHARE` sin condiciones de tiempo y, en una sentencia posterior, la evaluación de la
+sesión y de la evidencia con la hora de ese momento. El registro de evidencia hace lo mismo (bloquea la sesión y después
+inserta con las condiciones). Orden global respetado: la función sólo bloquea `sesiones` (nivel 4); quien la llama ya
+tiene pedidos, pedido invitado y cliente, y la llama como último paso antes del efecto.
+
+**H2 — contraseñas que cambian en el medio (confirmado).** El login y la reautenticación verificaban el hash antes de su
+transacción: un restablecimiento confirmado en el medio dejaba una sesión con evidencia creada con la contraseña
+anterior (login 200), y la reautenticación respondía 500 por la FK. Además, un cambio normal verificado con la
+contraseña anterior podía pisar un restablecimiento ya confirmado. **Corrección:**
+- `confirmarContrasenaVigente(tx, …)`: primera sentencia de la transacción del login y de la reautenticación; bloquea la
+  fila del cliente `FOR NO KEY UPDATE` (nivel 3, antes de cualquier sesión) y, si el hash cambió, vuelve a verificar la
+  contraseña contra el hash nuevo (el rehash del factor de trabajo, que conserva la contraseña, sigue valiendo). Si dejó
+  de valer: el mismo 401 genérico, sin sumar fallo al límite por cuenta (no fue un intento de adivinarla).
+- Orden inverso: si el login o la reautenticación confirman primero, el restablecimiento espera la fila del cliente y
+  después borra esa sesión; la evidencia cae por la FK.
+- Revocación concurrente de la sesión durante la reautenticación: 401 `NO_AUTENTICADO`, nunca 500.
+- **Política del cambio normal de contraseña** (`PUT /api/cliente/password`): escritura condicionada al hash verificado
+  (si cambió en el medio, 409 `CONTRASENA_CAMBIADA`); las sesiones abiertas se conservan como hasta ahora; se invalidan las
+  evidencias de autenticación reciente de todas las sesiones de la cuenta, porque se obtuvieron con la contraseña
+  anterior. Para vincular hay que reautenticarse con la nueva. Revocar las demás sesiones en el cambio normal queda como
+  decisión del operador (no se cambió). El restablecimiento sigue borrando todas las sesiones y, con ellas, sus evidencias.
+
+**H3 — `exp` obligatorio.** `jwtVerify` exige `exp`, `iat`, `iss`, `aud` y `sub` (`requiredClaims`), y además
+`exp` debe ser numérico, finito y no vencido (motivo `EXP`), sin depender de la biblioteca. G1-A sigue apagada; nunca
+`iat`, `createdAt` ni el consentimiento en lugar de `auth_time`.
+
+**Pruebas.** Integración sobre PostgreSQL real: 24 → 38 (E8.1–E8.3 vencimiento durante la espera y control; E9.1–E9.11
+login, reautenticación y cambio normal contra restablecimiento en ambos órdenes, con la ruta real de restablecimiento,
+revocación concurrente en ambos órdenes, rehash). La concurrencia es determinista: una transacción retenida sostiene el
+bloqueo y la prueba espera a ver la otra conexión en `pg_stat_activity` con `wait_event_type = Lock`. Simuladas de
+Google: 11 → 13 (G1.8 `exp`, G1.9 demás claims). **Las pruebas nuevas detectan los problemas originales:** corridas contra el
+código anterior, fallaron 9 de las 10 nuevas de integración (E8.1/E8.2 devolvían true; E9.1, E9.6 y E9.7 respondían 200; E9.3
+y E9.9, 500; E9.5, 200 en lugar de 409; E9.8 dejaba 2 evidencias) y G1.8 (aceptaba un token sin `exp`); el control E8.3 pasó
+en ambos. Con la corrección, 38/38 dos veces y 13/13.
+
 ### 3.5 Flujo de interfaz
 
 Si la ruta responde 401 `REAUTENTICACION_REQUERIDA`, un diálogo pide la contraseña (§3.2) o lleva al flujo de Google

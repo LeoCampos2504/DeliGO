@@ -27,6 +27,7 @@ export function reautenticacionGoogleHabilitada(): boolean {
 
 export type MotivoRechazoIdToken =
   | "TOKEN_INVALIDO"
+  | "EXP"
   | "AZP"
   | "IAT"
   | "NONCE"
@@ -63,10 +64,17 @@ export async function validarIdTokenReautenticacion(
       audience: opciones.clientId,
       clockTolerance: TOLERANCIA_RELOJ_SEGUNDOS,
       currentDate: new Date(ahora * 1000),
+      // H3: jose sólo valida exp si viene; un id_token de Google siempre lo trae, así que su ausencia se rechaza.
+      requiredClaims: ["exp", "iat", "iss", "aud", "sub"],
     })
     payload = verificado.payload as Record<string, unknown>
   } catch {
     return { ok: false, motivo: "TOKEN_INVALIDO" }
+  }
+  // H3, defensa en profundidad (no depende del comportamiento de la biblioteca): exp numérico, finito y no vencido.
+  const exp = payload.exp
+  if (typeof exp !== "number" || !Number.isFinite(exp) || exp <= ahora - TOLERANCIA_RELOJ_SEGUNDOS) {
+    return { ok: false, motivo: "EXP" }
   }
   if (payload.azp !== undefined && payload.azp !== opciones.clientId) return { ok: false, motivo: "AZP" }
   if (typeof payload.iat !== "number" || payload.iat > ahora + TOLERANCIA_RELOJ_SEGUNDOS) return { ok: false, motivo: "IAT" }
