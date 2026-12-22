@@ -4,7 +4,7 @@ import { join } from "path"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { CookiesContent, PrivacyContent, TermsContent } from "./legal-content"
-import { DeligoAboutBlurb, LegalFooterLinks, LEGAL_PUBLIC_LINKS } from "./legal-footer-links"
+import { DeligoAboutBlurb, LegalFooterLinks, LEGAL_PUBLIC_LINKS, PortadaLegalFooter } from "./legal-footer-links"
 import { isLegalPublicRoute } from "./install-prompt"
 import LegalLayout from "@/app/legal/layout"
 import TerminosPage from "@/app/legal/terminos/page"
@@ -65,11 +65,10 @@ describe("páginas legales públicas", () => {
   })
 
   test("los enlaces al pie de /cliente están fuera de toda condición de sesión", () => {
-    expect(CLIENTE).toContain(`import { DeligoAboutBlurb, LegalFooterLinks } from "@/components/shared/legal-footer-links"`)
-    const pie = CLIENTE.indexOf("<LegalFooterLinks />")
+    expect(CLIENTE).toContain(`import { PortadaLegalFooter } from "@/components/shared/legal-footer-links"`)
+    const pie = CLIENTE.lastIndexOf("<PortadaLegalFooter />")
     expect(pie).toBeGreaterThan(0)
-    const tramo = CLIENTE.slice(CLIENTE.lastIndexOf("<footer", pie), pie)
-    expect(tramo).not.toMatch(/isAuthenticated|userType\(|&&/)
+    expect(CLIENTE.slice(CLIENTE.lastIndexOf("\n", pie), pie)).not.toMatch(/isAuthenticated|userType\(|&&|\?/)
     // Debajo del pie sólo queda el espaciador del menú inferior de las cuentas cliente.
     expect(CLIENTE.slice(pie, CLIENTE.indexOf("</main>", pie))).toContain(`isAuthenticated() && userType() === "cliente"`)
     const enlaces = html(createElement(LegalFooterLinks))
@@ -85,10 +84,18 @@ describe("páginas legales públicas", () => {
     expect(leer("src/components/shared/install-prompt.tsx")).toContain("if (isLegalPublicRoute(pathname)) return null")
   })
 
+  test("el pie público también está en el esqueleto de carga de /cliente (el HTML estático), sin condición de sesión", () => {
+    const esqueleto = CLIENTE.slice(CLIENTE.indexOf("fallback={"), CLIENTE.indexOf("<HomePageContent />"))
+    expect(esqueleto).toContain("<PortadaLegalFooter />")
+    expect(esqueleto).not.toMatch(/isAuthenticated|userType\(|&&/)
+    // exactamente dos usos: el esqueleto y el contenido; nunca a la vez (Suspense reemplaza uno por el otro)
+    expect(CLIENTE.split("<PortadaLegalFooter />").length - 1).toBe(2)
+  })
+
   test("la portada identifica a DeliGO, explica su finalidad y enlaza Privacidad, sin condición de sesión", () => {
-    const pie = CLIENTE.indexOf("<DeligoAboutBlurb")
-    expect(pie).toBeGreaterThan(0)
-    expect(CLIENTE.slice(CLIENTE.lastIndexOf("<footer", pie), pie)).not.toMatch(/isAuthenticated|userType\(|&&/)
+    const portada = html(createElement(PortadaLegalFooter))
+    expect(portada).toContain("es una plataforma para pedir")
+    expect(portada).toContain(`aria-label="Documentos legales"`)
     const texto = html(createElement(DeligoAboutBlurb))
     expect(texto).toContain("DeliGO")
     expect(texto).toContain("restaurantes y")
@@ -145,7 +152,7 @@ describe("textos contrastados con el código", () => {
     expect(nombres.size).toBeGreaterThanOrEqual(15)
     // sidebar_state pertenece a un componente de UI que ninguna pantalla monta.
     expect(fuente.match(/<SidebarProvider/g) ?? []).toEqual([])
-  })
+  }, 20_000) // recorre todo src: margen para runners cargados (la primera corrida en frío llegó a 5 s)
 
   test("almacenamiento local: claves reales de los stores, no presentadas como cookies", () => {
     const politica = html(createElement(CookiesContent))
@@ -201,6 +208,27 @@ describe("textos contrastados con el código", () => {
     expect(politica).toContain("Usuario eliminado")
     expect(politica).toContain("Mensaje no disponible")
     expect(politica).not.toMatch(/30 días|5 años|intereses legítimos|promociones relevantes|garantías adecuadas/)
+    // eliminación inmediata separada de lo que termina después: adjuntos (outbox con reintentos), respaldos y registros
+    expect(leer("src/lib/chat-attachment-deletion.ts")).toContain("export async function queueChatAttachmentDeletionJobs(")
+    expect(leer("src/lib/chat-attachment-deletion.ts")).toContain("export async function processPendingChatAttachmentDeletions(")
+    expect(politica).toContain("Algunas tareas terminan después de la eliminación")
+    expect(politica).toContain("se reintenta hasta")
+    expect(politica).toContain("copias de seguridad")
+    // no promete borrar las suscripciones push (F-LEGAL-01 pendiente)
+    expect(politica).not.toMatch(/borramos[^.]*push/i)
+  })
+
+  test("identificador de Google: no se comunica a los negocios ni se usa fuera de la autenticación, sin negar al proveedor", () => {
+    const politica = html(createElement(PrivacyContent))
+    expect(politica).toContain("no se comunica a los negocios ni se usa para fines distintos de la autenticación")
+    expect(politica).toContain("proveedor de infraestructura")
+    expect(politica).not.toContain("no se comparte con los negocios ni con otros terceros")
+  })
+
+  test("situación legal: no se inventan responsable, domicilio, CUIT, inscripción ni marca registrada", () => {
+    expect(LEGAL).not.toMatch(/domicilio legal|CUIT|S\.A\.|S\.R\.L\.|inscript|registrada ante|marca registrada|marcas[^.]*propiedad/i)
+    expect(LEGAL).toContain("PENDIENTE antes de publicar: identificación formal del responsable")
+    expect(LEGAL).toContain("contacto@deligo.ar")
   })
 
   test("derechos: exportación real y plazos de la Ley 25.326", () => {

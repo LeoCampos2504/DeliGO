@@ -37,7 +37,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Logo } from "@/components/shared/logo"
 import { BottomNav } from "@/components/shared/bottom-nav"
-import { DeligoAboutBlurb, LegalFooterLinks } from "@/components/shared/legal-footer-links"
+import { PortadaLegalFooter } from "@/components/shared/legal-footer-links"
 import { AuthModal } from "@/components/auth/auth-modal"
 import { WrongRoleNotice } from "@/components/shared/wrong-role-notice"
 import { PromotedBusinessesSection } from "@/components/home/promoted-businesses-section"
@@ -156,6 +156,9 @@ export default function HomePage() {
           <main className="flex-1 max-w-4xl mx-auto w-full px-4 pt-4">
             <Skeleton className="h-11 w-full rounded-xl" />
           </main>
+          {/* LEGAL-PAGINAS-PUBLICAS: el HTML estático de /cliente es este esqueleto; el pie público va también acá
+              para que la descripción y los enlaces legales no dependan de JavaScript. */}
+          <PortadaLegalFooter />
         </div>
       }
     >
@@ -981,12 +984,9 @@ function HomePageContent() {
           </div>
         </div>
 
-        {/* LEGAL-PAGINAS-PUBLICAS: enlaces públicos a los documentos legales,
-            visibles también sin iniciar sesión. */}
-        <footer className="px-4 pt-2 pb-6">
-          <DeligoAboutBlurb className="mb-2" />
-          <LegalFooterLinks />
-        </footer>
+        {/* LEGAL-PAGINAS-PUBLICAS: descripción de DeliGO y enlaces públicos a los documentos legales,
+            visibles también sin iniciar sesión (el mismo pie está en el esqueleto de carga, ver HomePage). */}
+        <PortadaLegalFooter />
 
         {/* Bottom spacer for the floating nav dock — accounts for its height
             (h-16) + the safe-area/gap it now floats above (IOS-24-NAV-DOCK).

@@ -29,6 +29,21 @@ export function DeligoAboutBlurb({ className }: { className?: string }) {
   )
 }
 
+/**
+ * Pie público de la portada (/cliente): descripción de DeliGO y enlaces legales. Se usa en el contenido y también en
+ * el esqueleto de carga de la página, que es lo único que trae su HTML estático (la página lee los parámetros de la URL
+ * dentro de un Suspense): así la descripción y los enlaces están en el HTML inicial sin depender de JavaScript. El
+ * esqueleto se reemplaza por el contenido, de modo que nunca hay dos pies en pantalla.
+ */
+export function PortadaLegalFooter() {
+  return (
+    <footer className="px-4 pt-2 pb-6">
+      <DeligoAboutBlurb className="mb-2" />
+      <LegalFooterLinks />
+    </footer>
+  )
+}
+
 export function LegalFooterLinks({ className }: { className?: string }) {
   return (
     <nav aria-label="Documentos legales" className={cn("text-[11px] text-muted-foreground", className)}>

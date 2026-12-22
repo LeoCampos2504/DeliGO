@@ -126,7 +126,7 @@ export function TermsContent() {
 
       <h3 className="font-semibold text-foreground">10. Propiedad intelectual</h3>
       <p>
-        El diseño, logos, marcas y contenido de DeliGO son propiedad de la plataforma. Los logos y
+        El diseño, el nombre, el logo y el contenido de DeliGO pertenecen a su titular. Los logos y
         nombres de los negocios son propiedad de sus respectivos dueños.
       </p>
 
@@ -172,8 +172,10 @@ export function PrivacyContent() {
 
       <h3 className="font-semibold text-foreground">1. Responsable del tratamiento</h3>
       <p>
-        DeliGO es la plataforma responsable del tratamiento de los datos personales de los usuarios.
-        Nuestro domicilio legal se encuentra en la República Argentina.
+        {/* LEGAL-PAGINAS-PUBLICAS — PENDIENTE antes de publicar: identificación formal del responsable (art. 6 b de la
+            Ley 25.326: nombre o razón social y domicilio). No se inventan; ver LEGAL_PAGINAS_PUBLICAS.md §7.2. */}
+        DeliGO es una plataforma que opera en la República Argentina. Para consultas sobre tus datos
+        personales o para ejercer tus derechos, escribinos a contacto@deligo.ar.
       </p>
 
       <h3 className="font-semibold text-foreground">2. Datos que recopilamos</h3>
@@ -184,7 +186,7 @@ export function PrivacyContent() {
         <li><strong>Datos de pedidos:</strong> Historial de pedidos, productos solicitados, montos, métodos de pago.</li>
         <li><strong>Datos de reseñas:</strong> Calificaciones y comentarios sobre negocios.</li>
         <li><strong>Datos de dispositivo:</strong> Información del navegador, sistema operativo, preferencias de notificaciones push y un identificador aleatorio que generamos para cada navegador (ver la Política de Cookies). Ese identificador no revela tu nombre ni el hardware de tu dispositivo, pero es un dato seudónimo: cuando iniciás sesión o hacés un pedido lo asociamos a tu cuenta, y desde ese momento es un dato personal tuyo. Lo usamos para seguridad y prevención de abusos (por ejemplo, para aplicar el bloqueo de un cliente que un negocio denunció).</li>
-        <li><strong>Datos de autenticación Google:</strong> Si elegís ingresar con Google, recibimos tu nombre, tu email, la confirmación de que Google verificó ese email y el identificador de tu cuenta de Google. Guardamos el nombre, el email y ese identificador, que usamos sólo para crear tu cuenta y reconocerla cuando volvés a ingresar con Google. No recibimos tu contraseña de Google, no guardamos tu foto de perfil y no accedemos a otros datos de tu cuenta de Google (contactos, correos, archivos, etc.). El identificador de Google no se comparte con los negocios ni con otros terceros. Se elimina junto con tu cuenta, y podés quitarle a DeliGO el acceso a tu cuenta de Google desde la configuración de seguridad de Google.</li>
+        <li><strong>Datos de autenticación Google:</strong> Si elegís ingresar con Google, recibimos tu nombre, tu email, la confirmación de que Google verificó ese email y el identificador de tu cuenta de Google. Guardamos el nombre, el email y ese identificador, que usamos sólo para crear tu cuenta y reconocerla cuando volvés a ingresar con Google. No recibimos tu contraseña de Google, no guardamos tu foto de perfil y no accedemos a otros datos de tu cuenta de Google (contactos, correos, archivos, etc.). El identificador de Google no se comunica a los negocios ni se usa para fines distintos de la autenticación; como el resto de los datos de tu cuenta, se guarda en la base de datos que aloja nuestro proveedor de infraestructura (ver &quot;Compartir datos con terceros&quot;). Se elimina junto con tu cuenta, y podés quitarle a DeliGO el acceso a tu cuenta de Google desde la configuración de seguridad de Google.</li>
         <li><strong>Datos operativos y de uso:</strong> Información sobre el uso de la plataforma, incluyendo pedidos procesados (fecha, estado, modalidad —por ejemplo retiro, domicilio o mesa/salón cuando el negocio ofrece esa función—, montos totales), funciones utilizadas del panel y frecuencia de uso.</li>
       </ul>
 
@@ -271,7 +273,7 @@ export function PrivacyContent() {
         Conservamos tus datos mientras tengas una cuenta activa. Podés eliminar tu cuenta desde tu
         perfil cuando no tengas pedidos en curso; la eliminación es inmediata. En ese momento borramos
         tu cuenta (nombre, email, teléfono, contraseña e identificador de Google), tus direcciones,
-        favoritos, sesiones y notificaciones. Los pedidos y reseñas que hiciste se conservan para el
+        favoritos, sesiones y las notificaciones dentro de la aplicación. Los pedidos y reseñas que hiciste se conservan para el
         registro de los negocios, pero sin tus datos de contacto: tu nombre se reemplaza por
         &quot;Usuario eliminado&quot; y se quitan el teléfono y la dirección. El texto y los archivos de
         los mensajes que enviaste en el chat de los pedidos se reemplazan por &quot;Mensaje no
@@ -279,6 +281,15 @@ export function PrivacyContent() {
         al identificador del navegador, para que no pueda eludirse creando otra cuenta. También
         conservamos el registro de qué versión de estos documentos aceptaste y cuándo, como constancia de
         tu consentimiento.
+      </p>
+      <p>
+        Algunas tareas terminan después de la eliminación: los archivos que adjuntaste en el chat se
+        borran del servicio de almacenamiento en un proceso posterior, que se reintenta hasta
+        completarse. Las copias de seguridad de la base de datos que conserva nuestro proveedor de
+        infraestructura pueden contener tus datos hasta que esas copias se renuevan, y los registros
+        técnicos del servicio y de los proveedores (por ejemplo, el de los emails enviados) pueden
+        conservar datos técnicos durante el tiempo que cada uno los mantiene. Si habías activado las
+        notificaciones push en un navegador, podés desactivarlas desde la configuración de ese navegador.
       </p>
       <p>
         Las estadísticas y análisis agregados que DeliGO elabore a partir de datos operativos pueden

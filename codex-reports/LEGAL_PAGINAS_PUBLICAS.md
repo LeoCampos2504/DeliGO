@@ -1,6 +1,6 @@
 # LEGAL-PAGINAS-PUBLICAS — Páginas legales públicas y textos verificados contra el código
 
-**Estado:** CANDIDATA PARA REVISIÓN INDEPENDIENTE, con los ajustes de la primera revisión (§7) (2026-12-20). Rama `codex/legal-paginas-publicas`, worktree
+**Estado:** CANDIDATA PARA REVISIÓN INDEPENDIENTE, con los ajustes de la primera revisión (§7, 2026-12-20) y de la segunda (§8, 2026-12-22). **No autorizada para publicar**; bloqueada por la identificación del responsable (§8.3). La revisión técnica de los textos no es una certificación jurídica. Rama `codex/legal-paginas-publicas`, worktree
 `C:\Leo Campos\Trabajo\deligo-legal`, creada desde `main` (`35c3b2d8`). Línea de trabajo independiente de T7-F19: no
 contiene ningún commit de la rama funcional `codex/t7-f19-c-acceso-invitado` y no está promovida a `testing-codex` ni a
 `main`.
@@ -162,7 +162,7 @@ Hasta tenerlos, §1 de Privacidad queda como está. Publicar datos de una person
 
 **Hallazgo F-LEGAL-01 (no corregido, fuera del alcance de textos):** la baja de cuenta no borra las suscripciones push de
 la cuenta (`PushSubscription` con `ownerType/ownerId`). La política no promete borrarlas. Corregir en una tarea de código
-aparte (borrarlas en `deleteClientAccountInTransaction`) o informarlo.
+aparte (borrarlas en `deleteClientAccountInTransaction`) o informarlo. **Obligatorio antes de Production de F19** (§8.4).
 
 ### 7.5 Portada pública
 
@@ -174,7 +174,7 @@ como página principal en la pantalla de consentimiento de Google: tiene que ser
 **Limitación anterior a este cambio:** `/cliente` se arma en el navegador; su HTML inicial (sin JavaScript) no trae el
 contenido de la portada, tampoco este párrafo ni los enlaces. Un revisor con navegador los ve; un rastreador sin
 JavaScript, no. Las páginas `/legal/*` sí son HTML estático completo. Si Google lo objeta, la alternativa es un pie
-renderizado en el servidor (tarea aparte).
+renderizado en el servidor (tarea aparte). **Resuelto en §8.2.**
 
 **Aviso de instalación de la PWA:** en móvil tapaba el texto de las páginas legales. `InstallPrompt` ya no se muestra
 en `/legal` ni `/legal/*` (`isLegalPublicRoute`, mismo patrón que `/mozo`); el resto de las rutas no cambia.
@@ -220,3 +220,79 @@ por Git); ESLint sin errores.
 3. Las aceptaciones registradas con `privacyVersion = 2026-12` mientras estuvo publicada se conservan (`LegalAcceptance`
    es de sólo inserción): reflejan lo que el usuario aceptó, y no se borran ni reescriben.
 4. Si la verificación de marca ya se envió, avisar a Google o reenviarla cuando las páginas vuelvan a estar públicas.
+
+## 8. Ajustes de la segunda revisión independiente (2026-12-22)
+
+### 8.1 Textos
+- **Identificador de Google:** «no se comunica a los negocios ni se usa para fines distintos de la autenticación; como el resto
+  de los datos de tu cuenta, se guarda en la base de datos que aloja nuestro proveedor de infraestructura». Ya no dice «no se
+  comparte con otros terceros», que negaba el tratamiento del proveedor (Railway).
+- **Eliminación inmediata y lo que termina después:** la baja sigue siendo inmediata para lo que borra la transacción. Un
+  párrafo aparte informa lo posterior, tal como lo hace el código o la infraestructura, sin plazos ni finalidades que no se
+  puedan garantizar: los archivos adjuntos del chat se borran del almacenamiento en un proceso posterior con reintentos
+  (`queueChatAttachmentDeletionJobs` en la transacción y `processPendingChatAttachmentDeletions` en el mantenimiento); las
+  copias de seguridad del proveedor pueden contener los datos hasta que se renuevan; los registros técnicos del servicio y
+  de los proveedores (p. ej., emails enviados) se conservan lo que cada uno los mantiene. «Notificaciones» pasa a
+  «notificaciones dentro de la aplicación» y se indica cómo desactivar las push en el navegador, **sin prometer su borrado**
+  (F-LEGAL-01).
+- **§1 Responsable:** se quitó «Nuestro domicilio legal se encuentra en la República Argentina» (no hay domicilio legal
+  definido). Queda «DeliGO es una plataforma que opera en la República Argentina» y el contacto, con un comentario en el
+  código que marca la identificación formal como pendiente antes de publicar.
+- **Términos §10:** «marcas … son propiedad de la plataforma» pasa a «el diseño, el nombre, el logo y el contenido de DeliGO
+  pertenecen a su titular» (la marca no está registrada).
+- Sin cambios en la edad mínima (13 años; el código no la verifica) ni restricciones nuevas, por indicación del operador.
+- `contacto@deligo.ar` se mantiene como contacto público (recepción y reenvío comprobados por el operador).
+
+### 8.2 Portada: descripción y enlaces en el HTML inicial
+**Causa:** `/cliente` lee los parámetros de la URL (`useSearchParams`) dentro de un `<Suspense>`; en el prerender estático
+Next.js sólo guarda el esqueleto de carga, así que el HTML inicial no traía la descripción ni los enlaces.
+**Cambio:** `PortadaLegalFooter` (descripción + enlaces) se usa en el contenido y también en ese esqueleto. Sin contenido
+duplicado en pantalla (Suspense reemplaza el esqueleto por el contenido) y sin cambios de navegación, de sesión ni de
+rutas. Una prueba fija los dos usos y que ninguno depende de la sesión. Verificación con el build de producción: §8.5.
+
+### 8.3 Situación legal actual (informada por el operador) y lo que falta para publicar
+DeliGO **no está constituida como sociedad** y **la marca no está registrada**; sólo está registrado el dominio
+`deligo.ar`. Por eso los textos no nombran razón social, CUIT, domicilio legal ni número de inscripción, y no afirman
+ningún registro ante organismos. La identificación formal del responsable del tratamiento sigue pendiente y bloquea la
+publicación.
+
+**Si al principio operás como persona física**, lo que podría corresponder (a confirmar con asesoría legal; no es una
+certificación jurídica):
+1. **Identificación del responsable** (Ley 25.326 art. 6 b): nombre y apellido del titular y un domicilio donde ejercer
+   los derechos. Publicarlo requiere tu autorización expresa; puede evaluarse un domicilio constituido o profesional.
+2. **Inscripción fiscal** de la actividad (CUIT y régimen ante ARCA, p. ej. monotributo), si se cobra por el servicio;
+   publicar el CUIT es una decisión aparte.
+3. **Registro de la base de datos** (art. 21) ante la autoridad de control (hoy la AAIP; confirmar si corresponde para
+   esta base y con qué número y leyenda).
+4. **Defensa del consumidor** (Ley 24.240 y normas de comercio electrónico): identificación del proveedor en el sitio y
+   las obligaciones que correspondan al servicio.
+5. Si más adelante se constituye una sociedad: reemplazar la identificación, revisar la titularidad de la base y de los
+   contratos con proveedores, y actualizar las páginas con una nueva versión.
+
+**Decisiones legales que siguen pendientes** (sin cambios en esta pasada): registro ante la AAIP, transferencias
+internacionales (art. 12; región de la base en Railway), edad mínima, cookies esenciales sin banner, notificación de
+cambios significativos (hoy manual) y conservación de los bloqueos tras la baja (§7.3).
+
+### 8.4 F-LEGAL-01: obligatorio antes de Production de F19
+La baja de cuenta no borra las suscripciones push (`PushSubscription` de la cuenta). Queda **obligatorio antes de que F19
+llegue a Production** (registrado también en los hallazgos de F19). Los textos no prometen ese borrado; si las páginas se
+publicaran antes de corregirlo, siguen siendo fieles.
+
+### 8.5 Verificación de Google (estado informado por el operador)
+Confirmado: `deligo.ar` verificado en Search Console (el TXT de Cloudflare se conserva), correo de contacto operativo,
+logotipo preparado, advertencia de contactos esenciales resuelta. Falta: verificar la marca en Google Cloud (habilita las
+declaraciones de duración de sesión, necesarias para G1-A). URLs previstas, **todavía no autorizadas para publicarse**:
+página principal `https://deligo.ar/cliente`, Privacidad `https://deligo.ar/legal/privacidad`, Términos
+`https://deligo.ar/legal/terminos` y Cookies `https://deligo.ar/legal/cookies`.
+
+### 8.6 Pruebas y build de esta pasada
+- `legal-public-pages.test.tsx`: 17 → 20 casos (pie en el esqueleto de /cliente, identificador de Google, no se inventa
+  responsable ni marca registrada) más las aserciones nuevas de la baja (proceso posterior de adjuntos, sin prometer el
+  borrado de las push). Con `install-prompt.test.ts`: 33/33, dos veces. La prueba de cookies, que recorre todo `src`,
+  tuvo un timeout de 5 s en una primera corrida en frío; se le dio un margen de 20 s, sin cambiar lo que comprueba.
+- Tipos sin errores fuera de `.next` (generado por el build e ignorado por Git); ESLint 0.
+- `next build --webpack` sin `.env` ni base: exit 0; `/cliente` y las tres páginas legales, estáticas. Con `next start`:
+  las cuatro rutas responden 200 sin sesión; **el HTML inicial de `/cliente` ya contiene la descripción de DeliGO y la
+  navegación «Documentos legales»** con el enlace a Privacidad; el de Privacidad trae los textos nuevos (identificador de
+  Google, tareas posteriores a la baja). En el navegador, escritorio (1024 px) y móvil (375 px): un solo pie después de
+  hidratar, sin desborde horizontal; Privacidad en móvil sin el aviso de instalación.
