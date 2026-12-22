@@ -22,7 +22,7 @@
      sobre `15acee70`, con M82; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
      PyR adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente.
      **C3-D certificada en TESTING OFF el 2026-12-15** (`23a09780`, MD-1..MD-5; realtime de PyR y seis estados
-     canónicos de PyR; diseño C3 §17). **F19-C4 certificada en TESTING OFF el 2026-12-16** (`6e28257c`, MC4-1..MC4-7 y MC4-5b; diseño C4 §16). **F19-C5 certificada en TESTING OFF el 2026-12-16** (`e8be76a9`, M83, MC5-1..MC5-7 y F-C5-03; diseño C5 §12.8). Siguen C6 (vinculación a cuenta), C7 (retención) y F19-D (protección; incluye **F-C5-04**, denuncia y bloqueo de compradores invitados, obligatoria antes de Production).
+     canónicos de PyR; diseño C3 §17). **F19-C4 certificada en TESTING OFF el 2026-12-16** (`6e28257c`, MC4-1..MC4-7 y MC4-5b; diseño C4 §16). **F19-C5 certificada en TESTING OFF el 2026-12-16** (`e8be76a9`, M83, MC5-1..MC5-7 y F-C5-03; diseño C5 §12.8). Siguen C6 (vinculación a cuenta), C7 (retención) y F19-D (protección; incluye **F-C5-04**, denuncia y bloqueo de compradores invitados, obligatoria antes de Production). **F-LEGAL-01** (la baja de cuenta no borra las suscripciones push) también es obligatorio antes de Production de F19.
      **Antes de Production:** resolver F-C3-12 y F-C3-17 (orden de bloqueo, resolución conjunta). **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en
      vivo) corregido y certificado (`15acee70`). Pendientes menores: F-C3-15 (no leídos) y F-C3-16 (mensaje de compra
      invitada con cookie de cuenta). **F-C4-03** (paso del CI trabado 6 h, ahora con límite de tiempo; abierto). Antes de

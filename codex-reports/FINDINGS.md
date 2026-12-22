@@ -1,5 +1,14 @@
 # FINDINGS REGISTRY — DeliGO
 
+## Revisión de las páginas legales (línea independiente, 2026-12-22)
+
+- **F-LEGAL-01 — La baja de cuenta no borra las suscripciones push de la cuenta (ABIERTO; OBLIGATORIO antes de
+  Production de F19; 2026-12-22).** `deleteClientAccountInTransaction` borra cuenta, direcciones, favoritos, sesiones,
+  notificaciones y tokens de recuperación, pero no las filas `PushSubscription` con `ownerType`/`ownerId` de esa cuenta.
+  Hallado al contrastar la Política de Privacidad con el código (rama `codex/legal-paginas-publicas`,
+  `LEGAL_PAGINAS_PUBLICAS.md` §7.4 y §8.4). Los textos legales no prometen ese borrado. Corrección prevista: borrar esas
+  suscripciones dentro de la misma transacción de la baja, con su prueba, antes de que F19 llegue a Production.
+
 ## Preparación de M83 / T7-F19-C5 (2026-12-16)
 
 - **F-C5-01 — Revalidación bajo bloqueo con la hora tomada al empezar la solicitud (CORREGIDO en C5 `3bb1f7d8`;
