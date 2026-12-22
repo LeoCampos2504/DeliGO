@@ -25,6 +25,8 @@ import { evaluatePasswordHash, findSesionByToken, hashSessionToken } from "@/lib
 export const VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS = 600
 export const TOLERANCIA_RELOJ_SEGUNDOS = 60
 export const RETENCION_EVIDENCIA_HORAS = 24
+/** Límite de la transacción del registro Google (esperas de bloqueo incluidas); si se supera, se revierte sin evidencia. */
+const TIMEOUT_TRANSACCION_GOOGLE_MS = 10_000
 
 type Db = Prisma.TransactionClient | PrismaClient
 
@@ -72,6 +74,14 @@ async function bloquearFilaSesion(db: Db, condicion: Prisma.Sql): Promise<string
   return fila?.id ?? null
 }
 
+/** La identidad Google validada en el id_token ya no es la de la cuenta (desvinculada o cambiada en el medio). */
+export class IdentidadGoogleNoCoincide extends Error {
+  readonly code = "IDENTIDAD_GOOGLE_NO_COINCIDE"
+  constructor() {
+    super("IDENTIDAD_GOOGLE_NO_COINCIDE")
+  }
+}
+
 async function purgarDelCliente(db: Db, clienteId: string) {
   await db.$executeRaw`
     DELETE FROM "autenticaciones_recientes"
@@ -103,31 +113,46 @@ export async function registrarAutenticacionConPassword(
 }
 
 /**
- * Evidencia `google` con el `auth_time` (segundos desde 1970, tal como viene en el token) ya verificado en el `id_token` (src/lib/google-reautenticacion.ts). La base
- * vuelve a comprobar la ventana con su propia hora: `auth_time` no puede ser más viejo que 10 minutos ni estar más de
- * 60 s en el futuro.
+ * Evidencia `google` con el `auth_time` (segundos desde 1970, tal como viene en el token) ya verificado en el
+ * `id_token` (src/lib/google-reautenticacion.ts). Abre SU PROPIA transacción (recibe el cliente de Prisma, no una
+ * transacción ajena) y en ella, en este orden (orden global de C6, §6.0):
+ *   1. la fila del cliente FOR SHARE y la identidad Google: `googleId` debe seguir siendo el `sub` validado en el token
+ *      (una desvinculación o un cambio confirmado en el medio rechaza);
+ *   2. la fila de la sesión FOR SHARE (una revocación en el medio rechaza);
+ *   3. RECIÉN DESPUÉS, con la hora de la base de ese momento, la ventana de `auth_time` (no más viejo que 10 minutos ni
+ *      más de 60 s en el futuro): una espera larga de los bloqueos no deja pasar un `auth_time` vencido;
+ *   4. el INSERT con las condiciones de sesión y cliente, y la purga; los bloqueos se sostienen hasta el commit.
+ * Nunca usa iat, la creación de la sesión ni el consentimiento en lugar de `auth_time`.
  */
 export async function registrarAutenticacionConGoogle(
-  db: Db,
-  { sesionId, clienteId, authTimeSegundos }: { sesionId: string; clienteId: string; authTimeSegundos: number },
+  db: PrismaClient,
+  { sesionId, clienteId, googleId, authTimeSegundos }:
+    { sesionId: string; clienteId: string; googleId: string; authTimeSegundos: number },
 ): Promise<void> {
   if (!Number.isSafeInteger(authTimeSegundos) || authTimeSegundos <= 0) throw new AutenticacionGoogleNoReciente()
+  if (typeof googleId !== "string" || googleId.length === 0) throw new IdentidadGoogleNoCoincide()
   const authTime = Prisma.sql`(to_timestamp(${authTimeSegundos}::bigint) AT TIME ZONE 'UTC')::timestamp(3)`
-  const [ventana] = await db.$queryRaw<Array<{ dentro: boolean }>>`
-    SELECT (${authTime} >= ${AHORA} - make_interval(secs => ${VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS}::int)
-        AND ${authTime} <= ${AHORA} + make_interval(secs => ${TOLERANCIA_RELOJ_SEGUNDOS}::int)) AS dentro`
-  if (!ventana?.dentro) throw new AutenticacionGoogleNoReciente()
-  if (!(await bloquearFilaSesion(db, Prisma.sql`"id" = ${sesionId}`))) throw new SesionSinEvidenciaPosible()
-  const filas = await db.$executeRaw`
-    INSERT INTO "autenticaciones_recientes" ("id", "sesionId", "clienteId", "metodo", "autenticadaEn", "registradaEn")
-    SELECT ${randomUUID()}, s."id", s."userId", 'google', LEAST(${authTime}, ${AHORA}), ${AHORA}
-    FROM "sesiones" s
-    WHERE s."id" = ${sesionId}
-      AND s."userId" = ${clienteId}
-      AND s."userType" = 'cliente'
-      AND s."expiresAt" > ${AHORA}`
-  if (filas !== 1) throw new SesionSinEvidenciaPosible()
-  await purgarDelCliente(db, clienteId)
+  await db.$transaction(async (tx) => {
+    const [cliente] = await tx.$queryRaw<Array<{ googleId: string | null }>>`
+      SELECT "googleId" FROM "clientes" WHERE "id" = ${clienteId} FOR SHARE`
+    if (!cliente) throw new SesionSinEvidenciaPosible()
+    if (cliente.googleId !== googleId) throw new IdentidadGoogleNoCoincide()
+    if (!(await bloquearFilaSesion(tx, Prisma.sql`"id" = ${sesionId}`))) throw new SesionSinEvidenciaPosible()
+    const [ventana] = await tx.$queryRaw<Array<{ dentro: boolean }>>`
+      SELECT (${authTime} >= ${AHORA} - make_interval(secs => ${VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS}::int)
+          AND ${authTime} <= ${AHORA} + make_interval(secs => ${TOLERANCIA_RELOJ_SEGUNDOS}::int)) AS dentro`
+    if (!ventana?.dentro) throw new AutenticacionGoogleNoReciente()
+    const filas = await tx.$executeRaw`
+      INSERT INTO "autenticaciones_recientes" ("id", "sesionId", "clienteId", "metodo", "autenticadaEn", "registradaEn")
+      SELECT ${randomUUID()}, s."id", s."userId", 'google', LEAST(${authTime}, ${AHORA}), ${AHORA}
+      FROM "sesiones" s
+      WHERE s."id" = ${sesionId}
+        AND s."userId" = ${clienteId}
+        AND s."userType" = 'cliente'
+        AND s."expiresAt" > ${AHORA}`
+    if (filas !== 1) throw new SesionSinEvidenciaPosible()
+    await purgarDelCliente(tx, clienteId)
+  }, { timeout: TIMEOUT_TRANSACCION_GOOGLE_MS })
 }
 
 /**

@@ -526,6 +526,37 @@ código anterior, fallaron 9 de las 10 nuevas de integración (E8.1/E8.2 devolv�
 y E9.9, 500; E9.5, 200 en lugar de 409; E9.8 dejaba 2 evidencias) y G1.8 (aceptaba un token sin `exp`); el control E8.3 pasó
 en ambos. Con la corrección, 38/38 dos veces y 13/13.
 
+### 3.8 Cierre complementario de la etapa 4: registro Google (2026-12-22)
+
+**Observaciones (confirmadas con pruebas deterministas sobre PostgreSQL real, contra el código anterior):**
+1. `registrarAutenticacionConGoogle` comprobaba la ventana de `auth_time` ANTES de bloquear la sesión: con la sesión
+   retenida 6 s por otra conexión, un `auth_time` de 596 s se registraba (E10.1 fallaba).
+2. La vuelta de Google lo llamaba con el cliente de Prisma sin transacción: el bloqueo de la sesión se soltaba antes del
+   INSERT, y un logout concurrente no esperaba al registro (E10.4 fallaba). Tampoco se volvía a comprobar la identidad
+   Google bajo bloqueo: una desvinculación confirmada en el medio no impedía el registro (E10.3 fallaba).
+
+**Corrección.** `registrarAutenticacionConGoogle(db: PrismaClient, { sesionId, clienteId, googleId, authTimeSegundos })`
+abre su propia transacción (el tipo exige el cliente de Prisma, no una transacción ajena; límite explícito de 10 s, si se
+supera se revierte sin evidencia) y, en el orden global: 1) `clientes` FOR SHARE y `googleId` igual al `sub` validado
+(si no, `IdentidadGoogleNoCoincide`); 2) `sesiones` FOR SHARE; 3) recién entonces la ventana de `auth_time` con la hora
+de la base; 4) INSERT con las condiciones de sesión y cliente, y purga. La vuelta pasa `googleId: cliente.googleId` y
+responde `sin_google` si la identidad ya no coincide. Contraseña: un restablecimiento concurrente borra la sesión (rechazo);
+un cambio normal concurrente NO invalida la evidencia Google, porque no depende de la contraseña (E10.6, decisión
+documentada). Nunca `iat`, `createdAt` ni el consentimiento; G1-A sigue apagada y G1-B es la vía certificable.
+
+**Pruebas.** E10.1–E10.7 (vencimiento durante la espera, revocación concurrente, identidad Google directa y concurrente,
+transacción única medida con dos esperas de bloqueo simultáneas, restablecimiento y cambio normal concurrentes, uso en la
+vuelta). Contra el código anterior fallaron E10.1, E10.3 y E10.4; con la corrección, 45/45 dos veces.
+
+**Recomendación (no aplicada, requiere autorización): revocar las demás sesiones en el cambio normal de contraseña.**
+Cerrar, en la misma transacción del cambio, todas las sesiones de la cuenta salvo la actual (sus evidencias caen por la
+FK). Motivo: quien cambia la contraseña suele sospechar que alguien más la conoce; hoy esa otra persona conserva su sesión
+abierta (sólo pierde la evidencia reciente). Consecuencias: la persona tiene que volver a ingresar en sus otros
+dispositivos, con la contraseña nueva o con Google; las suscripciones push de esos dispositivos quedan como están (la
+conciliación de push ya trata sesiones cerradas); la cookie invitada y las cuentas de negocio u operativas no se tocan;
+el comportamiento queda alineado con el restablecimiento, que ya borra todas. Costo: una línea en la transacción, un
+aviso en la interfaz («cerramos tus otras sesiones») y sus pruebas de concurrencia.
+
 ### 3.5 Flujo de interfaz
 
 Si la ruta responde 401 `REAUTENTICACION_REQUERIDA`, un diálogo pide la contraseña (§3.2) o lleva al flujo de Google

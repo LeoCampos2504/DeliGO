@@ -23,6 +23,7 @@ import { loginThrottleKey } from "@/lib/auth-login-throttle"
 import {
   AutenticacionGoogleNoReciente,
   confirmarContrasenaVigente,
+  IdentidadGoogleNoCoincide,
   purgarAutenticacionesRecientes,
   registrarAutenticacionConGoogle,
   registrarAutenticacionConPassword,
@@ -117,7 +118,7 @@ function retenida(cuerpo: (t: Prisma.TransactionClient) => Promise<unknown>) {
 }
 
 /** Espera hasta que otra conexión de esta base quede esperando un bloqueo, o hasta que la operación termine. */
-async function bloqueadaOTerminada(p: Promise<unknown>, ms = 15_000): Promise<"bloqueada" | "terminada"> {
+async function bloqueadaOTerminada(p: Promise<unknown>, ms = 15_000, minimo = 1): Promise<"bloqueada" | "terminada"> {
   let terminada = false
   p.then(() => { terminada = true }, () => { terminada = true })
   const limite = Date.now() + ms
@@ -126,7 +127,7 @@ async function bloqueadaOTerminada(p: Promise<unknown>, ms = 15_000): Promise<"b
     const [fila] = await db.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*) AS n FROM pg_stat_activity
       WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`
-    if (Number(fila!.n) > 0) return "bloqueada"
+    if (Number(fila!.n) >= minimo) return "bloqueada"
     await pausa(20)
   }
   throw new Error("la operación ni terminó ni quedó esperando un bloqueo")
@@ -335,7 +336,7 @@ describe("E5 · Google: sólo auth_time, dentro de la ventana", () => {
     const c = await cuenta({ conPassword: false })
     const s = await sesionDe(c.id)
     const authTime = ahora() - 30
-    await registrarAutenticacionConGoogle(db, { sesionId: s.sesionId, clienteId: c.id, authTimeSegundos: authTime })
+    await registrarAutenticacionConGoogle(db, { sesionId: s.sesionId, clienteId: c.id, googleId: c.googleId!, authTimeSegundos: authTime })
     const [fila] = await evidencias(s.sesionId)
     expect(fila!.metodo).toBe("google")
     expect(Math.abs(fila!.autenticadaEn.getTime() / 1000 - authTime)).toBeLessThan(1)
@@ -346,7 +347,7 @@ describe("E5 · Google: sólo auth_time, dentro de la ventana", () => {
     const c = await cuenta({ conPassword: false })
     const s = await sesionDe(c.id)
     for (const authTimeSegundos of [ahora() - 700, ahora() + 120, 0, -5, 1.5]) {
-      await expect(registrarAutenticacionConGoogle(db, { sesionId: s.sesionId, clienteId: c.id, authTimeSegundos }))
+      await expect(registrarAutenticacionConGoogle(db, { sesionId: s.sesionId, clienteId: c.id, googleId: c.googleId!, authTimeSegundos }))
         .rejects.toBeInstanceOf(AutenticacionGoogleNoReciente)
     }
     expect(await evidencias(s.sesionId)).toHaveLength(0)
@@ -356,7 +357,7 @@ describe("E5 · Google: sólo auth_time, dentro de la ventana", () => {
     const a = await cuenta({ conPassword: false })
     const b = await cuenta({ conPassword: false })
     const s = await sesionDe(a.id)
-    await expect(registrarAutenticacionConGoogle(db, { sesionId: s.sesionId, clienteId: b.id, authTimeSegundos: ahora() }))
+    await expect(registrarAutenticacionConGoogle(db, { sesionId: s.sesionId, clienteId: b.id, googleId: b.googleId!, authTimeSegundos: ahora() }))
       .rejects.toBeInstanceOf(SesionSinEvidenciaPosible)
     expect(await evidencias(s.sesionId)).toHaveLength(0)
   })
@@ -698,5 +699,119 @@ describe("E9 · (H2) contraseñas que cambian durante el login o la reautenticac
     expect(await db.$transaction((t) => confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! }))).toBe(false)
     await db.cliente.update({ where: { id: c.id }, data: { password: null } })
     expect(await db.$transaction((t) => confirmarContrasenaVigente(t, { clienteId: c.id, password: PASSWORD, hashVerificado: c.password! }))).toBe(false)
+  })
+})
+
+describe("E10 · Google: bloqueos antes de la ventana, en una transacción, con la identidad Google de la cuenta", () => {
+  const ahora = () => Math.floor(Date.now() / 1000)
+  const google = (c: { id: string; googleId: string | null }, sesionId: string, authTimeSegundos: number, googleId = c.googleId!) =>
+    registrarAutenticacionConGoogle(db, { sesionId, clienteId: c.id, googleId, authTimeSegundos })
+
+  test("E10.1 auth_time vence mientras se espera el bloqueo de la sesión: rechazado sin fila", async () => {
+    const c = await cuenta({ conPassword: false })
+    const s = await sesionDe(c.id)
+    const authTime = ahora() - 596
+    const t0 = Date.now()
+    const otra = retenida((t) => t.$queryRaw`SELECT "id" FROM "sesiones" WHERE "id" = ${s.sesionId} FOR UPDATE`)
+    await otra.preparada
+    const registro = google(c, s.sesionId, authTime)
+    registro.catch(() => {})
+    expect(await bloqueadaOTerminada(registro)).toBe("bloqueada")
+    await pausa(Math.max(0, 6_000 - (Date.now() - t0)))
+    otra.soltar()
+    await otra.tx
+    await expect(registro).rejects.toBeInstanceOf(AutenticacionGoogleNoReciente)
+    expect(await evidencias(s.sesionId)).toHaveLength(0)
+  })
+
+  test("E10.2 revocación confirmada mientras se registraba: rechazado sin fila", async () => {
+    const c = await cuenta({ conPassword: false })
+    const s = await sesionDe(c.id)
+    const logout = retenida((t) => t.sesion.delete({ where: { id: s.sesionId } }))
+    await logout.preparada
+    const registro = google(c, s.sesionId, ahora() - 30)
+    registro.catch(() => {})
+    expect(await bloqueadaOTerminada(registro)).toBe("bloqueada")
+    logout.soltar()
+    await logout.tx
+    await expect(registro).rejects.toBeInstanceOf(SesionSinEvidenciaPosible)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+  })
+
+  test("E10.3 la identidad Google validada en el token debe seguir siendo la de la cuenta", async () => {
+    const c = await cuenta({ conPassword: false })
+    const s = await sesionDe(c.id)
+    await expect(google(c, s.sesionId, ahora() - 30, "otra-identidad-google")).rejects.toBeInstanceOf(IdentidadGoogleNoCoincide)
+    expect(await evidencias(s.sesionId)).toHaveLength(0)
+    // desvinculación de Google confirmada mientras se registraba
+    const desvincular = retenida((t) => t.cliente.update({ where: { id: c.id }, data: { googleId: null } }))
+    await desvincular.preparada
+    const registro = google(c, s.sesionId, ahora() - 30)
+    registro.catch(() => {})
+    await bloqueadaOTerminada(registro)
+    desvincular.soltar()
+    await desvincular.tx
+    await expect(registro).rejects.toBeInstanceOf(IdentidadGoogleNoCoincide)
+    expect(await evidencias(s.sesionId)).toHaveLength(0)
+  })
+
+  test("E10.4 el registro es una sola transacción: la sesión queda bloqueada hasta su commit", async () => {
+    const c = await cuenta({ conPassword: false })
+    const s = await sesionDe(c.id)
+    const otraSesion = await sesionDe(c.id)
+    await evidenciaConEdad(otraSesion.sesionId, c.id, 0, 25) // vieja: la purga del registro la va a querer borrar
+    const traba = retenida((t) => t.$queryRaw`
+      SELECT "id" FROM "autenticaciones_recientes" WHERE "sesionId" = ${otraSesion.sesionId} FOR UPDATE`)
+    await traba.preparada
+    const registro = google(c, s.sesionId, ahora() - 30) // inserta y queda esperando en la purga
+    expect(await bloqueadaOTerminada(registro)).toBe("bloqueada")
+    const logout = db.sesion.delete({ where: { id: s.sesionId } })
+    // con el registro en una transacción, el logout espera; sin ella, la sesión ya está libre y el logout termina
+    expect(await bloqueadaOTerminada(logout, 15_000, 2)).toBe("bloqueada")
+    traba.soltar()
+    await traba.tx
+    await registro
+    await logout
+    expect(await evidencias(s.sesionId)).toHaveLength(0)
+  })
+
+  test("E10.5 restablecimiento de contraseña confirmado mientras se registraba: rechazado, la sesión ya no existe", async () => {
+    const c = await cuenta()
+    await db.cliente.update({ where: { id: c.id }, data: { googleId: `${prefijo}-g-${c.id}` } })
+    const conGoogle = (await db.cliente.findUnique({ where: { id: c.id } }))!
+    const s = await sesionDe(c.id)
+    const reset = resetRetenido(c.id, await hashPassword(NUEVA))
+    await reset.preparada
+    const registro = google(conGoogle, s.sesionId, ahora() - 30)
+    registro.catch(() => {})
+    await bloqueadaOTerminada(registro)
+    reset.soltar()
+    await reset.tx
+    await expect(registro).rejects.toBeInstanceOf(SesionSinEvidenciaPosible)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+  })
+
+  test("E10.6 cambio normal de contraseña concurrente: la evidencia Google (no depende de la contraseña) se conserva", async () => {
+    const c = await cuenta()
+    await db.cliente.update({ where: { id: c.id }, data: { googleId: `${prefijo}-g-${c.id}` } })
+    const conGoogle = (await db.cliente.findUnique({ where: { id: c.id } }))!
+    const s = await sesionDe(c.id)
+    const cambio = retenida(async (t) => {
+      await t.cliente.update({ where: { id: c.id }, data: { password: hashOtra } })
+      await t.autenticacionReciente.deleteMany({ where: { clienteId: c.id } })
+    })
+    await cambio.preparada
+    const registro = google(conGoogle, s.sesionId, ahora() - 30)
+    await bloqueadaOTerminada(registro)
+    cambio.soltar()
+    await cambio.tx
+    await registro
+    expect(await tieneAutenticacionReciente(db, { sesionId: s.sesionId, clienteId: c.id })).toBe(true)
+  })
+
+  test("E10.7 la vuelta de Google pasa la identidad validada y no abre ni reutiliza otra transacción", () => {
+    const vuelta = readFileSync("src/app/api/cliente/reautenticar/google/callback/route.ts", "utf8")
+    expect(vuelta).toContain("googleId: cliente.googleId")
+    expect(vuelta).toMatch(/registrarAutenticacionConGoogle\(db, \{/)
   })
 })

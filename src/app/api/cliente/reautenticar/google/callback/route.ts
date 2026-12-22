@@ -9,6 +9,7 @@ import { SESSION_COOKIE_NAME } from "@/lib/auth"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import {
   AutenticacionGoogleNoReciente,
+  IdentidadGoogleNoCoincide,
   registrarAutenticacionConGoogle,
   resolverSesionCliente,
   SesionSinEvidenciaPosible,
@@ -86,14 +87,18 @@ export async function GET(req: NextRequest) {
     return volver(req, validacion.motivo === "AUTH_TIME_AUSENTE" ? "auth_time_ausente" : viejo ? "auth_time_viejo" : "token")
   }
 
+  // Una sola transacción (la abre registrarAutenticacionConGoogle): cliente e identidad Google, sesión, ventana de
+  // auth_time con la hora posterior a los bloqueos, inserción y purga.
   try {
     await registrarAutenticacionConGoogle(db, {
       sesionId: sesion.sesionId,
       clienteId: sesion.clienteId,
+      googleId: cliente.googleId,
       authTimeSegundos: validacion.authTimeSegundos,
     })
   } catch (error) {
     if (error instanceof AutenticacionGoogleNoReciente) return volver(req, "auth_time_viejo")
+    if (error instanceof IdentidadGoogleNoCoincide) return volver(req, "sin_google")
     if (error instanceof SesionSinEvidenciaPosible) return volver(req, "sesion")
     console.error("[Reautenticar Google] Evidencia falló:", safeErrorForLog(error))
     return volver(req, "error")
