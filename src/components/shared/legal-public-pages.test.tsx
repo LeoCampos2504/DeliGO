@@ -240,6 +240,13 @@ describe("textos contrastados con el código", () => {
     expect(politica).toContain("Exportar mis datos")
   })
 
+  test("ubicación de la base y órgano de control, sin afirmar una inscripción", () => {
+    const politica = html(createElement(PrivacyContent))
+    expect(politica).toContain("La base de datos de DeliGO se aloja en la infraestructura de Railway en los Estados Unidos")
+    expect(politica).toContain("Agencia de Acceso a la Información Pública, en su carácter de órgano de control de la Ley")
+    expect(politica).not.toMatch(/inscript|n[úu]mero de registro|base registrada/i)
+  })
+
   test("no se incluyen funcionalidades que todavía no están en Production (compras sin cuenta)", () => {
     expect(LEGAL).not.toMatch(/invitad/i)
   })

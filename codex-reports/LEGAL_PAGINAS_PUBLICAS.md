@@ -1,6 +1,6 @@
 # LEGAL-PAGINAS-PUBLICAS — Páginas legales públicas y textos verificados contra el código
 
-**Estado:** CANDIDATA PARA REVISIÓN INDEPENDIENTE, con los ajustes de la primera revisión (§7, 2026-12-20) y de la segunda (§8, 2026-12-22). **No autorizada para publicar**; bloqueada por la identificación del responsable (§8.3). La revisión técnica de los textos no es una certificación jurídica. Rama `codex/legal-paginas-publicas`, worktree
+**Estado:** CANDIDATA PARA REVISIÓN INDEPENDIENTE, con los ajustes de la primera revisión (§7, 2026-12-20), de la segunda (§8, 2026-12-22) y el estado legal con el inventario de proveedores (§9, 2026-12-22). **No autorizada para publicar**; bloqueada por la identificación del responsable (§8.3). La revisión técnica de los textos no es una certificación jurídica. Rama `codex/legal-paginas-publicas`, worktree
 `C:\Leo Campos\Trabajo\deligo-legal`, creada desde `main` (`35c3b2d8`). Línea de trabajo independiente de T7-F19: no
 contiene ningún commit de la rama funcional `codex/t7-f19-c-acceso-invitado` y no está promovida a `testing-codex` ni a
 `main`.
@@ -296,3 +296,109 @@ página principal `https://deligo.ar/cliente`, Privacidad `https://deligo.ar/leg
   navegación «Documentos legales»** con el enlace a Privacidad; el de Privacidad trae los textos nuevos (identificador de
   Google, tareas posteriores a la baja). En el navegador, escritorio (1024 px) y móvil (375 px): un solo pie después de
   hidratar, sin desborde horizontal; Privacidad en móvil sin el aviso de instalación.
+
+## 9. Estado legal, inventario de proveedores y revisión de pendientes (2026-12-22)
+
+No es una certificación jurídica. Lo marcado CONFIRMADO sale del código de esta rama o de lo informado por el operador;
+lo marcado PENDIENTE no se verificó y no se presenta como resuelto. Que un proveedor tenga una política de privacidad
+**no** resuelve una transferencia internacional.
+
+### 9.1 Avances informados por el operador
+- Inscripción ante la AAIP como **responsable privado de bases de datos, persona humana**, con constancia y código RL en
+  poder del operador (no se incorporan al repositorio, como tampoco CUIT, domicilio, teléfono ni documentación).
+- **Solicitud de inscripción de la base de datos de DeliGO presentada; aprobación definitiva PENDIENTE.** Las páginas no
+  afirman ninguna inscripción ni número.
+- `deligo.ar` verificado; `contacto@deligo.ar` funciona. DeliGO no está constituida como sociedad ni tiene marca registrada.
+- La base PostgreSQL de Production en Railway está en la región de San Francisco, Estados Unidos.
+
+Efecto: el punto 3 de §8.3 (registro de la base) pasa de «decidir si corresponde» a «presentado, pendiente de aprobación».
+Con la aprobación habrá que decidir si se publica el número y con qué texto (requiere autorización). La identificación
+del responsable en las páginas (nombre y un domicilio para ejercer los derechos) sigue pendiente y bloquea la publicación.
+
+### 9.2 Inventario de proveedores que reciben o procesan datos personales
+
+| Proveedor | Función | Datos que recibe | Quién los envía | País | Garantía contractual |
+|---|---|---|---|---|---|
+| Railway | Hosting de la aplicación, del servicio de chat y de PostgreSQL | Todo lo que guarda la base (cuentas, hashes de contraseñas, direcciones, pedidos, chat, sesiones, suscripciones push, auditoría) y los registros HTTP del servicio (incluyen la IP del cliente) | Servidor | Base de Production: EE. UU. (San Francisco), CONFIRMADO. Servicios web y de chat: PENDIENTE (región de cada servicio) | PENDIENTE: revisar y aceptar el acuerdo de tratamiento de datos (DPA) y su mecanismo de transferencia |
+| Cloudinary | Imágenes públicas (productos, logos) y adjuntos privados del chat | Fotos y PDF que sube el usuario; los comprobantes pueden incluir nombre, alias o CBU y montos | Servidor | PENDIENTE (región de la cuenta) | PENDIENTE (DPA) |
+| Resend | Emails transaccionales | Email, nombre y contenido del mensaje (verificación, restablecimiento); metadatos de envío en sus registros | Servidor | PENDIENTE | PENDIENTE (DPA; plazo de sus registros) |
+| Google | Inicio de sesión con Google | Nombre, email, email verificado e identificador (`sub`); Google ve el inicio de sesión | Navegador y servidor | PENDIENTE | PENDIENTE: términos de las API y política de datos de usuario (verificación de marca en curso) |
+| Servicios push de cada navegador (Google, Mozilla, Apple, Microsoft) | Entrega de notificaciones | Identificador de la suscripción y metadatos de entrega; el contenido viaja cifrado con las claves de la suscripción (`web-push`) | Servidor | PENDIENTE (depende del navegador) | Sin contrato directo; PENDIENTE de evaluación legal |
+| OpenStreetMap (mapas y Nominatim) | Mosaicos del mapa y búsqueda inversa de direcciones | IP y navegador; zona del mapa vista; coordenadas elegidas | Navegador | PENDIENTE | Sin contrato; sólo políticas de uso (además limitan el uso intensivo: riesgo operativo) |
+| unpkg | Íconos de los marcadores del mapa, sólo en el panel del negocio | IP y navegador del personal del negocio | Navegador | PENDIENTE | Sin contrato |
+| Cloudflare | DNS de `deligo.ar` (TXT de verificación) | Si el proxy está activo, todo el tráfico en tránsito; si sólo es DNS, consultas de nombre | — | PENDIENTE (confirmar si el proxy está activo) | PENDIENTE |
+| Correo de `contacto@deligo.ar` | Atención de consultas y de pedidos de derechos | Identidad y contenido de cada pedido | — | PENDIENTE (proveedor del buzón) | PENDIENTE |
+| GitHub | Código y CI | Ningún dato de usuarios: el CI usa bases efímeras con datos ficticios | — | — | No aplica |
+
+**No hay** analítica, publicidad, píxeles ni fuentes de Google en tiempo de ejecución (Nunito se sirve desde la propia
+aplicación). Residuos sin flujo de datos, para una limpieza aparte: la CSP todavía permite `fonts.googleapis.com` y la
+dependencia `z-ai-web-dev-sdk` está declarada pero no se importa. Mercado Pago aparece sólo como etiqueta de medio de
+pago; no hay integración.
+
+### 9.3 Plazos efectivos de conservación
+
+| Dato | Plazo efectivo | Estado |
+|---|---|---|
+| Cuenta (nombre, email, teléfono, contraseña, `sub` de Google), direcciones, favoritos, sesiones, notificaciones en la app | Hasta la baja; la baja es inmediata | CONFIRMADO (código y pruebas) |
+| Pedidos y reseñas | Se conservan anonimizados («Usuario eliminado», sin teléfono ni dirección), sin plazo definido | DECISIÓN PENDIENTE: plazo |
+| Texto del chat | Se reemplaza en la baja («Mensaje no disponible»); si no hay baja, sin plazo definido | DECISIÓN PENDIENTE: plazo |
+| Adjuntos del chat | En la baja, borrado posterior con reintentos (outbox). Además existe `/api/chat/cleanup`, que borra los archivos de más de 10 días si una tarea programada lo llama | PENDIENTE: confirmar si esa tarea está configurada en Production. Las páginas no prometen los 10 días |
+| Suscripciones push | Sobreviven a la baja (F-LEGAL-01) | ABIERTO; obligatorio antes de Production de F19 |
+| Bloqueos puestos por negocios | Se conservan tras la baja, asociados al identificador del navegador, sin plazo | DECISIÓN PENDIENTE: base y plazo |
+| Aceptación de los documentos | Se conserva como constancia | DECISIÓN PENDIENTE: plazo |
+| Registros HTTP de Railway (incluyen IP) y de los proveedores | Según el plan o la política de cada proveedor | PENDIENTE: confirmar plazos |
+| Copias de seguridad de la base (Railway) y de Cloudinary | Según la configuración del proveedor | PENDIENTE: confirmar si existen y su retención |
+| Respaldos manuales hechos durante el desarrollo | Son de TESTING (datos de QA), guardados en el equipo del operador | CONFIRMADO; decidir su retención |
+
+### 9.4 Formulario AAIP, funcionamiento y páginas
+No tuve acceso al formulario presentado. Lista para que el operador lo contraste:
+1. **Ubicación de la base:** EE. UU. Si el formulario dice Argentina o no informa transferencias, habrá que rectificarlo.
+2. **Cesiones y transferencias:** los proveedores de §9.2 con sus países; los negocios y repartidores reciben nombre,
+   teléfono y dirección de entrega de cada pedido.
+3. **Categorías de datos:** identificación y contacto, direcciones y coordenadas, pedidos, chat (texto libre y archivos,
+   que pueden contener datos financieros o de cualquier tipo), dispositivo e identificador del navegador, IP en los
+   registros. DeliGO no pide datos sensibles, pero el chat libre puede recibirlos.
+4. **Finalidades, plazos (§9.3), medidas de seguridad y edad mínima (13 años).**
+5. **Compras sin cuenta (F19):** no están en Production. Si el formulario no las describe, habrá que actualizarlo
+   cuando F19 llegue a Production (ver F-LEGAL-02).
+
+### 9.5 Puntos revisados
+- **F-LEGAL-01:** sigue abierto y obligatorio antes de Production de F19; las páginas no prometen borrar las suscripciones.
+- **F-LEGAL-02 (nuevo, obligatorio antes de Production de F19):** esta rama sale de `main` y describe sólo lo que está
+  en Production (una prueba impide mencionar compras sin cuenta). F19 agrega la cookie `__Host-deligo_invitado`, el alias
+  del comprador sin cuenta, la ventana de acceso de 30 días, el chat del invitado, las claves de recuperación y la
+  vinculación con una cuenta. Antes de que F19 llegue a Production, Privacidad, Cookies y Términos deben describirlos.
+- **Cookies y almacenamiento local:** las cookies listadas son propias y esenciales, contrastadas con el código (§7.4); sin
+  cookies de terceros propias. Los terceros que reciben la IP desde el navegador (OpenStreetMap, unpkg, Google en el
+  inicio de sesión) no ponen cookies desde DeliGO, pero aparecen en §9.2. Banner de consentimiento: decisión pendiente (§7.3).
+- **Edad mínima:** 13 años en los textos; el código no la verifica. Sin cambios; decisión pendiente.
+- **Avisos de cambios significativos:** Términos promete 15 días de anticipación y Privacidad un aviso por email o en la
+  app; **no hay mecanismo automático**. Propuesta (requiere autorización, es código aparte): aviso en la app y email por
+  Resend a las cuentas activas antes de la vigencia, y nueva aceptación versionada en el próximo ingreso cuando el cambio
+  sea significativo (ya se registra la versión aceptada).
+- **Procedimiento para pedidos de acceso, rectificación, actualización y supresión** (propuesta, no implementada):
+  1. Canal: `contacto@deligo.ar` o las opciones del perfil (exportar, editar, eliminar).
+  2. Identidad: respuesta desde el email de la cuenta o con la sesión iniciada; nunca pedir documentos de más.
+  3. Registro mínimo fuera del repositorio: fecha, tipo, cuenta y fecha de respuesta.
+  4. Plazos: acceso, 10 días corridos; rectificación, actualización o supresión, 5 días hábiles.
+  5. Lo que el perfil no cubre se hace a mano y se informa: adjuntos pendientes del outbox, suscripciones push
+     (F-LEGAL-01), registros y respaldos de proveedores (se informa su plazo).
+  6. Respuesta con la leyenda del órgano de control.
+
+### 9.6 Cambios en las páginas en esta pasada
+- Privacidad §6: la base se aloja en Railway en los Estados Unidos (CONFIRMADO); los demás proveedores pueden procesar
+  fuera del país.
+- Privacidad §9: leyenda del órgano de control (AAIP), sin mencionar ninguna inscripción ni número.
+- Prueba nueva en `legal-public-pages.test.tsx`: exige ambos textos y que no aparezca una inscripción. El paso de CI de
+  las páginas legales, con su lista completa de archivos: 67/67. ESLint 0. Tipos: los 13 errores están todos en `.next/`
+  (generado e ignorado por Git), ninguno fuera.
+
+### 9.7 Decisiones pendientes antes de publicar
+1. Identificación del responsable en las páginas (requiere tu autorización expresa sobre qué datos publicar).
+2. Transferencias (art. 12): DPA o cláusulas con Railway, Cloudinary y Resend; criterio para Google, los servicios push,
+   OpenStreetMap, unpkg y Cloudflare.
+3. Regiones PENDIENTES de §9.2 y plazos PENDIENTES de §9.3 (registros, respaldos, tarea de limpieza de adjuntos).
+4. Plazos de pedidos, reseñas, chat, bloqueos y aceptaciones.
+5. Edad mínima y mecanismo de aviso de cambios.
+6. Contraste del formulario AAIP (§9.4) y, con la aprobación de la base, si se publica su número.
+7. F-LEGAL-01 y F-LEGAL-02 antes de Production de F19.

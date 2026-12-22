@@ -253,8 +253,9 @@ export function PrivacyContent() {
         <li><strong>Autoridades competentes:</strong> Cuando lo exija la ley.</li>
       </ul>
       <p>
-        Estos proveedores pueden procesar o almacenar datos en servidores ubicados fuera de la
-        República Argentina. Sólo reciben los datos necesarios para la función que prestan.
+        La base de datos de DeliGO se aloja en la infraestructura de Railway en los Estados Unidos. Los
+        demás proveedores también pueden procesar o almacenar datos en servidores ubicados fuera de la
+        República Argentina. Cada uno recibe sólo los datos necesarios para la función que presta.
       </p>
 
       <h3 className="font-semibold text-foreground">7. Seguridad de los datos</h3>
@@ -313,6 +314,12 @@ export function PrivacyContent() {
         dentro de los 5 días hábiles (Ley 25.326, arts. 14 y 16). El acceso es gratuito a intervalos no
         inferiores a seis meses, salvo que acredites un interés legítimo para pedirlo antes. Podemos
         pedirte que acredites tu identidad.
+      </p>
+      <p>
+        La Agencia de Acceso a la Información Pública, en su carácter de órgano de control de la Ley
+        25.326, tiene la atribución de atender las denuncias y reclamos que interpongan quienes resulten
+        afectados en sus derechos por incumplimiento de las normas vigentes en materia de protección de
+        datos personales.
       </p>
 
       <h3 className="font-semibold text-foreground">10. Menores de edad</h3>
