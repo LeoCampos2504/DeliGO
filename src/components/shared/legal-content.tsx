@@ -173,7 +173,7 @@ export function PrivacyContent() {
       <h3 className="font-semibold text-foreground">1. Responsable del tratamiento</h3>
       <p>
         {/* LEGAL-PAGINAS-PUBLICAS — PENDIENTE antes de publicar: identificación formal del responsable (art. 6 b de la
-            Ley 25.326: nombre o razón social y domicilio). No se inventan; ver LEGAL_PAGINAS_PUBLICAS.md §7.2. */}
+            Ley 25.326: identidad y domicilio del titular). No se inventan; ver LEGAL_PAGINAS_PUBLICAS.md §7.2. */}
         DeliGO es una plataforma que opera en la República Argentina. Para consultas sobre tus datos
         personales o para ejercer tus derechos, escribinos a contacto@deligo.ar.
       </p>
