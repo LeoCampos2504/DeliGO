@@ -27,7 +27,17 @@ function hashCookie(req: NextRequest): string | null {
   return token && TOKEN_VALIDO.test(token) ? hashSessionToken(token) : null
 }
 
-function pedidoEnVentana(ahora: Date): Prisma.PedidoWhereInput {
+/**
+ * Hora con la que se revalida bajo bloqueo. `ahora` se toma al empezar la solicitud; si esperó un bloqueo, otra
+ * transacción pudo cerrar el pedido después y con la hora vieja ese cierre quedaría «en el futuro» y fuera de la ventana
+ * (F-C5-01; P6 de C6). Las marcas que se escriben siguen usando `ahora` (H-C5-04).
+ */
+export function horaBajoBloqueo(ahora: Date): Date {
+  return new Date(Math.max(ahora.getTime(), Date.now()))
+}
+
+// Ventana y familia del pedido, sin la condición de vínculo (la agregan pedidoEnVentana y pedidoVigente).
+function ventanaYFamilia(ahora: Date): Prisma.PedidoWhereInput {
   const desde = new Date(ahora.getTime() - VENTANA_ACCESO_MS)
   const cierreVigente = { gt: desde, lte: ahora }
   return {
@@ -41,15 +51,24 @@ function pedidoEnVentana(ahora: Date): Prisma.PedidoWhereInput {
   }
 }
 
-// T7-F19-C5: único predicado de «pedido recuperable con clave»: vínculo invitado explícito y la misma ventana y familia
-// que la lectura de C1 (sin cuenta, retiro o domicilio, activo o cerrado dentro de 30 días). C6 lo extenderá con
-// «sin vincular a una cuenta» cuando exista la vinculación.
+// T7-F19-C6 (§4.1, exclusión permanente): un pedido vinculado a una cuenta (`vinculadoEn` no nulo) deja de existir para
+// TODAS las vías invitadas, para siempre: también después del borrado de la cuenta, cuando `clienteId` vuelve a NULL.
+// Este predicado es la base de C1 (lecturas, listas, resumen, acciones y chat), C4 (token, sala, servicio y G2) y C5
+// (emisión, reserva y confirmación). No depende de que la vinculación haya revocado accesos y claves (M84 lo verifica
+// al commit): es una segunda capa independiente.
+function pedidoEnVentana(ahora: Date): Prisma.PedidoWhereInput {
+  return { ...ventanaYFamilia(ahora), pedidoInvitado: { is: { vinculadoEn: null } } }
+}
+
+// T7-F19-C5: único predicado de «pedido recuperable con clave»: vínculo invitado explícito, sin vincular a una cuenta
+// (C6) y la misma ventana y familia que la lectura de C1 (sin cuenta, retiro o domicilio, activo o cerrado dentro de
+// 30 días).
 export function pedidoRecuperableInvitado(ahora: Date): Prisma.PedidoWhereInput {
-  return { AND: [pedidoEnVentana(ahora), { pedidoInvitado: { isNot: null } }] }
+  return pedidoEnVentana(ahora)
 }
 
 function pedidoVigente(ahora: Date): Prisma.PedidoInvitadoWhereInput {
-  return { pedido: pedidoEnVentana(ahora) }
+  return { vinculadoEn: null, pedido: ventanaYFamilia(ahora) }
 }
 
 function sesionVigente(hash: string, ahora: Date): Prisma.SesionInvitadoWhereInput {
@@ -180,13 +199,15 @@ export async function marcarEstadoRevisadoInvitado(
   db: Transacciones, req: NextRequest, pedidoId: string, estado: string, ahora = new Date(),
 ): Promise<ResultadoRevisionInvitado> {
   const tokenHash = hashCookie(req)
-  const filtro = pedidoAccesibleInvitado(req, ahora)
-  if (!tokenHash || !filtro) return "no_disponible"
+  if (!tokenHash) return "no_disponible"
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${pedidoId} FOR SHARE`
     const sesion = await tx.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
     if (!sesion) return "no_disponible"
     await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR SHARE`
+    // P6: la ventana se evalúa con la hora posterior a los bloqueos.
+    const filtro = pedidoAccesibleInvitado(req, horaBajoBloqueo(ahora))
+    if (!filtro) return "no_disponible"
     const pedido = await tx.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { estado: true } })
     if (!pedido) return "no_disponible"
     if (pedido.estado !== estado) return "desactualizado"
@@ -207,14 +228,16 @@ export async function bloquearAccesoPedidoInvitado(
   tx: Prisma.TransactionClient, req: NextRequest, pedidoId: string, ahora = new Date(), sesionEsperadaId?: string,
 ): Promise<boolean> {
   const tokenHash = hashCookie(req)
-  const filtro = pedidoAccesibleInvitado(req, ahora)
-  if (!tokenHash || !filtro) return false
+  if (!tokenHash) return false
   const sesion = await tx.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
   if (!sesion) return false
   // T7-F19-C3-C: el autor registrado (autorRef) debe ser la misma sesión que se revalida.
   if (sesionEsperadaId !== undefined && sesion.id !== sesionEsperadaId) return false
   await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR SHARE`
   await tx.$queryRaw`SELECT "pedidoId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "sesionId" = ${sesion.id} FOR SHARE`
+  // P6 (residuo de F-C5-01): ventana, familia y exclusión de C6 con la hora posterior a los bloqueos.
+  const filtro = pedidoAccesibleInvitado(req, horaBajoBloqueo(ahora))
+  if (!filtro) return false
   const visible = await tx.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { id: true } })
   return visible !== null
 }

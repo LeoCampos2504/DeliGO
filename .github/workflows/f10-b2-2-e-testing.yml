@@ -417,6 +417,10 @@ jobs:
       # compartida con el login, sin cookies nuevas) y login real; G1-A con claves y tokens simulados, apagada por defecto.
       - run: bun --no-env-file test src/lib/google-reautenticacion.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-autenticacion-reciente.integration.test.ts
+      # T7-F19-C6 etapa 5: exclusión permanente de los pedidos vinculados (vinculadoEn IS NULL) en todas las vías
+      # invitadas de C1, C4 y C5 (también con accesos o claves residuales forzados sin triggers), vinculación válida con
+      # borrado de la cuenta, concurrencia en ambos órdenes y P6 (revalidación con la hora posterior al bloqueo).
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-exclusion.integration.test.ts
       # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
       # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
       # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404

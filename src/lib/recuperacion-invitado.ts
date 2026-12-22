@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { claveDesdeValores, LARGO_CUERPO_CLAVE, normalizarClaveRecuperacion, presentarClaveRecuperacion } from "@/lib/recuperacion-invitado-formato"
 import {
-  bloquearAccesoPedidoInvitado, crearSesionInvitado, pedidoRecuperableInvitado, purgarSesionesInvitadoVacias,
+  bloquearAccesoPedidoInvitado, crearSesionInvitado, horaBajoBloqueo, pedidoRecuperableInvitado, purgarSesionesInvitadoVacias,
   resolverAccesoPedidoInvitado, resolverSesionInvitado,
 } from "@/lib/sesion-invitado"
 
@@ -136,14 +136,6 @@ async function bloquearPedidoYVinculo(tx: Prisma.TransactionClient, pedidoId: st
   await tx.$queryRaw`SELECT "pedidoId" FROM "pedidos_invitado" WHERE "pedidoId" = ${pedidoId} FOR UPDATE`
 }
 
-/**
- * Hora con la que se revalida bajo bloqueo. `ahora` se toma al empezar la solicitud; si esperó el bloqueo del pedido,
- * otra transacción pudo cerrarlo después (p. ej., el invitado anterior lo canceló) y con la hora vieja ese cierre
- * quedaría «en el futuro» y fuera de la ventana. Las marcas que se escriben siguen usando `ahora` (H-C5-04).
- */
-function horaBajoBloqueo(ahora: Date): Date {
-  return new Date(Math.max(ahora.getTime(), Date.now()))
-}
 
 async function pedidoRecuperable(tx: Prisma.TransactionClient, pedidoId: string, ahora: Date) {
   return tx.pedido.findFirst({

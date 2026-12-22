@@ -12,7 +12,8 @@
 ## Preparación de M83 / T7-F19-C5 (2026-12-16)
 
 - **F-C5-01 — Revalidación bajo bloqueo con la hora tomada al empezar la solicitud (CORREGIDO en C5 `3bb1f7d8`;
-  patrón RESIDUAL en C1, ABIERTO, fuera del alcance; 2026-12-16).** Hallado por la prueba H-C5-04 «canje contra
+  patrón RESIDUAL en C1 CORREGIDO en la rama funcional por la etapa 5 de C6 (P6, diseño C6 §4.2, 2026-12-22); pendiente
+  de promoción; 2026-12-16).** Hallado por la prueba H-C5-04 «canje contra
   cancelación»: si el invitado anterior cancelaba mientras el canje esperaba el bloqueo del pedido, `canceladoFecha`
   quedaba posterior al `ahora` de la solicitud, el pedido parecía fuera de su ventana y el canje legítimo respondía
   404 (y habría cobrado presupuesto). En la emisión, la reserva y la confirmación de C5 la revalidación usa ahora

@@ -608,6 +608,50 @@ exige acá.**
 de C3-C), en la emisión, la reserva y la confirmación de C5, y en el token, la sala y G2 de C4. Junto con P6, el
 resolver de C1 pasa a revalidar con la hora posterior al bloqueo.
 
+### 4.2 Etapa 5 implementada (2026-12-22)
+
+**Un solo predicado.** En `src/lib/sesion-invitado.ts`, `pedidoEnVentana` (ventana y familia de C1) agrega
+`pedidoInvitado.vinculadoEn IS NULL`, y `pedidoVigente` (el mismo criterio visto desde la fila invitada) agrega
+`vinculadoEn IS NULL`. `pedidoRecuperableInvitado` (C5) pasa a ser ese mismo predicado. No hay otra consulta invitada que
+lea pedidos sin pasar por ellos: el inventario lo confirma.
+
+| Vía invitada | Fase | Helper que aplica la exclusión |
+|---|---|---|
+| Detalle, seguimiento, lista (activos y recientes) | C1/C2 | `filtroPedidosComprador` → `pedidoAccesibleInvitado` |
+| Resumen, novedades, no leídos del chat | C2/C3-C | `pedidoAccesibleInvitado` (+ `pedidoConNovedadInvitado` siempre combinado) |
+| Revisado | C2 | `marcarEstadoRevisadoInvitado` (filtro calculado después de los bloqueos) |
+| Cancelar y confirmar recepción | C3-B | `bloquearAccesoPedidoInvitado` |
+| Chat: lectura, texto, adjuntos (subida) | C3-C/C3-D | `pedidoAccesibleInvitado` + `bloquearAccesoPedidoInvitado` (`autoridadInvitado`) |
+| Descarga de adjuntos, sala de tiempo real, recibo idempotente de la compra | C3-C/C4/B | `resolverAccesoPedidoInvitado` |
+| Token de tiempo real, sesión del servicio de chat, compra | C4/B | `sesionVigente` / `sesionInvitadoActivaPorId` (una sesión no vive por un pedido vinculado) |
+| Destinatario de G2 | C4 | `sesionDestinatariaPedidoInvitado` |
+| Emisión y estado de la clave, reserva y confirmación del canje | C5 | `resolverAccesoPedidoInvitado`, `bloquearAccesoPedidoInvitado`, `pedidoRecuperableInvitado` |
+
+**P6 (residuo de F-C5-01).** `horaBajoBloqueo` se mudó de la recuperación a `sesion-invitado.ts`; `bloquearAccesoPedidoInvitado` y
+`marcarEstadoRevisadoInvitado` calculan el filtro de C1 DESPUÉS de los bloqueos con `max(ahora, hora actual)`. Un cierre
+confirmado mientras la operación esperaba ya no produce un 404 falso; el vencimiento de la ventana durante la espera se
+evalúa con la hora real.
+
+**Dos capas.** M84 ya rechaza al commit un acceso vigente, una clave `ACTIVA` o una reserva en un pedido vinculado; el
+predicado no depende de esa verificación. Con la base coherente, el código anterior ya no exponía un pedido vinculado
+(su acceso queda revocado). La exclusión cubre además un estado residual (restauración, error futuro o datos forzados) y
+el borrado de la cuenta, que devuelve `clienteId` a NULL con `vinculadoEn` intacto.
+
+**Pruebas** (`src/lib/t7-f19-c6-exclusion.integration.test.ts`, PostgreSQL efímero, rutas reales, 11):
+- X1–X4: residuos forzados con `session_replication_role = replica`. Lecturas, acciones, escrituras, C4 y C5 sobre el
+  pedido vinculado dan 404 sin efectos; el pedido hermano de la misma sesión sigue funcionando; una sesión que sólo vivía
+  por ese pedido deja de valer para el token y el servicio.
+- V1–V4: vinculación válida con las reglas de M84 y borrado de la cuenta. El pedido no reaparece; la base no deja
+  reactivar accesos ni claves; una reserva previa no se confirma; concurrencia en ambos órdenes (vinculación primero:
+  revisado, chat y emisión encolados dan 404; invitado primero: el mensaje y la clave quedan con su autoría, la
+  vinculación revoca la clave y después todo da 404).
+- P6.1–P6.3: revisado, lectura del chat y cancelación contra un cierre confirmado durante la espera.
+
+**Prueba negativa contra el código anterior.** Fallaron X1, X2, X3, X4, P6.1 y P6.2 (en X2 y X4 sólo la verificación de
+M84 al commit frenaba la escritura, con un 500). V1–V4 y P6.3 pasaban: son de regresión y concurrencia. Con la
+corrección, 11/11. Regresión local: suites de integración de F19 A, B, C1, C2, C3-B, C3-C, C3-D, C4, C5 y orden de
+bloqueos, todas en verde.
+
 ## 5. Mensajes: asociación para el borrado, sin autoría (H-C6-03)
 
 - **Nunca se escriben** `clienteId`, `remitente`, `autorInvitado`, `autorTipo`, `autorRef`, texto ni adjuntos de un
@@ -953,7 +997,7 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 | 2 | Orden global de bloqueos (§6.0) y F-C3-17 (§6.1): borrado de cuenta, marcado de leídos y verificación del resto; medición con `pg_locks`; pruebas de concurrencia | 1 |
 | 3 | M84 completa (§2), con las dos capas de §2.4, el piso de §2.4.1 y las reglas de §2.4.2–§2.4.4, verificador, ensayo en base efímera y las pruebas SQL de §2.4.5. Sin uso todavía — **implementada en la rama funcional (§2.6)** | 2 |
 | 4 | Evidencia de autenticación: `auth/reautenticar`, evidencia en el login con contraseña y flujo de Google con validación del `id_token` — **implementada en la rama funcional (§3.6); G1-A apagada hasta MC6-0** | 0 y 3 |
-| 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 | 3 |
+| 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 — **implementada en la rama funcional (§4.2)** | 3 |
 | 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` | 4 y 5 |
 | 7 | Interfaz: botón, diálogos, reautenticación, cachés y etiqueta | 6 |
 | 8 | Promoción a TESTING (respaldo y ensayo de M84) y certificación MC6-0 a MC6-9 | Autorización |
