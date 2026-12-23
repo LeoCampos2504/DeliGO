@@ -674,6 +674,48 @@ fuerte, nunca `FOR SHARE`.** Era la única ruta que no la cumplía.
 - A1 y A2: carga y descarga de adjuntos con el pedido vinculado y residuos (404 en ambas; el hermano sube y descarga), y
   una subida en curso cuando el pedido se vincula (404, sin mensaje ni adjunto vinculado).
 
+### 4.4 Etapa 6 implementada (2026-12-22, `b98002b0`)
+
+**Código:**
+- `src/lib/pedidos-invitado-vinculacion.ts`: la transacción (READ COMMITTED, 10 s, un reintento ante `40P01`/`40001`).
+- `src/app/api/cliente/pedidos/vincular-invitado/route.ts`: origen estricto, sesión de cuenta, cuerpo estricto y, después
+  del commit, la orden `revocar-acceso`.
+- `sesion-invitado.ts`: `bloquearAccesoParaVincular` (la misma revalidación de las acciones, con el acceso `FOR UPDATE`).
+- `autenticacion-reciente.ts`: `metodoAutenticacionReciente` y `bloquearSesionClienteVigente`, sobre la misma regla.
+- `client-account-deletion.ts`: enmascara también lo asociado por `borradoConClienteId` y bloquea esos pedidos.
+
+**Precisiones sobre §4:**
+- Con la cuenta borrada o la sesión cerrada durante la espera, la respuesta es 401 `SESION_REQUERIDA`, antes de decir nada
+  del pedido. El 404 se decide antes que la autenticación reciente: sin permiso, no revela que el pedido existe.
+- La ventana, la sesión de cuenta y la evidencia se evalúan después de sus bloqueos; la evidencia, en último lugar.
+- La auditoría no guarda la IP. `marca` de las revocaciones usa la hora de la aplicación posterior al bloqueo, como C5;
+  `vinculadoEn`, la de la base.
+- El borrado sanea también alias, teléfono, dirección y notas del pedido vinculado, como cualquier pedido de la cuenta.
+- El punto de extensión de F19-D está marcado en el código antes de los efectos, sin política.
+
+**Pruebas** (`t7-f19-c6-vinculacion.integration.test.ts`, 23, y `t7-f19-c6-sockets.integration.test.ts`, 2; al CI):
+
+| Tema | Comprobación |
+|---|---|
+| Rechazos | 403, 401, 400 y 404 uniforme (inexistente, ajeno, de cuenta, de mesa, revocado, fuera de ventana, sin cookie) sin ningún cambio en la base |
+| Autenticación reciente | Ninguna, de 10:01, de otra sesión → 401; 9:55 y Google → vincula |
+| Efectos exactos | Huella de **todas** las tablas antes y después: sólo cambian las siete previstas. Stock, reservas de stock, caja, movimientos, tarifas, pagos y negocio, idénticos. El pedido sólo cambia `clienteId`; los mensajes, sólo la asociación |
+| Aislamiento | El otro pedido de la sesión conserva acceso, clave, chat y sala; los mensajes de otra sesión invitada no se asocian |
+| Idempotencia | Reintento y cuatro solicitudes simultáneas: una sola auditoría y una sola orden G3 |
+| Concurrencia (§7) | Ambos órdenes contra otra cuenta, canje de C5, cancelación, confirmación (la tarifa se acumula una vez), mensaje, emisión de clave, cambio de estado, marcado de leídos, cierre de las dos sesiones y borrado de cuenta |
+| Vencimientos | Evidencia, sesión de cuenta y ventana vencen durante la espera de un bloqueo: ninguna vincula |
+| Borrado de cuenta | Abierto, bloqueado; terminal, saneado y enmascarado sólo lo asociado; con retención, enmascarado y conservado para el reclamo; nunca vuelve a ser invitado |
+| Rollback | El borrado de una versión anterior falla cerrado (`DELIGO_C6_ASOCIACION_SIN_ENMASCARAR`) y no pierde la asociación |
+| Falla posterior al commit | Red caída, 500 o servicio sin configurar: 200, vinculación firme, sin destinatario ni sala |
+| Sockets reales | Servicio de chat en un proceso Node y clientes conectados: `revocar-acceso sockets=2` (dos pestañas), otra sesión intacta, los sockets siguen conectados en el otro pedido y la capacidad anterior no vuelve a entrar |
+| Interbloqueos | Ninguno en todo el archivo (`pg_stat_database`) |
+
+**Límite conocido (C4 §8):** si la orden no llega, un socket ya unido permanece en la sala hasta que vence su permiso,
+como máximo 120 s. En ese lapso no recibe mensajes (G2 no tiene destinatario) ni consigue otra sala.
+
+**Piso de rollback:** `ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9`. Rige en cada entorno desde que se despliega; todavía no está desplegado en
+ninguno. Ver §9.2.
+
 ## 5. Mensajes: asociación para el borrado, sin autoría (H-C6-03)
 
 - **Nunca se escriben** `clienteId`, `remitente`, `autorInvitado`, `autorTipo`, `autorRef`, texto ni adjuntos de un
@@ -898,7 +940,8 @@ Reglas, con su garantía:
 
 ### 9.2 Rollback y piso seguro (H-C6-08)
 
-- **Piso de rollback:** el primer SHA que contiene el borrado de cuenta que conoce `borradoConClienteId` (etapa 6). Una
+- **Piso de rollback:** el primer SHA que contiene el borrado de cuenta que conoce `borradoConClienteId` (etapa 6):
+  `b98002b0c92af14c0b35a0be13195169f97ccef9`. Una
   vez desplegado en un entorno, **no se admite revertir ese entorno a un SHA anterior al piso**. Se registra como
   `ROLLBACK_FLOOR` en `GIT_DEPLOY_HISTORY.md` y en el handoff de cada promoción, y el procedimiento de Railway prohíbe
   usar «Rollback» hacia un despliegue anterior.
@@ -1020,7 +1063,7 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 | 3 | M84 completa (§2), con las dos capas de §2.4, el piso de §2.4.1 y las reglas de §2.4.2–§2.4.4, verificador, ensayo en base efímera y las pruebas SQL de §2.4.5. Sin uso todavía — **implementada en la rama funcional (§2.6)** | 2 |
 | 4 | Evidencia de autenticación: `auth/reautenticar`, evidencia en el login con contraseña y flujo de Google con validación del `id_token` — **implementada en la rama funcional (§3.6); G1-A apagada hasta MC6-0** | 0 y 3 |
 | 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 — **implementada en la rama funcional (§4.2)** | 3 |
-| 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` | 4 y 5 |
+| 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` — **implementada en la rama funcional (§4.4, `b98002b0`)** | 4 y 5 |
 | 7 | Interfaz: botón, diálogos, reautenticación, cachés y etiqueta | 6 |
 | 8 | Promoción a TESTING (respaldo y ensayo de M84) y certificación MC6-0 a MC6-9 | Autorización |
 

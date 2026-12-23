@@ -1,5 +1,15 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
+## ROLLBACK_FLOOR — T7-F19-C6 (registered 2026-12-22; NOT deployed in any environment yet)
+
+```text
+ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9
+REASON=first commit whose account deletion knows chat_mensajes.borradoConClienteId (C6 stage 6) and the first with order linking
+RULE=once an environment runs this commit or a later one, never roll it back (Railway «Rollback» included) to an earlier commit
+TECHNICAL_GUARANTEE=M84: an older version cannot delete an account with associated unmasked messages (DELIGO_C6_ASOCIACION_SIN_ENMASCARAR), nor reopen or reassign a linked order
+STATUS=M84 not applied in Railway · TESTING at e8be76a9 · Production at 35c3b2d8 · the floor starts to apply with the C6 promotion
+```
+
 ## T7-F19-C5 guest order recovery (M83) — TESTING deploy, 2026-12-16 (Claude executor) · CERTIFIED (MC5-1..MC5-7 + F-C5-03)
 
 ```text
