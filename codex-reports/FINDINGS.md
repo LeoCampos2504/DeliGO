@@ -35,10 +35,20 @@
 - **H-C6-12 — «Mis pedidos» se veía sin cuenta al recargar después de entrar por `/login` (previo; CORREGIDO en
   `826cffb7`, pendiente de promoción).** La cookie seguía vigente, pero la página no validaba la sesión al montar y
   `/login` guarda el estado con otra clave. Diseño C6 §10.1.
-- **H-C6-13 — Instante residual entre comprobar la cuenta y vincular (ABIERTO, baja probabilidad, decisión del operador).**
-  Si la cuenta cambia en otra pestaña justo entre las dos solicitudes, el pedido iría a la cuenta nueva, y vincular es
-  irreversible. Exige además autenticación reciente en esa cuenta. Cierre propuesto: que la ruta reciba también la cuenta
-  esperada y rechace si no coincide. No se cambió el contrato aprobado.
+- **H-C6-13 — Si la cuenta cambiaba justo antes de enviar, el pedido se vinculaba a la otra cuenta (CORREGIDO en
+  `04de21da`, pendiente de promoción).** Reproducido: confirmado para A, terminaba en B, sin vuelta atrás. La ruta exige
+  ahora la cuenta esperada y responde 409 `CUENTA_CAMBIADA` sin cambios. Diseño C6 §4.6.
+- **H-C6-14 — La reautenticación actuaba sobre la cuenta nueva (CORREGIDO en `04de21da`, pendiente de promoción).** Mismo
+  origen: probaba la contraseña contra la otra cuenta, gastaba sus intentos, podía registrarle evidencia y revelaba si
+  entraba sólo con Google. Mismo cierre. Diseño C6 §4.6.
+- **H-C6-15 — El inicio de G1-A no recibe la cuenta esperada (ABIERTO, sin efecto con G1-A apagada; OBLIGATORIO antes de
+  habilitarla).** El callback ya ata la solicitud a la sesión y a la cuenta que la iniciaron; falta comparar la cuenta que
+  el usuario confirmó al iniciar.
+
+## Respaldo de Production (recordatorio operativo, 2026-12-23)
+
+- **F-OPS-01 — El único respaldo de Production en Railway vence el 11/01/2027 (ABIERTO, operador).** Hacer otro y guardar
+  una copia fuera de Railway antes de esa fecha. No se tocó Production.
 
 ## Preparación de M83 / T7-F19-C5 (2026-12-16)
 

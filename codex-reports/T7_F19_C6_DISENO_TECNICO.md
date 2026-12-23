@@ -357,6 +357,9 @@ consentimiento no generan evidencia (P1).
 
 ### 3.2 Contraseña
 
+> **Contrato vigente (H-C6-13, 2026-12-23):** `POST /api/cliente/reautenticar` con `{ password, clienteEsperadoId }`. Ver
+> §4.6.
+
 - `POST /api/auth/reautenticar` con `{ password }`: mismo origen, sesión de cuenta vigente, límite de intentos como el
   de `cliente/password`, comparación con el hash existente. Si coincide, inserta la evidencia con
   `autenticadaEn` = hora del servidor. No crea ni rota la sesión.
@@ -566,11 +569,14 @@ la cookie invitada; se prueba (R6).
 
 ## 4. Ruta `POST /api/cliente/pedidos/vincular-invitado` (H-C6-02)
 
-**Cuerpo:** sólo `{ pedidoId }` (claves estrictas). JSON mal formado o claves extra → 400.
+**Cuerpo (cambiado por H-C6-13, autorizado por el operador el 2026-12-23):** exactamente `{ pedidoId, clienteEsperadoId }`.
+`clienteEsperadoId` es la cuenta que el usuario vio y confirmó. JSON mal formado, claves extra, o `clienteEsperadoId` ausente
+o inválido → 400. El contrato anterior (`{ pedidoId }`) no se acepta: nunca se desplegó.
 
 **Comprobaciones comunes, sin efectos:** mismo origen (modo estricto) → si no, 403; cookie de cuenta de un cliente con
-sesión vigente → si no, 401 `SESION_REQUERIDA`; `pedidoId` con formato válido → si no, 404. **La cookie invitada no se
-exige acá.**
+sesión vigente → si no, 401 `SESION_REQUERIDA`; cuerpo → 400; `pedidoId` con formato válido → si no, 404;
+`clienteEsperadoId` igual a la cuenta de la sesión → si no, 409 `CUENTA_CAMBIADA`, antes de leer el pedido y para las dos
+ramas (§4.6). **La cookie invitada no se exige acá.**
 
 **Transacción**, con el orden global «pedido primero»:
 1. En READ COMMITTED (exigido por M84 para la primera vinculación): `pedidos` `FOR UPDATE`; `pedidos_invitado`
@@ -598,7 +604,7 @@ exige acá.**
 4. Después del commit de la rama B: orden `revocar-acceso` (G3) para el pedido y la sesión vinculante.
 
 **Respuestas:** 200 `{ estado: 'vinculado', pedidoId }` en ambas ramas; 400; 401 `SESION_REQUERIDA` o
-`REAUTENTICACION_REQUERIDA`; 403; 404 uniforme. Un reintento acotado ante `40P01`/`40001`. Sin presupuesto nuevo.
+`REAUTENTICACION_REQUERIDA`; 403; 404 uniforme; 409 `CUENTA_CAMBIADA`. Un reintento acotado ante `40P01`/`40001`. Sin presupuesto nuevo.
 
 **CSRF:** `SameSite=Lax` en ambas cookies, verificación estricta de origen y sólo `POST`.
 
@@ -765,6 +771,48 @@ consulta. `internal/realtime/session/route.test.ts` (2 nuevas).
 
 **Despliegue.** Sin variables ni migraciones. Si el servicio de chat queda activo antes que el monolito, los invitados no
 se unen a la sala y siguen con el sondeo hasta que el monolito se actualiza.
+
+### 4.6 Cuenta esperada en vincular y reautenticar (H-C6-13 y H-C6-14, 2026-12-23, `04de21da`)
+
+**Problema.** El navegador guarda una sola cookie de cuenta. Si cambia en otra pestaña entre la última consulta de identidad
+y la solicitud, el servidor actúa sobre otra cuenta. Reproducido con las rutas reales y PostgreSQL:
+
+| Solicitud confirmada para A, con la cookie ya de B | Antes | Ahora |
+|---|---|---|
+| Vincular, B con autenticación reciente | **200: el pedido queda en B, sin vuelta atrás** | 409, sin cambios |
+| Reautenticar, contraseña de A (distinta de la de B) | 401: probada contra B y descontada de sus intentos | 409, B sin intentos |
+| Reautenticar, la misma contraseña en A y B | 200: evidencia registrada para B | 409, sin evidencia |
+| Reautenticar, B sólo Google | 409 `SIN_CONTRASENA`: revela cómo entra B | 409 `CUENTA_CAMBIADA` |
+
+**Regla.** Las dos rutas exigen `clienteEsperadoId` y lo comparan con la cuenta de la sesión.
+- **No da permisos.** La titularidad sale siempre de la sesión, que se vuelve a comprobar bajo bloqueo dentro de la
+  transacción. El valor recibido sólo puede impedir la operación; nunca se consulta en la base.
+- **Alcanza con compararlo una vez, antes de la transacción:** el titular de una sesión no cambia. Si la sesión se cierra o
+  se revoca después, la revalidación bajo bloqueo la rechaza (401).
+- **Vincular:** se compara antes de las ramas A y B. Un reintento del titular verdadero sigue dando 200.
+- **Reautenticar:** se compara antes del límite por IP y cuenta, de la comprobación de la contraseña y del límite de
+  intentos de la cuenta. H1, H2 y H3 (§3.7), los límites y el orden global de bloqueos (§6.0) no cambian.
+- **Respuesta única:** 409 `{ error, code: "CUENTA_CAMBIADA" }`, sin datos de ninguna cuenta ni del pedido.
+
+**Interfaz.** Envía la cuenta que se mostró al confirmar. Ante el 409 borra la contraseña y la identidad confirmada, pide al
+servidor la cuenta actual, la muestra con un aviso y vuelve a «Confirmar». No reintenta ni vincula sola. Se conserva además la
+comprobación previa al POST.
+
+**Consumidores de `/api/cliente/reautenticar`:** sólo `vinculacion-invitado-cliente.ts`. El callback de Google (G1-A,
+apagado) ya ata su solicitud a la sesión y a la cuenta que la iniciaron, pero **su inicio no recibe la cuenta esperada**: es
+condición agregarla antes de habilitar G1-A (H-C6-15).
+
+**Pruebas** (CI 51277282703 SUCCESS, 202/202). Con el código anterior fallaban y ahora pasan:
+
+| Archivo | Nuevas | Total |
+|---|---|---|
+| `t7-f19-c6-vinculacion.integration.test.ts` | E1–E5: cambio de cuenta entre consulta y POST, dos cuentas con autenticación reciente, identidad ausente, inválida o distinta, reintento del titular, solicitudes simultáneas de A y B, cierre y revocación concurrentes; stock, caja, tarifas, importes y estados sin cambios | 28 |
+| `t7-f19-c6-autenticacion-reciente.integration.test.ts` | E11.1–E11.5: contraseña distinta e igual, cuenta sólo Google, identidad ausente o inválida, cambio durante la reautenticación | 50 |
+| `t7-f19-c6-vincular.test.tsx` | 7: 409 en los dos pasos, contraseña borrada, sin reintento, regreso del login y guía G1-B sin vincular solos | 28 |
+
+La prueba de contrato de C2 exige además que las dos solicitudes nombren la cuenta. En el navegador (móvil 375×812, PostgreSQL
+efímero), cambiando la cuenta en el instante exacto del envío: 409 en los dos pasos, la cuenta nueva a la vista, nada
+vinculado; al confirmar otra vez, una sola vinculación con un doble clic.
 
 ## 5. Mensajes: asociación para el borrado, sin autoría (H-C6-03)
 
@@ -1044,9 +1092,7 @@ la regla «nada vincula» pasa a «un único camino, disparado sólo por el clic
   y reabre el diálogo; hay que confirmar. Es por pestaña: si el enlace del correo se abre en otra, ahí no se reabre solo y
   el usuario toca el botón (la guía lo dice).
 - **Cuenta cambiada en otra pestaña.** Se vuelve a comprobar justo antes del POST. Si cambió, no vincula: muestra la nueva
-  y pide confirmar otra vez. Queda el instante entre esa comprobación y el POST: la ruta recibe sólo `{ pedidoId }`, así
-  que el servidor usa la cookie vigente. Cerrarlo del todo exige que la ruta reciba la cuenta esperada (decisión
-  pendiente; no se cambió el contrato aprobado de §4).
+  y pide confirmar otra vez. El instante que quedaba entre esa comprobación y el POST está cerrado en el servidor (§4.6).
 - **Cachés tras el 200.** El pedido sale de las listas invitadas y una respuesta en vuelo no lo reinserta; se borran su
   chat y su detalle; las listas de la cuenta se piden de cero; las demás pestañas reciben la señal existente. Se espera el
   resumen invitado (máximo 4 s) antes de pasar a Cuenta, para montar una sola vez el panel con el pedido.
@@ -1124,6 +1170,11 @@ cuenta QA que se pueda borrar):
 | MC6-8 | Borrar la cuenta QA con un pedido vinculado terminal: no reaparece como invitado, `vinculadoEn` se conserva y los mensajes asociados quedan enmascarados |
 | MC6-9 | Marcado de leídos y envío simultáneos desde cuenta y negocio sin errores (F-C3-17) |
 | MC6-10 | G1-B: cuenta QA sólo Google crea contraseña con el restablecimiento, conserva su identidad y sus pedidos, pierde las sesiones anteriores, conserva la sesión invitada, inicia sesión con contraseña y vincula (§3.4) |
+| MC6-11 | Cambiar la cuenta en otra pestaña con el diálogo abierto: no vincula, muestra la cuenta nueva y pide confirmar (§4.6) |
+| MC6-12 | Dos dispositivos con la misma cuenta: el pedido vinculado en el celular aparece en Cuenta en el escritorio |
+
+MC6-0 y la parte de `auth_time` de MC6-3 no se ejecutan mientras G1-A esté apagada. Pasos exactos, respaldo, despliegue y
+rollback: `T7_F19_C6_ETAPA8_PROCEDIMIENTO.md`.
 
 Una consulta SQL de sólo lectura verifica I1–I9 y que no hubo cambios financieros ni de stock.
 
@@ -1154,11 +1205,16 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 | 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 — **implementada en la rama funcional (§4.2)** | 3 |
 | 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` — **implementada en la rama funcional (§4.4, `b98002b0`)** | 4 y 5 |
 | 7 | Interfaz: botón, diálogos, reautenticación, cachés y etiqueta — **implementada en la rama funcional (§10.1, `826cffb7`)** | 6 |
-| 8 | Promoción a TESTING (respaldo y ensayo de M84) y certificación MC6-0 a MC6-9 | Autorización |
+| 8 | Promoción a TESTING (respaldo y ensayo de M84) y certificación MC6-1 a MC6-12 — **procedimiento preparado, sin ejecutar (`T7_F19_C6_ETAPA8_PROCEDIMIENTO.md`)** | Autorización |
 
 Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son obligatorios antes de Production.
 
 ## 15. Cambios de las revisiones
+
+**Revisión 6 (revisión independiente de la etapa 7):**
+- **H-C6-13 y H-C6-14:** la cuenta esperada pasa a ser obligatoria en `vincular-invitado` y `reautenticar` (§4 y §4.6).
+- **H-C6-15:** condición previa a habilitar G1-A (§4.6).
+- MC6-11, MC6-12 y el procedimiento de la etapa 8 (§12).
 
 **Revisión 5 (revisión independiente de `439ed69f`):**
 - **Hallazgo confirmado y corregido:** una clave `REVOCADA` o `CONSUMIDA` con reserva podía moverse a un pedido vinculado
