@@ -13,12 +13,14 @@ import { cn } from "@/lib/utils"
 import { DetallePedidoInvitadoVista } from "./detalle-pedido-invitado"
 import { ListaPedidosInvitado } from "./lista-pedidos-invitado"
 import { RecuperarPedidoInvitado } from "./recuperar-pedido"
+import { borrarVinculacionPendiente, leerVinculacionPendiente } from "@/lib/vinculacion-invitado-cliente"
 
 // T7-F19-C2 (D-C2-2, D-C2-7): sección unificada «Mis pedidos». Dos pestañas con familias de
 // autorización separadas:
 // - Cuenta: `ClientOrdersPanel` sin cambios (consultas `["cliente-pedidos", …]`, acciones, tracking).
 // - Invitado: consultas `["invitado", …]`; sin mapa ni acciones.
-// No comparten consultas, claves de caché, selección ni permisos, y ninguna vincula pedidos.
+// No comparten consultas, claves de caché, selección ni permisos. Ninguna vincula pedidos por sí sola: desde C6 el
+// detalle invitado ofrece «Vincular a mi cuenta» y, si el usuario lo confirma, el pedido pasa a la pestaña Cuenta.
 // Con cuenta y sin pedidos invitados se ve exactamente el panel de la cuenta, como antes.
 // T7-F19-C2 (correcciones): `ClientOrdersPanel` se monta con la identidad de la cuenta como `key`: un
 // cambio de actor (A → B, logout o sincronización tras una identidad no confirmada) lo remonta, así que
@@ -44,10 +46,25 @@ function chatInvitadoPedido(): string | null {
   return id && ID_PEDIDO_ENLACE.test(id) ? id : null
 }
 
-function MisPedidosInvitado() {
+/**
+ * T7-F19-C6: el pedido recién vinculado se abre en la pestaña Cuenta con la ruta de la cuenta. La URL se fija primero
+ * (`ClientOrdersPanel` la lee al montar) y la pestaña cambia con el resumen invitado al día: si no quedan pedidos
+ * invitados, la sección ya mostró el panel de la cuenta con ese mismo enlace.
+ */
+function pasarPedidoACuenta(pedidoId: string, listo: Promise<void>) {
+  const params = new URLSearchParams({ pestana: "cuenta", pedidoId, focusPedido: "1" })
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params.toString()}`)
+  void listo.then(() => usePestanaMisPedidos.getState().solicitar("cuenta"))
+}
+
+function MisPedidosInvitado({ conCuenta }: { conCuenta: boolean }) {
   // `chatPendiente`: el pedido del enlace cuyo chat todavía debe abrirse; al volver a la lista se descarta.
   const [chatPendiente, setChatPendiente] = useState(chatInvitadoPedido)
-  const [abierto, setAbierto] = useState<string | null>(chatPendiente)
+  // T7-F19-C6: vuelve de iniciar sesión para vincular. Reabre ese pedido con el diálogo; hay que confirmar otra vez.
+  // Sin cuenta abierta todavía no se consume. Se lee una sola vez.
+  const [porVincular, setPorVincular] = useState(() => (conCuenta && !chatPendiente ? leerVinculacionPendiente() : null))
+  useEffect(() => { if (porVincular) borrarVinculacionPendiente() }, [porVincular])
+  const [abierto, setAbierto] = useState<string | null>(chatPendiente ?? porVincular)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (!params.has("chatInvitado")) return
@@ -64,10 +81,13 @@ function MisPedidosInvitado() {
       <main className="flex-1 max-w-lg w-full mx-auto px-4 py-4 pb-28">
         {abierto ? (
           <div className="space-y-3">
-            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => { setAbierto(null); setChatPendiente(null) }}>
+            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => { setAbierto(null); setChatPendiente(null); setPorVincular(null) }}>
               <ArrowLeft className="h-4 w-4 mr-1" /> Volver
             </Button>
-            <DetallePedidoInvitadoVista id={abierto} abrirHojaChat={abierto === chatPendiente} />
+            <DetallePedidoInvitadoVista
+              id={abierto} abrirHojaChat={abierto === chatPendiente} abrirVinculacion={abierto === porVincular}
+              alPasarACuenta={pasarPedidoACuenta}
+            />
           </div>
         ) : (
           <div className="space-y-4">
@@ -155,7 +175,7 @@ export function SeccionMisPedidos({ conCuenta }: { conCuenta: boolean }) {
         ))}
       </div>
       <div role="tabpanel" id={`panel-pedidos-${pestana}`} aria-labelledby={`pestana-pedidos-${pestana}`} className="flex-1 flex flex-col">
-        {pestana === "invitado" ? <MisPedidosInvitado /> : !conCuenta ? <CuentaSinSesion /> : retenida ? <VerificandoCuenta /> : <ClientOrdersPanel key={claveCuenta} />}
+        {pestana === "invitado" ? <MisPedidosInvitado conCuenta={conCuenta} /> : !conCuenta ? <CuentaSinSesion /> : retenida ? <VerificandoCuenta /> : <ClientOrdersPanel key={claveCuenta} />}
       </div>
     </div>
   )

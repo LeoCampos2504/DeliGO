@@ -843,6 +843,7 @@ export function ChatView({
                     ? adjuntoDescargaHref(pedidoId, msg.adjunto.id, user?.type)
                     : null
                 }
+                enviadoComoInvitado={user?.type === "cliente" && msg.autorInvitado === true}
               />
             ))}
           </>
@@ -1057,12 +1058,15 @@ export function MessageBubble({
   showSender,
   userType,
   adjuntoHref,
+  enviadoComoInvitado = false,
 }: {
   message: ChatMessage
   isMine: boolean
   showSender: boolean
   userType: string
   adjuntoHref: string | null
+  /** T7-F19-C6: sólo la vista de la cuenta lo marca; el negocio y el chat invitado, sin cambios. */
+  enviadoComoInvitado?: boolean
 }) {
   const time = new Date(message.fecha).toLocaleTimeString("es-AR", {
     hour: "2-digit",
@@ -1085,6 +1089,9 @@ export function MessageBubble({
           )}
           {senderLabel}
         </span>
+      )}
+      {enviadoComoInvitado && (
+        <span className="text-[10px] text-muted-foreground px-1 mb-0.5">Enviado como invitado</span>
       )}
 
       <div

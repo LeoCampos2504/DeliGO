@@ -16,6 +16,7 @@ import { useDetalleInvitado, useGeneracionInvitado } from "@/hooks/use-pedidos-i
 import { useDocumentoVisibleInvitado } from "@/hooks/use-documento-visible-invitado"
 import { ChatPedidoInvitado } from "./chat-invitado"
 import { ClaveRecuperacionPedido } from "./clave-recuperacion"
+import { VincularPedidoInvitado } from "@/components/vinculacion/vincular-pedido-invitado"
 import {
   accionPedidoInvitado, avisarCambioPedidosInvitado, claveInvitado, puedeCancelarInvitado, puedeConfirmarInvitado,
   type AccionPedidoInvitado, type DetalleInvitadoCliente, marcaRevisionInvitado, marcarRevisadoInvitado, MAXIMO_INTENTOS_REVISION,
@@ -35,6 +36,8 @@ import { EstadoPedidoIcono } from "@/components/shared/estado-pedido-icono"
 // Una marca por generación, ámbito, pedido y estado; como máximo dos intentos y sin temporizadores.
 // T7-F19-C3-C: «Chat con el negocio» con los mensajes sin leer (también con compras invitadas OFF y en pedidos
 // cerrados dentro de la ventana, para releer la conversación; la hoja indica si el chat quedó cerrado).
+// T7-F19-C6 etapa 7: con una cuenta cliente abierta ofrece «Vincular a mi cuenta» (src/components/vinculacion). Después
+// de vincular, el detalle invitado queda vacío y `alPasarACuenta` abre el pedido en la cuenta.
 
 function AccionesPedidoInvitado({ data, alPerderAcceso }: { data: DetalleInvitadoCliente; alPerderAcceso: () => void }) {
   const queryClient = useQueryClient()
@@ -112,7 +115,14 @@ function AccionesPedidoInvitado({ data, alPerderAcceso }: { data: DetalleInvitad
 }
 
 
-export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false }: { id: string; abrirHojaChat?: boolean }) {
+export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false, abrirVinculacion = false, alPasarACuenta }: {
+  id: string
+  abrirHojaChat?: boolean
+  /** Vuelve de iniciar sesión: reabre el diálogo de vinculación (nunca vincula). */
+  abrirVinculacion?: boolean
+  /** El pedido ya es de la cuenta. `listo` termina con el resumen invitado al día. */
+  alPasarACuenta?: (id: string, listo: Promise<void>) => void
+}) {
   const queryClient = useQueryClient()
   const generacion = useGeneracionInvitado()
   const identidad = useIdentidadInvitado()
@@ -121,6 +131,7 @@ export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false }: { id: 
   const visible = useDocumentoVisibleInvitado()
   const [articulo, setArticulo] = useState<HTMLElement | null>(null)
   const intentos = useRef(new Map<string, number>())
+  const [vinculado, setVinculado] = useState(false)
   const sinAcceso = !!respuesta?.noDisponible
   const data = respuesta && !respuesta.noDisponible ? respuesta : undefined
 
@@ -150,6 +161,15 @@ export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false }: { id: 
     // Depende sólo de `marca`: ya incluye generación, ámbito, pedido y estado de `data`.
   }, [marca])
 
+  if (vinculado) {
+    return (
+      <div className="py-10 text-center space-y-2" role="status">
+        <CheckCircle2 className="h-8 w-8 mx-auto text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+        <p className="text-sm font-semibold">El pedido ya está en tu cuenta</p>
+        <p className="text-xs text-muted-foreground">Lo encontrás en «Mis pedidos», pestaña Cuenta.</p>
+      </div>
+    )
+  }
   if (sinAcceso || (!data && error)) {
     return (
       <div className="py-10 text-center space-y-3" role="status">
@@ -234,6 +254,13 @@ export function DetallePedidoInvitadoVista({ id, abrirHojaChat = false }: { id: 
       )}
 
       <ClaveRecuperacionPedido pedidoId={data.id} alPerderAcceso={perderAcceso} />
+
+      {data.metodoEntrega !== "mesa" && (
+        <VincularPedidoInvitado
+          pedidoId={data.id} enCurso={data.activo} abrirAlMontar={abrirVinculacion} alPerderAcceso={perderAcceso}
+          alVincular={(listo) => { setVinculado(true); alPasarACuenta?.(data.id, listo) }}
+        />
+      )}
 
       <ListaItemsPedido items={itemsDesdeInvitado(data.items)} />
 

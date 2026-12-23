@@ -442,6 +442,10 @@ jobs:
       - run: bun --no-env-file test --timeout 20000 src/components/pedidos-invitado/t7-f19-c5-recuperacion.test.tsx
       # T7-F19-C5 (F-C5-03): enlace visible a la recuperación para el visitante sin pedidos invitados.
       - run: bun --no-env-file test --timeout 20000 src/components/pedidos-invitado/t7-f19-c5-enlace-recuperar.test.tsx
+      # T7-F19-C6 etapa 7: interfaz de vinculación. Botón sólo con cuenta, diálogo y avisos, contraseña vencida, cuenta
+      # sólo Google (G1-B), regreso sin vinculación automática, cachés, paso a la pestaña Cuenta, envíos simultáneos,
+      # errores, cambio de cuenta en otra pestaña y etiqueta «Enviado como invitado».
+      - run: bun --no-env-file test --timeout 20000 src/components/vinculacion/t7-f19-c6-vincular.test.tsx
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c5-recuperacion.integration.test.ts
       # T7-F19-C3-A1: autoridad privada de adjuntos sobre el PostgreSQL efímero con M80 y M81 (almacén en memoria,
       # procesador real): vinculación atómica, idempotencia y reanudación, SHA-256 del objeto, cuotas por operaciones,

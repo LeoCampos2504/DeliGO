@@ -408,7 +408,13 @@ export function BurbujaMisPedidos() {
           </SheetHeader>
           <div className="overflow-y-auto px-4 flex-1">
             {nivel === 2 && detalleId ? (
-              <DetallePedidoInvitadoVista id={detalleId} />
+              <DetallePedidoInvitadoVista
+                id={detalleId}
+                // T7-F19-C6: el pedido pasó a la cuenta. Si el detalle sigue abierto, se abre en la sección (Cuenta).
+                alPasarACuenta={(id, listo) => void listo.then(() => {
+                  if (leerHistorial().detalleId === id) irASeccion({ pestana: "cuenta", pedidoId: id, focusPedido: "1" })
+                })}
+              />
             ) : conCuenta ? (
               <div className="space-y-5 pb-2">
                 <PanelCuentaRapido

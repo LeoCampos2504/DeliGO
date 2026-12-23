@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { WrongRoleNotice } from "@/components/shared/wrong-role-notice"
 import { SeccionMisPedidos, usePestanaMisPedidos } from "@/components/pedidos-invitado/seccion-mis-pedidos"
 import { VolverMisPedidos } from "@/components/mis-pedidos/volver-mis-pedidos"
+import { useAuth } from "@/hooks/use-auth"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useAuthStore } from "@/store/auth-store"
 
@@ -16,6 +17,8 @@ import { useAuthStore } from "@/store/auth-store"
 // - Un enlace de pedido de la cuenta (`pedidoId`) siempre selecciona Cuenta, aunque estuviera elegida
 //   Invitado; también si llega con la sección ya abierta (foco/visibilidad). Los parámetros del pedido
 //   los consume `ClientOrdersPanel`; `chat` lo consume el ChatProvider global.
+// - T7-F19-C6: al montar valida la sesión con el servidor, igual que `/cliente`. Quien entra por `/login` y vuelve
+//   directo a esta ruta (p. ej. para vincular un pedido) no perdía la cookie, pero al recargar se lo veía sin cuenta.
 // - Botón «Volver» visible: al origen registrado por la burbuja o, sin origen, a /cliente.
 
 function pestanaPedida(params: URLSearchParams) {
@@ -26,6 +29,7 @@ function pestanaPedida(params: URLSearchParams) {
 
 function MisPedidos() {
   const hydrated = useHydrated()
+  useAuth()
   const user = useAuthStore((s) => s.user)
 
   useEffect(() => {

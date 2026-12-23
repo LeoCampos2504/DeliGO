@@ -16,6 +16,8 @@ export interface ChatMessage {
   leido: boolean
   fecha: string
   adjunto: AdjuntoProyectado | null
+  /** T7-F19-C6: lo escribió el comprador como invitado, antes de vincular el pedido (sólo en lecturas HTTP). */
+  autorInvitado?: boolean
 }
 
 export interface Conversation {

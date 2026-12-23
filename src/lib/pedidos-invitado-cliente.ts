@@ -303,23 +303,27 @@ export async function marcarRevisadoInvitado(id: string, estado: string): Promis
 }
 
 /** Refresco local (sin cambiar identidad): la próxima respuesta decide si la identidad cambió. */
-export function refrescarPedidosInvitado(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: [RAIZ_INVITADO] })
+export function refrescarPedidosInvitado(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: [RAIZ_INVITADO] })
 }
 
-/** Refresco local más señal sin datos para las demás pestañas (compra, recibo confirmado, revisión). */
-export function avisarCambioPedidosInvitado(queryClient: QueryClient) {
-  refrescarPedidosInvitado(queryClient)
+/**
+ * Refresco local más señal sin datos para las demás pestañas (compra, recibo confirmado, revisión, vinculación).
+ * Devuelve el fin del refresco local; quien no lo necesita lo ignora.
+ */
+export function avisarCambioPedidosInvitado(queryClient: QueryClient): Promise<void> {
+  const refresco = refrescarPedidosInvitado(queryClient)
   try {
     localStorage.setItem(SENAL_PEDIDOS_INVITADO, crypto.randomUUID())
   } catch {
     // Sin almacenamiento: las demás pestañas se actualizan por foco o sondeo.
   }
+  return refresco
 }
 
 export function escucharSenalPedidosInvitado(queryClient: QueryClient): () => void {
   const alCambiar = (evento: StorageEvent) => {
-    if (evento.key === SENAL_PEDIDOS_INVITADO) refrescarPedidosInvitado(queryClient)
+    if (evento.key === SENAL_PEDIDOS_INVITADO) void refrescarPedidosInvitado(queryClient)
   }
   window.addEventListener("storage", alCambiar)
   return () => window.removeEventListener("storage", alCambiar)

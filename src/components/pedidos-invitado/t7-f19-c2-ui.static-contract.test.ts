@@ -51,13 +51,33 @@ describe("familias de autorización separadas", () => {
     expect(burbujaUnificada).toContain("const resumen = useResumenInvitado()")
   })
 
-  test("la pestaña Cuenta reutiliza ClientOrdersPanel sin cambios y nada vincula pedidos", () => {
+  test("la pestaña Cuenta reutiliza ClientOrdersPanel sin cambios y la vinculación tiene un único camino", () => {
     const seccion = leer("src/components/pedidos-invitado/seccion-mis-pedidos.tsx")
     expect(seccion).toContain('import("@/components/client/client-orders-panel").then((mod) => mod.ClientOrdersPanel)')
     // T7-F19-C2 (correcciones): mismo panel, remontado por identidad de la cuenta.
     expect(seccion).toContain("if (conCuenta && !conInvitado) return retenida ? <VerificandoCuenta /> : <ClientOrdersPanel key={claveCuenta} />")
     expect(seccion).toContain('const claveCuenta = idCliente ?? "sin-cuenta"')
-    for (const [nombre, fuente] of todoInvitado) expect([nombre, /vincular|vinculacion|\/api\/cliente\//i.test(fuente)]).toEqual([nombre, false])
+    // El código invitado sigue sin rutas de la cuenta. T7-F19-C6 etapa 7: sólo el detalle (que monta el botón) y la
+    // sección (que reabre el diálogo al volver) nombran la vinculación, y ninguno de los dos la ejecuta.
+    const conVinculacion = ["detalle-pedido-invitado.tsx", "seccion-mis-pedidos.tsx"]
+    for (const [nombre, fuente] of todoInvitado) {
+      expect([nombre, fuente.includes("/api/cliente/")]).toEqual([nombre, false])
+      expect([nombre, /vincular|vinculacion/i.test(fuente)]).toEqual([nombre, conVinculacion.includes(nombre)])
+      expect([nombre, /vincularPedidoACuenta|vincular-invitado|aplicarVinculacionEnCache/.test(fuente)]).toEqual([nombre, false])
+    }
+    const cliente = codigo(leer("src/lib/vinculacion-invitado-cliente.ts"))
+    const componente = codigo(leer("src/components/vinculacion/vincular-pedido-invitado.tsx"))
+    expect(cliente.match(/\/api\/cliente\/pedidos\/vincular-invitado/g)).toHaveLength(1)
+    expect(componente).not.toMatch(/fetch\(|\/api\//)
+    // Un solo llamado, dentro de `vincular`, y `vincular` sólo sale del clic del botón (nunca de un efecto).
+    expect(componente.match(/vincularPedidoACuenta\(/g)).toHaveLength(1)
+    expect(componente.match(/\bvincular\(\)/g)).toHaveLength(1)
+    expect(componente).toContain("onClick={() => void vincular()} disabled={ocupado || !cuenta}")
+    // G1-A apagada: la interfaz no ofrece la reautenticación con Google.
+    expect(cliente + componente).not.toMatch(/reautenticar\/google/)
+    // Almacenamiento: sólo el pedido pendiente y su vencimiento, en sessionStorage.
+    expect((cliente + componente).match(/(?:localStorage|sessionStorage)\.setItem\(/g)).toHaveLength(1)
+    expect(cliente).toContain("sessionStorage.setItem(CLAVE_VINCULACION_PENDIENTE, JSON.stringify({ pedidoId, vence:")
   })
 
   test("sin placeholderData entre ids; detalle con gcTime corto", () => {
