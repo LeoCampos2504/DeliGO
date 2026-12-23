@@ -652,6 +652,28 @@ M84 al commit frenaba la escritura, con un 500). V1–V4 y P6.3 pasaban: son de 
 corrección, 11/11. Regresión local: suites de integración de F19 A, B, C1, C2, C3-B, C3-C, C3-D, C4, C5 y orden de
 bloqueos, todas en verde.
 
+### 4.3 Cierre de la etapa 5: residuo de P6 en «revisado» (2026-12-22)
+
+**H-C6-09 (confirmado y corregido).** `marcarEstadoRevisadoInvitado` bloqueaba el pedido y la sesión, evaluaba la ventana
+y recién después el `updateMany` podía esperar la fila de acceso. Si la ventana vencía en esa espera, igual marcaba (P6.4
+fallaba con 204). Ahora bloquea también el acceso (`FOR NO KEY UPDATE`) antes de evaluar la ventana. Las demás
+operaciones (`bloquearAccesoPedidoInvitado`, emisión, canje) ya lo hacían: P6.5 lo comprueba en la emisión y el chat.
+
+**H-C6-10 (hallado por esta revisión y corregido): interbloqueo entre dos «revisado» simultáneos.** Tomaban el pedido
+`FOR SHARE`; escribir el acceso dispara la verificación diferida de M84, que al commit pide el pedido
+`FOR NO KEY UPDATE`. Con dos pestañas a la vez, cada transacción esperaba a la otra (PostgreSQL cancelaba una: P6.6
+fallaba). Sólo existe con M84 aplicada, así que nunca llegó a TESTING. Ahora el pedido se toma `FOR NO KEY UPDATE`.
+Regla general: **quien escriba accesos, claves, reservas o la fila invitada toma el pedido `FOR NO KEY UPDATE` o más
+fuerte, nunca `FOR SHARE`.** Era la única ruta que no la cumplía.
+
+**Pruebas agregadas (18 en total en `t7-f19-c6-exclusion.integration.test.ts`):**
+- P6.4 y P6.5: la ventana vence mientras se espera la fila de acceso. P6.6: 5 rondas de 4 «revisado» simultáneos, sin
+  interbloqueos en `pg_stat_database`.
+- L1 y L2: límite de los 30 días. A 30 días menos 1 ms, adentro; a 30 días exactos, afuera (cancelado y entregado); un
+  cierre futuro, afuera; un pedido abierto no vence por antigüedad. Todas las rutas a ambos lados del límite.
+- A1 y A2: carga y descarga de adjuntos con el pedido vinculado y residuos (404 en ambas; el hermano sube y descarga), y
+  una subida en curso cuando el pedido se vincula (404, sin mensaje ni adjunto vinculado).
+
 ## 5. Mensajes: asociación para el borrado, sin autoría (H-C6-03)
 
 - **Nunca se escriben** `clienteId`, `remitente`, `autorInvitado`, `autorTipo`, `autorRef`, texto ni adjuntos de un

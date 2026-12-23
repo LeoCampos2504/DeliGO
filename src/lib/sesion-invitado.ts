@@ -186,10 +186,12 @@ export type ResultadoRevisionInvitado = "revisado" | "no_disponible" | "desactua
 
 // T7-F19-C2 (D-C2-3): marca como revisado el estado que el invitado efectivamente vio. Una sola
 // transacción (READ COMMITTED), con el orden global de bloqueo Pedido → sesión → permiso:
-//   1. `FOR SHARE` del pedido: una transición concurrente espera, o esta marca espera a que la
-//      transición confirme; ninguna transición se registra en `accesos_pedido_invitado`, así que no
-//      hay ciclo de espera.
-//   2. `FOR SHARE` de la sesión de la credencial: una revocación concurrente espera hasta el final.
+//   1. `FOR NO KEY UPDATE` del pedido: una transición concurrente espera, o esta marca espera a que la
+//      transición confirme. No alcanza `FOR SHARE`: escribir el permiso dispara la verificación diferida de M84, que
+//      al commit pide el pedido `FOR NO KEY UPDATE`, y dos marcas simultáneas con `FOR SHARE` se interbloqueaban.
+//   2. `FOR SHARE` de la sesión de la credencial y `FOR NO KEY UPDATE` de su permiso: una revocación concurrente
+//      espera hasta el final, y el `updateMany` del paso 5 ya no espera nada (P6: la ventana no puede vencer entre la
+//      comprobación y la escritura).
 //   3. Autorización completa de C1 (`pedidoAccesibleInvitado`) leída DESPUÉS de los bloqueos. Sin
 //      acceso → no_disponible, antes de mirar el estado (no revela si el pedido avanzó).
 //   4. Estado vigente distinto del mostrado → desactualizado: nunca se marca un estado posterior.
@@ -201,11 +203,12 @@ export async function marcarEstadoRevisadoInvitado(
   const tokenHash = hashCookie(req)
   if (!tokenHash) return "no_disponible"
   return db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${pedidoId} FOR SHARE`
+    await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${pedidoId} FOR NO KEY UPDATE`
     const sesion = await tx.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
     if (!sesion) return "no_disponible"
     await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR SHARE`
-    // P6: la ventana se evalúa con la hora posterior a los bloqueos.
+    await tx.$queryRaw`SELECT "pedidoId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "sesionId" = ${sesion.id} FOR NO KEY UPDATE`
+    // P6: la ventana se evalúa con la hora posterior a TODOS los bloqueos.
     const filtro = pedidoAccesibleInvitado(req, horaBajoBloqueo(ahora))
     if (!filtro) return "no_disponible"
     const pedido = await tx.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { estado: true } })

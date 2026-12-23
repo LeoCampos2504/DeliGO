@@ -9,12 +9,17 @@
 //   V · vinculación válida (reglas de M84) y borrado de la cuenta: el pedido no reaparece, no recupera accesos, claves ni
 //       reservas, y la concurrencia con acciones del invitado da un resultado u otro, en ambos órdenes.
 //   P6 · el resolver de C1 revalida con la hora posterior al bloqueo: un cierre confirmado mientras la operación esperaba
-//       no produce un 404 falso (residuo de F-C5-01).
-import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test"
-import { randomUUID } from "crypto"
+//       no produce un 404 falso (residuo de F-C5-01), y una ventana que vence mientras se espera CUALQUIER bloqueo
+//       (también el de la fila de acceso) no deja escribir.
+//   L y A · límite exacto de los 30 días y exclusión en la carga y la descarga de adjuntos (almacén en memoria).
+import { afterAll, beforeAll, beforeEach, expect, mock, setDefaultTimeout, test } from "bun:test"
+import { createHash, randomUUID } from "crypto"
+import sharp from "sharp"
 import { PrismaClient } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
+import { usarAlmacenAdjuntosParaPruebas, type AlmacenAdjuntos } from "@/lib/adjuntos-chat/almacen"
+import { poolProcesador } from "@/lib/adjuntos-chat/procesador/pool"
 import {
   bloquearAccesoPedidoInvitado, crearSesionInvitado, INVITADO_COOKIE, resolverAccesoPedidoInvitado, resolverSesionInvitado,
   sesionDestinatariaPedidoInvitado, sesionInvitadoActivaPorId,
@@ -27,6 +32,8 @@ import { POST as revisadoRuta } from "@/app/api/invitado/pedidos/[id]/revisado/r
 import { POST as cancelarRuta } from "@/app/api/invitado/pedidos/[id]/cancelar/route"
 import { POST as confirmarRecepcionRuta } from "@/app/api/invitado/pedidos/[id]/confirmar/route"
 import { GET as chatLeerRuta, POST as chatEscribirRuta } from "@/app/api/invitado/pedidos/[id]/chat/route"
+import { POST as subirAdjuntoRuta } from "@/app/api/invitado/pedidos/[id]/chat/adjunto/route"
+import { GET as descargarAdjuntoRuta } from "@/app/api/invitado/pedidos/[id]/chat/adjuntos/[adjuntoId]/route"
 import { GET as estadoClaveRuta, POST as emitirRuta } from "@/app/api/invitado/pedidos/[id]/clave/route"
 import { POST as reservarRuta } from "@/app/api/invitado/recuperar/route"
 import { POST as confirmarCanjeRuta } from "@/app/api/invitado/recuperar/confirmar/route"
@@ -61,6 +68,30 @@ globalThis.fetch = (async (url: RequestInfo | URL) => {
   return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } })
 }) as typeof fetch
 
+// Almacén de adjuntos en memoria, sin red. `antesDeGuardar` permite intercalar otra transacción a mitad de una subida.
+const objetos = new Map<string, Uint8Array>()
+let antesDeGuardar: (() => Promise<void>) | null = null
+const almacen: AlmacenAdjuntos = {
+  async put({ storageKey, bytes }) {
+    await antesDeGuardar?.()
+    if (!objetos.has(storageKey)) objetos.set(storageKey, bytes)
+  },
+  async get({ storageKey, sha256 }) {
+    const b = objetos.get(storageKey)
+    if (!b) throw new Error("404")
+    if (sha256 && createHash("sha256").update(b).digest("hex") !== sha256) throw new Error("integridad")
+    return b
+  },
+  async exists({ storageKey }) { return objetos.has(storageKey) },
+  async delete({ storageKey }) { objetos.delete(storageKey) },
+  async list() { return { items: [...objetos.keys()].map((storageKey) => ({ storageKey, createdAt: null })), cursor: null } },
+}
+mock.module("@/lib/private-evidence-storage-runtime", () => ({
+  PrivateEvidenceStorageNotConfiguredError: class extends Error {},
+  getPrivateEvidenceStorage: () => almacen,
+}))
+let jpeg: Buffer
+
 type Invitado = { id: string; cookie: string }
 type Tx = Parameters<Parameters<typeof otraConexion.$transaction>[0]>[0]
 const sql = (t: Tx | typeof db, texto: string, ...valores: unknown[]) => t.$executeRawUnsafe(texto, ...valores)
@@ -88,6 +119,14 @@ const rutas = {
   chatLeer: (s: Invitado, p: string) => chatLeerRuta(request(`/api/invitado/pedidos/${p}/chat`, [s.cookie], { method: "GET" }), params(p)),
   chatEscribir: (s: Invitado, p: string, t = "hola") => chatEscribirRuta(request(`/api/invitado/pedidos/${p}/chat`, [s.cookie],
     { body: { texto: t }, headers: { "Idempotency-Key": randomUUID() } }), params(p)),
+  subir: (s: Invitado, p: string) => {
+    const form = new FormData()
+    form.append("file", new File([jpeg as Uint8Array<ArrayBuffer>], "comprobante.jpg"))
+    return subirAdjuntoRuta(new NextRequest(`${origen}/api/invitado/pedidos/${p}/chat/adjunto`, { method: "POST", body: form,
+      headers: { Origin: origen, Cookie: s.cookie, "Idempotency-Key": randomUUID() } }), params(p))
+  },
+  descargar: (s: Invitado, p: string, adjuntoId: string) => descargarAdjuntoRuta(
+    request(`/api/invitado/pedidos/${p}/chat/adjuntos/${adjuntoId}`, [s.cookie], { method: "GET" }), { params: Promise.resolve({ id: p, adjuntoId }) }),
   estadoClave: (s: Invitado, p: string) => estadoClaveRuta(request(`/api/invitado/pedidos/${p}/clave`, [s.cookie], { method: "GET" }), params(p)),
   emitir: (s: Invitado, p: string) => emitirRuta(request(`/api/invitado/pedidos/${p}/clave`, [s.cookie]), params(p)),
   reservar: (cookies: string[], clave: string) => reservarRuta(request("/api/invitado/recuperar", cookies, { body: { clave } })),
@@ -205,17 +244,22 @@ const activosDe = (pedidoId: string) => db.accesoPedidoInvitado.count({ where: {
 const mensajesDe = (pedidoId: string) => db.chatMensaje.count({ where: { pedidoId } })
 
 beforeAll(async () => {
-  await db.negocio.create({ data: { id: negocioId, slug: negocioId, nombre: "Negocio C6-5", usuario: negocioId, email: `${negocioId}@example.test`,
+  usarAlmacenAdjuntosParaPruebas(almacen)
+  jpeg = await sharp({ create: { width: 320, height: 200, channels: 3, background: "#3a6" } }).jpeg().toBuffer()
+  await db.negocio.create({ data: { id: negocioId, slug: negocioId, nombre: negocioId, usuario: negocioId, email: `${negocioId}@example.test`,
     password: "fixture", lat: -34.7, lng: -58.7, aprobado: true, suspendido: false } })
 })
 
 beforeEach(async () => {
+  antesDeGuardar = null
   // Presupuestos globales de la recuperación: cada prueba parte de cero (base efímera).
   await db.presupuestoCanjeInvitado.deleteMany({})
 })
 
 afterAll(async () => {
   globalThis.fetch = fetchOriginal
+  usarAlmacenAdjuntosParaPruebas(null)
+  await poolProcesador().apagar()
   // Base efímera: limpieza con el mejor esfuerzo (la cascada desde pedidos se lleva la fila invitada y sus hijos).
   await db.pedido.deleteMany({ where: { negocioId } }).catch(() => undefined)
   await db.sesionInvitado.deleteMany({ where: { id: { in: sesionesCreadas } } }).catch(() => undefined)
@@ -430,4 +474,127 @@ test("P6.3 · cancelación del invitado contra la del negocio confirmada mientra
   const [r] = await enOrden(p, [() => rutas.cancelar(s, p)], cancelarMientras(p)) as [Response]
   expect(r.status).not.toBe(404)
   expect((await db.pedido.findUnique({ where: { id: p }, select: { estado: true } }))?.estado).toBe("cancelado")
+})
+
+const DIA_MS = 86_400_000
+const VENTANA_MS = 30 * DIA_MS
+
+/** Retiene la fila de acceso desde otra conexión hasta que la operación espera y pasa `hasta`; después la suelta. */
+async function conAccesoRetenido<T>(pedidoId: string, operacion: () => Promise<T>, hasta: number): Promise<T> {
+  let enCurso!: Promise<T>
+  await otraConexion.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} FOR UPDATE`
+    const base = await bloqueadas()
+    enCurso = operacion()
+    await esperarBloqueadas(base + 1)
+    expect(Date.now()).toBeLessThan(hasta) // empezó a esperar con la ventana todavía abierta
+    await dormir(hasta - Date.now() + 250)
+  }, { timeout: 60_000 })
+  return enCurso
+}
+
+test("P6.4 · revisado: la ventana vence mientras espera la fila de acceso: 404 sin marcar", async () => {
+  const s = await nuevaSesion()
+  const cierre = Date.now() - VENTANA_MS + 4_000
+  const p = await pedido(s, { estado: "cancelado", canceladoFecha: new Date(cierre) })
+  await noDisponible(await conAccesoRetenido(p, () => rutas.revisado(s, p, "cancelado"), cierre + VENTANA_MS))
+  expect((await db.accesoPedidoInvitado.findFirst({ where: { pedidoId: p }, select: { estadoRevisado: true } }))?.estadoRevisado).toBeNull()
+})
+
+test("P6.5 · emisión de clave y lectura del chat: la ventana vence mientras esperan la fila de acceso: 404 sin efectos", async () => {
+  const s = await nuevaSesion()
+  for (const op of [(p: string) => rutas.emitir(s, p), (p: string) => rutas.chatLeer(s, p)]) {
+    const cierre = Date.now() - VENTANA_MS + 4_000
+    const p = await pedido(s, { estado: "entregado", entregadoFecha: new Date(cierre) })
+    await noDisponible(await conAccesoRetenido(p, () => op(p), cierre + VENTANA_MS))
+    expect(await db.claveRecuperacionInvitado.count({ where: { pedidoId: p } })).toBe(0)
+  }
+})
+
+test("P6.6 · revisados simultáneos del mismo pedido (dos pestañas): todos 204, sin interbloqueo con la verificación de M84", async () => {
+  const s = await nuevaSesion()
+  const interbloqueos = async () => {
+    await db.$queryRaw`SELECT 1 AS ok FROM pg_stat_force_next_flush()`
+    return Number((await db.$queryRaw<Array<{ n: bigint }>>`SELECT deadlocks AS n FROM pg_stat_database WHERE datname = current_database()`)[0].n)
+  }
+  const antes = await interbloqueos()
+  for (let i = 0; i < 5; i++) {
+    const p = await pedido(s)
+    const r = await enOrden(p, Array.from({ length: 4 }, () => () => rutas.revisado(s, p))) as Response[]
+    expect(r.map((x) => x.status)).toEqual([204, 204, 204, 204])
+  }
+  await dormir(1_200)
+  expect(await interbloqueos()).toBe(antes)
+})
+
+// --- L · límite de los 30 días ----------------------------------------------------------------------------------------
+
+test("L1 · límite exacto: un cierre de hace 30 días justos queda afuera; un milisegundo menos queda adentro; uno futuro, afuera", async () => {
+  const s = await nuevaSesion()
+  const req = request("/x", [s.cookie])
+  for (const [estado, campo] of [["cancelado", "canceladoFecha"], ["entregado", "entregadoFecha"]] as const) {
+    const cierre = new Date(Date.now() - 5 * DIA_MS)
+    const p = await pedido(s, { estado, [campo]: cierre })
+    const visible = async (ms: number) => (await resolverAccesoPedidoInvitado(db, req, p, new Date(cierre.getTime() + ms))) !== null
+    expect(await visible(-1)).toBe(false)
+    expect(await visible(0)).toBe(true)
+    expect(await visible(VENTANA_MS - 1)).toBe(true)
+    expect(await visible(VENTANA_MS)).toBe(false)
+    expect(await visible(VENTANA_MS + 1)).toBe(false)
+  }
+})
+
+test("L2 · rutas a ambos lados del límite: dentro responden; vencido, 404 en todas, y no aparece en la lista", async () => {
+  const s = await nuevaSesion()
+  const dentro = await pedido(s, { estado: "cancelado", canceladoFecha: new Date(Date.now() - VENTANA_MS + 60_000) })
+  const fuera = await pedido(s, { estado: "cancelado", canceladoFecha: new Date(Date.now() - VENTANA_MS - 1_000) })
+  const activo = await pedido(s, { fecha: new Date(Date.now() - 90 * DIA_MS) }) // un pedido abierto no vence por antigüedad
+  const lecturas = [rutas.detalle, rutas.seguimiento, rutas.chatLeer, rutas.estadoClave, rutas.sala]
+  for (const leer of lecturas) {
+    expect((await leer(s, dentro)).status).toBe(200)
+    expect((await leer(s, activo)).status).toBe(200)
+    await noDisponible(await leer(s, fuera))
+  }
+  expect((await rutas.revisado(s, dentro, "cancelado")).status).toBe(204)
+  await noDisponible(await rutas.revisado(s, fuera, "cancelado"))
+  expect((await rutas.emitir(s, dentro)).status).toBe(201)
+  await noDisponible(await rutas.emitir(s, fuera))
+  await noDisponible(await rutas.cancelar(s, fuera))
+  await noDisponible(await rutas.subir(s, fuera))
+  const lista = await texto(await rutas.lista(s))
+  expect(lista).toContain(dentro)
+  expect(lista).not.toContain(fuera)
+})
+
+// --- A · adjuntos -----------------------------------------------------------------------------------------------------
+
+async function subido(s: Invitado, p: string): Promise<string> {
+  const r = await rutas.subir(s, p)
+  expect(r.status).toBe(201)
+  return (JSON.parse(await texto(r)) as { mensaje: { adjunto: { id: string } } }).mensaje.adjunto.id
+}
+
+test("A1 · carga y descarga: con residuos en un pedido vinculado, 404 en ambas; el hermano sube y descarga", async () => {
+  const s = await nuevaSesion()
+  const vinculado = await pedido(s)
+  const hermano = await pedido(s)
+  const previo = await subido(s, vinculado)
+  expect((await rutas.descargar(s, vinculado, previo)).status).toBe(200)
+  await vinculadoConResiduos(vinculado)
+
+  await noDisponible(await rutas.descargar(s, vinculado, previo))
+  await noDisponible(await rutas.subir(s, vinculado))
+  expect(await mensajesDe(vinculado)).toBe(1)
+  const otro = await subido(s, hermano)
+  expect((await rutas.descargar(s, hermano, otro)).status).toBe(200)
+})
+
+test("A2 · una subida en curso cuando el pedido se vincula: 404, sin mensaje nuevo ni adjunto vinculado", async () => {
+  const s = await nuevaSesion()
+  const p = await pedido(s)
+  const clienteId = await cuenta()
+  antesDeGuardar = async () => { antesDeGuardar = null; await vincularSolo(p, clienteId) }
+  await noDisponible(await rutas.subir(s, p))
+  expect(await mensajesDe(p)).toBe(0)
+  expect(await db.adjuntoChat.count({ where: { pedidoId: p, estado: "vinculado" } })).toBe(0)
 })
