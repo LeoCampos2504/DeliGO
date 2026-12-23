@@ -12,6 +12,7 @@ const { parseAndValidateEnvelope } = require("../internal-publish-schema")
 const oldSchema = require("./fixtures/internal-publish-schema.v-c3d")
 const { MARGEN_RELOJ_MS, createRevocationStore, parseRevokeOrder } = require("../invitado-revocacion")
 const { checkSessionActive } = require("../internal-session-check-client")
+const { createGuestAccessGate } = require("../invitado-acceso-vigente")
 
 const internalSecret = "test-only-internal-publish-secret-01234567890123456789"
 const socketSecret = "test-only-realtime-secret-01234567890123456789"
@@ -32,7 +33,7 @@ const uid = (p) => p + "-" + Math.random().toString(36).slice(2)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function startService(options = {}) {
-  const service = createChatService({ port: 0, validateSession: async () => ({ valid: true }), ...options })
+  const service = createChatService({ port: 0, validateSession: async () => ({ valid: true }), validateGuestAccess: async () => ({ valid: true, reason: "active" }), ...options })
   await new Promise((resolve) => service.listen(resolve))
   service.baseUrl = "http://127.0.0.1:" + service.httpServer.address().port
   services.push(service)
@@ -519,5 +520,158 @@ describe("dos réplicas", () => {
     assert.equal(m1.length + m2.length, 0)
     en1.socket.disconnect()
     en2.socket.disconnect()
+  })
+})
+
+// La orden G3 no llegó o se perdió: el permiso vigente se consulta por acción. Acá la autoridad es un doble con
+// respuestas controladas; el recorrido con la ruta y la base reales está en t7-f19-c6-sockets.integration.test.ts.
+describe("H-C6-11: permiso vigente por acción, sin depender de la orden G3", () => {
+  const VIGENTE = { valid: true, reason: "active" }
+  const REVOCADO = { valid: false, reason: "inactive" }
+  const FALLA = { valid: false, reason: "network_or_timeout" }
+
+  test("la consulta empieza después de la acción: nunca se usa una en curso; las que esperan comparten la siguiente", async () => {
+    const pendientes = []
+    const gate = createGuestAccessGate(() => new Promise((resolve) => pendientes.push(resolve)))
+    const orden = []
+    const pedir = (n) => gate.verificar("sid", "p").then((r) => orden.push(n + ":" + r))
+    const primera = pedir(1)
+    const resto = [pedir(2), pedir(3)]
+    await wait(5)
+    assert.equal(pendientes.length, 1, "una sola consulta en curso")
+    pendientes[0](VIGENTE)
+    await primera
+    await wait(5)
+    assert.equal(pendientes.length, 2, "las dos que esperaban comparten una consulta nueva")
+    const cuarta = pedir(4) // llega con la segunda ya empezada: espera otra
+    pendientes[1](REVOCADO)
+    await Promise.all(resto)
+    await wait(5)
+    assert.equal(pendientes.length, 3)
+    pendientes[2](REVOCADO)
+    await cuarta
+    assert.deepEqual(orden, ["1:vigente", "2:revocado", "3:revocado", "4:revocado"])
+    await wait(5)
+    assert.equal(gate.tamano(), 0, "no retiene entradas")
+  })
+
+  test("una excepción o una respuesta que no afirma el permiso no autoriza ni cuenta como revocación", async () => {
+    const respuestas = [() => { throw new Error("x") }, () => null, () => FALLA, () => ({ valid: "true" })]
+    const gate = createGuestAccessGate(async () => respuestas.shift()())
+    for (let i = 0; i < 4; i++) assert.equal(await gate.verificar("sid", "p"), "indeterminado")
+  })
+
+  test("un monolito anterior, que contesta sólo por la sesión, no autoriza el pedido", async () => {
+    process.env.REALTIME_SESSION_CHECK_SECRET = "test-only-session-check-secret-0123456789012345"
+    process.env.DELIGO_MONOLITH_INTERNAL_URL = "http://monolito.test"
+    const cuerpos = []
+    const consultar = (respuesta) => checkSessionActive("sid-inv", { familia: "invitado", pedidoId: "p1", fetchImpl: async (_url, init) => {
+      cuerpos.push(JSON.parse(init.body))
+      return new Response(JSON.stringify(respuesta), { status: 200, headers: { "Content-Type": "application/json" } })
+    } })
+    try {
+      assert.deepEqual(await consultar({ valid: true }), { valid: false, reason: "access_check_unsupported" })
+      assert.deepEqual(await consultar({ valid: true, acceso: true }), { valid: true, reason: "active" })
+      assert.deepEqual(await consultar({ valid: false, acceso: false }), { valid: false, reason: "inactive" })
+    } finally {
+      delete process.env.REALTIME_SESSION_CHECK_SECRET
+      delete process.env.DELIGO_MONOLITH_INTERNAL_URL
+    }
+    assert.deepEqual(cuerpos[0], { sid: "sid-inv", familia: "invitado", pedidoId: "p1" })
+  })
+
+  test("sin respuesta de la autoridad: nada se emite ni se une, pero el socket no se expulsa y se recupera solo", async () => {
+    let respuesta = VIGENTE
+    const service = await startService({ validateGuestAccess: async () => respuesta })
+    const pedidoId = uid("pedido")
+    const g = await actor(service, { userType: "invitado", pedidoId })
+    const negocio = await actor(service, { userType: "negocio", pedidoId })
+    const alNegocio = collect(negocio.socket, "user-typing")
+    const alInvitado = collect(g.socket, "user-typing")
+    const revocado = collect(g.socket, "acceso-revocado")
+    respuesta = FALLA
+    g.socket.emit("typing", pedidoId)
+    negocio.socket.emit("typing", pedidoId)
+    assert.deepEqual(await g.join(await g.capability()), { ok: false, code: "CAPABILITY_INVALID" })
+    await wait(100)
+    assert.deepEqual([alNegocio.length, alInvitado.length, revocado.length], [0, 0, 0])
+    respuesta = VIGENTE
+    g.socket.emit("typing", pedidoId)
+    negocio.socket.emit("typing", pedidoId)
+    await wait(100)
+    assert.deepEqual([alNegocio.length, alInvitado.length], [1, 1])
+    g.socket.disconnect()
+    negocio.socket.disconnect()
+  })
+
+  test("una negativa explícita saca al socket sólo de ese pedido, apaga su «escribiendo…» y le avisa una vez", async () => {
+    const revocados = new Set()
+    const service = await startService({ validateGuestAccess: async (_sid, pedidoId) => (revocados.has(pedidoId) ? REVOCADO : VIGENTE) })
+    const [p1, p2] = [uid("pedido"), uid("pedido")]
+    const g = await actor(service, { userType: "invitado", pedidoId: p1 })
+    const capP2 = await token("room-capability", { sub: g.sub, userType: "invitado", scopes: ["chat:read", "chat:typing"], sid: g.sid, pedidoId: p2, room: "pedido:" + p2, aut: Date.now() })
+    assert.equal((await g.join(capP2)).ok, true)
+    const n1 = await actor(service, { userType: "negocio", pedidoId: p1 })
+    const n2 = await actor(service, { userType: "negocio", pedidoId: p2 })
+    const typing1 = collect(n1.socket, "user-typing")
+    const stop1 = collect(n1.socket, "user-stop-typing")
+    const typing2 = collect(n2.socket, "user-typing")
+    const aviso = collect(g.socket, "acceso-revocado")
+    g.socket.emit("typing", p1)
+    await wait(80)
+    assert.equal(typing1.length, 1)
+    revocados.add(p1)
+    for (let i = 0; i < 3; i++) g.socket.emit("typing", p1)
+    n1.socket.emit("typing", p1)
+    await wait(120)
+    assert.equal(typing1.length, 1, "ninguna escritura nueva")
+    assert.equal(stop1.length, 1, "se apaga la que estaba en pantalla")
+    assert.deepEqual(aviso, [{ pedidoId: p1 }])
+    g.socket.emit("typing", p2)
+    await wait(80)
+    assert.equal(typing2.length, 1, "el otro pedido sigue")
+    for (const s of [g, n1, n2]) s.socket.disconnect()
+  })
+
+  test("carreras: una orden o una desconexión durante la consulta gana sobre una respuesta «vigente»", async () => {
+    let liberar = null
+    let frenar = false
+    const service = await startService({ validateGuestAccess: () => (frenar ? new Promise((r) => { liberar = () => r(VIGENTE) }) : Promise.resolve(VIGENTE)) })
+    const pedidoId = uid("pedido")
+    const g = await actor(service, { userType: "invitado", pedidoId })
+    const negocio = await actor(service, { userType: "negocio", pedidoId })
+    const alNegocio = collect(negocio.socket, "user-typing")
+    frenar = true
+    g.socket.emit("typing", pedidoId)
+    await wait(50)
+    await revokeAccess(service, g.sub, pedidoId)
+    liberar()
+    await wait(50)
+    assert.equal(alNegocio.length, 0)
+    const union = g.join(await g.capability({ aut: Date.now() + MARGEN_RELOJ_MS + 5000 })) // capacidad nueva, posterior a la marca
+    await wait(50)
+    await revokeAccess(service, g.sub, pedidoId, Date.now() + 60_000) // llega otra orden durante la consulta
+    liberar()
+    assert.equal((await union).ok, false)
+    g.socket.disconnect()
+    negocio.socket.disconnect()
+  })
+
+  test("las cuentas no consultan el permiso invitado y el cierre repetido de un invitado tiene tope", async () => {
+    let consultas = 0
+    const service = await startService({ validateGuestAccess: async () => { consultas += 1; return VIGENTE } })
+    const pedidoId = uid("pedido")
+    const negocio = await actor(service, { userType: "negocio", pedidoId })
+    const cliente = await actor(service, { userType: "cliente", pedidoId })
+    const alCliente = collect(cliente.socket, "user-typing")
+    negocio.socket.emit("typing", pedidoId)
+    await wait(60)
+    assert.deepEqual([alCliente.length, consultas], [1, 0])
+    const g = await actor(service, { userType: "invitado", pedidoId })
+    const cierres = collect(negocio.socket, "user-stop-typing")
+    for (let i = 0; i < 60; i++) g.socket.emit("stop-typing", pedidoId)
+    await wait(200)
+    assert.ok(cierres.length <= 30, "tope por socket")
+    for (const s of [negocio, cliente, g]) s.socket.disconnect()
   })
 })

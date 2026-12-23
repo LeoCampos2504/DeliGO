@@ -16,6 +16,7 @@ const {
   createInternalRevokeHandler,
   createRevocationStore,
 } = require("./invitado-revocacion")
+const { createGuestAccessGate } = require("./invitado-acceso-vigente")
 
 // T7-F19-C4: "invitado" es el comprador sin cuenta. Sólo chat:read y chat:typing; nunca tracking ni relays
 // heredados; recibe contenido privado sólo por el evento del comprador (destinatario vigente, sin marca).
@@ -240,6 +241,10 @@ function createChatService(options = {}) {
   // auth/room tests never depend on network or a real secret (see
   // test/security.test.js#before()).
   const validateSession = options.validateSession || checkSessionActive
+  // T7-F19-C6 (H-C6-11): permiso vigente de un invitado sobre un pedido (misma autoridad, consulta por acción).
+  const validateGuestAccess = options.validateGuestAccess ||
+    ((sid, pedidoId) => checkSessionActive(sid, { familia: "invitado", pedidoId }))
+  const guestAccess = createGuestAccessGate(validateGuestAccess)
   const allowedOrigins = getAllowedOrigins()
   const metrics = createMetrics()
   const connectedUsers = new Map()
@@ -344,12 +349,36 @@ function createChatService(options = {}) {
       ),
   })
 
-  function emitStopTyping(user, room) {
-    const payload = { pedidoId: pedidoOfRoom(room), userId: user.actor.userId }
+  // T7-F19-C6 (H-C6-11): ejecuta `accion` sólo si el invitado conserva el permiso según una consulta posterior a esta
+  // llamada, y si después de esperarla el socket sigue en la sala y sin marca. Una negativa explícita lo saca de esa
+  // sala con el mismo aviso que la orden G3; sus otros pedidos no cambian.
+  async function withGuestAccess(user, room, accion) {
+    const pedidoId = pedidoOfRoom(room)
+    const permiso = await guestAccess.verificar(user.actor.sid, pedidoId)
+    if (!user.roomGrants.has(room)) return
+    if (permiso === "revocado") {
+      removeRoomGrant(user, room)
+      user.socket.emit("acceso-revocado", { pedidoId })
+      console.log("[Chat] guest_expelled reason=access_not_current")
+      return
+    }
+    if (permiso !== "vigente" || !getAuthorizedRoom(user, pedidoId, "chat:typing")) return
+    if (revocations.entregaBloqueada(user.actor.userId, pedidoId)) return
+    accion()
+  }
+
+  // «Escribiendo…» y su cierre: a las cuentas, en el acto; a un invitado, con su permiso vigente comprobado.
+  function deliverTyping(user, room, event, payload) {
     for (const socketId of getAuthorizedRecipientSockets(connectedUsers, room, "chat:typing", typingRecipient(room))) {
       if (socketId === user.socketId) continue
-      io.to(socketId).emit("user-stop-typing", payload)
+      const recipient = connectedUsers.get(socketId)
+      if (recipient.actor.userType !== "invitado") io.to(socketId).emit(event, payload)
+      else void withGuestAccess(recipient, room, () => io.to(socketId).emit(event, payload))
     }
+  }
+
+  function emitStopTyping(user, room) {
+    deliverTyping(user, room, "user-stop-typing", { pedidoId: pedidoOfRoom(room), userId: user.actor.userId })
   }
 
   // Limpia «escribiendo…» de un socket en una sala: emite user-stop-typing sólo si ningún otro socket del mismo actor
@@ -480,6 +509,7 @@ function createChatService(options = {}) {
       limiters: {
         join: createRateLimiter(20, 60000),
         typing: createRateLimiter(30, 10000),
+        stopTyping: createRateLimiter(30, 10000),
         message: createRateLimiter(30, 60000),
         location: createRateLimiter(30, 60000),
       },
@@ -511,10 +541,24 @@ function createChatService(options = {}) {
         const identityMatches = claims.sub === actor.userId && claims.userType === actor.userType && claims.sid === actor.sid
         const scopesAllowed = [...scopes].every((scope) => canUseScope(actor.userType, scope))
         if (!identityMatches || claims.room !== room || !scopes.size || !scopesAllowed) throw new Error(AUTH_REJECT_CODES.CAPABILITY)
-        // T7-F19-C4 (H1): sin await entre esta comprobación y setRoomGrant. Una capacidad autorizada antes de una
+        // T7-F19-C4 (H1): sin await entre la última comprobación de marcas y setRoomGrant. Una capacidad autorizada antes de una
         // orden G3 (aut <= revocación + margen) no vuelve a unir el socket, aunque se firmara después.
         if (actor.userType === "invitado" && revocations.accesoRechazado(actor.userId, claims.pedidoId, claims.aut)) {
           throw new Error(AUTH_REJECT_CODES.CAPABILITY)
+        }
+
+        // T7-F19-C6 (H-C6-11): la capacidad prueba un permiso pasado; unirse exige el vigente. Una negativa explícita
+        // saca además al socket si ya estaba en la sala. Las marcas se vuelven a mirar después de esperar.
+        if (actor.userType === "invitado") {
+          const permiso = await guestAccess.verificar(actor.sid, claims.pedidoId)
+          if (permiso === "revocado" && user.roomGrants.has(room)) {
+            removeRoomGrant(user, room)
+            socket.emit("acceso-revocado", { pedidoId: claims.pedidoId })
+          }
+          if (permiso !== "vigente" || !connectedUsers.has(socket.id) || claims.exp <= Math.floor(Date.now() / 1000) ||
+              revocations.accesoRechazado(actor.userId, claims.pedidoId, claims.aut)) {
+            throw new Error(AUTH_REJECT_CODES.CAPABILITY)
+          }
         }
 
         setRoomGrant(user, room, scopes, claims.exp)
@@ -608,7 +652,6 @@ function createChatService(options = {}) {
       const room = getAuthorizedRoom(user, pedidoId, "chat:typing")
       if (!room) return
       if (actor.userType === "invitado" && revocations.entregaBloqueada(actor.userId, pedidoId)) return
-      user.typing.set(room, Date.now())
       // El invitado sale con su seudónimo (userId = sub) y un nombre neutro: ningún identificador de sesión.
       const payload = {
         pedidoId,
@@ -617,10 +660,12 @@ function createChatService(options = {}) {
         userName: actor.userType === "invitado" ? "Invitado" : "Usuario",
       }
       // Recipient-scope filtering (REV1_B) — see message-sent above.
-      for (const socketId of getAuthorizedRecipientSockets(connectedUsers, room, "chat:typing", typingRecipient(room))) {
-        if (socketId === socket.id) continue
-        io.to(socketId).emit("user-typing", payload)
+      const relay = () => {
+        user.typing.set(room, Date.now())
+        deliverTyping(user, room, "user-typing", payload)
       }
+      if (actor.userType === "invitado") void withGuestAccess(user, room, relay)
+      else relay()
     })
 
     socket.on("stop-typing", (pedidoId) => {
@@ -628,7 +673,16 @@ function createChatService(options = {}) {
       const room = getAuthorizedRoom(user, pedidoId, "chat:typing")
       if (!room) return
       // H-C4-02: misma regla de varias pestañas que la limpieza (recipient-scope filtering REV1_B en emitStopTyping).
-      clearTyping(user, room, { voluntaria: true })
+      if (actor.userType !== "invitado") {
+        clearTyping(user, room, { voluntaria: true })
+        return
+      }
+      // Cada cierre de un invitado consulta el permiso: con el mismo tope que «escribiendo…».
+      if (!user.limiters.stopTyping.allow()) {
+        metrics.rateLimitedEvents += 1
+        return
+      }
+      void withGuestAccess(user, room, () => clearTyping(user, room, { voluntaria: true }))
     })
 
     socket.on("mark-read", (pedidoId) => {

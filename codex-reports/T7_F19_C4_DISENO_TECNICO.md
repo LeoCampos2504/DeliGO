@@ -155,6 +155,10 @@ Production debe verificarse en su propia sesión antes de promover C4; con más 
 El token y la capacidad vencen a los 120 s y su renovación exige G1. Sólo cubre lo que no pasa por el monolito
 («escribiendo…») cuando G3 no llegó.
 
+**Actualización 2026-12-23 (H-C6-11, diseño C6 §4.5):** la unión a la sala y «escribiendo…» consultan ahora el permiso
+vigente en cada acción. Los 120 s sólo acotan cuánto permanece conectado a la sala, sin recibir ni emitir, un socket cuya
+orden se perdió. Vale en cualquier réplica: reemplaza lo dicho en §4.5 sobre lo que queda en otra réplica.
+
 ### 4.5 Entre réplicas
 
 - G1 y la revalidación al conectar valen en cualquier réplica.

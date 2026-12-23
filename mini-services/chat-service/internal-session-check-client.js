@@ -96,7 +96,14 @@ async function checkSessionActive(sid, options = {}) {
   const sleep = options.sleep || defaultSleep
   // T7-F19-C4: `familia: "invitado"` pide validar una sesión invitada. Un endpoint anterior lo ignora y busca el sid
   // entre las sesiones de cuenta, donde no existe: responde valid:false (falla cerrado).
-  const rawBody = JSON.stringify(options.familia === "invitado" ? { sid, familia: "invitado" } : { sid })
+  // T7-F19-C6 (H-C6-11): con `pedidoId` pregunta por el permiso vigente de esa sesión sobre ese pedido. La respuesta
+  // debe afirmarlo con `acceso`: un endpoint anterior ignora el pedido y contesta sólo por la sesión (falla cerrado).
+  const porPedido = options.familia === "invitado" && typeof options.pedidoId === "string"
+  const rawBody = JSON.stringify(
+    porPedido
+      ? { sid, familia: "invitado", pedidoId: options.pedidoId }
+      : options.familia === "invitado" ? { sid, familia: "invitado" } : { sid }
+  )
   const url = configuration.url + SESSION_CHECK_PATH
 
   for (let attempt = 0; attempt <= SESSION_CHECK_MAX_RETRIES; attempt += 1) {
@@ -134,7 +141,11 @@ async function checkSessionActive(sid, options = {}) {
       } catch {
         parsed = null
       }
+      if (porPedido && parsed && typeof parsed.valid === "boolean" && typeof parsed.acceso !== "boolean") {
+        return { valid: false, reason: "access_check_unsupported" }
+      }
       if (parsed && typeof parsed.valid === "boolean") {
+        if (porPedido) return { valid: parsed.acceso, reason: parsed.acceso ? "active" : "inactive" }
         return { valid: parsed.valid, reason: parsed.valid ? "active" : "inactive" }
       }
       if (attempt === SESSION_CHECK_MAX_RETRIES) return { valid: false, reason: "malformed_response" }

@@ -715,11 +715,56 @@ fuerte, nunca `FOR SHARE`.** Era la única ruta que no la cumplía.
 comprobación es la misma y sigue antes del primer bloqueo. La prueba ahora exige las tres cosas: la comprobación, su orden
 y que la función pública traduzca `null` a rechazo.
 
-**Límite conocido (C4 §8):** si la orden no llega, un socket ya unido permanece en la sala hasta que vence su permiso,
-como máximo 120 s. En ese lapso no recibe mensajes (G2 no tiene destinatario) ni consigue otra sala.
+**Orden G3 perdida:** ver §4.5 (H-C6-11), que reemplaza el límite de 120 s que figuraba acá.
 
 **Piso de rollback:** `ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9`. Rige en cada entorno desde que se despliega; todavía no está desplegado en
 ninguno. Ver §9.2.
+
+### 4.5 Orden G3 perdida: permiso vigente por acción (H-C6-11, 2026-12-23)
+
+**Observación de la revisión independiente, confirmada con el servicio de chat real.** Si `revocar-acceso` no llega, o se
+aplica y el servicio se reinicia (las marcas viven en memoria), quedaban abiertas estas vías hasta 120 s:
+
+| Vía | Antes | Ahora |
+|---|---|---|
+| Volver a unirse con una capacidad emitida antes de vincular (mismo socket, socket nuevo, servicio reiniciado) | Entraba | Rechazada |
+| «Escribiendo…» y su cierre, del invitado al negocio | Cruzaban | No cruzan |
+| «Escribiendo…» y su cierre, del negocio al invitado | Cruzaban | No cruzan |
+| Mensajes nuevos al invitado | Nunca llegaban (G2) | Igual |
+| Reintento de una publicación con la vinculación en el medio | Salía sin destinatario | Igual |
+
+**Corrección.** El servicio consulta el permiso vigente al monolito **en el momento de cada acción** que sólo él decide:
+la unión a la sala y cada escritura que un invitado emite o recibe. Usa la ruta interna que ya validaba la sesión al
+conectar, con `pedidoId`, y el mismo predicado del destinatario de G2 (vínculo, permiso y sesión sin revocar, ventana
+vigente, sin cuenta, fuera de mesa).
+- **Sin caché:** la consulta empieza después de la acción; una acción posterior al commit nunca usa una lectura anterior.
+- **Carga acotada:** por sesión y pedido, una consulta en curso y una en espera compartida. El navegador emite como mucho
+  una escritura cada 2 s. El cierre de un invitado tiene ahora el mismo tope que la escritura (30 cada 10 s).
+- **Falla cerrado:** sin una afirmación explícita (`acceso: true`) no se une ni se entrega nada; un monolito anterior, que
+  contesta sólo por la sesión, tampoco autoriza. Una negativa explícita saca al socket de **ese** pedido y envía el mismo
+  `acceso-revocado` que la orden; un error transitorio no expulsa.
+- Las cuentas no hacen esta consulta. G1–G4 y las marcas siguen: la orden G3 es el corte inmediato, y esto, la garantía.
+- Cubre también el canje de C5, el cierre de sesión invitada y otra réplica del servicio (C4 §4.5).
+
+**Garantías efectivas con la orden perdida**
+
+| Clase de evento | Garantía |
+|---|---|
+| **Nuevo, posterior al commit** (unión, escritura, cierre, mensaje) | Nunca se entrega al invitado ni se emite en su nombre |
+| **Mensaje en tránsito**, autorizado antes del commit: destinatario ya resuelto y POST todavía sin procesar | Puede llegar una vez a un socket que sigue en la sala. Es un mensaje confirmado antes de vincular, que ese invitado ya podía leer. La firma del POST vence a los 60 s. Con la orden aplicada, la marca lo descarta |
+| **Escritura en tránsito**: consulta contestada antes del commit | Puede llegar, en milisegundos. Si la consulta corre después del commit, se descarta |
+| **Limpieza** | Al sacar al invitado, el negocio recibe un `user-stop-typing` sólo si había una escritura visible de hasta 3 s: apaga un aviso anterior, no es actividad nueva |
+| **Socket en la sala** | Sigue conectado y sin recibir nada hasta la primera consulta denegada o hasta 120 s |
+
+**Pruebas.** `t7-f19-c6-sockets.integration.test.ts` (servicio real en Node, rutas y PostgreSQL reales; 8): capacidad
+anterior usada y sin usar, socket nuevo con token anterior, escritura y cierre en los dos sentidos con control previo,
+mensajes posteriores, evento en tránsito con y sin orden, reintento, reinicio del servicio, y el otro pedido invitado
+intacto en cada caso. Tres fallaban antes de la corrección. `invitado-realtime.test.js` (7 nuevas): orden de las consultas,
+falla cerrado, monolito anterior, expulsión por pedido, carreras con órdenes y desconexiones, tope y cuentas sin
+consulta. `internal/realtime/session/route.test.ts` (2 nuevas).
+
+**Despliegue.** Sin variables ni migraciones. Si el servicio de chat queda activo antes que el monolito, los invitados no
+se unen a la sala y siguen con el sondeo hasta que el monolito se actualiza.
 
 ## 5. Mensajes: asociación para el borrado, sin autoría (H-C6-03)
 

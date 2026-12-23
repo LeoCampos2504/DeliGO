@@ -15,12 +15,22 @@ let sesionRows: SesionRow[]
 // T7-F19-C4: sesiones invitadas activas (lo que devolvería la consulta real con su predicado) y el where recibido.
 let invitadasActivas: string[]
 let invitadoWhere: Record<string, unknown> | null
+// T7-F19-C6 (H-C6-11): sesión con el permiso vigente de cada pedido y el where recibido.
+let accesos: Record<string, string>
+let accesoWhere: Record<string, unknown> | null
 
 mock.module("@/lib/db", () => ({
   db: {
     sesion: {
       findUnique: async ({ where }: { where: { id: string } }) => {
         return sesionRows.find((row) => row.id === where.id) ?? null
+      },
+    },
+    accesoPedidoInvitado: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+        accesoWhere = where
+        const sesionId = accesos[where.pedidoId as string]
+        return sesionId ? { sesionId } : null
       },
     },
     sesionInvitado: {
@@ -68,6 +78,8 @@ beforeEach(() => {
   sesionRows = []
   invitadasActivas = []
   invitadoWhere = null
+  accesos = {}
+  accesoWhere = null
   warnLogs = []
   console.warn = (...args: unknown[]) => {
     warnLogs.push(args.map(String).join(" "))
@@ -94,6 +106,27 @@ describe("POST /api/internal/realtime/session — T7-F19-C4 familia invitado", (
     const res = await POST(buildRequest({ rawBody: JSON.stringify({ sid: "sesion-inv" }) }))
     expect(await res.json()).toEqual({ valid: false })
     expect(invitadoWhere).toBeNull()
+  })
+
+  test("H-C6-11: con pedidoId responde por el permiso vigente de ESA sesión sobre ESE pedido", async () => {
+    invitadasActivas = ["sesion-inv", "sesion-otra"]
+    accesos = { "pedido-1": "sesion-inv" }
+    const consultar = async (sid: string, pedidoId: string) =>
+      (await POST(buildRequest({ rawBody: JSON.stringify({ sid, familia: "invitado", pedidoId }) }))).json()
+    expect(await consultar("sesion-inv", "pedido-1")).toEqual({ valid: true, acceso: true })
+    // Predicado completo: permiso y sesión sin revocar y pedido en su ventana, sin cuenta (vinculado = sin permiso).
+    expect(accesoWhere).toMatchObject({ pedidoId: "pedido-1", revocadoEn: null, sesion: { revocadaEn: null } })
+    expect((accesoWhere as { invitado?: unknown }).invitado).toBeTruthy()
+    // Una sesión activa no alcanza: otra sesión u otro pedido dan negativa explícita.
+    expect(await consultar("sesion-otra", "pedido-1")).toEqual({ valid: false, acceso: false })
+    expect(await consultar("sesion-inv", "pedido-2")).toEqual({ valid: false, acceso: false })
+  })
+
+  test("H-C6-11: pedidoId inválido o sin familia invitado -> 400", async () => {
+    for (const cuerpo of [{ sid: "s", familia: "invitado", pedidoId: "" }, { sid: "s", familia: "invitado", pedidoId: 3 }, { sid: "s", pedidoId: "pedido-1" }]) {
+      expect((await POST(buildRequest({ rawBody: JSON.stringify(cuerpo) }))).status).toBe(400)
+    }
+    expect(accesoWhere).toBeNull()
   })
 
   test("familia desconocida -> 400", async () => {

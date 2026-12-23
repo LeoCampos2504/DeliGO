@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { isSesionActiveById } from "@/lib/auth"
 import { db } from "@/lib/db"
-import { sesionInvitadoActivaPorId } from "@/lib/sesion-invitado"
+import { idPedidoConsultable } from "@/lib/acceso-comprador-pedido"
+import { sesionDestinatariaPedidoInvitado, sesionInvitadoActivaPorId } from "@/lib/sesion-invitado"
 import { createInternalSessionCheckAuth } from "@/lib/internal-session-check-auth"
 
 // Autoridad interna de validación de sesión (P2-T11 Phase A) — consumida
@@ -37,10 +38,12 @@ export async function POST(req: NextRequest) {
 
   let sid: unknown
   let familia: unknown
+  let pedidoId: unknown
   try {
-    const parsed = JSON.parse(rawBody) as { sid?: unknown; familia?: unknown } | null
+    const parsed = JSON.parse(rawBody) as { sid?: unknown; familia?: unknown; pedidoId?: unknown } | null
     sid = parsed?.sid
     familia = parsed?.familia
+    pedidoId = parsed?.pedidoId
   } catch {
     return noStore(NextResponse.json({ error: "Invalid request body" }, { status: 400 }))
   }
@@ -52,8 +55,18 @@ export async function POST(req: NextRequest) {
   if (familia !== undefined && familia !== "invitado") {
     return noStore(NextResponse.json({ error: "Invalid request body" }, { status: 400 }))
   }
+  // T7-F19-C6 (H-C6-11): con `pedidoId` (sólo invitado) pregunta por el permiso vigente de esa sesión sobre ese pedido.
+  if (pedidoId !== undefined && (familia !== "invitado" || typeof pedidoId !== "string" || !idPedidoConsultable(pedidoId))) {
+    return noStore(NextResponse.json({ error: "Invalid request body" }, { status: 400 }))
+  }
 
   try {
+    if (typeof pedidoId === "string") {
+      // Mismo predicado que el destinatario del evento del comprador: vínculo, permiso y sesión sin revocar, ventana
+      // vigente, sin cuenta y fuera de mesa. `acceso` distingue esta respuesta de la de un servidor anterior.
+      const acceso = (await sesionDestinatariaPedidoInvitado(db, pedidoId)) === sid
+      return noStore(NextResponse.json({ valid: acceso, acceso }))
+    }
     const valid = familia === "invitado" ? await sesionInvitadoActivaPorId(db, sid) : await isSesionActiveById(sid)
     return noStore(NextResponse.json({ valid }))
   } catch {
