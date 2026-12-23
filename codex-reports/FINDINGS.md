@@ -8,6 +8,12 @@
   Hallado al contrastar la Política de Privacidad con el código (rama `codex/legal-paginas-publicas`,
   `LEGAL_PAGINAS_PUBLICAS.md` §7.4 y §8.4). Los textos legales no prometen ese borrado. Corrección prevista: borrar esas
   suscripciones dentro de la misma transacción de la baja, con su prueba, antes de que F19 llegue a Production.
+- **F-LEGAL-02 — Las páginas legales no describen las compras sin cuenta (ABIERTO; OBLIGATORIO antes de Production de
+  F19; 2026-12-22).** La rama legal sale de `main` y describe sólo lo que hoy está en Production; una prueba impide
+  mencionar compras sin cuenta. Antes de que F19 llegue a Production, Privacidad, Cookies y Términos deben describir la
+  cookie `__Host-deligo_invitado`, los datos y el alias del comprador sin cuenta, la ventana de acceso de 30 días, el
+  chat y los adjuntos del invitado, las claves de recuperación, la vinculación con una cuenta y los plazos de
+  conservación que defina C7. Detalle: `LEGAL_PAGINAS_PUBLICAS.md` §9.5 (rama `codex/legal-paginas-publicas`).
 
 ## Preparación de M83 / T7-F19-C5 (2026-12-16)
 
