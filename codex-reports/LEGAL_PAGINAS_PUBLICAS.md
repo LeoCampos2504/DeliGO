@@ -319,15 +319,16 @@ del responsable en las páginas (nombre y un domicilio para ejercer los derechos
 
 | Proveedor | Función | Datos que recibe | Quién los envía | País | Garantía contractual |
 |---|---|---|---|---|---|
-| Railway | Hosting de la aplicación, del servicio de chat y de PostgreSQL | Todo lo que guarda la base (cuentas, hashes de contraseñas, direcciones, pedidos, chat, sesiones, suscripciones push, auditoría) y los registros HTTP del servicio (incluyen la IP del cliente) | Servidor | Base de Production: EE. UU. (San Francisco), CONFIRMADO. Servicios web y de chat: PENDIENTE (región de cada servicio) | PENDIENTE: revisar y aceptar el acuerdo de tratamiento de datos (DPA) y su mecanismo de transferencia |
-| Cloudinary | Imágenes públicas (productos, logos) y adjuntos privados del chat | Fotos y PDF que sube el usuario; los comprobantes pueden incluir nombre, alias o CBU y montos | Servidor | PENDIENTE (región de la cuenta) | PENDIENTE (DPA) |
-| Resend | Emails transaccionales | Email, nombre y contenido del mensaje (verificación, restablecimiento); metadatos de envío en sus registros | Servidor | PENDIENTE | PENDIENTE (DPA; plazo de sus registros) |
+| Railway | Hosting de la aplicación, del servicio de chat y de PostgreSQL | Todo lo que guarda la base (cuentas, hashes de contraseñas, direcciones, pedidos, chat, sesiones, suscripciones push, auditoría) y los registros HTTP del servicio (incluyen la IP del cliente) | Servidor | EE. UU. (San Francisco): PostgreSQL, aplicación, chat y servicios programados, CONFIRMADO por el operador en Railway Production | PENDIENTE: el DPA requiere firma (§10.2) |
+| Cloudinary | Imágenes públicas (productos, logos) y adjuntos privados del chat | Fotos y PDF que sube el usuario; los comprobantes pueden incluir nombre, alias o CBU y montos | Servidor | EE. UU. por defecto según su DPA; región de la cuenta PENDIENTE | PENDIENTE: el DPA acompaña un formulario de pedido (§10.2) |
+| Resend | Emails transaccionales | Email, nombre y contenido del mensaje (verificación, restablecimiento); metadatos de envío en sus registros | Servidor | Operación principal en EE. UU. según su DPA | DPA incorporado a sus términos (§10.2); PENDIENTE la ley argentina y el plazo de sus registros |
 | Google | Inicio de sesión con Google | Nombre, email, email verificado e identificador (`sub`); Google ve el inicio de sesión | Navegador y servidor | PENDIENTE | PENDIENTE: términos de las API y política de datos de usuario (verificación de marca en curso) |
 | Servicios push de cada navegador (Google, Mozilla, Apple, Microsoft) | Entrega de notificaciones | Identificador de la suscripción y metadatos de entrega; el contenido viaja cifrado con las claves de la suscripción (`web-push`) | Servidor | PENDIENTE (depende del navegador) | Sin contrato directo; PENDIENTE de evaluación legal |
 | OpenStreetMap (mapas y Nominatim) | Mosaicos del mapa y búsqueda inversa de direcciones | IP y navegador; zona del mapa vista; coordenadas elegidas | Navegador | PENDIENTE | Sin contrato; sólo políticas de uso (además limitan el uso intensivo: riesgo operativo) |
 | unpkg | Íconos de los marcadores del mapa, sólo en el panel del negocio | IP y navegador del personal del negocio | Navegador | PENDIENTE | Sin contrato |
 | Cloudflare | DNS de `deligo.ar` (TXT de verificación) | Si el proxy está activo, todo el tráfico en tránsito; si sólo es DNS, consultas de nombre | — | PENDIENTE (confirmar si el proxy está activo) | PENDIENTE |
-| Correo de `contacto@deligo.ar` | Atención de consultas y de pedidos de derechos | Identidad y contenido de cada pedido | — | PENDIENTE (proveedor del buzón) | PENDIENTE |
+| Correo de `contacto@deligo.ar`: Cloudflare Email Routing (reenvía) y Gmail de negocios del operador (almacena) | Atención de consultas y de pedidos de derechos | Identidad y contenido de cada pedido | — | CONFIRMADOS los proveedores; países PENDIENTES | PENDIENTE: confirmar si el buzón es Google Workspace (con contrato de tratamiento) o una cuenta gratuita |
+| Programador externo de tareas (si sigue activo) | Llama a `/api/chat/cleanup` | Ningún dato personal: recibe sólo cantidades. Conoce el secreto de la tarea | — | PENDIENTE (§10.3) | No aplica a datos personales |
 | GitHub | Código y CI | Ningún dato de usuarios: el CI usa bases efímeras con datos ficticios | — | — | No aplica |
 
 **No hay** analítica, publicidad, píxeles ni fuentes de Google en tiempo de ejecución (Nunito se sirve desde la propia
@@ -342,12 +343,13 @@ pago; no hay integración.
 | Cuenta (nombre, email, teléfono, contraseña, `sub` de Google), direcciones, favoritos, sesiones, notificaciones en la app | Hasta la baja; la baja es inmediata | CONFIRMADO (código y pruebas) |
 | Pedidos y reseñas | Se conservan anonimizados («Usuario eliminado», sin teléfono ni dirección), sin plazo definido | DECISIÓN PENDIENTE: plazo |
 | Texto del chat | Se reemplaza en la baja («Mensaje no disponible»); si no hay baja, sin plazo definido | DECISIÓN PENDIENTE: plazo |
-| Adjuntos del chat | En la baja, borrado posterior con reintentos (outbox). Además existe `/api/chat/cleanup`, que borra los archivos de más de 10 días si una tarea programada lo llama | PENDIENTE: confirmar si esa tarea está configurada en Production. Las páginas no prometen los 10 días |
+| Adjuntos del chat | En la baja, borrado posterior con reintentos (outbox). Además existe `/api/chat/cleanup`, que borra los archivos de más de 10 días si una tarea programada lo llama | Ningún servicio de Railway la ejecuta; depende de un programador externo cuya actividad actual está PENDIENTE (§10.3). Las páginas no prometen los 10 días |
 | Suscripciones push | Sobreviven a la baja (F-LEGAL-01) | ABIERTO; obligatorio antes de Production de F19 |
 | Bloqueos puestos por negocios | Se conservan tras la baja, asociados al identificador del navegador, sin plazo | DECISIÓN PENDIENTE: base y plazo |
 | Aceptación de los documentos | Se conserva como constancia | DECISIÓN PENDIENTE: plazo |
-| Registros HTTP de Railway (incluyen IP) y de los proveedores | Según el plan o la política de cada proveedor | PENDIENTE: confirmar plazos |
-| Copias de seguridad de la base (Railway) y de Cloudinary | Según la configuración del proveedor | PENDIENTE: confirmar si existen y su retención |
+| Registros HTTP de Railway (incluyen IP) y de los proveedores | Railway, según el plan: 3 días (Free), 7 (Trial y Hobby), 30 (Pro), hasta 90 (Enterprise). Los demás, según su política | PENDIENTE: plan contratado y plazos de Resend y Cloudinary |
+| Copias de seguridad de la base (Railway) | Un respaldo manual del 12/12/2026, vence el 11/01/2027. Sin programación automática en ese volumen | CONFIRMADO por el operador. Riesgo abierto: §10.5 |
+| Copias de Cloudinary | Puede conservar copias por sus rutinas de respaldo; el DPA no fija un plazo para ellas | Sin plazo publicado |
 | Respaldos manuales hechos durante el desarrollo | Son de TESTING (datos de QA), guardados en el equipo del operador | CONFIRMADO; decidir su retención |
 
 ### 9.4 Formulario AAIP, funcionamiento y páginas
@@ -395,10 +397,126 @@ No tuve acceso al formulario presentado. Lista para que el operador lo contraste
 
 ### 9.7 Decisiones pendientes antes de publicar
 1. Identificación del responsable en las páginas (requiere tu autorización expresa sobre qué datos publicar).
-2. Transferencias (art. 12): DPA o cláusulas con Railway, Cloudinary y Resend; criterio para Google, los servicios push,
+2. Transferencias (art. 12): DPA y cláusulas argentinas con Railway, Cloudinary y Resend (§10.2); criterio para Google, los servicios push,
    OpenStreetMap, unpkg y Cloudflare.
-3. Regiones PENDIENTES de §9.2 y plazos PENDIENTES de §9.3 (registros, respaldos, tarea de limpieza de adjuntos).
-4. Plazos de pedidos, reseñas, chat, bloqueos y aceptaciones.
-5. Edad mínima y mecanismo de aviso de cambios.
+3. Datos PENDIENTES de §9.2 y §9.3 (plan de Railway, región de Cloudinary, tipo de buzón, programador externo).
+4. Plazos de pedidos, reseñas, chat, bloqueos y aceptaciones (recomendación en §10.4).
+5. Edad mínima, respaldos automáticos y aviso de cambios (recomendaciones en §10.5 a §10.7).
 6. Contraste del formulario AAIP (§9.4) y, con la aprobación de la base, si se publica su número.
 7. F-LEGAL-01 y F-LEGAL-02 antes de Production de F19.
+
+## 10. Datos comprobados en Production, acuerdos de tratamiento y recomendaciones (2026-12-22)
+
+Documentos leídos ese día. No es asesoramiento jurídico: lo marcado PROFESIONAL necesita validación legal antes de
+publicar. Nada de esta sección se implementó ni se configuró.
+
+### 10.1 Comprobado por el operador en Railway Production
+- PostgreSQL, la aplicación DeliGO, el servicio de chat y los servicios programados están en San Francisco, EE. UU.
+- Hay un respaldo manual de PostgreSQL del 12/12/2026, que vence el 11/01/2027. El volumen no tiene respaldos automáticos.
+- El correo de contacto pasa por Cloudflare Email Routing y llega al Gmail de negocios del operador. La dirección de
+  destino no se registra en el repositorio.
+
+### 10.2 Acuerdos de tratamiento: tres preguntas distintas
+
+Que el documento exista no significa que obligue a DeliGO, y que obligue no significa que cumpla la ley argentina.
+
+| Proveedor | 1. ¿Está disponible? | 2. ¿Se aplica a DeliGO? | 3. ¿Alcanza para la Ley 25.326? |
+|---|---|---|---|
+| Railway — <https://railway.com/legal/dpa> | Sí, público; no indica fecha | **Todavía no:** obliga recién cuando el cliente lo firma (formulario DocuSign). PENDIENTE: no consta la firma | **No demostrado.** Nombra las normas de la UE, el Reino Unido, Suiza y estados de EE. UU.; no menciona la Argentina. Avisa incidentes «sin demora indebida», sin horas. No fija plazo de borrado al terminar |
+| Resend — <https://resend.com/legal/dpa> | Sí, público; actualizado el 31/12/2025 | **En principio sí:** se incorpora al aceptar los términos. PENDIENTE: guardar constancia de la cuenta y la fecha | **No demostrado.** Mismas jurisdicciones, sin la Argentina. Borra los datos hasta 90 días después del cierre de la cuenta; incidentes «sin demora indebida» |
+| Cloudinary — <https://cloudinary.com/trust/legal-updates> (enlaza el DPA de junio de 2026) | Sí, público | **Dudoso:** rige «desde la firma de un formulario de pedido» y como parte del contrato de suscripción. PENDIENTE: consultar a Cloudinary si cubre el plan contratado | **No demostrado.** Se apoya en cláusulas de la UE y en el marco UE–EE. UU.; no menciona la Argentina. Borra en 30 días tras el cierre, salvo copias de respaldo; avisa incidentes en 72 horas |
+
+**Lo que pide la Argentina** (AAIP, <https://www.argentina.gob.ar/transferencias-internacionales>):
+- Estados Unidos **no figura** en la lista oficial de países adecuados. El acuerdo comercial firmado en febrero de 2026
+  incluye el compromiso de reconocerlo, según la prensa y estudios jurídicos; no encontré una norma vigente que lo haga.
+- Para transferir a un país no adecuado hace falta una excepción del art. 12, el consentimiento expreso o cláusulas
+  modelo. Hay tres juegos aprobados: Disposición 60/2016, Resolución 198/2023 y **Resolución 188/2026** (cláusulas del
+  Convenio 108, vigente desde el 25/11/2026: <https://www.argentina.gob.ar/normativa/nacional/norma-432523/texto>).
+- Un contrato distinto de los modelos se presenta a la AAIP dentro de los **30 días corridos desde su firma**.
+
+**Recomendación (PROFESIONAL):**
+1. Antes de firmar el DPA de Railway, consultar si corresponde presentarlo a la AAIP: la firma podría iniciar los 30 días.
+2. Pedir a los tres proveedores que acepten las cláusulas modelo argentinas como anexo. Si se niegan, el profesional
+   define la base alternativa; un consentimiento genérico en las páginas no debería darse por suficiente.
+3. Archivar fuera del repositorio cada DPA, su fecha y la constancia de aceptación.
+
+### 10.3 ¿Quién ejecuta la limpieza de adjuntos?
+**Ningún servicio de Railway.**
+- El proyecto tiene seis servicios. Los dos programados son el vencimiento de reseñas (cada hora) y el de ocupación de
+  mesas (cada 15 minutos). Su comando de inicio, leído en TESTING, sólo ejecuta su propio script; ninguno llama a
+  `/api/chat/cleanup`. En Production no se leyó la configuración: conviene que el operador confirme los mismos comandos.
+- Tampoco la llama la aplicación ni el servicio de chat. Existe `scripts/chat-cleanup.ts`, sin nadie que lo programe.
+- La ruta está pensada para un programador **externo**. El 30/08/2026 quedó registrado que existía y que hizo una
+  ejecución real. **Su actividad actual está PENDIENTE.**
+
+**Cómo comprobarlo sin activar nada (operador):** en el panel del programador externo, mirar la última ejecución y su
+resultado; o en Railway Production, buscar `/api/chat/cleanup` en los registros HTTP. Copiar sólo fecha, código de
+respuesta y frecuencia. No copiar la dirección completa: la ruta también acepta el secreto en la URL y quedaría en los
+registros. Si se usa así, conviene pasarlo al encabezado y rotarlo (no se cambió nada).
+
+**Por qué importa:** si no corre, los adjuntos no se borran a los 10 días y los borrados fallidos de cuentas eliminadas
+no se reintentan. En F19 la misma ruta hace además el mantenimiento de adjuntos privados, sesiones invitadas y
+autenticaciones recientes: su ejecución periódica debe estar confirmada **antes de Production de F19**.
+
+### 10.4 Recomendación: plazos de conservación (PROFESIONAL)
+
+| Dato | Plazo propuesto | Motivo |
+|---|---|---|
+| Cuenta sin actividad | 24 meses; aviso por email 30 días antes y baja | No guardar datos de quien ya no usa el servicio |
+| Teléfono, dirección, coordenadas y notas de pedidos cerrados | 12 meses; después se borran del pedido | Alcanza para reclamos habituales de entrega |
+| Resto del pedido, con la identidad | 3 años; después se anonimiza | Margen para reclamos de consumo |
+| Importes y estados sin identidad | 10 años | Respaldo contable; ya no es un dato personal si la anonimización es efectiva |
+| Reseñas | Mientras exista la cuenta; anónimas después | Es lo que hace hoy la baja |
+| Texto del chat | 12 meses desde el cierre del pedido, salvo retención por reclamo | Es texto libre: puede contener cualquier dato |
+| Adjuntos del chat | Mantener 10 días (y la regla de F19: hasta 30 días, o 10 desde el cierre). Publicarlo sólo con la tarea verificada | Pueden incluir CBU y nombres |
+| Suscripciones push | Borrar en la baja, cuando el navegador las rechaza o tras 12 meses sin uso | Resuelve F-LEGAL-01 |
+| Bloqueos puestos por negocios | 12 meses, renovables por el negocio | Hoy no vencen |
+| Constancia de aceptación | Vida de la cuenta y 5 años más | Prueba ante un reclamo |
+| Registro de pedidos de derechos | 5 años, con datos mínimos | Demostrar el cumplimiento |
+| Respaldos de TESTING en el equipo del operador | Los 3 últimos y los de etapas abiertas | Son datos de QA |
+
+Orden sugerido: primero lo que ya falta (suscripciones push y tarea de limpieza), después los plazos nuevos. Cada plazo
+se publica recién cuando el sistema lo cumple.
+
+### 10.5 Recomendación: respaldos automáticos
+**Riesgo actual:** desde el 11/01/2027, si no se hace nada, Production queda sin ningún respaldo en Railway. Además, según
+Railway, **borrar el contenido del volumen elimina todos sus respaldos** (<https://docs.railway.com/reference/backups>).
+
+1. Antes del 11/01/2027, activar en el volumen los respaldos **diario** (se conserva 6 días) y **semanal** (27 días). No
+   recomiendo el mensual (89 días): alarga el tiempo en que una cuenta eliminada sigue existiendo en una copia.
+2. Sumar una copia lógica **mensual cifrada fuera de Railway**, con las 3 últimas conservadas y la clave guardada aparte.
+3. Ensayar una restauración cada 3 meses en una base aislada, con el procedimiento ya usado en TESTING.
+4. Después de restaurar Production, **volver a aplicar las bajas** hechas desde la fecha de la copia. Hace falta un
+   registro mínimo de bajas (identificador y fecha) guardado fuera de la base.
+5. Decir en Privacidad que los datos eliminados pueden permanecer en copias de seguridad por el plazo máximo real.
+
+Activarlos es un cambio en Production: requiere autorización del operador.
+
+### 10.6 Recomendación: edad mínima (PROFESIONAL)
+**Propongo 18 años** para registrarse y para comprar sin cuenta, en lugar de los 13 actuales.
+- Cada pedido es un contrato con pago y entrega, y la plena capacidad se alcanza a los 18.
+- Con 13 años, DeliGO recibe datos de adolescentes sin comprobar la intervención de sus padres.
+- Implementación mínima: una declaración («Soy mayor de 18 años») al registrarse y al comprar como invitado, guardada con
+  la versión aceptada. Sin pedir DNI ni fecha de nacimiento, para no sumar datos.
+- Efecto: es un cambio significativo de los Términos (§10.7) y hay que decidir qué pasa con las cuentas existentes.
+
+Alternativa: 16 años con autorización de un adulto. Es más amplia, pero obliga a definir cómo se acredita. Mientras no
+se decida, los textos siguen en 13.
+
+### 10.7 Recomendación: aviso de cambios de privacidad
+1. **Clasificar.** Significativo: nuevas finalidades, datos, proveedores, países, plazos más largos o edad. Menor:
+   redacción o correcciones. Ante la duda, significativo.
+2. **Preparar** la versión nueva con fecha de vigencia, un resumen de qué cambia y la anterior archivada y accesible.
+3. **Avisar 15 días antes** (lo que ya prometen los Términos), por email a las cuentas activas y con un aviso en la app.
+4. **Pedir nueva aceptación** en el primer ingreso desde la vigencia, con la opción de exportar los datos o eliminar la
+   cuenta. DeliGO ya guarda la versión aceptada (`legal-versions.ts`).
+5. **Compradores sin cuenta:** no hay email para avisarles. Ven la versión vigente antes de cada compra, y el pedido
+   conserva la que aceptaron.
+6. **Dejar constancia** fuera del repositorio: versión, fechas, cantidad de avisos enviados y fallidos.
+7. **Cambio urgente** por seguridad o por ley: se aplica de inmediato y se avisa el mismo día con el motivo.
+
+Hasta que exista el aviso automático, un cambio significativo no debería publicarse sin el envío manual de los emails.
+
+### 10.8 Qué sigue bloqueando la publicación
+Se mantienen todos los puntos de §9.7. Las páginas no cambiaron en esta pasada. F-LEGAL-01 y F-LEGAL-02 figuran como
+obligatorios antes de Production en `FINDINGS.md` y `ROADMAP.md` de la rama F19.
