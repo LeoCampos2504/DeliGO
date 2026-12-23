@@ -710,6 +710,11 @@ fuerte, nunca `FOR SHARE`.** Era la única ruta que no la cumplía.
 | Sockets reales | Servicio de chat en un proceso Node y clientes conectados: `revocar-acceso sockets=2` (dos pestañas), otra sesión intacta, los sockets siguen conectados en el otro pedido y la capacidad anterior no vuelve a entrar |
 | Interbloqueos | Ninguno en todo el archivo (`pg_stat_database`) |
 
+**Contrato ajustado:** el CI de `466d3388` (51222561214) falló en `t7-f19-c3-c-chat.test.ts`, que exigía el texto literal
+`return false` de la comprobación de sesión. La revalidación pasó a una función común que devuelve la sesión o `null`; la
+comprobación es la misma y sigue antes del primer bloqueo. La prueba ahora exige las tres cosas: la comprobación, su orden
+y que la función pública traduzca `null` a rechazo.
+
 **Límite conocido (C4 §8):** si la orden no llega, un socket ya unido permanece en la sala hasta que vence su permiso,
 como máximo 120 s. En ese lapso no recibe mensajes (G2 no tiene destinatario) ni consigue otra sala.
 

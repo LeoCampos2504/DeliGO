@@ -148,7 +148,14 @@ describe("contrato estático de las rutas invitadas", () => {
   test("la autoridad invitada revalida la MISMA sesión bajo el bloqueo del pedido", () => {
     const actores = codigo(leer("src/lib/adjuntos-chat/actores.ts"))
     expect(actores).toContain("bloquearAccesoPedidoInvitado(tx, p.req, pedido.id, new Date(), p.sesionId)")
-    expect(codigo(leer("src/lib/sesion-invitado.ts"))).toContain("if (sesionEsperadaId !== undefined && sesion.id !== sesionEsperadaId) return false")
+    // C6 etapa 6: la revalidación vive en sesionConAccesoBloqueado (sin permiso, null) y la función pública la traduce a
+    // rechazo. La comprobación de la sesión sigue ANTES del primer bloqueo.
+    const sesion = codigo(leer("src/lib/sesion-invitado.ts"))
+    expect(sesion).toContain("return (await sesionConAccesoBloqueado(tx, req, pedidoId, ahora, { sesionEsperadaId })) !== null")
+    const revalidacion = sesion.slice(sesion.indexOf("async function sesionConAccesoBloqueado("))
+    const comprobacion = revalidacion.indexOf("if (sesionEsperadaId !== undefined && sesion.id !== sesionEsperadaId) return null")
+    expect(comprobacion).toBeGreaterThan(0)
+    expect(revalidacion.indexOf("FOR SHARE")).toBeGreaterThan(comprobacion)
   })
 
   // T7-F19-C3-D cambió este contrato a propósito: las tres rutas adoptan el núcleo compartido (crearMensajeChat), lo que
