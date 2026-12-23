@@ -10,7 +10,9 @@
 | La decisión transaccional omitía `ofreceRetiro`. | La carrera se reprodujo de forma controlada con un escritor real y la compuerta esperando un bloqueo. La candidata corregida rechaza con 409 sin efectos, conserva el 400 histórico sin carrera y conserva OFF. |
 
 El 400 histórico en un replay si el método ya está deshabilitado se reproduce y se conserva. La existencia y
-periodicidad del invocador de `/api/chat/cleanup` no quedaron confirmadas en Railway. La purga oportunista y la de
+periodicidad del invocador de `/api/chat/cleanup` no quedaron confirmadas en Railway en esa revisión (actualización
+2026-12-23: ejecuciones del 22 y 23/12/2026 comprobadas en Production con HTTP 200 y sin archivos pendientes; el borrado
+físico con adjuntos reales no se ensayó; `LEGAL_PAGINAS_PUBLICAS.md` §10.3). La purga oportunista y la de
 ese endpoint quedan documentadas con retención aproximada de 180 días. Ver §25 del diseño técnico.
 
 ## T7 findings (2026-12-02, auditoría del roadmap — sólo registro, sin corrección)

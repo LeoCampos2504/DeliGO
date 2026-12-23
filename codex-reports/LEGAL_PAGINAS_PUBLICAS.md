@@ -328,7 +328,7 @@ del responsable en las páginas (nombre y un domicilio para ejercer los derechos
 | unpkg | Íconos de los marcadores del mapa, sólo en el panel del negocio | IP y navegador del personal del negocio | Navegador | PENDIENTE | Sin contrato |
 | Cloudflare | DNS de `deligo.ar` (TXT de verificación) | Si el proxy está activo, todo el tráfico en tránsito; si sólo es DNS, consultas de nombre | — | PENDIENTE (confirmar si el proxy está activo) | PENDIENTE |
 | Correo de `contacto@deligo.ar`: Cloudflare Email Routing (reenvía) y Gmail de negocios del operador (almacena) | Atención de consultas y de pedidos de derechos | Identidad y contenido de cada pedido | — | CONFIRMADOS los proveedores; países PENDIENTES | PENDIENTE: confirmar si el buzón es Google Workspace (con contrato de tratamiento) o una cuenta gratuita |
-| Programador externo de tareas (si sigue activo) | Llama a `/api/chat/cleanup` | Ningún dato personal: recibe sólo cantidades. Conoce el secreto de la tarea | — | PENDIENTE (§10.3) | No aplica a datos personales |
+| Programador externo de tareas (activo: ejecuciones del 22 y 23/12/2026) | Llama a `/api/chat/cleanup` | Ningún dato personal: recibe sólo cantidades. Conoce el secreto de la tarea | — | PENDIENTE: nombre del servicio (§10.3) | No aplica a datos personales |
 | GitHub | Código y CI | Ningún dato de usuarios: el CI usa bases efímeras con datos ficticios | — | — | No aplica |
 
 **No hay** analítica, publicidad, píxeles ni fuentes de Google en tiempo de ejecución (Nunito se sirve desde la propia
@@ -343,7 +343,7 @@ pago; no hay integración.
 | Cuenta (nombre, email, teléfono, contraseña, `sub` de Google), direcciones, favoritos, sesiones, notificaciones en la app | Hasta la baja; la baja es inmediata | CONFIRMADO (código y pruebas) |
 | Pedidos y reseñas | Se conservan anonimizados («Usuario eliminado», sin teléfono ni dirección), sin plazo definido | DECISIÓN PENDIENTE: plazo |
 | Texto del chat | Se reemplaza en la baja («Mensaje no disponible»); si no hay baja, sin plazo definido | DECISIÓN PENDIENTE: plazo |
-| Adjuntos del chat | En la baja, borrado posterior con reintentos (outbox). Además existe `/api/chat/cleanup`, que borra los archivos de más de 10 días si una tarea programada lo llama | Ningún servicio de Railway la ejecuta; depende de un programador externo cuya actividad actual está PENDIENTE (§10.3). Las páginas no prometen los 10 días |
+| Adjuntos del chat | En la baja, borrado posterior con reintentos (outbox). Además existe `/api/chat/cleanup`, que borra los archivos de más de 10 días si una tarea programada lo llama | Ningún servicio de Railway la ejecuta; la llama un programador externo. Ejecuciones comprobadas el 22 y el 23/12/2026, sin archivos para borrar: el borrado físico con adjuntos reales no se ensayó (§10.3). Las páginas no prometen los 10 días |
 | Suscripciones push | Sobreviven a la baja (F-LEGAL-01) | ABIERTO; obligatorio antes de Production de F19 |
 | Bloqueos puestos por negocios | Se conservan tras la baja, asociados al identificador del navegador, sin plazo | DECISIÓN PENDIENTE: base y plazo |
 | Aceptación de los documentos | Se conserva como constancia | DECISIÓN PENDIENTE: plazo |
@@ -399,7 +399,7 @@ No tuve acceso al formulario presentado. Lista para que el operador lo contraste
 1. Identificación del responsable en las páginas (requiere tu autorización expresa sobre qué datos publicar).
 2. Transferencias (art. 12): DPA y cláusulas argentinas con Railway, Cloudinary y Resend (§10.2); criterio para Google, los servicios push,
    OpenStreetMap, unpkg y Cloudflare.
-3. Datos PENDIENTES de §9.2 y §9.3 (plan de Railway, región de Cloudinary, tipo de buzón, programador externo).
+3. Datos PENDIENTES de §9.2 y §9.3 (plan de Railway, región de Cloudinary, tipo de buzón, nombre del programador externo).
 4. Plazos de pedidos, reseñas, chat, bloqueos y aceptaciones (recomendación en §10.4).
 5. Edad mínima, respaldos automáticos y aviso de cambios (recomendaciones en §10.5 a §10.7).
 6. Contraste del formulario AAIP (§9.4) y, con la aprobación de la base, si se publica su número.
@@ -447,16 +447,24 @@ Que el documento exista no significa que obligue a DeliGO, y que obligue no sign
   `/api/chat/cleanup`. En Production no se leyó la configuración: conviene que el operador confirme los mismos comandos.
 - Tampoco la llama la aplicación ni el servicio de chat. Existe `scripts/chat-cleanup.ts`, sin nadie que lo programe.
 - La ruta está pensada para un programador **externo**. El 30/08/2026 quedó registrado que existía y que hizo una
-  ejecución real. **Su actividad actual está PENDIENTE.**
+  ejecución real.
 
-**Cómo comprobarlo sin activar nada (operador):** en el panel del programador externo, mirar la última ejecución y su
-resultado; o en Railway Production, buscar `/api/chat/cleanup` en los registros HTTP. Copiar sólo fecha, código de
-respuesta y frecuencia. No copiar la dirección completa: la ruta también acepta el secreto en la URL y quedaría en los
-registros. Si se usa así, conviene pasarlo al encabezado y rotarlo (no se cambió nada).
+**Funcionamiento periódico: COMPROBADO en dos fechas** (operador, en los registros de Railway Production, 2026-12-23).
 
-**Por qué importa:** si no corre, los adjuntos no se borran a los 10 días y los borrados fallidos de cuentas eliminadas
-no se reintentan. En F19 la misma ruta hace además el mantenimiento de adjuntos privados, sesiones invitadas y
-autenticaciones recientes: su ejecución periódica debe estar confirmada **antes de Production de F19**.
+| Fecha | Hora aproximada (Argentina) | Pedido | Respuesta | Registro |
+|---|---|---|---|---|
+| 22/12/2026 | 00:01 | `POST /api/chat/cleanup` | HTTP 200 | `processed=0`, `deleted=0`, `failed=0`; ningún mensaje antiguo con archivos |
+| 23/12/2026 | 00:01 | `POST /api/chat/cleanup` | HTTP 200 | `processed=0`, `deleted=0`, `failed=0`; ningún mensaje antiguo con archivos |
+
+**Qué demuestra:** la tarea se llama, se autentica y termina bien, una vez por día en esas dos fechas.
+**Qué no demuestra:**
+- que borre un archivo real: no había archivos pendientes, así que **el borrado físico no se ensayó en Production**;
+- que vaya a seguir corriendo: conviene volver a mirarlo antes de publicar un plazo;
+- el mantenimiento que agrega F19 (adjuntos privados, sesiones invitadas y autenticaciones recientes): ese código
+  todavía no está en Production. Se comprueba después de su promoción.
+
+**Observación que sigue abierta:** la ruta también acepta el secreto en la URL, que quedaría en los registros. No consta
+cómo lo envía el programador; si va en la URL, conviene pasarlo al encabezado y rotarlo (no se cambió nada).
 
 ### 10.4 Recomendación: plazos de conservación (PROFESIONAL)
 
@@ -468,14 +476,14 @@ autenticaciones recientes: su ejecución periódica debe estar confirmada **ante
 | Importes y estados sin identidad | 10 años | Respaldo contable; ya no es un dato personal si la anonimización es efectiva |
 | Reseñas | Mientras exista la cuenta; anónimas después | Es lo que hace hoy la baja |
 | Texto del chat | 12 meses desde el cierre del pedido, salvo retención por reclamo | Es texto libre: puede contener cualquier dato |
-| Adjuntos del chat | Mantener 10 días (y la regla de F19: hasta 30 días, o 10 desde el cierre). Publicarlo sólo con la tarea verificada | Pueden incluir CBU y nombres |
+| Adjuntos del chat | Mantener 10 días (y la regla de F19: hasta 30 días, o 10 desde el cierre). La tarea corre (§10.3); publicarlo recién cuando se ensaye un borrado real | Pueden incluir CBU y nombres |
 | Suscripciones push | Borrar en la baja, cuando el navegador las rechaza o tras 12 meses sin uso | Resuelve F-LEGAL-01 |
 | Bloqueos puestos por negocios | 12 meses, renovables por el negocio | Hoy no vencen |
 | Constancia de aceptación | Vida de la cuenta y 5 años más | Prueba ante un reclamo |
 | Registro de pedidos de derechos | 5 años, con datos mínimos | Demostrar el cumplimiento |
 | Respaldos de TESTING en el equipo del operador | Los 3 últimos y los de etapas abiertas | Son datos de QA |
 
-Orden sugerido: primero lo que ya falta (suscripciones push y tarea de limpieza), después los plazos nuevos. Cada plazo
+Orden sugerido: primero lo que ya falta (suscripciones push y ensayo de un borrado real de adjuntos), después los plazos nuevos. Cada plazo
 se publica recién cuando el sistema lo cumple.
 
 ### 10.5 Recomendación: respaldos automáticos
