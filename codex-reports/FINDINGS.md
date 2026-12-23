@@ -15,6 +15,31 @@
   chat y los adjuntos del invitado, las claves de recuperación, la vinculación con una cuenta y los plazos de
   conservación que defina C7. Detalle: `LEGAL_PAGINAS_PUBLICAS.md` §9.5 (rama `codex/legal-paginas-publicas`).
 
+- **Mantenimiento periódico de `/api/chat/cleanup` — COMPROBADO en Production el 22 y el 23/12/2026 (operador, registros
+  de Railway; 2026-12-23).** `POST` cerca de las 00:01, hora argentina, HTTP 200 las dos veces, `processed=0`,
+  `deleted=0`, `failed=0` y ningún mensaje antiguo con archivos. **No se ensayó el borrado físico con adjuntos reales:**
+  no había archivos pendientes. Pendiente después de promover F19: comprobar en la misma tarea los pasos nuevos (adjuntos
+  privados, sesiones invitadas y autenticaciones recientes), que todavía no están en Production. Detalle:
+  `LEGAL_PAGINAS_PUBLICAS.md` §10.3 (rama `codex/legal-paginas-publicas`).
+
+## Tiempo real del pedido vinculado (T7-F19-C6, 2026-12-23)
+
+- **H-C6-11 — Con la orden G3 perdida, un invitado podía volver a unirse y «escribiendo…» seguía cruzando hasta 120 s
+  (CORREGIDO en la rama funcional; pendiente de promoción).** Observación de la revisión independiente de la etapa 6,
+  reproducida con el servicio de chat real; también pasaba si el servicio se reiniciaba después de aplicar la orden. El
+  servicio consulta ahora el permiso vigente en cada unión y escritura de un invitado. Los mensajes ya estaban
+  protegidos. Garantías y eventos en tránsito: diseño C6 §4.5.
+
+## Interfaz de vinculación (T7-F19-C6 etapa 7, 2026-12-23)
+
+- **H-C6-12 — «Mis pedidos» se veía sin cuenta al recargar después de entrar por `/login` (previo; CORREGIDO en
+  `826cffb7`, pendiente de promoción).** La cookie seguía vigente, pero la página no validaba la sesión al montar y
+  `/login` guarda el estado con otra clave. Diseño C6 §10.1.
+- **H-C6-13 — Instante residual entre comprobar la cuenta y vincular (ABIERTO, baja probabilidad, decisión del operador).**
+  Si la cuenta cambia en otra pestaña justo entre las dos solicitudes, el pedido iría a la cuenta nueva, y vincular es
+  irreversible. Exige además autenticación reciente en esa cuenta. Cierre propuesto: que la ruta reciba también la cuenta
+  esperada y rechace si no coincide. No se cambió el contrato aprobado.
+
 ## Preparación de M83 / T7-F19-C5 (2026-12-16)
 
 - **F-C5-01 — Revalidación bajo bloqueo con la hora tomada al empezar la solicitud (CORREGIDO en C5 `3bb1f7d8`;
@@ -303,7 +328,8 @@
 | La decisión transaccional omitía `ofreceRetiro`. | La carrera se reprodujo de forma controlada con un escritor real y la compuerta esperando un bloqueo. La candidata corregida rechaza con 409 sin efectos, conserva el 400 histórico sin carrera y conserva OFF. |
 
 El 400 histórico en un replay si el método ya está deshabilitado se reproduce y se conserva. La existencia y
-periodicidad del invocador de `/api/chat/cleanup` no quedaron confirmadas en Railway. La purga oportunista y la de
+periodicidad del invocador de `/api/chat/cleanup` no quedaron confirmadas en Railway en esa revisión (ver «Mantenimiento
+periódico de `/api/chat/cleanup`», 2026-12-23). La purga oportunista y la de
 ese endpoint quedan documentadas con retención aproximada de 180 días. Ver §25 del diseño técnico.
 
 ## T7 findings (2026-12-02, auditoría del roadmap — sólo registro, sin corrección)

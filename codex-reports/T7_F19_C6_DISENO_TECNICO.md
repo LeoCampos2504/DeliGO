@@ -1025,6 +1025,45 @@ Reglas, con su garantía:
 - **Otras pestañas del mismo navegador:** G3 cierra el chat invitado y la próxima lectura recibe el 404 uniforme
   (texto de F-C5-02).
 
+### 10.1 Etapa 7 implementada (2026-12-23, `826cffb7`)
+
+**Archivos.** `src/components/vinculacion/vincular-pedido-invitado.tsx` (botón y diálogo) y
+`src/lib/vinculacion-invitado-cliente.ts` (transporte, pendiente y cachés). Es el único módulo de la interfaz que cruza
+las dos familias; el resto del código invitado sigue sin rutas ni claves de la cuenta (contrato estático de C2 ajustado:
+la regla «nada vincula» pasa a «un único camino, disparado sólo por el clic»).
+
+| Paso | Qué hace |
+|---|---|
+| Botón | En el detalle invitado (sección y panel de la burbuja), sólo con una cuenta cliente abierta y no retenida; nunca en mesa |
+| Confirmar | Cuenta que reconoce el SERVIDOR (`/api/auth/me`), correo parcialmente oculto, los avisos de §10 y «Es irreversible» |
+| Identidad | Ante 401 `REAUTENTICACION_REQUERIDA`: contraseña. Si es correcta vuelve a «Confirmar»; **no vincula** |
+| Sin contraseña | 409 `SIN_CONTRASENA` o «Entro con Google y no tengo contraseña»: guía de G1-B. G1-A no se ofrece ni se llama |
+| Sin sesión | Enlace a `/login` con regreso a la pestaña Invitado |
+
+- **Regreso.** `sessionStorage` guarda `{ pedidoId, vence }` (30 minutos). Al volver con cuenta abierta se consume una vez
+  y reabre el diálogo; hay que confirmar. Es por pestaña: si el enlace del correo se abre en otra, ahí no se reabre solo y
+  el usuario toca el botón (la guía lo dice).
+- **Cuenta cambiada en otra pestaña.** Se vuelve a comprobar justo antes del POST. Si cambió, no vincula: muestra la nueva
+  y pide confirmar otra vez. Queda el instante entre esa comprobación y el POST: la ruta recibe sólo `{ pedidoId }`, así
+  que el servidor usa la cookie vigente. Cerrarlo del todo exige que la ruta reciba la cuenta esperada (decisión
+  pendiente; no se cambió el contrato aprobado de §4).
+- **Cachés tras el 200.** El pedido sale de las listas invitadas y una respuesta en vuelo no lo reinserta; se borran su
+  chat y su detalle; las listas de la cuenta se piden de cero; las demás pestañas reciben la señal existente. Se espera el
+  resumen invitado (máximo 4 s) antes de pasar a Cuenta, para montar una sola vez el panel con el pedido.
+- **Simultaneidad y errores.** Un envío a la vez y el diálogo no se cierra mientras tanto. Sin respuesta, 5xx o 200
+  inesperado: no afirma nada y ofrece reintentar (la rama A lo hace seguro). 404: el pedido deja de verse.
+- **Chat.** «Enviado como invitado» sólo en la vista de la cuenta. El evento en vivo no trae esa marca: aparece con la
+  lectura HTTP.
+- **H-C6-12 (previo, corregido).** `/cliente/mis-pedidos` no validaba la sesión al montar. Quien entraba por `/login` con
+  regreso directo a esa ruta y recargaba se veía sin cuenta, aunque la cookie seguía vigente. Ahora valida igual que
+  `/cliente` (un `GET /api/auth/me` por montaje).
+
+**Pruebas.** 21 en el DOM (`t7-f19-c6-vincular.test.tsx`, en el CI). Recorrido real en el navegador contra PostgreSQL
+efímero con M84 y datos ficticios: móvil 375×812 (regreso de `/login`, contraseña incorrecta y correcta, guía de G1-B,
+vinculación, pedido abierto en Cuenta, etiqueta del chat) y escritorio 1280×800 (desde la burbuja, doble clic, último
+pedido invitado). La base quedó con un registro de auditoría por pedido e importes y estados iguales. **No probado:** el
+correo real de G1-B y dos dispositivos; quedan para MC6 (etapa 8).
+
 ## 11. Conservación
 
 No cambian: estado, ítems, importes, tarifa, `deudaAcumulada`, `confirmado`, fechas, pagos, operaciones y movimientos
@@ -1114,7 +1153,7 @@ Cada etapa es un commit (o un grupo pequeño) en la rama funcional con su CI ver
 | 4 | Evidencia de autenticación: `auth/reautenticar`, evidencia en el login con contraseña y flujo de Google con validación del `id_token` — **implementada en la rama funcional (§3.6); G1-A apagada hasta MC6-0** | 0 y 3 |
 | 5 | Predicado de exclusión y P6 en C1, C3, C4 y C5 — **implementada en la rama funcional (§4.2)** | 3 |
 | 6 | Ruta de vinculación (ramas A y B), asociación de mensajes y borrado de cuenta con `borradoConClienteId` — **implementada en la rama funcional (§4.4, `b98002b0`)** | 4 y 5 |
-| 7 | Interfaz: botón, diálogos, reautenticación, cachés y etiqueta | 6 |
+| 7 | Interfaz: botón, diálogos, reautenticación, cachés y etiqueta — **implementada en la rama funcional (§10.1, `826cffb7`)** | 6 |
 | 8 | Promoción a TESTING (respaldo y ensayo de M84) y certificación MC6-0 a MC6-9 | Autorización |
 
 Las etapas 1 y 2 sirven aunque C6 se postergara, porque F-C3-12 y F-C3-17 son obligatorios antes de Production.
