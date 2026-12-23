@@ -115,16 +115,16 @@ async function pedido(s: Invitado) {
   await db.pedidoInvitado.create({ data: { pedidoId: id, sesionOrigenId: s.id, accesos: { create: { sesionId: s.id } } } })
   return id
 }
-async function cuenta(): Promise<string> {
+async function cuenta(): Promise<{ id: string; cookie: string }> {
   const id = `${prefijo}-cliente-${randomUUID()}`
   await db.cliente.create({ data: { id, nombre: id, email: `${id}@example.test` } })
   const sessionToken = await createSession(id, "cliente")
   expect(await db.sesion.count({ where: { token: hashSessionToken(sessionToken) } })).toBe(1)
   await registrarAutenticacionConPassword(db, { sessionToken, clienteId: id })
-  return `${SESSION_COOKIE_NAME}=${sessionToken}`
+  return { id, cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` }
 }
-const vincular = (cookieCuenta: string, s: Invitado, pedidoId: string) =>
-  vincularRuta(request("/api/cliente/pedidos/vincular-invitado", [cookieCuenta, s.cookie], { pedidoId }))
+const vincular = (c: { id: string; cookie: string }, s: Invitado, pedidoId: string) =>
+  vincularRuta(request("/api/cliente/pedidos/vincular-invitado", [c.cookie, s.cookie], { pedidoId, clienteEsperadoId: c.id }))
 
 /** Socket del negocio unido a la sala del pedido (sesión real de cuenta, token y capacidad de la autoridad de cuentas). */
 async function negocioEnSala(pedidoId: string): Promise<Socket> {

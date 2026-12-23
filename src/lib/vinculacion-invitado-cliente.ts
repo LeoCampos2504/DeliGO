@@ -12,6 +12,8 @@ import {
 // - Nada de acá se ejecuta solo: vincular es irreversible y siempre lo dispara el botón del diálogo.
 // - `sessionStorage` guarda sólo el id del pedido (no es una credencial) y un vencimiento, para reabrir el DIÁLOGO al
 //   volver de iniciar sesión. Nunca guarda la contraseña ni una confirmación.
+// - H-C6-13: vincular y reautenticar nombran la cuenta que el usuario vio y confirmó. Si la sesión ya es de otra, el
+//   servidor rechaza (409 CUENTA_CAMBIADA) y hay que confirmar de nuevo: nunca se reintenta solo.
 // - G1-A (Google con auth_time) sigue apagada: la interfaz no la ofrece.
 
 export const CLAVE_VINCULACION_PENDIENTE = "deligo:vinculacion:pendiente"
@@ -30,12 +32,14 @@ export type ResultadoVinculacion =
   | { tipo: "vinculado" }
   | { tipo: "reautenticar" }
   | { tipo: "sin_sesion" }
+  | { tipo: "cuenta_cambiada" }
   | { tipo: "no_disponible" }
   | { tipo: "error"; mensaje: string }
 
 export type ResultadoReautenticacion =
   | { tipo: "ok" }
   | { tipo: "sin_sesion" }
+  | { tipo: "cuenta_cambiada" }
   | { tipo: "sin_contrasena" }
   | { tipo: "error"; mensaje: string }
 
@@ -45,6 +49,7 @@ export type CuentaAbierta =
   | { tipo: "error" }
 
 type Cuerpo = Record<string, unknown> | null
+const cuentaCambiada = (r: { status: number; cuerpo: Cuerpo }) => r.status === 409 && r.cuerpo?.code === "CUENTA_CAMBIADA"
 
 async function pedir(url: string, cuerpo?: unknown): Promise<{ status: number; cuerpo: Cuerpo } | null> {
   try {
@@ -67,7 +72,7 @@ export function correoParcial(correo: string): string {
 
 /**
  * Cuenta cliente que el SERVIDOR reconoce con la cookie vigente. La pestaña puede mostrar otra (cambió en otra pestaña)
- * y vincular es irreversible: el diálogo muestra ésta, y se vuelve a comprobar justo antes de vincular.
+ * y vincular es irreversible: el diálogo muestra ésta, y su `id` viaja en las dos solicitudes para que el servidor la exija.
  */
 export async function consultarCuentaAbierta(): Promise<CuentaAbierta> {
   const r = await pedir("/api/auth/me?actorFamily=cliente")
@@ -78,8 +83,8 @@ export async function consultarCuentaAbierta(): Promise<CuentaAbierta> {
   return { tipo: "cuenta", id: user.id, etiqueta }
 }
 
-export async function vincularPedidoACuenta(pedidoId: string): Promise<ResultadoVinculacion> {
-  const r = await pedir("/api/cliente/pedidos/vincular-invitado", { pedidoId })
+export async function vincularPedidoACuenta(pedidoId: string, clienteEsperadoId: string): Promise<ResultadoVinculacion> {
+  const r = await pedir("/api/cliente/pedidos/vincular-invitado", { pedidoId, clienteEsperadoId })
   if (!r || r.status >= 500) return { tipo: "error", mensaje: VINCULACION_SIN_CONFIRMAR }
   if (r.status === 200) {
     return r.cuerpo?.estado === "vinculado" && r.cuerpo.pedidoId === pedidoId
@@ -88,14 +93,16 @@ export async function vincularPedidoACuenta(pedidoId: string): Promise<Resultado
   }
   if (r.status === 401) return { tipo: r.cuerpo?.code === "REAUTENTICACION_REQUERIDA" ? "reautenticar" : "sin_sesion" }
   if (r.status === 404) return { tipo: "no_disponible" }
+  if (cuentaCambiada(r)) return { tipo: "cuenta_cambiada" }
   return { tipo: "error", mensaje: "No se pudo vincular el pedido." }
 }
 
-export async function confirmarIdentidadConContrasena(password: string): Promise<ResultadoReautenticacion> {
+export async function confirmarIdentidadConContrasena(password: string, clienteEsperadoId: string): Promise<ResultadoReautenticacion> {
   const generico = "No se pudo confirmar tu identidad. Intentá de nuevo."
-  const r = await pedir("/api/cliente/reautenticar", { password })
+  const r = await pedir("/api/cliente/reautenticar", { password, clienteEsperadoId })
   if (!r) return { tipo: "error", mensaje: generico }
   if (r.status === 200) return { tipo: "ok" }
+  if (cuentaCambiada(r)) return { tipo: "cuenta_cambiada" }
   if (r.status === 409 && r.cuerpo?.code === "SIN_CONTRASENA") return { tipo: "sin_contrasena" }
   if (r.status === 401 && r.cuerpo?.code !== "CONTRASENA_INCORRECTA") return { tipo: "sin_sesion" }
   return { tipo: "error", mensaje: typeof r.cuerpo?.error === "string" ? r.cuerpo.error : generico }

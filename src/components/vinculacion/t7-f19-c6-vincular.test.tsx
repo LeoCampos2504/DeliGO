@@ -4,6 +4,7 @@
 // - P7: el botón existe sólo con una cuenta cliente abierta.
 // - Nada vincula solo: ni abrir el diálogo, ni confirmar la contraseña, ni volver de iniciar sesión.
 // - 401 → contraseña; cuenta sólo Google → crear contraseña (G1-B); G1-A nunca se ofrece ni se llama.
+// - H-C6-13: las dos solicitudes nombran la cuenta que se confirmó; si la sesión ya es de otra, 409 y se confirma de nuevo.
 // - 200 → el pedido sale de las listas invitadas, su chat se borra, la cuenta se consulta de nuevo y se abre ahí; los
 //   demás pedidos invitados siguen.
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
@@ -52,6 +53,10 @@ let root: ReturnType<typeof createRoot> | undefined
 let host: HTMLDivElement
 let llamadas: Array<{ ruta: string; body: unknown }>
 let respuestas: Record<string, Respuesta[]>
+/** Se ejecuta cuando la solicitud llega al servidor: p. ej. cambiar ahí la cuenta de la cookie. */
+let alLlegar: Record<string, () => void>
+/** Cuenta de la sesión con la que el servidor de prueba dio por hecha cada operación. */
+let hechoCon: string[]
 let servidor: { invitados: string[]; estado: string; metodoEntrega: string; cuenta: { id: string; email: string } | null }
 
 const json = (body: unknown, status = 200) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
@@ -80,6 +85,8 @@ beforeEach(() => {
   montajesCuenta.length = 0
   llamadas = []
   respuestas = {}
+  alLlegar = {}
+  hechoCon = []
   servidor = { invitados: ["o1", "o2"], estado: "preparando", metodoEntrega: "retiro", cuenta: null }
   useAuthStore.setState({ user: null })
   reiniciarRetencionCuentaParaPruebas()
@@ -92,11 +99,17 @@ beforeEach(() => {
     const metodo = init?.method ?? "GET"
     const ruta = `${metodo} ${url.pathname}`
     llamadas.push({ ruta, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    alLlegar[ruta]?.()
+    if (ruta === VINCULAR || ruta === REAUTENTICAR) {
+      const { clienteEsperadoId } = JSON.parse(String(init!.body)) as { clienteEsperadoId?: string }
+      if (clienteEsperadoId !== undefined && servidor.cuenta && clienteEsperadoId !== servidor.cuenta.id) return json({ error: "x", code: "CUENTA_CAMBIADA" }, 409)
+    }
     const cola = respuestas[ruta]
     if (cola?.length) {
       const r = cola.length > 1 ? cola.shift()! : cola[0]
       if (r.espera) await r.espera
       if (r.red) throw new TypeError("red")
+      if (r.status === 200 && (ruta === VINCULAR || ruta === REAUTENTICAR)) hechoCon.push(`${ruta} con ${servidor.cuenta?.id}`)
       if (ruta === VINCULAR && r.status === 200) servidor.invitados = servidor.invitados.filter((x) => x !== (JSON.parse(String(init!.body)) as { pedidoId: string }).pedidoId)
       return json(r.body, r.status)
     }
@@ -238,7 +251,9 @@ describe("reautenticación: nunca vincula por sí sola", () => {
 
     await tocar("Vincular pedido")
     await esperar(() => pasados.length === 1, "vinculado")
-    expect(llamadas.filter((l) => l.ruta === VINCULAR).map((l) => l.body)).toEqual([{ pedidoId: "o1" }, { pedidoId: "o1" }])
+    expect(llamadas.filter((l) => l.ruta === VINCULAR).map((l) => l.body)).toEqual([{ pedidoId: "o1", clienteEsperadoId: "A" }, { pedidoId: "o1", clienteEsperadoId: "A" }])
+    expect(llamadas.filter((l) => l.ruta === REAUTENTICAR).map((l) => l.body)).toEqual([
+      { password: "equivocada", clienteEsperadoId: "A" }, { password: "secreta-qa", clienteEsperadoId: "A" }])
     expect(pendiente()).toBeNull()
   })
 
@@ -295,7 +310,154 @@ describe("reautenticación: nunca vincula por sí sola", () => {
   })
 })
 
+describe("H-C6-13: la cuenta de la sesión cambia en otra pestaña", () => {
+  const VINCULADO = { status: 200, body: { estado: "vinculado", pedidoId: "o1" } }
+  const PEDIR_IDENTIDAD = { status: 401, body: { code: "REAUTENTICACION_REQUERIDA" } }
+  const entraBeatriz = () => { servidor.cuenta = { id: "B", email: "beatriz@correo.test" } }
+  const cuentasEsperadas = (ruta: string) => llamadas.filter((l) => l.ruta === ruta).map((l) => (l.body as { clienteEsperadoId?: string }).clienteEsperadoId)
+  async function muestraABeatriz() {
+    await esperar(() => paso() === "confirmar" && texto().includes("b***z@correo.test"), "cuenta nueva a la vista")
+    await tic(150) // tiempo de sobra para cualquier reintento automático
+    expect(texto()).toContain("La cuenta abierta en este navegador cambió")
+    expect(texto()).not.toContain("l***o@correo.test")
+    expect(texto()).not.toContain("Identidad confirmada")
+    expect(document.querySelector("#vinculacion-password")).toBeNull()
+  }
+
+  test("entre la última comprobación y el POST: no vincula, muestra la nueva y exige otra confirmación", async () => {
+    abrirCuenta("A", "leandro@correo.test")
+    respuestas[VINCULAR] = [VINCULADO]
+    const pasados: string[] = []
+    await montar(<DetallePedidoInvitadoVista id="o1" alPasarACuenta={(id) => pasados.push(id)} />)
+    await abrirDialogo()
+    alLlegar[VINCULAR] = entraBeatriz // la comprobación previa todavía respondió A
+    await tocar("Vincular pedido")
+    await muestraABeatriz()
+    expect(hechoCon).toEqual([])
+    expect(pasados).toEqual([])
+    expect(toasts).toEqual([])
+    expect(cuentasEsperadas(VINCULAR)).toEqual(["A"])
+    await tocar("Vincular pedido")
+    await esperar(() => pasados.length === 1, "confirmado con la cuenta nueva")
+    expect(cuentasEsperadas(VINCULAR)).toEqual(["A", "B"])
+  })
+
+  test("durante la reautenticación: borra la contraseña, no confirma ninguna identidad y no la reenvía", async () => {
+    abrirCuenta("A", "leandro@correo.test")
+    respuestas[VINCULAR] = [PEDIR_IDENTIDAD, VINCULADO]
+    respuestas[REAUTENTICAR] = [{ status: 200, body: { ok: true } }]
+    await montar(<DetallePedidoInvitadoVista id="o1" />)
+    await abrirDialogo()
+    await tocar("Vincular pedido")
+    await esperar(() => paso() === "identidad", "pide la contraseña")
+    await escribirContrasena("secreta-de-a")
+    alLlegar[REAUTENTICAR] = entraBeatriz
+    await tocar("Continuar")
+    await muestraABeatriz()
+    expect(hechoCon).toEqual([])
+    expect(cuentasEsperadas(REAUTENTICAR)).toEqual(["A"])
+    expect(cuentaDe(VINCULAR)).toBe(1)
+    expect(document.body.innerHTML + JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain("secreta-de-a")
+  })
+
+  test("identidad confirmada para A y después cambia la cuenta: la confirmación de A no vale ni se muestra para B", async () => {
+    abrirCuenta("A", "leandro@correo.test")
+    respuestas[VINCULAR] = [PEDIR_IDENTIDAD, PEDIR_IDENTIDAD, VINCULADO]
+    respuestas[REAUTENTICAR] = [{ status: 200, body: { ok: true } }]
+    await montar(<DetallePedidoInvitadoVista id="o1" />)
+    await abrirDialogo()
+    await tocar("Vincular pedido")
+    await esperar(() => paso() === "identidad", "pide la contraseña")
+    await escribirContrasena("secreta-de-a")
+    await tocar("Continuar")
+    await esperar(() => texto().includes("Identidad confirmada"), "identidad de A")
+    alLlegar[VINCULAR] = entraBeatriz
+    await tocar("Vincular pedido")
+    await muestraABeatriz()
+    // B tiene que confirmar su propia identidad: el diálogo nombra a B.
+    await tocar("Vincular pedido")
+    await esperar(() => paso() === "identidad", "pide la contraseña de B")
+    expect(texto()).toContain("b***z@correo.test")
+    expect(hechoCon).toEqual([`${REAUTENTICAR} con A`])
+  })
+
+  test("varios toques con la cuenta cambiada: una sola solicitud y ningún reintento", async () => {
+    abrirCuenta("A", "leandro@correo.test")
+    respuestas[VINCULAR] = [VINCULADO]
+    await montar(<DetallePedidoInvitadoVista id="o1" />)
+    await abrirDialogo()
+    alLlegar[VINCULAR] = entraBeatriz
+    const b = boton("Vincular pedido")!
+    await act(async () => { b.click(); b.click(); b.click() })
+    await muestraABeatriz()
+    expect(cuentaDe(VINCULAR)).toBe(1)
+    expect(hechoCon).toEqual([])
+  })
+
+  test("después del rechazo no hay sesión o no se puede consultar: iniciar sesión o reintentar, nunca la cuenta vieja", async () => {
+    for (const caso of ["sin_sesion", "error"] as const) {
+      abrirCuenta("A", "leandro@correo.test")
+      servidor.cuenta = { id: "A", email: "leandro@correo.test" }
+      respuestas = { [VINCULAR]: [VINCULADO] }
+      await montar(<DetallePedidoInvitadoVista id="o1" />)
+      await abrirDialogo()
+      alLlegar[VINCULAR] = () => {
+        entraBeatriz()
+        respuestas["GET /api/auth/me"] = [caso === "error" ? { status: 500, body: {} } : { status: 401, body: {} }]
+      }
+      await tocar("Vincular pedido")
+      if (caso === "sin_sesion") await esperar(() => paso() === "sin_sesion", "sin sesión")
+      else {
+        await esperar(() => !!boton("Reintentar"), "reintentar")
+        expect(boton("Vincular pedido")).toBeUndefined()
+      }
+      expect(texto()).not.toContain("l***o@correo.test")
+      expect(hechoCon).toEqual([])
+      await act(async () => root!.unmount())
+    }
+  })
+
+  test("vuelve de iniciar sesión con otra cuenta: el diálogo nombra a la nueva y sólo vincula con el toque", async () => {
+    abrirCuenta("B", "beatriz@correo.test")
+    respuestas[VINCULAR] = [VINCULADO]
+    guardarPendiente("o1")
+    usePestanaMisPedidos.setState({ solicitada: "invitado" })
+    await montar(<SeccionMisPedidos conCuenta />)
+    await esperar(() => boton("Vincular pedido")?.disabled === false, "diálogo reabierto")
+    await tic(100)
+    expect(texto()).toContain("b***z@correo.test")
+    expect(cuentaDe(VINCULAR)).toBe(0)
+    await tocar("Vincular pedido")
+    await esperar(() => hechoCon.length === 1, "vinculado")
+    expect(cuentasEsperadas(VINCULAR)).toEqual(["B"])
+  })
+})
+
 describe("regreso de iniciar sesión", () => {
+  test("G1-B completo: de «Crear contraseña» y el login con ella vuelve al diálogo, sin reautenticar ni vincular", async () => {
+    abrirCuenta("A", "leandro@correo.test")
+    respuestas[VINCULAR] = [{ status: 401, body: { code: "REAUTENTICACION_REQUERIDA" } }]
+    respuestas[REAUTENTICAR] = [{ status: 409, body: { code: "SIN_CONTRASENA" } }]
+    await montar(<DetallePedidoInvitadoVista id="o1" />)
+    await abrirDialogo()
+    await tocar("Vincular pedido")
+    await esperar(() => paso() === "identidad", "pide la contraseña")
+    await escribirContrasena("x")
+    await tocar("Continuar")
+    await esperar(() => paso() === "sin_contrasena", "G1-B")
+    // Sale de la página con «Crear contraseña», restablece, inicia sesión y vuelve a la pestaña Invitado.
+    await act(async () => root!.unmount())
+    llamadas = []
+    respuestas[VINCULAR] = [{ status: 200, body: { estado: "vinculado", pedidoId: "o1" } }]
+    usePestanaMisPedidos.setState({ solicitada: "invitado" })
+    await montar(<SeccionMisPedidos conCuenta />)
+    await esperar(() => boton("Vincular pedido")?.disabled === false, "diálogo reabierto")
+    await tic(100)
+    expect(llamadas.filter((l) => l.ruta.startsWith("POST"))).toEqual([])
+    await tocar("Vincular pedido")
+    await esperar(() => hechoCon.length === 1, "vinculado con el toque")
+  })
+
   test("reabre el pedido con el diálogo, una sola vez y sin vincular", async () => {
     abrirCuenta("A", "leandro@correo.test")
     guardarPendiente("o1")

@@ -73,6 +73,9 @@ describe("familias de autorización separadas", () => {
     expect(componente.match(/vincularPedidoACuenta\(/g)).toHaveLength(1)
     expect(componente.match(/\bvincular\(\)/g)).toHaveLength(1)
     expect(componente).toContain("onClick={() => void vincular()} disabled={ocupado || !cuenta}")
+    // H-C6-13: las dos solicitudes nombran la cuenta que el usuario vio y confirmó.
+    expect(cliente).toContain('"/api/cliente/pedidos/vincular-invitado", { pedidoId, clienteEsperadoId }')
+    expect(cliente).toContain('"/api/cliente/reautenticar", { password, clienteEsperadoId }')
     // G1-A apagada: la interfaz no ofrece la reautenticación con Google.
     expect(cliente + componente).not.toMatch(/reautenticar\/google/)
     // Almacenamiento: sólo el pedido pendiente y su vencimiento, en sessionStorage.

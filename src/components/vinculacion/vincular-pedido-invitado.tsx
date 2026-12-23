@@ -23,14 +23,17 @@ import {
 // - Sólo con una cuenta cliente abierta (P7). Sin cuenta, o con la cuenta retenida, no aparece nada.
 // - La vinculación sale ÚNICAMENTE del botón «Vincular pedido» del diálogo. Ni al volver de iniciar sesión, ni al
 //   confirmar la contraseña, ni al montar: en todos esos casos se muestra el diálogo y hay que confirmar otra vez.
-// - El diálogo muestra la cuenta que reconoce el servidor y la vuelve a comprobar antes de vincular: si cambió en otra
-//   pestaña, no vincula y pide confirmar con la cuenta nueva a la vista.
+// - El diálogo muestra la cuenta que reconoce el servidor, y cada solicitud la nombra: si la sesión cambió en otra pestaña
+//   el servidor rechaza (H-C6-13). Entonces se borran la contraseña y la identidad confirmada, se muestra la cuenta nueva
+//   y hay que confirmar otra vez. Nada se reintenta solo.
 // - Cuenta sólo Google (G1-B): crear una contraseña, iniciar sesión con ella y volver. La reautenticación con Google
 //   (G1-A) está apagada y no se ofrece.
 // - Un envío a la vez. Reintentar es seguro: el servidor responde lo mismo si el pedido ya es de esta cuenta.
 
 type Paso = "confirmar" | "identidad" | "sin_contrasena" | "sin_sesion"
 const PEDIDO_NO_DISPONIBLE = "Este pedido ya no está disponible"
+const SIN_COMPROBAR = "No pudimos comprobar tu cuenta. Revisá la conexión e intentá de nuevo."
+const CUENTA_CAMBIO = "La cuenta abierta en este navegador cambió. Revisá a qué cuenta va el pedido y confirmá otra vez."
 
 export function VincularPedidoInvitado({ pedidoId, enCurso: pedidoEnCurso, abrirAlMontar = false, alVincular, alPerderAcceso }: {
   pedidoId: string
@@ -86,15 +89,17 @@ export function VincularPedidoInvitado({ pedidoId, enCurso: pedidoEnCurso, abrir
     return abierta
   }, [idCliente, syncSession])
 
-  const abrir = async () => {
+  /** Empieza la confirmación de cero, con la cuenta que reconoce el servidor. Nunca envía nada. */
+  const abrir = async (aviso: string | null = null) => {
     setCuenta(null)
+    setPassword("")
     setIdentidadConfirmada(false)
     setError(null)
     setPaso("confirmar")
     const abierta = await comprobarCuenta()
     if (!montado.current) return
     if (abierta.tipo === "sin_sesion") irA("sin_sesion")
-    else if (abierta.tipo === "error") setError("No pudimos comprobar tu cuenta. Revisá la conexión e intentá de nuevo.")
+    else setError(abierta.tipo === "error" ? SIN_COMPROBAR : aviso)
   }
 
   const abiertoAlMontar = useRef(false)
@@ -118,20 +123,19 @@ export function VincularPedidoInvitado({ pedidoId, enCurso: pedidoEnCurso, abrir
   }
 
   const vincular = () => conEnvioUnico(async () => {
+    if (!cuenta) return
     setError(null)
-    const esperada = cuenta?.id ?? null
+    const confirmada = cuenta.id
     const abierta = await comprobarCuenta()
     if (!montado.current) return
     if (abierta.tipo === "sin_sesion") return irA("sin_sesion")
-    if (abierta.tipo === "error") return setError("No pudimos comprobar tu cuenta. Revisá la conexión e intentá de nuevo.")
-    if (abierta.id !== esperada) {
-      if (esperada !== null) {
-        setIdentidadConfirmada(false)
-        setError("La cuenta abierta en este navegador cambió. Revisá a qué cuenta va el pedido y confirmá otra vez.")
-      }
-      return
+    if (abierta.tipo === "error") return setError(SIN_COMPROBAR)
+    if (abierta.id !== confirmada) {
+      setIdentidadConfirmada(false)
+      return setError(CUENTA_CAMBIO)
     }
-    const r = await vincularPedidoACuenta(pedidoId)
+    // Entre esa consulta y este envío la cuenta todavía puede cambiar: el servidor exige la confirmada (H-C6-13).
+    const r = await vincularPedidoACuenta(pedidoId, confirmada)
     if (r.tipo === "vinculado") {
       borrarVinculacionPendiente()
       const listo = aplicarVinculacionEnCache(queryClient, generacion, pedidoId)
@@ -141,6 +145,7 @@ export function VincularPedidoInvitado({ pedidoId, enCurso: pedidoEnCurso, abrir
       return alVincular(listo)
     }
     if (!montado.current) return
+    if (r.tipo === "cuenta_cambiada") return abrir(CUENTA_CAMBIO)
     if (r.tipo === "reautenticar") return irA("identidad")
     if (r.tipo === "sin_sesion") return irA("sin_sesion")
     if (r.tipo === "no_disponible") {
@@ -153,12 +158,13 @@ export function VincularPedidoInvitado({ pedidoId, enCurso: pedidoEnCurso, abrir
 
   const confirmarIdentidad = (e: FormEvent) => {
     e.preventDefault()
-    if (!password) return
+    if (!password || !cuenta) return
     void conEnvioUnico(async () => {
       setError(null)
-      const r = await confirmarIdentidadConContrasena(password)
+      const r = await confirmarIdentidadConContrasena(password, cuenta.id)
       if (!montado.current) return
       setPassword("")
+      if (r.tipo === "cuenta_cambiada") return abrir(CUENTA_CAMBIO)
       if (r.tipo === "ok") {
         // Vuelve al diálogo de vinculación: nunca vincula por sí sola.
         setIdentidadConfirmada(true)
@@ -225,7 +231,7 @@ export function VincularPedidoInvitado({ pedidoId, enCurso: pedidoEnCurso, abrir
               <AlertDialogHeader>
                 <AlertDialogTitle>Confirmá que sos vos</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Como vincular es irreversible, ingresá la contraseña de {cuenta?.etiqueta ?? "tu cuenta"}. Después vas a tener que confirmar la vinculación.
+                  Como vincular es irreversible, ingresá la contraseña de {cuenta?.etiqueta}. Después vas a tener que confirmar la vinculación.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div className="space-y-1.5">

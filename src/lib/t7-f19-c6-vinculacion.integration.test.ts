@@ -9,6 +9,7 @@
 //   N · notificación posterior al commit que falla, y avisos de estado a la cuenta.
 //   C · concurrencia en ambos órdenes (§7) y vencimientos durante la espera de un bloqueo.
 //   D · borrado de la cuenta con un pedido vinculado (borradoConClienteId), con y sin retención.
+//   E · cuenta esperada (H-C6-13): la que confirmó el usuario debe ser la de la sesión; si no, 409 sin efectos.
 //   Z · ningún interbloqueo en todo el archivo (pg_stat_database).
 import { afterAll, beforeAll, beforeEach, expect, mock, setDefaultTimeout, test } from "bun:test"
 import { createHash, randomUUID } from "crypto"
@@ -109,8 +110,12 @@ function request(path: string, cookies: string[], init: { method?: string; body?
 const params = (id: string) => ({ params: Promise.resolve({ id }) })
 const json = async (r: Response) => JSON.parse(await r.text()) as Record<string, unknown>
 
-const vincular = (c: Cuenta | null, s: Invitado | null, pedidoId: unknown, init: Parameters<typeof request>[2] = {}) =>
-  vincularRuta(request("/api/cliente/pedidos/vincular-invitado", [c?.cookie, s?.cookie].filter((x): x is string => !!x), { body: { pedidoId }, ...init }))
+/** `esperada`: la cuenta que confirmó el usuario; por defecto, la de la sesión (el caso normal). */
+const vincular = (c: Cuenta | null, s: Invitado | null, pedidoId: unknown, init: Parameters<typeof request>[2] = {}, esperada: unknown = c?.id ?? "sin-cuenta") =>
+  vincularRuta(request("/api/cliente/pedidos/vincular-invitado", [c?.cookie, s?.cookie].filter((x): x is string => !!x),
+    { body: { pedidoId, clienteEsperadoId: esperada }, ...init }))
+/** El navegador muestra `mostrada`, pero la cookie ya es la de `c` (cambió en otra pestaña). */
+const vincularMostrando = (mostrada: Cuenta, c: Cuenta, s: Invitado | null, pedidoId: string) => vincular(c, s, pedidoId, {}, mostrada.id)
 const inv = {
   detalle: (s: Invitado, p: string) => detalleRuta(request(`/api/invitado/pedidos/${p}`, [s.cookie], { method: "GET" }), params(p)),
   cancelar: (s: Invitado, p: string) => cancelarRuta(request(`/api/invitado/pedidos/${p}/cancelar`, [s.cookie]), params(p)),
@@ -292,7 +297,11 @@ test("R1 · 403 de otro origen; 401 sin sesión, vencida o de otro actor; 400 de
   expect((await vincular(c, s, p, { origin: null })).status).toBe(403)
   await rechazo401(await vincular(null, s, p), "SESION_REQUERIDA")
   await rechazo401(await vincular({ ...c, cookie: cookieNegocio }, s, p), "SESION_REQUERIDA")
-  for (const crudo of ["", "{", "[]", "null", "\"x\"", "{}", JSON.stringify({ pedidoId: 7 }), JSON.stringify({ pedidoId: p, clienteId: c.id })]) {
+  for (const crudo of ["", "{", "[]", "null", "\"x\"", "{}", JSON.stringify({ pedidoId: 7, clienteEsperadoId: c.id }),
+    // Cuenta esperada ausente (contrato anterior), inválida, con otro nombre o con claves de más.
+    JSON.stringify({ pedidoId: p }), JSON.stringify({ clienteEsperadoId: c.id }), JSON.stringify({ pedidoId: p, clienteId: c.id }),
+    ...[null, 7, "", " ", "../x", "x".repeat(129), [c.id], { id: c.id }].map((clienteEsperadoId) => JSON.stringify({ pedidoId: p, clienteEsperadoId })),
+    JSON.stringify({ pedidoId: p, clienteEsperadoId: c.id, clienteId: c.id })]) {
     const r = await vincular(c, s, p, { crudo })
     expect([crudo, r.status]).toEqual([crudo, 400])
   }
@@ -535,7 +544,7 @@ test("N4 · un reintento acotado ante interbloqueo o serialización; el segundo 
       const e = errores[llamadas++]
       return e ? Promise.reject(e) : (db.$transaction as unknown as (...a: unknown[]) => unknown)(...args)
     } } as unknown as PrismaClient
-    return { r: vincularPedidoInvitado(falso, req, { pedidoId: p, clienteId: c.id, sesionId: c.sesionId }), llamadas: () => llamadas }
+    return { r: vincularPedidoInvitado(falso, req, { pedidoId: p, clienteEsperadoId: c.id, clienteId: c.id, sesionId: c.sesionId }), llamadas: () => llamadas }
   }
   const otro = con([new Error("otro")])
   await expect(otro.r).rejects.toThrow("otro")
@@ -549,6 +558,111 @@ test("N4 · un reintento acotado ante interbloqueo o serialización; el segundo 
   for (const [code, meta, esperado] of [["P2034", {}, true], ["P2010", { code: "40001" }, true], ["P2010", { code: "P0001" }, false], ["P2002", {}, false]] as const) {
     expect(esConflictoReintentable(new Prisma.PrismaClientKnownRequestError("x", { code, clientVersion: "x", meta }))).toBe(esperado)
   }
+})
+
+// --- E · cuenta esperada (H-C6-13) ------------------------------------------------------------------------------------
+
+async function cuentaCambiada(r: Response, ajenos: string[]) {
+  expect(r.status).toBe(409)
+  expect(r.headers.get("Cache-Control")).toBe("private, no-store")
+  expect(r.headers.get("set-cookie")).toBeNull()
+  const cuerpo = await json(r)
+  expect(Object.keys(cuerpo).sort()).toEqual(["code", "error"])
+  expect(cuerpo.code).toBe("CUENTA_CAMBIADA")
+  for (const dato of ajenos) expect(JSON.stringify(cuerpo)).not.toContain(dato)
+}
+
+test("E1 · confirmó con A y la sesión ya es de B, las dos con autenticación reciente: 409 sin tocar ninguna tabla; cada una sigue pudiendo confirmar", async () => {
+  const s = await nuevaSesion()
+  const p = await pedido(s, { total: 1234.5, tarifaServicio: 10 })
+  await claveEmitida(s, p)
+  const [a, b] = [await cuenta(), await cuenta()]
+  const ids = [a.id, b.id, p]
+  const antes = await huellas()
+  envios = []
+  await cuentaCambiada(await vincularMostrando(a, b, s, p), ids)
+  await cuentaCambiada(await vincularMostrando(b, a, s, p), ids)
+  // Ninguna tabla cambia: tampoco stock, caja, tarifas, movimientos, pagos, importes, estados, accesos, claves o auditoría.
+  expect(cambiadas(antes, await huellas())).toEqual([])
+  await sinVincular(p)
+  expect(envios).toEqual([])
+  expect((await inv.detalle(s, p)).status).toBe(200) // sigue siendo un pedido invitado
+
+  // Con una confirmación nueva, que nombra a la cuenta abierta, sí.
+  await vinculadoOk(await vincularMostrando(b, b, s, p), p)
+  expect(await titular(p)).toBe(b.id)
+})
+
+test("E2 · la discrepancia se rechaza igual en las dos ramas y para cualquier pedido: no revela si existe ni de quién es", async () => {
+  const s = await nuevaSesion()
+  const [a, b] = [await cuenta(), await cuenta()]
+  const deA = await pedido(s)
+  await vinculadoOk(await vincular(a, s, deA), deA)
+  const deB = await pedido(null, { clienteId: b.id })
+  const libre = await pedido(s)
+  const antes = await huellas()
+  envios = []
+  for (const p of [deA, deB, libre, "no-existe"]) await cuentaCambiada(await vincularMostrando(a, b, s, p), [a.id, b.id, deB])
+  expect(cambiadas(antes, await huellas())).toEqual([])
+
+  // Reintento del verdadero titular: idempotente. Con su sesión pero nombrando a otra cuenta, no.
+  await vinculadoOk(await vincular(a, null, deA), deA)
+  await cuentaCambiada(await vincularMostrando(b, a, null, deA), [a.id, b.id])
+  expect(cambiadas(antes, await huellas())).toEqual([])
+  expect(envios).toEqual([])
+})
+
+test("E3 · la cuenta esperada no da permisos: sin sesión, con otro actor, sin acceso invitado o sin autenticación reciente, el resultado no cambia", async () => {
+  const s = await nuevaSesion()
+  const ajena = await nuevaSesion()
+  const p = await pedido(s)
+  const a = await cuenta()
+  const sinEvidencia = await cuenta(null)
+  const vinculadoAOtra = await pedido(s)
+  await vinculadoOk(await vincular(a, s, vinculadoAOtra), vinculadoAOtra)
+  const antes = await huellas()
+  await rechazo401(await vincular(null, s, p, {}, a.id), "SESION_REQUERIDA")
+  await rechazo401(await vincular({ id: negocioId, sesionId: "", cookie: cookieNegocio }, s, p), "SESION_REQUERIDA")
+  await noDisponible(await vincular(a, ajena, p))
+  await rechazo401(await vincular(sinEvidencia, s, p), "REAUTENTICACION_REQUERIDA")
+  await noDisponible(await vincular(sinEvidencia, s, vinculadoAOtra))
+  expect(cambiadas(antes, await huellas())).toEqual([])
+})
+
+test("E4 · la cuenta cambia con la solicitud ya enviada: decide la sesión con la que salió, nunca la nueva", async () => {
+  const s = await nuevaSesion()
+  const [a, b] = [await cuenta(), await cuenta()]
+  // A cierra sesión y entra B mientras la solicitud de A espera el pedido: 401; no se vincula a ninguna de las dos.
+  const p1 = await pedido(s)
+  const [r1] = await enOrden(p1, [() => vincular(a, s, p1)], async () => {
+    await db.sesion.delete({ where: { id: a.sesionId } })
+    // La discrepancia responde sin esperar el bloqueo del pedido (que sigue retenido).
+    await cuentaCambiada(await vincularMostrando(a, b, s, p1), [a.id, b.id, p1])
+  }) as Response[]
+  await rechazo401(r1, "SESION_REQUERIDA")
+  await sinVincular(p1)
+  // B entra sin que se cierre la sesión de A: la solicitud de A termina para A y la que nombra a A con la sesión de B, no.
+  const a2 = await cuenta()
+  const p2 = await pedido(s)
+  const [r2] = await enOrden(p2, [() => vincular(a2, s, p2)], async () => {
+    await cuentaCambiada(await vincularMostrando(a2, b, s, p2), [a2.id, b.id, p2])
+  }) as Response[]
+  await vinculadoOk(r2, p2)
+  expect(await titular(p2)).toBe(a2.id)
+  // Sesión de B revocada: 401, no 409 (sin sesión no hay cuenta que comparar).
+  await db.sesion.delete({ where: { id: b.sesionId } })
+  await rechazo401(await vincularMostrando(a2, b, s, p2), "SESION_REQUERIDA")
+})
+
+test("E5 · solicitudes simultáneas de las dos cuentas con la misma confirmación: sólo cuenta la que coincide, un solo efecto", async () => {
+  const s = await nuevaSesion()
+  const [a, b] = [await cuenta(), await cuenta()]
+  const p = await pedido(s)
+  const r = await Promise.all([vincularMostrando(a, b, s, p), vincular(a, s, p), vincularMostrando(a, b, s, p), vincular(a, s, p)])
+  expect(r.map((x) => x.status)).toEqual([409, 200, 409, 200])
+  expect(await titular(p)).toBe(a.id)
+  expect(await db.auditLog.count({ where: { recursoId: p, accion: "pedido.invitado_vinculado" } })).toBe(1)
+  expect(ordenesG3()).toHaveLength(1)
 })
 
 // --- C · concurrencia ------------------------------------------------------------------------------------------------

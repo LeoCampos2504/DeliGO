@@ -2,6 +2,9 @@
 //
 // - Bajo /api/cliente: el proxy exige la cookie de la familia cliente (por path, nunca anulable) y el mismo origen.
 //   Además se corrobora el origen acá (Origin + Fetch Metadata).
+// - H-C6-13: el cuerpo nombra la cuenta que mostraba el diálogo (`clienteEsperadoId`). Si la sesión ya es de otra, 409
+//   antes de cualquier límite y de mirar la contraseña: no se prueba contra otra cuenta, no gasta sus intentos y no le
+//   registra evidencia.
 // - Fuerza bruta: límite por IP y cuenta, y el MISMO límite persistente por cuenta que el login normal
 //   (loginThrottleKey("cliente", email)): adivinar la contraseña por esta vía consume el cupo del login y viceversa.
 // - Si la contraseña coincide, registra la evidencia `password` para ESTA sesión y ESTE cliente. No crea ni rota la
@@ -22,6 +25,8 @@ import {
 import { rechazarMutacionInvitadoDeOtroOrigen } from "@/lib/invitado-http"
 import {
   confirmarContrasenaVigente,
+  CUENTA_CAMBIADA,
+  leerCuentaEsperada,
   registrarAutenticacionConPassword,
   resolverSesionCliente,
   SesionSinEvidenciaPosible,
@@ -39,15 +44,15 @@ export async function POST(req: NextRequest) {
   const sesion = await resolverSesionCliente(req.cookies.get(SESSION_COOKIE_NAME)?.value)
   if (!sesion) return json({ error: "No autenticado", code: "NO_AUTENTICADO" }, 401)
 
+  const cuerpo = (await req.json().catch(() => null)) as { password?: unknown; clienteEsperadoId?: unknown } | null
+  const clienteEsperadoId = leerCuentaEsperada(cuerpo?.clienteEsperadoId)
+  if (clienteEsperadoId === null) return json({ error: "Solicitud inválida", code: "SOLICITUD_INVALIDA" }, 400)
+  if (clienteEsperadoId !== sesion.clienteId) return json(CUENTA_CAMBIADA, 409)
+
   const rl = checkRateLimit("reautenticar", `${getClientIp(req)}:${sesion.clienteId}`)
   if (!rl.allowed) return rateLimitResponse(rl, LOGIN_THROTTLE_MESSAGE)
 
-  let password: unknown
-  try {
-    password = ((await req.json()) as { password?: unknown })?.password
-  } catch {
-    return json({ error: "Solicitud inválida" }, 400)
-  }
+  const password = cuerpo?.password
   if (typeof password !== "string" || password.length === 0 || password.length > 1024) {
     return json({ error: "Ingresá tu contraseña" }, 400)
   }

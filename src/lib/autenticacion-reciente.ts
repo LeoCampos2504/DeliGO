@@ -220,6 +220,22 @@ export async function purgarAutenticacionesRecientes(db: Db): Promise<number> {
 }
 
 /**
+ * H-C6-13: cuenta que el usuario vio y confirmó en pantalla, tal como la envía el navegador (`clienteEsperadoId`). La
+ * cookie puede cambiar en otra pestaña sin que el diálogo se entere, así que las operaciones sensibles la comparan con la
+ * cuenta de la sesión y rechazan si difiere. Sólo sirve para rechazar: nunca identifica, autoriza ni elige una cuenta.
+ * Devuelve null si falta o no tiene formato de id.
+ */
+export function leerCuentaEsperada(valor: unknown): string | null {
+  return typeof valor === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(valor) ? valor : null
+}
+
+/** Respuesta única de la discrepancia (409): sin datos de ninguna cuenta ni del pedido. */
+export const CUENTA_CAMBIADA = {
+  error: "La cuenta abierta en este navegador cambió. Revisala y confirmá otra vez.",
+  code: "CUENTA_CAMBIADA",
+} as const
+
+/**
  * Sesión de cuenta cliente vigente del request: el proxy presenta en SESSION_COOKIE_NAME la cookie de la familia
  * cliente (rutas /api/cliente/*, familia por path, nunca anulable). Devuelve el token en claro sólo para reusarlo en
  * el mismo request; nunca se registra ni se devuelve al navegador.

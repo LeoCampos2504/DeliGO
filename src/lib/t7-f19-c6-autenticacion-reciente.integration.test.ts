@@ -74,7 +74,7 @@ async function cuenta({ conPassword = true }: { conPassword?: boolean } = {}) {
 async function sesionDe(clienteId: string, userType: "cliente" | "negocio" = "cliente") {
   const token = await createSession(clienteId, userType)
   const sesion = await findSesionByToken(token)
-  return { token, sesionId: sesion!.id }
+  return { token, sesionId: sesion!.id, clienteId }
 }
 
 async function evidencias(sesionId: string) {
@@ -367,7 +367,7 @@ describe("E6 · POST /api/cliente/reautenticar", () => {
   test("E6.1 contraseña correcta: 200, evidencia de ESA sesión, sin cookies nuevas y la invitada intacta", async () => {
     const c = await cuenta()
     const s = await sesionDe(c.id)
-    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD }, invitado: "token-invitado" }))
+    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD }, invitado: "token-invitado" }))
     expect(res.status).toBe(200)
     expect(setCookies(res)).toEqual([])
     expect(await tieneAutenticacionReciente(db, { sesionId: s.sesionId, clienteId: c.id })).toBe(true)
@@ -378,7 +378,7 @@ describe("E6 · POST /api/cliente/reautenticar", () => {
   test("E6.2 contraseña incorrecta: 401 sin evidencia y suma un fallo al límite por cuenta del login", async () => {
     const c = await cuenta()
     const s = await sesionDe(c.id)
-    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: "otra" } }))
+    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: "otra" } }))
     expect(res.status).toBe(401)
     expect(await evidencias(s.sesionId)).toHaveLength(0)
     const fila = await db.loginThrottle.findUnique({ where: { throttleKey: loginThrottleKey("cliente", c.email) } })
@@ -389,20 +389,20 @@ describe("E6 · POST /api/cliente/reautenticar", () => {
     const c = await cuenta()
     const s = await sesionDe(c.id)
     for (const r of [
-      req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD }, origin: "https://evil.example" }),
-      req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD }, origin: null }),
-      req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD }, fetchSite: "cross-site" }),
+      req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD }, origin: "https://evil.example" }),
+      req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD }, origin: null }),
+      req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD }, fetchSite: "cross-site" }),
     ]) expect((await reautenticar(r)).status).toBe(403)
-    expect((await reautenticar(req("/api/cliente/reautenticar", { body: { password: PASSWORD } }))).status).toBe(401)
+    expect((await reautenticar(req("/api/cliente/reautenticar", { body: { clienteEsperadoId: c.id, password: PASSWORD } }))).status).toBe(401)
     const negocio = await sesionDe(c.id, "negocio")
-    expect((await reautenticar(req("/api/cliente/reautenticar", { token: negocio.token, body: { password: PASSWORD } }))).status).toBe(401)
+    expect((await reautenticar(req("/api/cliente/reautenticar", { token: negocio.token, body: { clienteEsperadoId: negocio.clienteId, password: PASSWORD } }))).status).toBe(401)
     expect(await evidencias(s.sesionId)).toHaveLength(0)
   })
 
   test("E6.4 cuenta sólo Google: 409 SIN_CONTRASENA y sin evidencia", async () => {
     const c = await cuenta({ conPassword: false })
     const s = await sesionDe(c.id)
-    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD } }))
     expect(res.status).toBe(409)
     expect(((await res.json()) as { code: string }).code).toBe("SIN_CONTRASENA")
     expect(await evidencias(s.sesionId)).toHaveLength(0)
@@ -412,10 +412,10 @@ describe("E6 · POST /api/cliente/reautenticar", () => {
     const c = await cuenta()
     const s = await sesionDe(c.id)
     for (let i = 0; i < 10; i++) {
-      const r = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: `mala-${i}` } }))
+      const r = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: `mala-${i}` } }))
       expect([401, 429]).toContain(r.status)
     }
-    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    const res = await reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD } }))
     expect(res.status).toBe(429)
     expect(await evidencias(s.sesionId)).toHaveLength(0)
   })
@@ -424,11 +424,98 @@ describe("E6 · POST /api/cliente/reautenticar", () => {
     const c = await cuenta()
     const s = await sesionDe(c.id)
     const respuestas = await Promise.all(
-      [0, 1, 2].map(() => reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))),
+      [0, 1, 2].map(() => reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD } }))),
     )
     expect(respuestas.map((r) => r.status)).toEqual([200, 200, 200])
     expect((await evidencias(s.sesionId)).length).toBe(3)
     expect(await db.sesion.count({ where: { userId: c.id } })).toBe(1)
+  })
+})
+
+describe("E11 · (H-C6-13) la contraseña se verifica sólo contra la cuenta que mostraba el diálogo", () => {
+  const RUTA = "/api/cliente/reautenticar"
+  const fallos = async (c: { email: string }) =>
+    (await db.loginThrottle.findUnique({ where: { throttleKey: loginThrottleKey("cliente", c.email) } }))?.count ?? 0
+  async function cuentaCambiada(res: Response, ajenos: string[]) {
+    expect(res.status).toBe(409)
+    expect(setCookies(res)).toEqual([])
+    const texto = await res.text()
+    const cuerpo = JSON.parse(texto) as Record<string, unknown>
+    expect(Object.keys(cuerpo).sort()).toEqual(["code", "error"])
+    expect(cuerpo.code).toBe("CUENTA_CAMBIADA")
+    for (const dato of ajenos) expect(texto).not.toContain(dato)
+  }
+
+  test("E11.1 mostraba A y la sesión ya es de B: 409, sin verificar la contraseña, sin consumir intentos de ninguna y sin evidencia", async () => {
+    const [a, b] = [await cuenta(), await cuenta()]
+    await db.cliente.update({ where: { id: b.id }, data: { password: hashOtra } }) // B tiene otra contraseña
+    const sb = await sesionDe(b.id)
+    const ip = randomUUID()
+    // Más veces que el límite por IP y cuenta (10): tampoco se consume ese cupo de B.
+    for (let i = 0; i < 12; i++) {
+      await cuentaCambiada(await reautenticar(req(RUTA, { token: sb.token, ip, body: { clienteEsperadoId: a.id, password: PASSWORD } })), [a.id, b.id, a.email, b.email])
+    }
+    expect([await fallos(a), await fallos(b)]).toEqual([0, 0])
+    expect([await evidenciasDeLaCuenta(a.id), await evidenciasDeLaCuenta(b.id)]).toEqual([0, 0])
+    const propia = await reautenticar(req(RUTA, { token: sb.token, ip, body: { clienteEsperadoId: b.id, password: OTRA } }))
+    expect(propia.status).toBe(200)
+  })
+
+  test("E11.2 las dos cuentas tienen la misma contraseña: tampoco registra evidencia para B ni borra sus fallos previos", async () => {
+    const [a, b] = [await cuenta(), await cuenta()]
+    const sb = await sesionDe(b.id)
+    expect((await reautenticar(req(RUTA, { token: sb.token, body: { clienteEsperadoId: b.id, password: "mala" } }))).status).toBe(401)
+    expect(await fallos(b)).toBe(1)
+    await cuentaCambiada(await reautenticar(req(RUTA, { token: sb.token, body: { clienteEsperadoId: a.id, password: PASSWORD } })), [a.id, b.id])
+    expect([await fallos(a), await fallos(b)]).toEqual([0, 1])
+    expect([await evidenciasDeLaCuenta(a.id), await evidenciasDeLaCuenta(b.id)]).toEqual([0, 0])
+  })
+
+  test("E11.3 B sólo Google: 409 CUENTA_CAMBIADA, no SIN_CONTRASENA (no revela cómo entra la otra cuenta)", async () => {
+    const [a, b] = [await cuenta(), await cuenta({ conPassword: false })]
+    const sb = await sesionDe(b.id)
+    await cuentaCambiada(await reautenticar(req(RUTA, { token: sb.token, body: { clienteEsperadoId: a.id, password: PASSWORD } })), [a.id, b.id])
+  })
+
+  test("E11.4 cuenta esperada ausente o inválida: 400 sin verificar la contraseña", async () => {
+    const c = await cuenta()
+    const s = await sesionDe(c.id)
+    const cuerpos: unknown[] = [undefined, null, [], "x", { password: "mala" }, { clienteId: c.id, password: "mala" },
+      ...[null, 7, "", "../x", "x".repeat(129), [c.id]].map((clienteEsperadoId) => ({ clienteEsperadoId, password: "mala" }))]
+    for (const body of cuerpos) expect([JSON.stringify(body), (await reautenticar(req(RUTA, { token: s.token, body }))).status]).toEqual([JSON.stringify(body), 400])
+    expect(await fallos(c)).toBe(0)
+    expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
+  })
+
+  test("E11.5 la cuenta cambia con la contraseña ya enviada: la evidencia queda, a lo sumo, en la sesión de A; nunca en la de B", async () => {
+    // A cierra sesión y entra B durante la verificación: 401 y nada para nadie.
+    const [a, b] = [await cuenta(), await cuenta()]
+    const [sa, sb] = [await sesionDe(a.id), await sesionDe(b.id)]
+    const cierre = retenida(async (t) => {
+      await t.$queryRaw`SELECT "id" FROM "clientes" WHERE "id" = ${a.id} FOR UPDATE`
+      await t.sesion.delete({ where: { id: sa.sesionId } })
+    })
+    await cierre.preparada
+    const enCurso = reautenticar(req(RUTA, { token: sa.token, body: { clienteEsperadoId: a.id, password: PASSWORD } }))
+    expect(await bloqueadaOTerminada(enCurso)).toBe("bloqueada")
+    await cuentaCambiada(await reautenticar(req(RUTA, { token: sb.token, body: { clienteEsperadoId: a.id, password: PASSWORD } })), [a.id, b.id])
+    cierre.soltar()
+    await cierre.tx
+    expect((await enCurso).status).toBe(401)
+    expect([await evidenciasDeLaCuenta(a.id), await evidenciasDeLaCuenta(b.id)]).toEqual([0, 0])
+
+    // La sesión de A sigue: la evidencia es sólo de esa sesión y no sirve para la de B.
+    const sa2 = await sesionDe(a.id)
+    const espera = retenida((t) => t.$queryRaw`SELECT "id" FROM "clientes" WHERE "id" = ${a.id} FOR UPDATE`)
+    await espera.preparada
+    const otra = reautenticar(req(RUTA, { token: sa2.token, body: { clienteEsperadoId: a.id, password: PASSWORD } }))
+    expect(await bloqueadaOTerminada(otra)).toBe("bloqueada")
+    espera.soltar()
+    await espera.tx
+    expect((await otra).status).toBe(200)
+    expect(await tieneAutenticacionReciente(db, { sesionId: sa2.sesionId, clienteId: a.id })).toBe(true)
+    expect(await tieneAutenticacionReciente(db, { sesionId: sb.sesionId, clienteId: b.id })).toBe(false)
+    expect(await evidenciasDeLaCuenta(b.id)).toBe(0)
   })
 })
 
@@ -576,7 +663,7 @@ describe("E9 · (H2) contraseñas que cambian durante el login o la reautenticac
     const s = await sesionDe(c.id)
     const reset = resetRetenido(c.id, await hashPassword(NUEVA))
     await reset.preparada
-    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD } }))
     await bloqueadaOTerminada(respuesta)
     reset.soltar()
     await reset.tx
@@ -635,7 +722,7 @@ describe("E9 · (H2) contraseñas que cambian durante el login o la reautenticac
     const s = await sesionDe(c.id)
     const cambio = retenida((t) => t.cliente.update({ where: { id: c.id }, data: { password: hashOtra } }))
     await cambio.preparada
-    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD } }))
     await bloqueadaOTerminada(respuesta)
     cambio.soltar()
     await cambio.tx
@@ -657,7 +744,7 @@ describe("E9 · (H2) contraseñas que cambian durante el login o la reautenticac
     expect(res.status).toBe(200)
     expect(await db.sesion.count({ where: { userId: c.id, userType: "cliente" } })).toBe(2)
     expect(await evidenciasDeLaCuenta(c.id)).toBe(0)
-    const otraVez = await reautenticar(req("/api/cliente/reautenticar", { token: s1.token, body: { password: OTRA } }))
+    const otraVez = await reautenticar(req("/api/cliente/reautenticar", { token: s1.token, body: { clienteEsperadoId: s1.clienteId, password: OTRA } }))
     expect(otraVez.status).toBe(200)
     expect(await tieneAutenticacionReciente(db, { sesionId: s1.sesionId, clienteId: c.id })).toBe(true)
   })
@@ -667,7 +754,7 @@ describe("E9 · (H2) contraseñas que cambian durante el login o la reautenticac
     const s = await sesionDe(c.id)
     const logout = retenida((t) => t.sesion.delete({ where: { id: s.sesionId } }))
     await logout.preparada
-    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { password: PASSWORD } }))
+    const respuesta = reautenticar(req("/api/cliente/reautenticar", { token: s.token, body: { clienteEsperadoId: s.clienteId, password: PASSWORD } }))
     await bloqueadaOTerminada(respuesta)
     logout.soltar()
     await logout.tx

@@ -4,6 +4,9 @@
 //   - Una transacción READ COMMITTED (M84 lo exige) con el orden global de bloqueos (§6.0): pedidos → pedidos_invitado →
 //     clientes → sesiones de cuenta → sesiones_invitado → accesos → claves y reservas → mensajes. Toda condición de tiempo
 //     (ventana de 30 días, vigencia de la sesión de cuenta, autenticación reciente) se evalúa después del bloqueo.
+//   - La cuenta que el usuario confirmó (`clienteEsperadoId`) debe ser la de la sesión. Se compara antes de abrir la
+//     transacción, para las dos ramas: vincular es irreversible y la cookie puede haber cambiado en otra pestaña (H-C6-13).
+//     La titularidad sale siempre de la sesión, que además se vuelve a comprobar bajo bloqueo.
 //   - Rama A (ya vinculado): sólo confirma al titular actual algo que ya es suyo; sin efectos, sin cookie invitada y sin
 //     autenticación reciente. Cualquier otra cuenta recibe el 404 uniforme.
 //   - Rama B (primera vinculación): permiso invitado vigente de ESTE navegador y autenticación real de ESTA sesión de
@@ -22,6 +25,8 @@ export type ResultadoVinculacion =
   | { kind: "vinculado"; sesionRevocada: string | null }
   | { kind: "no_disponible" }
   | { kind: "sesion_requerida" }
+  /** La sesión es de otra cuenta que la confirmada: sin leer el pedido ni escribir nada. */
+  | { kind: "cuenta_cambiada" }
   | { kind: "reautenticacion_requerida" }
 
 const INTENTOS = 2
@@ -38,9 +43,11 @@ export function esConflictoReintentable(error: unknown): boolean {
 export async function vincularPedidoInvitado(
   db: PrismaClient,
   req: NextRequest,
-  p: { pedidoId: string; clienteId: string; sesionId: string },
+  p: { pedidoId: string; clienteEsperadoId: string; clienteId: string; sesionId: string },
   ahora = new Date(),
 ): Promise<ResultadoVinculacion> {
+  // La cuenta de una sesión no cambia: alcanza con compararla acá. Su vigencia y pertenencia se comprueban bajo bloqueo.
+  if (p.clienteEsperadoId !== p.clienteId) return { kind: "cuenta_cambiada" }
   for (let intento = 1; ; intento++) {
     try {
       return await db.$transaction((tx) => vincularEnTransaccion(tx, req, p, ahora), {
