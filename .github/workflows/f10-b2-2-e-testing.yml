@@ -421,6 +421,10 @@ jobs:
       # invitadas de C1, C4 y C5 (también con accesos o claves residuales forzados sin triggers), vinculación válida con
       # borrado de la cuenta, concurrencia en ambos órdenes y P6 (revalidación con la hora posterior al bloqueo).
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-exclusion.integration.test.ts
+      # T7-F19-C6 etapa 6: vinculación efectiva (ramas A y B) por la ruta real. Efectos medidos con una huella de TODAS las
+      # tablas, 404 uniforme, autenticación reciente, orden G3 posterior al commit y su falla, matriz de concurrencia en
+      # ambos órdenes, vencimientos durante la espera, borrado de cuenta con borradoConClienteId y piso de rollback.
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-vinculacion.integration.test.ts
       # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
       # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
       # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404
@@ -459,6 +463,9 @@ jobs:
         run: |
           bun --no-env-file install --frozen-lockfile
           node --test test/*.test.js
+      # T7-F19-C6 etapa 6: expulsión real de los sockets al vincular (servicio de chat en un proceso Node, clientes
+      # socket.io y rutas reales, sin simulaciones). Va después de instalar las dependencias del servicio de chat.
+      - run: bun --no-env-file test --timeout 60000 src/lib/t7-f19-c6-sockets.integration.test.ts
       # T7-F19-C3-A1: plataforma del procesamiento privado en Linux x64 (proceso propio: sharp.block es global). sharp
       # 0.35.6 bajo el Bun del CI, lista positiva de cargadores, hijo con entorno vacío y tiempo máximo, Bun PIE y
       # lectura de VmRSS; informa (sin afirmar) usuario y legibilidad de /proc del padre como evidencia para DC-4.

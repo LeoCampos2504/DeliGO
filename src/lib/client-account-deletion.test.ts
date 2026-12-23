@@ -291,7 +291,7 @@ describe("19-B0.1 — core de eliminación de cuenta", () => {
     // Los dos pedidos.asociados van parametrizados: el clienteId nunca en el texto.
     for (const i of [1, 4]) {
       expect(calls[i].operation).toBe("pedidos.asociados")
-      expect((calls[i].args as { values: unknown[] }).values).toEqual(["cliente-test", "cliente-test"])
+      expect((calls[i].args as { values: unknown[] }).values).toEqual(["cliente-test", "cliente-test", "cliente-test"])
       expect((calls[i].args as { sql: string }).sql).not.toContain("cliente-test")
     }
     expect(calls[5].args).toEqual({
@@ -814,12 +814,13 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
     const consulta = delCliente?.args as { sql: string; values: unknown[] }
     expect(consulta.sql).toContain("m.\"clienteId\" = ?")
     expect(consulta.sql).toContain("m.\"remitente\" = 'cliente'")
-    expect(consulta.values).toEqual(["cliente-test"])
+    expect(consulta.sql).toContain("m.\"borradoConClienteId\" = ? AND m.\"enmascaradoEn\" IS NULL")
+    expect(consulta.values).toEqual(["cliente-test", "cliente-test"])
 
     // Sanitiza contenido, sólo remitente="cliente" y sólo los mensajes no retenidos — vía updateManyAndReturn —
     // con la marca explícita de enmascarado de C3-C (M82).
     expect(chatSanitize?.args).toEqual({
-      where: { id: { in: ["m-cliente-1"] }, clienteId: "cliente-test", remitente: "cliente" },
+      where: { id: { in: ["m-cliente-1"] }, remitente: "cliente", OR: [{ clienteId: "cliente-test" }, { borradoConClienteId: "cliente-test" }] },
       data: {
         clienteId: null,
         texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT,
@@ -833,7 +834,7 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
     })
     // Sin retención vigente, el conjunto de retenidos es vacío: el segundo paso no conserva ningún contenido.
     expect(chatMaskRetained?.args).toEqual({
-      where: { id: { in: [] }, clienteId: "cliente-test", remitente: "cliente" },
+      where: { id: { in: [] }, remitente: "cliente", OR: [{ clienteId: "cliente-test" }, { borradoConClienteId: "cliente-test" }] },
       data: { clienteId: null, enmascaradoEn: AHORA_EVIDENCIA_MOCK },
       select: { pedidoId: true },
     })
@@ -888,7 +889,8 @@ describe("19-B0.2D1 — Chat + Pedido.notas + outbox de adjuntos (mock)", () => 
     const consulta = delCliente?.args as { sql: string; values: unknown[] }
     expect(consulta.sql).toContain("m.\"clienteId\" = ?")
     expect(consulta.sql).toContain("m.\"remitente\" = 'cliente'")
-    expect(consulta.values).toEqual(["cliente-test"])
+    expect(consulta.sql).toContain("m.\"borradoConClienteId\" = ? AND m.\"enmascaradoEn\" IS NULL")
+    expect(consulta.values).toEqual(["cliente-test", "cliente-test"])
     expect(findMany?.args).toEqual({
       where: {
         id: { in: ["m-cliente-1"] },
@@ -1438,7 +1440,7 @@ describe("P2-T04 MODEL_S1 — early Cliente lock", () => {
     expect(calls[0].strings.join(" ")).toContain("SELECT")
     expect(sentencias).toHaveLength(2)
     for (const sentencia of sentencias) {
-      expect(sentencia.values).toEqual([clienteId, clienteId])
+      expect(sentencia.values).toEqual([clienteId, clienteId, clienteId])
       expect(sentencia.sql).not.toContain(clienteId)
     }
   })

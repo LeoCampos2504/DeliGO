@@ -169,8 +169,20 @@ export async function tieneAutenticacionReciente(
   { sesionId, clienteId, bloquearSesion = false }: { sesionId: string; clienteId: string; bloquearSesion?: boolean },
 ): Promise<boolean> {
   if (bloquearSesion && !(await bloquearSesionPorId(db, sesionId))) return false
-  const filas = await db.$queryRaw<Array<{ ok: number }>>`
-    SELECT 1 AS ok
+  return (await metodoAutenticacionReciente(db, { sesionId, clienteId })) !== null
+}
+
+/**
+ * Método de la evidencia vigente más nueva de esa sesión y ese cliente, o null si no hay (misma regla que
+ * tieneAutenticacionReciente, sin tomar bloqueos). La vinculación (etapa 6) ya tiene la sesión bloqueada y registra el
+ * método en su auditoría.
+ */
+export async function metodoAutenticacionReciente(
+  db: Db,
+  { sesionId, clienteId }: { sesionId: string; clienteId: string },
+): Promise<"password" | "google" | null> {
+  const filas = await db.$queryRaw<Array<{ metodo: "password" | "google" }>>`
+    SELECT a."metodo"
     FROM "sesiones" s
     JOIN "autenticaciones_recientes" a ON a."sesionId" = s."id"
     WHERE s."id" = ${sesionId}
@@ -181,7 +193,20 @@ export async function tieneAutenticacionReciente(
       AND a."metodo" IN ('password', 'google')
       AND a."autenticadaEn" >= ${AHORA} - make_interval(secs => ${VENTANA_AUTENTICACION_RECIENTE_SEGUNDOS}::int)
       AND a."autenticadaEn" <= ${AHORA} + make_interval(secs => ${TOLERANCIA_RELOJ_SEGUNDOS}::int)
+    ORDER BY a."autenticadaEn" DESC
     LIMIT 1`
+  return filas[0]?.metodo ?? null
+}
+
+/** ¿La sesión de cuenta sigue siendo de ese cliente y vigente? Con la fila bloqueada FOR SHARE y la hora posterior. */
+export async function bloquearSesionClienteVigente(
+  tx: Prisma.TransactionClient,
+  { sesionId, clienteId }: { sesionId: string; clienteId: string },
+): Promise<boolean> {
+  if (!(await bloquearSesionPorId(tx, sesionId))) return false
+  const filas = await tx.$queryRaw<Array<{ ok: number }>>`
+    SELECT 1 AS ok FROM "sesiones"
+    WHERE "id" = ${sesionId} AND "userId" = ${clienteId} AND "userType" = 'cliente' AND "expiresAt" > ${AHORA}`
   return filas.length > 0
 }
 

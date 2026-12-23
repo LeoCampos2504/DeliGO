@@ -72,12 +72,13 @@ export async function retryClientAccountDeletion<T>(operation: () => Promise<T>)
 /**
  * Pedidos ajenos a la titularidad de la cuenta que el borrado igual toca: los de un mensaje con `clienteId` de la
  * cuenta o de una subida suya en curso, aunque el pedido figure con otro titular o sin titular (inconsistencia
- * histórica). Se bloquean junto con los propios para que ningún mensaje se escriba sin el bloqueo de su pedido y para
+ * histórica), y los de un mensaje asociado a la cuenta por la vinculación de un pedido invitado (`borradoConClienteId`,
+ * C6 §5; el pedido vinculado ya es de la cuenta, se incluye por defensa). Se bloquean junto con los propios para que ningún mensaje se escriba sin el bloqueo de su pedido y para
  * que la regla de retención vea las retenciones de esos pedidos.
  */
 async function pedidosAsociadosALaCuenta(tx: Prisma.TransactionClient, clienteId: string): Promise<string[]> {
   const filas = await tx.$queryRaw<Array<{ pedidoId: string }>>(Prisma.sql`
-    SELECT "pedidoId" FROM "chat_mensajes" WHERE "clienteId" = ${clienteId}
+    SELECT "pedidoId" FROM "chat_mensajes" WHERE "clienteId" = ${clienteId} OR "borradoConClienteId" = ${clienteId}
     UNION
     SELECT "pedidoId" FROM "adjuntos_chat"
     WHERE "autorTipo" = 'cliente' AND "autorRef" = ${clienteId} AND "estado" IN ('admitido', 'pendiente')`)
@@ -152,6 +153,9 @@ export async function deleteClientAccountInTransaction(
   // Sólo llega hasta acá si el guard de arriba confirmó que TODOS los
   // pedidos del Cliente son terminales — nunca sanitiza un pedido activo.
   //
+  // T7-F19-C6: un pedido invitado vinculado también es de la cuenta. Sus datos (alias, teléfono, dirección y notas) los
+  // cargó la compra invitada que la cuenta incorporó de forma irreversible, así que se sanean igual; `vinculadoEn` queda.
+  //
   // `notas` se incluye acá (19-B0.2D1) porque el invariante de creación lo
   // permite sin condición adicional: el único flujo que crea Pedidos SIN
   // Cliente real asociado (Mozo/Operaciones asistiendo una mesa,
@@ -159,8 +163,8 @@ export async function deleteClientAccountInTransaction(
   // en la creación y nunca lo actualiza después — no existe ningún "reclamo"
   // posterior de un pedido de mesa por un Cliente. Por lo tanto, cualquier
   // fila que este `where: { clienteId }` alcance SIEMPRE fue creada con una
-  // sesión de Cliente real autenticada, así que `notas` es, sin excepción,
-  // contenido atribuible a ese Cliente.
+  // sesión de Cliente real autenticada, o es un pedido invitado que esa cuenta
+  // vinculó: `notas` es, sin excepción, contenido de la compra de ese Cliente.
   await tx.pedido.updateMany({
     where: { clienteId },
     data: {
@@ -187,12 +191,17 @@ export async function deleteClientAccountInTransaction(
   // enmascara igual (clienteId = null) pero conserva texto, punteros y adjunto; el cleanup lo termina de borrar
   // cuando vence la gracia. Lo no cubierto se borra como siempre, y su adjunto privado pasa a eliminando con su job
   // en esta misma transacción.
+  //
+  // T7-F19-C6 (§5): también los mensajes asociados a la cuenta al vincular un pedido invitado (`borradoConClienteId`), que
+  // conservan su autoría invitada (`clienteId` nulo). Los de otras sesiones invitadas del mismo pedido no se tocan. M84
+  // rechaza el borrado de la fila Cliente si queda alguno asociado sin enmascarar (piso de rollback, §9.2).
   const mensajesDelCliente = await tx.$queryRaw<
     Array<{ id: string; pedidoId: string; adjuntoId: string | null; adjuntoEstado: string | null }>
   >(Prisma.sql`
     SELECT m."id", m."pedidoId", a."id" AS "adjuntoId", a."estado" AS "adjuntoEstado"
     FROM "chat_mensajes" m LEFT JOIN "adjuntos_chat" a ON a."mensajeId" = m."id" OR a."mensajeOrigenId" = m."id"
-    WHERE m."clienteId" = ${clienteId} AND m."remitente" = 'cliente'
+    WHERE (m."clienteId" = ${clienteId} OR (m."borradoConClienteId" = ${clienteId} AND m."enmascaradoEn" IS NULL))
+      AND m."remitente" = 'cliente'
     ORDER BY m."id"`)
   const ahoraEvidencia = await ahoraTx(tx)
   // Retenciones de todos los pedidos bloqueados, incluidos los asociados con otro titular.
@@ -251,7 +260,7 @@ export async function deleteClientAccountInTransaction(
   // sale EXACTAMENTE de las filas que esta sentencia realmente mutó, nunca
   // de una lectura previa que podría divergir bajo concurrencia.
   const sanitizedClientMessages = await tx.chatMensaje.updateManyAndReturn({
-    where: { id: { in: idsABorrar }, clienteId, remitente: "cliente" },
+    where: { id: { in: idsABorrar }, remitente: "cliente", OR: [{ clienteId }, { borradoConClienteId: clienteId }] },
     data: {
       clienteId: null,
       texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT,
@@ -266,7 +275,7 @@ export async function deleteClientAccountInTransaction(
   })
   // Retenidos: sólo el enmascarado (la autoría deja de apuntar al Cliente); texto y adjunto se conservan.
   const maskedRetainedMessages = await tx.chatMensaje.updateManyAndReturn({
-    where: { id: { in: [...retenidos] }, clienteId, remitente: "cliente" },
+    where: { id: { in: [...retenidos] }, remitente: "cliente", OR: [{ clienteId }, { borradoConClienteId: clienteId }] },
     data: { clienteId: null, enmascaradoEn: ahoraEvidencia },
     select: { pedidoId: true },
   })

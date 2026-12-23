@@ -230,19 +230,40 @@ export async function marcarEstadoRevisadoInvitado(
 export async function bloquearAccesoPedidoInvitado(
   tx: Prisma.TransactionClient, req: NextRequest, pedidoId: string, ahora = new Date(), sesionEsperadaId?: string,
 ): Promise<boolean> {
+  return (await sesionConAccesoBloqueado(tx, req, pedidoId, ahora, { sesionEsperadaId })) !== null
+}
+
+/**
+ * T7-F19-C6 etapa 6: la misma revalidación para VINCULAR el pedido a una cuenta. Toma el permiso `FOR UPDATE` (la
+ * vinculación lo revoca en la misma transacción) y devuelve la sesión vinculante, o null sin permiso (404).
+ */
+export async function bloquearAccesoParaVincular(
+  tx: Prisma.TransactionClient, req: NextRequest, pedidoId: string, ahora = new Date(),
+): Promise<string | null> {
+  return sesionConAccesoBloqueado(tx, req, pedidoId, ahora, { exclusivo: true })
+}
+
+async function sesionConAccesoBloqueado(
+  tx: Prisma.TransactionClient, req: NextRequest, pedidoId: string, ahora: Date,
+  { sesionEsperadaId, exclusivo = false }: { sesionEsperadaId?: string; exclusivo?: boolean },
+): Promise<string | null> {
   const tokenHash = hashCookie(req)
-  if (!tokenHash) return false
+  if (!tokenHash) return null
   const sesion = await tx.sesionInvitado.findFirst({ where: credencial(tokenHash), select: { id: true } })
-  if (!sesion) return false
+  if (!sesion) return null
   // T7-F19-C3-C: el autor registrado (autorRef) debe ser la misma sesión que se revalida.
-  if (sesionEsperadaId !== undefined && sesion.id !== sesionEsperadaId) return false
+  if (sesionEsperadaId !== undefined && sesion.id !== sesionEsperadaId) return null
   await tx.$queryRaw`SELECT id FROM "sesiones_invitado" WHERE id = ${sesion.id} FOR SHARE`
-  await tx.$queryRaw`SELECT "pedidoId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "sesionId" = ${sesion.id} FOR SHARE`
+  if (exclusivo) {
+    await tx.$queryRaw`SELECT "pedidoId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "sesionId" = ${sesion.id} FOR UPDATE`
+  } else {
+    await tx.$queryRaw`SELECT "pedidoId" FROM "accesos_pedido_invitado" WHERE "pedidoId" = ${pedidoId} AND "sesionId" = ${sesion.id} FOR SHARE`
+  }
   // P6 (residuo de F-C5-01): ventana, familia y exclusión de C6 con la hora posterior a los bloqueos.
   const filtro = pedidoAccesibleInvitado(req, horaBajoBloqueo(ahora))
-  if (!filtro) return false
+  if (!filtro) return null
   const visible = await tx.pedido.findFirst({ where: { AND: [{ id: pedidoId }, filtro] }, select: { id: true } })
-  return visible !== null
+  return visible ? sesion.id : null
 }
 
 export async function renovarSesionInvitado(db: LectorSesion, req: NextRequest, ahora = new Date()) {
