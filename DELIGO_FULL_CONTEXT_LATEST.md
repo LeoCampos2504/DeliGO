@@ -1,4 +1,15 @@
-## LATEST UPDATE — T7-F19-C5 certificada en TESTING OFF (2026-12-16)
+## LATEST UPDATE — T7-F19-C6 en TESTING: 11/11 pruebas PASS, pendiente de revisión independiente (2026-12-26)
+
+- `testing-codex` = `c276e672` (código `04de21da`), CI 51835574332 SUCCESS 202/202, 84 migraciones (M84), compras
+  invitadas y cobertura OFF, G1-A apagada. **Production** intacta (`35c3b2d8`).
+- MC6-1, 2 y 4 a 12 aprobadas en PC, móvil emulado y celular físico (MC6-10, con correo real). Seis pedidos QA cancelados,
+  invariantes en 0, sin efectos en stock ni finanzas. H-C6-11 a H-C6-14 ya están en TESTING.
+- Push 400/403: previo a C6, por suscripciones creadas con una clave VAPID anterior (F-T7-27); corrección sin autorizar.
+- Siguen, sólo con autorización: C7 y F19-D (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
+  Production; F-OPS-01 antes del 11/01/2027. El piso de rollback `b98002b0` rige en TESTING.
+- Detalle: [T7_F19_C6_CERTIFICACION_TESTING.md](codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md).
+
+## PRECEDING UPDATE — T7-F19-C5 certificada en TESTING OFF y desarrollo de C6 (2026-12-16 a 2026-12-23)
 
 - `testing-codex` = `e8be76a9` (C5 con M83 y la corrección F-C5-03), CI 49927884382 SUCCESS 193/193, DeliGO Copy
   SUCCESS, 83 migraciones, secreto de recuperación operativo, compras invitadas y cobertura OFF. MC5-1..MC5-7, la

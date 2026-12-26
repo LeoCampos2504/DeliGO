@@ -22,10 +22,22 @@
   privados, sesiones invitadas y autenticaciones recientes), que todavía no están en Production. Detalle:
   `LEGAL_PAGINAS_PUBLICAS.md` §10.3 (rama `codex/legal-paginas-publicas`).
 
+## Certificación de C6 en TESTING (2026-12-26)
+
+- **F-T7-27 / F-T6-01 / F-C3-11 — Push 400 y 403: DIAGNOSTICADO, previo a C6; corrección SIN AUTORIZAR.** 111 rechazos en
+  la ventana, desde antes de la primera vinculación; C6 no cambió archivos de push. Causa muy probable: suscripciones creadas
+  con una clave VAPID anterior (el largo de las respuestas coincide con ese motivo: 30 de Apple y 81 de Google). No se
+  eliminan, porque sólo se limpian con 404 o 410, y al iniciar sesión se vuelven a guardar sin comparar la clave. Falta
+  comprobar que una suscripción renovada se entregue. Detalle: [informe de C6](T7_F19_C6_CERTIFICACION_TESTING.md) §7.
+- **UX-C6-01 — En móvil, el aviso «Instalar DeliGO» tapa el carrito y el botón de compra (ABIERTO, menor).** Hay que
+  cerrarlo y reaparece en cada carga. Visto en móvil emulado.
+- **UX-C6-02 — «Registrate acá» de `/login` no abre ningún registro (ABIERTO, menor).** Lleva a `/login?register=true` y
+  esa página no lee el parámetro. Visto en el código; sin comprobar en el navegador.
+
 ## Tiempo real del pedido vinculado (T7-F19-C6, 2026-12-23)
 
 - **H-C6-11 — Con la orden G3 perdida, un invitado podía volver a unirse y «escribiendo…» seguía cruzando hasta 120 s
-  (CORREGIDO en la rama funcional; pendiente de promoción).** Observación de la revisión independiente de la etapa 6,
+  (CORREGIDO; en TESTING desde el 2026-12-25).** Observación de la revisión independiente de la etapa 6,
   reproducida con el servicio de chat real; también pasaba si el servicio se reiniciaba después de aplicar la orden. El
   servicio consulta ahora el permiso vigente en cada unión y escritura de un invitado. Los mensajes ya estaban
   protegidos. Garantías y eventos en tránsito: diseño C6 §4.5.
@@ -33,12 +45,12 @@
 ## Interfaz de vinculación (T7-F19-C6 etapa 7, 2026-12-23)
 
 - **H-C6-12 — «Mis pedidos» se veía sin cuenta al recargar después de entrar por `/login` (previo; CORREGIDO en
-  `826cffb7`, pendiente de promoción).** La cookie seguía vigente, pero la página no validaba la sesión al montar y
+  `826cffb7`, en TESTING desde el 2026-12-25).** La cookie seguía vigente, pero la página no validaba la sesión al montar y
   `/login` guarda el estado con otra clave. Diseño C6 §10.1.
 - **H-C6-13 — Si la cuenta cambiaba justo antes de enviar, el pedido se vinculaba a la otra cuenta (CORREGIDO en
-  `04de21da`, pendiente de promoción).** Reproducido: confirmado para A, terminaba en B, sin vuelta atrás. La ruta exige
+  `04de21da`, en TESTING desde el 2026-12-25).** Reproducido: confirmado para A, terminaba en B, sin vuelta atrás. La ruta exige
   ahora la cuenta esperada y responde 409 `CUENTA_CAMBIADA` sin cambios. Diseño C6 §4.6.
-- **H-C6-14 — La reautenticación actuaba sobre la cuenta nueva (CORREGIDO en `04de21da`, pendiente de promoción).** Mismo
+- **H-C6-14 — La reautenticación actuaba sobre la cuenta nueva (CORREGIDO en `04de21da`, en TESTING desde el 2026-12-25).** Mismo
   origen: probaba la contraseña contra la otra cuenta, gastaba sus intentos, podía registrarle evidencia y revelaba si
   entraba sólo con Google. Mismo cierre. Diseño C6 §4.6.
 - **H-C6-15 — El inicio de G1-A no recibe la cuenta esperada (ABIERTO, sin efecto con G1-A apagada; OBLIGATORIO antes de

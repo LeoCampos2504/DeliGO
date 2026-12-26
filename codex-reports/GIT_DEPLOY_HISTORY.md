@@ -1,13 +1,25 @@
 # GIT / DEPLOY HISTORY — DeliGO (P2-T05 workstream)
 
-## ROLLBACK_FLOOR — T7-F19-C6 (registered 2026-12-22; NOT deployed in any environment yet)
+## ROLLBACK_FLOOR — T7-F19-C6 (registered 2026-12-22; in force in TESTING since 2026-12-25)
 
 ```text
 ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9
 REASON=first commit whose account deletion knows chat_mensajes.borradoConClienteId (C6 stage 6) and the first with order linking
 RULE=once an environment runs this commit or a later one, never roll it back (Railway «Rollback» included) to an earlier commit
 TECHNICAL_GUARANTEE=M84: an older version cannot delete an account with associated unmasked messages (DELIGO_C6_ASOCIACION_SIN_ENMASCARAR), nor reopen or reassign a linked order
-STATUS=M84 not applied in Railway · TESTING at e8be76a9 · Production at 35c3b2d8 · the floor starts to apply with the C6 promotion
+STATUS=M84 applied in TESTING 2026-12-25T19:22:11Z (testing-codex c276e672): the floor is in force there · Production at 35c3b2d8 without M84: the floor starts to apply with its promotion
+```
+
+## T7-F19-C6 guest order linking (M84) — TESTING deploy, 2026-12-25 (Claude executor) · MC6 11/11 PASS, INDEPENDENT REVIEW PENDING
+
+```text
+AUTHORIZATION=operator after the independent review of 04de21da and c276e672: fast-forward of testing-codex only
+PRE=Conteo PASS m84-f19-c6-conteo-20261225T191349Z (83 migrations, OFF/OFF) · Respaldo PASS m84-f19-c6-respaldo-20261225T191524Z (dump SHA-256 9c737a1930d6b76f35e74fc7b397968fe7513eb732310f23b037ee40afa30caf, rehearsal applied only M84, verifier PASS)
+PROMOTION=testing-codex e8be76a9 → c276e672d4d372a7cfa94ceb37acfc4a679da3d1 2026-12-25T19:20:27Z (code 04de21da + docs) · main 35c3b2d8 unchanged
+RAILWAY_TESTING=DeliGO Copy 77e76e1a SUCCESS (applied 20261220120000_t7_f19_c6_vinculacion_invitado 19:22:11Z) · chat en vivo 52833da5 and both crons SUCCESS · no variable changed
+POSTDEPLOY=PASS m84-f19-c6-postdeploy-20261226T203009Z: 84 migrations, 121 fingerprints identical, 67 new objects, invariants 0, OFF/OFF
+CI=testing-codex 51835574332 SUCCESS 202/202
+CERTIFICATION=MC6-1, 2, 4..12 PASS 2026-12-26 (MC6-2/12 emulated mobile, MC6-10 physical phone) · guest purchases ON 20:44:57Z–21:01:35Z only · 6 QA orders cancelled · no 5xx · report: T7_F19_C6_CERTIFICACION_TESTING.md · evidence: deligo-testing-backups/mc6-certificacion-20261226
 ```
 
 ## T7-F19-C5 guest order recovery (M83) — TESTING deploy, 2026-12-16 (Claude executor) · CERTIFIED (MC5-1..MC5-7 + F-C5-03)
