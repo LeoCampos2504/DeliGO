@@ -1,14 +1,15 @@
 # COMPLETED TASKS — DeliGO (índice compacto)
 
-## T7-F19-C6 — vinculación de un pedido invitado a una cuenta (M84): pruebas aprobadas en TESTING OFF, NO CERRADA (2026-12-26)
+## T7-F19-C6 — vinculación de un pedido invitado a una cuenta (M84), certificada en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-26)
 
-- **Estado:** `F19_C6_MC6_PASS_PENDING_INDEPENDENT_REVIEW`. Se cierra con la revisión independiente y la aprobación del
-  operador. Sin Production. [Informe](T7_F19_C6_CERTIFICACION_TESTING.md).
+- **Estado:** `F19_C6_CERTIFIED_IN_TESTING_OFF`. Aprobación expresa del operador tras la revisión independiente, con el CI
+  52016331151 (`a91d564d`) SUCCESS 202/202. Sin Production. [Informe y limitaciones](T7_F19_C6_CERTIFICACION_TESTING.md).
 - **Despliegue:** `testing-codex` = `c276e672` (código `04de21da`); 84 migraciones; Postdeploy de M84 PASS; OFF/OFF; CI
   51835574332 SUCCESS 202/202.
 - **Pruebas:** 11/11 PASS (MC6-1, 2 y 4 a 12). MC6-2 y MC6-12 en móvil emulado; MC6-10 en celular físico con correo real.
   MC6-0 y MC6-3 con Google no se ejecutan mientras G1-A esté apagada.
-- **Antes de Production:** F-C3-12, F-C5-04 (F19-D), F-LEGAL-01, F-LEGAL-02, C7 y F19-D. H-C6-15 antes de habilitar G1-A.
+- **Cerrados con C6:** F-C3-12 y F-C3-17 (corregidos en las etapas 1 y 2, en TESTING desde el 2026-12-25).
+- **Antes de Production:** F-C5-04 (F19-D), F-LEGAL-01, F-LEGAL-02, C7 y F19-D. H-C6-15 antes de habilitar G1-A.
 
 ## T7-F19-C5 — recuperación de pedidos invitados con clave privada (M83), certificada en TESTING OFF (operador y ChatGPT, consolidado por Claude el 2026-12-16)
 

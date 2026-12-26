@@ -17,16 +17,18 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C6 · F19_C6_MC6_PASS_PENDING_INDEPENDENT_REVIEW (2026-12-26)
+=== LATEST HANDOFF — T7-F19-C6 CERTIFICADA · C7 EN DISEÑO · F19_C6_CERTIFIED_IN_TESTING_OFF (2026-12-26)
 
 TESTING=testing-codex c276e672 (código 04de21da) · DeliGO Copy 77e76e1a, chat en vivo 52833da5 y los dos crons SUCCESS · 84 migraciones (M84, 2026-12-25T19:22:11Z) · Postdeploy PASS · compras invitadas y cobertura OFF · G1-A apagada · main 35c3b2d8 (Production intacta)
 CI=testing-codex 51835574332 SUCCESS 202/202 (c276e672) · 51277282703 SUCCESS 202/202 (04de21da)
-CERTIFICACION=11/11 pruebas MC6 PASS (MC6-1, 2 y 4 a 12): PC, móvil emulado (MC6-2 y 12) y celular físico (MC6-10, con correo real) · MC6-0 y MC6-3 con Google no se ejecutan: G1-A apagada · la certificación definitiva la decide el operador tras la revisión independiente
+CERTIFICACION=11/11 pruebas MC6 PASS (MC6-1, 2 y 4 a 12): PC, móvil emulado (MC6-2 y 12) y celular físico (MC6-10, con correo real) · MC6-0 y MC6-3 con Google no se ejecutan: G1-A apagada · aprobación expresa del operador tras la revisión independiente, con el CI 52016331151 (a91d564d) SUCCESS 202/202
 CIERRE=6 pedidos QA cancelados · 5 auditorías · invariantes 0 · sin cambios de stock ni finanzas · sin 5xx · cuenta B borrada por MC6-8; A y G se conservan (G era preexistente, del 2026-08-06)
-HALLAZGOS=push 400/403 diagnosticado, previo a C6: suscripciones con una clave VAPID anterior (F-T7-27), corrección sin autorizar · UX-C6-01 y UX-C6-02 nuevos, menores · abiertos: H-C6-15 (antes de G1-A), F-C5-04 (F19-D), F-LEGAL-01, F-LEGAL-02, F-OPS-01 (respaldo de Production, 11/01/2027)
+HALLAZGOS=push 400/403 diagnosticado, previo a C6: suscripciones con una clave VAPID anterior (F-T7-27), corrección sin autorizar · UX-C6-01 y UX-C6-02 nuevos, menores · F-C3-12 y F-C3-17 CERRADOS · abiertos: H-C6-15 (antes de G1-A), F-C5-04 (F19-D), F-LEGAL-01, F-LEGAL-02, F-OPS-01 (respaldo de Production, 11/01/2027)
 ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9 (rige en TESTING desde 2026-12-25; en Production, desde su promoción)
 DETALLE=codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md · evidencia: deligo-testing-backups/mc6-certificacion-20261226
-PROXIMO=revisión independiente del informe de C6 y decisión del operador · no empezar C7 ni F19-D, no activar G1-A, no tocar Production
+PUSH=prueba con una suscripción renovada en TESTING autorizada y pendiente de la acción del operador; sin correcciones
+C7=diseño revisión 1 en codex-reports/T7_F19_C7_DISENO_TECNICO.md (retención en tres fases, M85, interruptor apagado); NADA implementado; plazos sin aprobar
+PROXIMO=prueba de push renovado (operador) · revisión independiente del diseño de C7 y sus decisiones (§8) · no implementar C7, no empezar F19-D, no activar G1-A, no tocar Production
 
 === PRECEDING HANDOFF — T7-F19-C5 · F19_C5_CERTIFIED_IN_TESTING_OFF (2026-12-16; su PROXIMO quedó superado por C6)
 

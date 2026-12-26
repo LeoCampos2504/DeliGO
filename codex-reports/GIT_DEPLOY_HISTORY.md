@@ -10,7 +10,7 @@ TECHNICAL_GUARANTEE=M84: an older version cannot delete an account with associat
 STATUS=M84 applied in TESTING 2026-12-25T19:22:11Z (testing-codex c276e672): the floor is in force there · Production at 35c3b2d8 without M84: the floor starts to apply with its promotion
 ```
 
-## T7-F19-C6 guest order linking (M84) — TESTING deploy, 2026-12-25 (Claude executor) · MC6 11/11 PASS, INDEPENDENT REVIEW PENDING
+## T7-F19-C6 guest order linking (M84) — TESTING deploy, 2026-12-25 (Claude executor) · CERTIFIED 2026-12-26 (MC6 11/11 PASS)
 
 ```text
 AUTHORIZATION=operator after the independent review of 04de21da and c276e672: fast-forward of testing-codex only

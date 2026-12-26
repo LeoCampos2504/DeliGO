@@ -1,7 +1,9 @@
 # T7-F19-C6 — Informe de certificación en TESTING (etapa 8)
 
-**Estado: 11 de 11 pruebas PASS, pendiente de la revisión independiente (2026-12-26).** La certificación definitiva la
-decide el operador. Production, `main`, Google Cloud, Cloudflare y las variables no se tocaron. G1-A sigue apagada.
+**Estado: CERTIFICADA EN TESTING (2026-12-26).** 11 de 11 pruebas PASS. El operador aprobó expresamente el cierre después de
+la revisión independiente favorable, condicionado al CI de este informe: 52016331151 (`a91d564d`), SUCCESS 202/202. Rigen las
+limitaciones de §5. G1-A sigue apagada y H-C6-15, pendiente. Las cuentas A y G se conservan.
+Production, `main`, Google Cloud, Cloudflare y las variables no se tocaron.
 
 Procedimiento y matriz: [T7_F19_C6_ETAPA8_PROCEDIMIENTO.md](T7_F19_C6_ETAPA8_PROCEDIMIENTO.md). Todas las horas son UTC.
 

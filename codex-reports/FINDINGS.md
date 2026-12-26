@@ -22,6 +22,14 @@
   privados, sesiones invitadas y autenticaciones recientes), que todavía no están en Production. Detalle:
   `LEGAL_PAGINAS_PUBLICAS.md` §10.3 (rama `codex/legal-paginas-publicas`).
 
+## Análisis de C7 (2026-12-26)
+
+- **H-C7-01 a H-C7-10 — Retención de datos invitados (ABIERTOS, en diseño).** Entre ellos: las huellas sin clave permiten
+  confirmar datos ya borrados, un mismo identificador une los pedidos de un navegador y los avisos no tienen plazo. Detalle
+  y propuesta: [diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §4.
+- **En TESTING no hay registro de ninguna ejecución de `/api/chat/cleanup` entre el 20 y el 26/12/2026.** Ahí no corre
+  ninguna limpieza periódica; en Production sí (22 y 23/12).
+
 ## Certificación de C6 en TESTING (2026-12-26)
 
 - **F-T7-27 / F-T6-01 / F-C3-11 — Push 400 y 403: DIAGNOSTICADO, previo a C6; corrección SIN AUTORIZAR.** 111 rechazos en
@@ -139,8 +147,8 @@
   de partida: `/api/operaciones/pyr/historial` ordena por `fecha` (alta) descendente, así que la diferencia puede
   estar en la fecha mostrada o en el orden del cliente. Programado para después (roadmap, junto con UI-01–UI-05); no
   se implementa en C3-D.
-- **F-C3-17 — Orden de bloqueo mixto entre el marcado de leídos y la limpieza de mensajes (CORREGIDO en la rama
-  funcional, etapa 2 de C6, 2026-12-16, pendiente de revisión independiente y promoción: orden global pedidos → Cliente →
+- **F-C3-17 — Orden de bloqueo mixto entre el marcado de leídos y la limpieza de mensajes (CERRADO el
+  2026-12-26: corregido en la etapa 2 de C6, revisado y en TESTING desde el 2026-12-25: orden global pedidos → Cliente →
   mensajes en el borrado de cuenta y en los tres marcados de leídos, con pruebas reales y `pg_locks`; diseño C6 §6.2.
   Certificación complementaria (§6.3): el borrado también bloquea los pedidos de otro titular con mensajes de la cuenta,
   orden efectivo por fila con NOWAIT, acciones del comprador y descarga en los dos órdenes, cero interbloqueos en
@@ -180,9 +188,10 @@
 
 ## Implementación de F19-C3-C (2026-12-14)
 
-- **F-C3-12 — `client-account-deletion.test.ts` falla localmente desde A1 (CORREGIDO en la rama funcional `30ee8d08`,
-  etapa 1 de C6, 2026-12-16: el mock acepta `Prisma.sql` y `$executeRaw`, 43/43 sin quitar aserciones y el archivo
-  entra al workflow del CI; se cierra con el CI verde y la promoción de C6. Era obligatorio antes de Production.)**
+- **F-C3-12 — `client-account-deletion.test.ts` falla localmente desde A1 (CERRADO el 2026-12-26: corregido en `30ee8d08`,
+  etapa 1 de C6; el mock acepta `Prisma.sql` y `$executeRaw`, 43/43 sin quitar aserciones y el archivo entra al CI. Se
+  cumplieron sus dos condiciones: CI verde y promoción de C6 a TESTING, `c276e672`, 2026-12-25. Las menciones como
+  pendiente en informes anteriores son historial. Era obligatorio antes de Production.)**
   21 fallos: su mock de `$queryRaw` no admite el `Prisma.sql` que A1 agregó al borrado de cuenta. El archivo no está en
   el workflow del CI, por eso no se vio antes. El comportamiento real lo cubre `client-account-deletion-chat.integration.test.ts`
   (18/18 sobre PostgreSQL efímero con M82). Corregir el mock (y, si corresponde, incorporar el archivo al CI) queda

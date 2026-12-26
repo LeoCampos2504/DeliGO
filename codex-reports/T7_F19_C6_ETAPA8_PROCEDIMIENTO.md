@@ -1,6 +1,6 @@
 # T7-F19-C6 — Etapa 8: promoción de M84 y certificación en TESTING
 
-**Estado: EJECUTADO entre el 2026-12-25 y el 2026-12-26; 11/11 pruebas PASS, pendiente de la revisión independiente.**
+**Estado: EJECUTADO entre el 2026-12-25 y el 2026-12-26; 11/11 pruebas PASS; C6 certificada en TESTING.**
 Resultados, limitaciones y evidencia: [informe](T7_F19_C6_CERTIFICACION_TESTING.md). Lo que sigue es el procedimiento tal como
 se aprobó. Ningún paso empieza sin la autorización expresa del operador. Production,
 `main`, Google Cloud, Cloudflare y las variables quedan fuera. Compras invitadas y cobertura **OFF/OFF**, salvo la ventana
