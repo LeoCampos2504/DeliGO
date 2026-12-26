@@ -24,7 +24,10 @@
 
 ## Análisis de C7 (2026-12-26)
 
-- **H-C7-01 a H-C7-10 — Retención de datos invitados (ABIERTOS, en diseño).** Entre ellos: las huellas sin clave permiten
+- **H-C7-11 — El borrado de una cuenta no deja rastro: restaurar un respaldo anterior la trae de vuelta sin aviso (CONFIRMADO en un
+  ensayo local, ABIERTO).** Afecta a cualquier restauración, también antes de C7. Propuesta: registro externo de decisiones
+  ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §7.2). Sin corregir.
+- **H-C7-01 a H-C7-10 y H-C7-12 — Retención de datos invitados (ABIERTOS, en diseño).** Entre ellos: las huellas sin clave permiten
   confirmar datos ya borrados, un mismo identificador une los pedidos de un navegador y los avisos no tienen plazo. Detalle
   y propuesta: [diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §4.
 - **En TESTING no hay registro de ninguna ejecución de `/api/chat/cleanup` entre el 20 y el 26/12/2026.** Ahí no corre

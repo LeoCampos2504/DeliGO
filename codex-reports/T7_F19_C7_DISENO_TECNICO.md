@@ -1,8 +1,9 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: DISEÑO, revisión 1 (2026-12-26), para revisión independiente. Nada implementado.** El operador autorizó sólo el
-análisis y el diseño. No hay código, migración ni borrado nuevo. Ningún plazo de este documento es definitivo: los que ya
-figuraban en P5 y D6 se tratan como propuesta hasta que el operador los ratifique (§8).
+**Estado: DISEÑO, revisión 2 (2026-12-26), para revisión independiente. Nada implementado.** La revisión independiente aprobó
+conceptualmente D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11, sujetas a las ocho observaciones que resuelve esta revisión
+(§11). No hay código, migración ni borrado nuevo en el repositorio. **Ningún plazo está aprobado:** son parámetros sin valor
+(§5.1).
 
 Base: código `c276e672`, 84 migraciones. Antecedentes: [F19-C §5.3](T7_F19_C_DISENO_TECNICO.md) (P5, D6),
 [C3 §3.11 y §3.13](T7_F19_C3_DISENO_TECNICO.md) (retenciones y destino de evidencias), [C6 §13](T7_F19_C6_DISENO_TECNICO.md) (P4).
@@ -11,11 +12,13 @@ Base: código `c276e672`, 84 migraciones. Antecedentes: [F19-C §5.3](T7_F19_C_D
 
 - Hoy los datos personales del pedido invitado (alias, dirección, coordenadas, notas, chat y avisos) **no vencen nunca**. Sólo
   vencen el acceso (30 días) y los adjuntos.
-- C7 propone tres fases contadas desde el cierre del pedido: **A)** cerrar accesos y claves, **B)** quitar los datos personales
-  y **C)** romper los vínculos técnicos entre pedidos de un mismo navegador. El pedido y sus importes no se borran.
-- Necesita **una migración (M85)**, aditiva, y un interruptor propio que nace **apagado**, con modo de simulación.
-- Hay contradicciones previas que el operador debe resolver, sobre todo el plazo: 90 días según P5 contra 12 meses según la
-  recomendación de la línea legal.
+- C7 propone tres fases desde el cierre del pedido, siempre en este orden: **A)** cerrar accesos y claves, **B)** quitar los datos
+  personales y **C)** romper los vínculos técnicos entre pedidos de un mismo navegador. El pedido y sus importes no se borran.
+- Necesita **una migración (M85)** y un interruptor propio que nace **apagado**, con modo de simulación.
+- **El resultado no es anónimo.** Quedan referencias que permiten relacionar pedidos (§2.6).
+- **Restaurar un respaldo viejo es el riesgo más serio** y no se resuelve repitiendo C7: hace falta un registro de decisiones fuera
+  de la base (§7.2).
+- Lo central se ensayó con un prototipo descartable, fuera del repositorio, sobre PostgreSQL local (§9.1).
 
 ## 2. Inventario de datos
 
@@ -73,6 +76,44 @@ El teléfono queda vacío en un pedido invitado. DeliGO no pide correo, document
 No encontré copias del alias, la dirección o las notas en caja, ventas, movimientos ni auditorías financieras. Es una revisión
 del código; la implementación debe comprobarlo con una prueba sobre la base.
 
+### 2.5 Referencias que relacionan pedidos de una misma sesión
+
+Resultado de leer el código y de buscar el identificador de la sesión en **todas las columnas de todas las tablas**, con pedidos
+creados por las rutas reales (chat, adjunto, clave, canje y vinculación).
+
+| Referencia | ¿Apareció en la búsqueda? | Tratamiento |
+|---|---|---|
+| `pedidos_invitado.sesionOrigenId` | Sí | C: valor aleatorio propio del pedido |
+| `accesos_pedido_invitado.sesionId` | Sí | C: se borra la fila |
+| `claves_recuperacion_invitado`: `emitidaPorSesionId` y `consumidaPorSesionId` | Sí | C: se borra la fila |
+| `chat_mensajes.autorRef` | Sí | C: el mismo valor aleatorio, distinto en cada pedido |
+| `adjuntos_chat.autorRef` | Sí | C: ídem |
+| `operaciones_adjunto_chat.actorRef` | Sí | Vence a los 2 días **si corre el mantenimiento**. C reemplaza lo que quede |
+| `audit_logs.detalle.sesionInvitadaId` (vinculación) | Sí. **Une la sesión con una cuenta** | C: se reemplaza por el valor aleatorio del pedido. El resto de la auditoría no cambia |
+| `limites_actor.actorRef` | Sí | C: se borra con el último pedido de la sesión |
+| `sesiones_invitado.id` | Sí | C: ídem |
+| `presupuesto_canje_invitado.clave` (sesión, pedido o clave) | No, porque no hubo canjes inválidos; surge del código | C: se borran las filas del pedido y de la sesión |
+| `intentos_compra_invitado` (sesión, huella e `idempotencyKey` igual a la del pedido) | No, porque el ensayo no usó la ruta de compra; surge del código | Vence a los 30 días. B borra la del pedido |
+| `reservas_canje_invitado.sesionId` | No, porque el canje ya la había borrado | A |
+| `adjuntos_chat.sha256` y `huella` | No contienen la sesión en claro. El mismo archivo enviado en dos pedidos da el mismo `sha256` | B: valor constante |
+| `evaluaciones_cobertura.grupoIntento` | No. Une intentos de una misma compra | 180 días. B lo vacía en el pedido |
+| `retenciones_pedido` y `retenciones_elementos` | No. Sólo guardan ids del pedido, del mensaje o del adjunto | Sin cambios |
+
+Dentro de un pedido se conserva la distinción entre sesiones: si hubo un canje, cada una recibe su propio valor.
+Los demás pedidos de la sesión conservan el identificador hasta su propia fase C.
+
+### 2.6 Lo que queda después de la fase C
+
+- La cuenta vinculada (`vinculadoClienteId`): es la titular del pedido, por decisión de C6.
+- Fecha y hora exactas, negocio, ítems e importes: una combinación poco común puede señalar a una persona.
+- El id del pedido y su `idempotencyKey`, aleatoria y distinta en cada compra. No se vacía porque evita una compra duplicada si se
+  reintenta un envío viejo.
+- Registros de Railway (IP y ruta con el id del pedido), respaldos, avisos push entregados y lo que cada negocio haya copiado.
+- Los datos guardados en el navegador del comprador.
+
+Por eso los nombres correctos son **«acceso cerrado»** (A), **«datos personales directos retirados»** (B) y **«vínculos técnicos
+internos retirados»** (C). Ni la interfaz, ni los textos legales, ni la documentación deben decir «anonimizado».
+
 ## 3. Procesos que ya existen
 
 | Proceso | Qué hace | Qué no hace |
@@ -93,29 +134,45 @@ TESTING no hay registro de ninguna ejecución entre el 20 y el 26/12:** ahí no 
 | H-C7-03 | `sesionOrigenId` y `autorRef` son iguales en todos los pedidos de un navegador. Si uno se vinculó a una cuenta, **los demás se pueden atribuir a esa persona**, incluso con los datos borrados | Fase C: reemplazarlos por un valor distinto en cada pedido |
 | H-C7-04 | Production ya llama al mantenimiento todos los días: agregar ahí la eliminación la **activaría sola al desplegar** | Interruptor propio en la base, apagado por defecto (§5.4) |
 | H-C7-05 | Un pedido que nunca se cierra no tiene fecha desde la que contar. Sólo hay cancelación automática para envíos sin repartidor | Mostrar los casos en la simulación; decidir su cierre (D-C7-7) |
-| H-C7-06 | La retención por reclamo no protege los datos del pedido. Hoy el borrado de cuenta quita nombre y dirección aunque haya una retención sobre el pedido entero | C7 respeta la retención de alcance «pedido» para todo. Para el borrado de cuenta, decidir (D-C7-8) |
+| H-C7-06 | La retención por reclamo no protege los datos del pedido. Hoy el borrado de cuenta quita nombre y dirección aunque haya una retención sobre el pedido entero | C7 no ejecuta B ni C con ninguna retención en efecto. Para el borrado de cuenta, decidir (D-C7-8) |
 | H-C7-07 | Los avisos no tienen plazo y repiten alias, dirección y texto del chat | Fase B, con los textos neutros que ya usa el borrado de cuenta |
-| H-C7-08 | Restaurar un respaldo anterior **trae de vuelta datos ya eliminados** | Ejecutar C7 antes de reabrir el servicio (§7) |
+| H-C7-08 | Restaurar un respaldo anterior **trae de vuelta datos ya eliminados** y pierde las decisiones posteriores | Registro externo de decisiones (§7.2) |
 | H-C7-09 | F19-C §5.3 dice que los pedidos vinculados siguen la política de cuenta; P4 (C6) dice que conservan los plazos invitados | Vale P4, que es posterior. Confirmar su efecto visible (D-C7-3) |
 | H-C7-10 | El registro de un adjunto borrado conserva el nombre del archivo, que puede contener datos personales | Vaciarlo en la fase B |
+| H-C7-11 | **El borrado de una cuenta no deja ningún rastro en `audit_logs`.** Al restaurar un respaldo anterior, la cuenta vuelve y nada indica que se había borrado. Afecta ya hoy a cualquier restauración, sin C7 | Registro externo (§7.2). No requiere esperar a C7 |
+| H-C7-12 | Un interruptor basado sólo en bloquear su fila deja entrar una operación más mientras se apaga. Se vio en el primer ensayo | Candado de aviso exclusivo (§5.4) |
 
 ## 5. Diseño propuesto
 
-### 5.1 Fases
+### 5.1 Fases, orden y plazos
 
-El reloj empieza en `entregadoFecha` o `canceladoFecha`, con la hora de la base. Los plazos entre corchetes son propuesta.
+Los plazos son tres parámetros **sin valor inicial**: `PA`, `PB` y `PC`, más `PR`, el mínimo de auditoría después de una
+revocación. La base no admite el modo `ACTIVO` mientras falte alguno. El reloj empieza en `entregadoFecha` o `canceladoFecha`, con
+la hora de la base.
 
-| Fase | Plazo | Qué hace |
+| Fase | Se habilita cuando | Qué hace |
 |---|---|---|
-| **A. Cierre del acceso** | [30 días] | Accesos vigentes y claves `ACTIVA` pasan a revocados con motivo `retencion` (ya admitido por la base). Se borran sus reservas |
-| **B. Datos personales** | [90 días] | Alias → «Invitado». Dirección, referencia, coordenadas, notas y huella → nulo. Texto del comprador → «Mensaje no disponible». Avisos → texto neutro. Nombre de los adjuntos ya borrados → nulo. `chatRevision` + 1 y `sanitizadoEn` |
-| **C. Vínculos técnicos** | [180 días] | Se borran accesos y claves. `sesionOrigenId` y `autorRef` pasan a un valor aleatorio propio del pedido. La limpieza actual borra las sesiones que quedan sin accesos, y se borran sus `limites_actor` |
+| **A. Cierre del acceso** | cierre + `PA`. `PA` no puede ser menor que los 30 días de acceso vigentes | Accesos y claves activas pasan a revocados con motivo `retencion`. Se borran las reservas |
+| **B. Datos personales** | A hecha **y** cierre + `PB` **y** ninguna retención en efecto **y** ningún adjunto sin borrar | §5.6 |
+| **C. Vínculos técnicos** | B hecha **y** cierre + `PC` **y** última revocación + `PR` **y** ninguna retención ni restricción en efecto | §2.5 |
+
+**El orden no depende de los plazos.** Si `PB` fuera 12 meses y `PC` 180 días, C espera a B. La consecuencia: la sesión y sus
+vínculos también vivirían 12 meses, más que los 180 días de D6. Es la decisión D-C7-14.
+
+**Irreversible, comprobado por la base:**
+- cada marca se escribe una sola vez, y exige la anterior;
+- después de A no se puede crear ni reactivar un acceso o una clave;
+- después de B no se pueden volver a cargar alias, destino, notas ni huella;
+- `sesionOrigenId` sólo cambia en la misma escritura que marca C.
+
+**Revocaciones posteriores al cierre.** Un canje o una vinculación pueden revocar un acceso hasta que corre A; después ya no hay
+qué revocar. `PR` se mide desde la última revocación registrada, incluida la de A.
+
+**Retenciones posteriores.** Una creada antes de B frena B y C. Una creada entre B y C frena C, y SuperAdmin debe ver que los
+datos ya se habían retirado. Una creada después de C sólo protege lo que queda. Terminada la gracia, la fase sigue sola.
 
 **Nunca cambian:** pedido, ítems, importes, tarifa, deuda, pagos, movimientos, reservas de stock, estado, fechas ni auditorías
 financieras. No se borra ningún pedido.
-
-Para un acceso o una clave revocados después del cierre, la fase C cuenta desde la revocación, así se cumplen los 180 días de
-auditoría de D6.
 
 ### 5.2 Pedidos sin vincular y vinculados
 
@@ -131,9 +188,9 @@ La vinculación no reinicia ni extiende plazos.
 
 1. **Una transacción por pedido**, con el orden de bloqueo de C6 §6.0: pedido → pedido invitado → accesos, claves y reservas →
    mensajes → adjuntos. Selección con `FOR UPDATE SKIP LOCKED` y un tope por corrida [256].
-2. **Bajo el bloqueo se vuelve a comprobar** el estado, la fecha y las retenciones. Con una retención vigente o en gracia:
-   - alcance «pedido»: no se toca nada de las fases B y C;
-   - alcance «selección»: se conservan los elementos elegidos, y el pedido no se marca como terminado.
+2. **Bajo el bloqueo se vuelve a comprobar** el estado, la fecha, las retenciones y las restricciones. Con **cualquier** retención en
+   efecto, de alcance «pedido» o «selección», B y C no tocan nada. Cambia la revisión 1, que saneaba una parte: un pedido a medias es
+   difícil de comprobar, y el alias o la dirección pueden ser la evidencia.
 3. Se usa la función única `decidirDestinoEvidencia`, con un motivo nuevo. La fase B no se adelanta al almacén: si queda un
    adjunto sin borrar, el pedido se saltea y se informa.
 4. **Idempotente:** cada fase deja su marca, que se escribe una sola vez. Un fallo revierte sólo ese pedido.
@@ -142,32 +199,92 @@ La vinculación no reinicia ni extiende plazos.
 
 ### 5.4 Interruptor
 
-Un modo guardado en la base, con valor inicial **`APAGADO`**:
-- `APAGADO`: no hace nada.
-- `SIMULACION`: calcula y cuenta lo que haría; no escribe.
-- `ACTIVO`: ejecuta.
+Un modo guardado en la base, con valor inicial **`APAGADO`**. `SIMULACION` cuenta sin escribir; `ACTIVO` ejecuta. Sólo lo cambia
+SuperAdmin y queda auditado. Pasar a `ACTIVO` exige una simulación reciente. **Desplegar C7 no elimina nada.**
 
-Sólo lo cambia SuperAdmin y queda auditado. Pasar a `ACTIVO` exige una simulación reciente. **Desplegar C7 no elimina nada.**
+**Cómo corta.** Cada fase toma un candado de aviso compartido y después lee el modo. Cambiar el modo toma el mismo candado en forma
+exclusiva. Resultado, medido en el ensayo:
+1. una fase ya iniciada **termina su pedido** y confirma, porque cortarla no ahorra nada: es una sola transacción;
+2. las que llegan después esperan, leen `APAGADO` y no hacen nada;
+3. cuando la pantalla confirma «apagado», **ya no hay ninguna operación de C7 en curso ni puede empezar otra**;
+4. la base rechaza una marca escrita por fuera con el modo apagado;
+5. si se corta la conexión a mitad de un pedido, ese pedido queda intacto.
+
+El apagado puede demorar lo que dure un pedido; cada transacción tendrá un límite [10 s]. Lo ya confirmado **no se deshace**.
+
+**Qué no detiene:** el borrado de cuentas pedido por un usuario, los plazos actuales de adjuntos y las demás limpiezas del
+mantenimiento. Son procesos anteriores a C7, con sus propias reglas.
 
 ### 5.5 Migración M85 (aditiva)
 
 | Cambio | Motivo |
 |---|---|
 | `pedidos_invitado`: `accesoCerradoEn`, `sanitizadoEn`, `desvinculadoTecnicoEn` | Marca de cada fase, en orden y sin vuelta atrás (CHECK y trigger) |
-| Trigger al escribir `sanitizadoEn` | La base rechaza la fase B sobre un pedido sin cerrar o con una retención de alcance «pedido» en efecto |
+| Trigger de marcas | La base comprueba modo, orden, cierre, plazo, retenciones, restricciones, adjuntos y que la fase esté completa |
+| Triggers en accesos, claves y `pedidos` | Impiden reabrir el acceso después de A y volver a cargar datos después de B |
 | Reemplazo de `fn_c3_mensaje_autoria_inmutable` y `fn_c6_pedido_invitado_transicion` | Admiten sólo dos excepciones: vaciar huella y clave de idempotencia en la fase B, y reemplazar `autorRef` y `sesionOrigenId` en la fase C |
 | Trigger de `adjuntos_chat` | Sólo en un adjunto ya `eliminado`: vaciar `nombrePresentacion` y las huellas del archivo en la fase B, y reemplazar `autorRef` en la C |
-| Modo de C7 e índice parcial de pendientes | Interruptor y selección acotada |
+| Tabla de control (modo y plazos) e índice parcial de pendientes | Interruptor y selección acotada |
+| Tabla de decisiones pendientes de exportar | Registro externo (§7.2) |
 
 No hacen falta las columnas `retencion*` que preveía F19-C: las reemplaza `retenciones_pedido` (DP-2). Los verificadores de M80,
 M82 y M84 comparan funciones y triggers, así que se actualizan junto con M85. Sin backfill: los pedidos viejos se procesan
-como cualquier otro cuando se active.
+como cualquier otro cuando se active. M85 agrega columnas y tablas, pero **reemplaza tres funciones de seguridad existentes**: esa es la
+parte que más revisión necesita.
 
-## 6. Dependencias
+### 5.6 Alcance exacto de la fase B
 
-- **F19-D:** una denuncia o un bloqueo de invitado (F-C5-04) necesita evidencia y un sujeto. F19-D debe crear una **retención** al
-  recibir la denuncia, y C7 no debe borrar la sesión de un comprador con una restricción vigente. C7 deja ese control en un
-  único lugar, sin definir la política. D6 prevé 90 días para señales de dispositivo y 180 para auditoría de seguridad.
+| Campo | Tratamiento |
+|---|---|
+| Alias | «Invitado». Si la cuenta ya se borró, queda «Usuario eliminado» |
+| Dirección, referencia, coordenadas y **notas** | Nulo |
+| Teléfono | Vacío (un pedido invitado ya no lo tiene) |
+| Huella del envío (`idempotencyFingerprint`) y del mensaje (`huellaIdempotencia`, con su clave) | Nulo |
+| Mensajes del comprador invitado, de cualquier sesión | «Mensaje no disponible», con `enmascaradoEn` |
+| **Mensajes del negocio y de PyR** | Propuesta: igual que los del comprador, porque pueden repetir nombre o dirección. Decide D-C7-6 |
+| Mensajes escritos con la **cuenta** vinculada | No se tocan: siguen la política de cuenta |
+| **Motivo de cancelación** y notas de los eventos del pedido | «Motivo no disponible» o vacío. Se conservan quién canceló, cuándo y los estados |
+| La misma nota copiada en `audit_logs` («pedido.estado_cambiado») | Se vacía sólo esa clave; el resto queda |
+| **Avisos** al negocio, PyR y repartidores | Título y cuerpo neutros, con los textos que ya usa el borrado de cuenta |
+| Avisos a la cuenta vinculada | No se tocan: son de la propia persona |
+| Adjuntos ya borrados: nombre, `sha256` y huella | Nulo, o valor constante donde la base exige un valor |
+| Cobertura: precisión, distancia y grupo del intento | Nulo en ese pedido |
+| Repartidor, empleado y negocio | Fuera de C7: no son datos del comprador |
+| Denuncias y reseñas | Hoy un invitado no puede tenerlas. Las de un pedido vinculado siguen la política de cuenta |
+
+**Límite:** el texto libre se borra entero porque no hay forma confiable de quitarle sólo lo personal. Un campo de texto que se
+agregue más adelante quedaría afuera; por eso la prueba 6 de §9 recorre toda la base y no una lista de columnas.
+
+## 6. Dependencias y concurrencia
+
+### 6.1 Contrato con F19-D
+
+C7 no define la política, pero exige que F19-D cumpla esto:
+1. **Denuncia:** en la misma transacción, bloquear el pedido y crear una retención de alcance «pedido». Sin eso, la evidencia puede
+   retirarse mientras se revisa.
+2. **Restricción:** guardar su **propio sujeto**, que no dependa de que siga existiendo la sesión, y bloquear la fila de la sesión
+   antes de crearla.
+3. **Efecto:** una restricción vigente frena la fase C de **todos** los pedidos de esa sesión, también los vinculados. Vincular no
+   la elude. Si además debe frenar B es la decisión D-C7-15; el ensayo probó la variante más estricta, que frena las dos.
+4. **Final:** al vencer la restricción y las retenciones, C7 sigue sola.
+
+C7 consulta todo esto en una única función, bajo bloqueo. Hasta que F19-D exista, esa función sólo mira retenciones.
+
+### 6.2 Concurrencia
+
+Orden de bloqueo: candado del interruptor → pedido → pedido invitado → sesiones, accesos y claves → mensajes → adjuntos. Es el de C6
+§6.0 con un nivel previo.
+
+| Contra | Si la otra empezó antes | Si C7 empezó antes |
+|---|---|---|
+| Crear una retención | C7 saltea el pedido y, en la próxima corrida, la ve | La retención espera y se crea sobre datos ya retirados. SuperAdmin debe verlo |
+| Crear una restricción | C7 espera la fila de la sesión y la ve | Espera y frena los demás pedidos de la sesión |
+| Vincular | C7 saltea el pedido. Vinculado, siguen B y C | 404: el acceso ya estaba cerrado. Sólo puede cruzarse con A, y con `PA` ≥ 30 días la ventana para vincular ya venció |
+| Borrar la cuenta | C7 saltea el pedido; después completa lo que falte | La baja espera y termina bien |
+| Canje o mensaje nuevo | El acceso venció antes de A; la aplicación ya los rechaza | La base rechaza el acceso y la clave. M85 debe rechazar también un mensaje nuevo después de B (sin ensayar) |
+
+### 6.3 Otras dependencias
+
 - **Orden recomendado:** C7 puede implementarse y certificarse antes que F19-D, pero **no pasar a `ACTIVO` en Production hasta
   que F19-D exista**; si no, podría borrarse evidencia que todavía nadie puede reservar.
 - **F-LEGAL-01** (la baja no borra las suscripciones push): corrección aparte, ajena al comprador invitado. Conviene unirla a la
@@ -178,37 +295,93 @@ como cualquier otro cuando se active.
 
 ## 7. Riesgos y recuperación
 
+### 7.1 Riesgos
+
 | Riesgo | Mitigación |
 |---|---|
 | **La eliminación no se puede deshacer** | Simulación previa, respaldo verificado antes de la primera corrida activa, tope por corrida e interruptor de corte |
 | Borrar evidencia de un reclamo en curso | Retención comprobada bajo bloqueo por la aplicación y por la base |
 | Elegir mal un pedido abierto o reciente | Fecha y estado comprobados dentro de la transacción y otra vez por trigger |
 | El negocio pierde datos que usaba | Decidir el plazo antes; el historial conserva código, ítems, importes y estado |
-| Restaurar datos ya eliminados | Tras restaurar: servicio cerrado, C7 en `SIMULACION`, revisión, `ACTIVO`, y recién después abrir |
+| Restaurar datos ya eliminados o evidencia sin su retención | Registro externo de decisiones y procedimiento de §7.2 |
 | Bloqueos con ventas en curso | `SKIP LOCKED`, transacciones cortas y mismo orden de bloqueo que C6 |
-| Volver a una versión anterior | Con las fases hechas, el código de C6 lee alias «Invitado» y campos nulos sin error; hay que probarlo. El piso sigue en `b98002b0` |
+| Volver a una versión anterior | §7.3 |
 
 **Recuperación.** Un corte a mitad de una corrida deja pedidos completos o sin tocar; la siguiente continúa. Un error de criterio
 sólo se recupera desde un respaldo, por pedido y a mano. Por eso la primera corrida activa debe ser chica y revisada.
 
+### 7.2 Restaurar un respaldo antiguo
+
+**Repetir C7 por antigüedad no alcanza, y puede hacer daño.** Ensayo con un respaldo, decisiones posteriores y su restauración:
+
+| Después de restaurar | Sólo repitiendo C7 por antigüedad | Aplicando el registro externo |
+|---|---|---|
+| Cuenta borrada después del respaldo | **Volvió**, con su nombre y su sesión abierta | Borrada otra vez |
+| Pedido con una retención creada después del respaldo | **Se borró la evidencia**: la retención ya no existía | Evidencia conservada |
+| Clave y sesión invitada revocadas después del respaldo | **Volvieron a estar activas** | Revocadas |
+| Pedido ya saneado | Saneado | Saneado |
+
+**Registro externo de decisiones.** Guarda sólo identificadores internos, tipo, fecha y, en las retenciones, motivo, alcance, elementos
+y vencimiento. Nunca nombres, textos ni direcciones.
+- **Qué registra:** bajas de cuenta, fases A, B y C, retenciones creadas, renovadas y resueltas, restricciones de F19-D y vinculaciones.
+- **Cómo:** la decisión se anota en la base en la misma transacción y se exporta enseguida a un almacenamiento **separado de la base y
+  de sus respaldos**, con reintentos y alerta de atraso. Una caída del almacenamiento no frena una baja de cuenta; sí frena a C7, que
+  exporta su lista **antes** de ejecutar.
+- **Cuánto dura:** al menos lo que dure el respaldo más antiguo que se pueda restaurar. Sin un plazo máximo para los respaldos
+  (D-C7-9), no hay plazo para el registro.
+- **Límite:** lo decidido entre la última exportación y la falla puede perderse. Si la base dañada todavía se puede leer, primero se
+  recupera de ahí.
+
+**Procedimiento, con el servicio cerrado al público:**
+1. Restaurar en una base nueva, con C7 en `APAGADO` y **sin el programador del mantenimiento**. Sus limpiezas actuales también
+   podrían borrar un adjunto cuya retención falta.
+2. Aplicar **primero las retenciones y restricciones**, con sus fechas originales.
+3. Repetir las bajas de cuenta con la función real, que respeta esas retenciones.
+4. Repetir A, B y C **según el registro**, no según la antigüedad.
+5. Cerrar todas las sesiones, revocar las claves activas y borrar las reservas: una revocación perdida no se puede deducir.
+6. Listar las vinculaciones posteriores al respaldo. No se rehacen solas: el pedido vuelve a figurar como invitado y sin acceso, y
+   se resuelve caso por caso.
+7. Conciliar los adjuntos: la base puede señalar archivos que ya no existen.
+8. Comprobar que cada decisión del registro se cumple. Repetir el procedimiento no cambia nada más.
+9. Recién entonces, `SIMULACION`, revisión, `ACTIVO` y apertura.
+
+El ensayo cubrió los pasos 2 a 5 y su repetición, con las fases A y B. Los pasos 6, 7 y 8, la fase C y la exportación real están por probarse.
+
+### 7.3 Volver a una versión anterior
+
+Se ejecutó el código real de `b98002b0` sobre el esquema con el prototipo y con pedidos ya procesados:
+
+| Prueba | Resultado |
+|---|---|
+| 19 archivos de integración de ese commit (F19-A a C6 y borrado de cuenta) sobre el esquema del prototipo | 319 de 320 pasan |
+| La que falla: E6.5, cupo por fuerza bruta de la reautenticación | Falla igual **sin** el prototipo en esta PC, así que no la causa el esquema. En el CI pasa |
+| Pedidos procesados con A, B y C: lista y chat del negocio, lista y chat de la cuenta, rutas invitadas, cambio de estado, mantenimiento, reintento de una compra vieja, baja de cuenta y retención posterior | Mismas respuestas que sin procesar, sin errores |
+
+**Conclusión:** `b98002b0` es **candidato** a seguir como piso. No queda confirmado hasta repetir estas pruebas con la M85 definitiva en
+el CI. Además:
+- **M85 no se revierte.** Volver a una versión anterior deja sus reglas activas y C7 sin ejecutarse, porque ese código no la conoce.
+- La suite de M84 de esa versión pasó con las funciones reemplazadas. Falta comprobar los verificadores de M80 y M82.
+- No se vieron los paneles en pantalla; se comprobaron las respuestas del servidor.
+
 ## 8. Decisiones pendientes
 
-### 8.1 Técnicas (las recomienda Claude; las valida la revisión independiente)
+### 8.1 Técnicas
 
-| ID | Decisión | Recomendación |
+| ID | Decisión | Estado |
 |---|---|---|
-| D-C7-1 | Tres fases con marcas propias y M85 | Sí |
-| D-C7-2 | Romper el vínculo entre pedidos de un navegador (H-C7-03) | Sí, en la fase C |
-| D-C7-10 | Cómo correr el mantenimiento en TESTING | A mano durante la certificación, sin un servicio nuevo |
-| D-C7-11 | Cómo certificar sin esperar 90 días ni alterar fechas en TESTING | Reloj controlado en el CI, corrida activa sobre una **copia restaurada** de TESTING y sólo simulación en TESTING |
+| D-C7-1 | Tres fases con marcas propias y M85 | Aprobada conceptualmente |
+| D-C7-2 | Romper el vínculo entre pedidos de un navegador | Aprobada conceptualmente |
+| D-C7-10 | Ejecutar el mantenimiento a mano en TESTING durante la certificación | Aprobada conceptualmente |
+| D-C7-11 | Reloj controlado en el CI, corrida activa sobre una copia restaurada y sólo simulación en TESTING | Aprobada conceptualmente |
+| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | **Pendiente.** Recomiendo un almacenamiento privado separado, escrito por el servidor y sin borrado |
 
 ### 8.2 Comerciales (operador)
 
 | ID | Decisión | Recomendación |
 |---|---|---|
-| D-C7-3 | En un pedido **vinculado con cuenta activa**, ¿el cliente deja de ver su dirección y sus mensajes de invitado al vencer el plazo? | Sí, por P4, con un aviso al vincular |
+| D-C7-3 | En un pedido **vinculado con cuenta activa**, ¿el cliente deja de ver su dirección y sus mensajes de invitado al vencer el plazo? | Aprobada conceptualmente: sí, con un aviso al vincular |
 | D-C7-4 | ¿Cuánto tiempo necesita el negocio el alias y la dirección para reclamos? | Definirlo junto con D-C7-5 |
-| D-C7-7 | Pedidos que nunca se cierran | Mostrarlos al negocio o a SuperAdmin; no cerrarlos solos |
+| D-C7-7 | Pedidos que nunca se cierran | Aprobada conceptualmente: mostrarlos; no cerrarlos solos |
 
 ### 8.3 Legales (operador, con asesoramiento profesional)
 
@@ -219,23 +392,50 @@ sólo se recupera desde un respaldo, por pedido y a mano. Por eso la primera cor
 | D-C7-8 | Baja de cuenta con una retención vigente | Hoy se borran nombre y dirección, y se conservan chat y adjuntos |
 | D-C7-9 | Plazo de la auditoría de vinculación, las retenciones terminadas y los respaldos | Sin definir |
 | D-C7-12 | Conservación contable y fiscal de importes | C7 no los toca; falta confirmar el plazo |
-| D-C7-13 | ¿El resultado puede llamarse «anónimo»? | Hasta la fase C es seudónimo. No prometer anonimato en los textos públicos sin esa confirmación |
+| D-C7-13 | ¿El resultado puede llamarse «anónimo»? | No, por lo que queda después de C (§2.6). Cualquier otra palabra necesita confirmación profesional |
+| D-C7-14 | Si `PB` supera los 180 días de D6, ¿se acepta conservar la sesión y sus vínculos hasta entonces? | El orden A → B → C lo impone. La alternativa es un `PB` menor |
+| D-C7-15 | ¿Una restricción vigente frena también la fase B de todos los pedidos de la sesión? | Protege más evidencia, pero conserva datos de pedidos sin denuncia. Recomiendo que frene sólo C, y que la denuncia retenga su propio pedido |
 
-**Bloquean la implementación:** D-C7-1, D-C7-2 y D-C7-3. **Bloquean la activación:** D-C7-4 a D-C7-6 y D-C7-8. El código puede
-construirse con los plazos en un solo lugar y sin activarlo.
+**Antes de implementar M85:** revisión independiente de esta revisión y D-C7-16. **Antes de activar:** D-C7-4 a D-C7-6, D-C7-8, D-C7-9,
+D-C7-14 y D-C7-15. El código se construye con los plazos sin valor y no puede activarse sin ellos.
 
-## 9. Pruebas previstas
+## 9. Pruebas
+
+### 9.1 Ensayos ya hechos con el prototipo
+
+PostgreSQL 18.7 local y descartable, 84 migraciones, datos ficticios y las rutas reales. El prototipo **no es M85**: no está en el
+repositorio y se descarta. Las cuatro pruebas pasaron con el código
+actual y con el de `b98002b0`. La restauración se ensayó sólo con el actual.
+
+| Observación | Qué se comprobó |
+|---|---|
+| Correlación | Sesión presente en 9 tablas antes. Tras C en dos pedidos, sólo queda junto al tercero; tras C en el tercero, **en ninguna columna de la base** |
+| Orden | Con B = 365 días y C = 180, a los 200 días C se rechaza, también por SQL directo. Marcas, accesos y datos no se pueden reabrir |
+| Texto libre | Seis textos únicos (alias, dirección, nota, mensaje, mensaje del negocio y motivo): ninguno queda en el pedido después de B. El mensaje de la cuenta se conserva |
+| Interruptor | §5.4. El primer diseño falló y se corrigió (H-C7-12) |
+| Concurrencia | Retención y baja de cuenta contra las fases en los dos órdenes; restricción durante C; vinculación después de A. Cero interbloqueos |
+| Restauración | §7.2 |
+
+**No cubierto:** la ruta de compra real dentro del ensayo, `PR`, la simulación, varias corridas simultáneas, el volumen, las pantallas de
+PyR y repartidor, y la exportación externa.
+
+### 9.2 Pruebas previstas para la implementación
 
 **CI, con PostgreSQL real y reloj controlado:**
 1. Límite exacto de cada plazo, un milisegundo antes y después; pedido abierto o sin fecha de cierre.
 2. Cada fila de §5.2, con mensajes de la cuenta, de la sesión que vinculó y de otra sesión.
-3. Retención vigente, en gracia, resuelta y renovada; alcance «pedido» y «selección»; retención creada mientras corre C7.
+3. Retención vigente, en gracia, resuelta y renovada; alcance «pedido» y «selección», que frenan la fase entera; retención creada mientras corre C7.
 4. Dos corridas simultáneas, y C7 contra chat, vinculación, canje, cancelación y borrado de cuenta, sin interbloqueos.
 5. Corte a mitad y repetición. `APAGADO` y `SIMULACION` no escriben ninguna fila.
 6. Búsqueda en **todas** las columnas de texto: con un alias, una dirección y un mensaje únicos, ninguno queda después de la fase B.
 7. Importes, ítems, movimientos, reservas y auditorías financieras idénticos antes y después.
 8. Triggers: cada excepción nueva sólo pasa en su fase; todo lo demás se sigue rechazando.
 9. Los paneles de dueño, PyR, repartidor y cuenta muestran un pedido ya procesado sin errores.
+10. Búsqueda de la sesión en toda la base después de C, incluidos canjes inválidos e intentos de compra.
+11. Todas las combinaciones de `PA`, `PB`, `PC` y `PR`, incluidas `PC` menor que `PB` y valores vacíos.
+12. Interruptor: apagado con una fase en curso, con varias en espera y con el proceso terminado a la fuerza.
+13. Restauración completa de §7.2, con la fase C, retenciones resueltas y renovadas, y un registro atrasado.
+14. Código de `b98002b0` sobre la M85 definitiva, con pedidos en cada fase.
 
 **Certificación en TESTING (MC7), después de autorizarla:** respaldo y ensayo de M85; despliegue en `APAGADO`; simulación comparada
 con una consulta de sólo lectura; corrida activa sobre la copia restaurada; revisión visual de un pedido procesado en esa copia.
@@ -244,9 +444,22 @@ con una consulta de sólo lectura; corrida activa sobre la copia restaurada; rev
 
 | Etapa | Contenido | Condición |
 |---|---|---|
-| 0 | Revisión independiente y decisiones que bloquean la implementación | — |
+| 0 | Revisión independiente de la revisión 2 y D-C7-16 | — |
 | 1 | M85 con sus verificadores y pruebas de base | Autorización |
-| 2 | Fases A, B y C, simulación e interruptor | Etapa 1 revisada |
+| 2 | Fases A, B y C, simulación, interruptor y registro externo | Etapa 1 revisada |
 | 3 | Panel de SuperAdmin y aviso al vincular, si se aprueba D-C7-3 | Etapa 2 revisada |
 | 4 | Promoción a TESTING en `APAGADO` y MC7 | Autorización |
 | 5 | Activación | F19-D certificada, plazos legales aprobados y F-LEGAL-02 lista |
+
+## 11. Respuesta a la revisión independiente
+
+| Observación | Dónde se resuelve |
+|---|---|
+| 1. Referencias que correlacionan pedidos | §2.5, §2.6 y §9.1 |
+| 2. Orden A → B → C, revocaciones y retenciones posteriores | §5.1 |
+| 3. Texto libre y no declarar anonimización | §5.6 y §2.6 |
+| 4. Recuperación tras restaurar un respaldo | §7.2 y H-C7-11 |
+| 5. Desactivación del interruptor | §5.4 y H-C7-12 |
+| 6. Compatibilidad con el piso de rollback | §7.3 |
+| 7. F19-D y concurrencia | §6.1 y §6.2 |
+| 8. Plazos como parámetros pendientes | §5.1 y §8 |

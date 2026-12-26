@@ -26,9 +26,10 @@ CIERRE=6 pedidos QA cancelados · 5 auditorías · invariantes 0 · sin cambios 
 HALLAZGOS=push 400/403 diagnosticado, previo a C6: suscripciones con una clave VAPID anterior (F-T7-27), corrección sin autorizar · UX-C6-01 y UX-C6-02 nuevos, menores · F-C3-12 y F-C3-17 CERRADOS · abiertos: H-C6-15 (antes de G1-A), F-C5-04 (F19-D), F-LEGAL-01, F-LEGAL-02, F-OPS-01 (respaldo de Production, 11/01/2027)
 ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9 (rige en TESTING desde 2026-12-25; en Production, desde su promoción)
 DETALLE=codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md · evidencia: deligo-testing-backups/mc6-certificacion-20261226
-PUSH=prueba con una suscripción renovada en TESTING autorizada y pendiente de la acción del operador; sin correcciones
-C7=diseño revisión 1 en codex-reports/T7_F19_C7_DISENO_TECNICO.md (retención en tres fases, M85, interruptor apagado); NADA implementado; plazos sin aprobar
-PROXIMO=prueba de push renovado (operador) · revisión independiente del diseño de C7 y sus decisiones (§8) · no implementar C7, no empezar F19-D, no activar G1-A, no tocar Production
+PUSH=prueba física con suscripciones renovadas a cargo del operador, pendiente; un 400 o 403 posterior NO prueba por sí solo un par VAPID incompatible (hace falta diagnóstico adicional); sin correcciones
+C7=diseño revisión 2 en codex-reports/T7_F19_C7_DISENO_TECNICO.md (responde las 8 observaciones de la revisión independiente, §11); D-C7-1/2/3/7/10/11 aprobadas conceptualmente; ensayado con un prototipo local descartable, fuera del repo (§9.1); NADA implementado; plazos PA/PB/PC/PR sin valor
+CI_21547016=52017176684 SUCCESS 202/202
+PROXIMO=prueba de push renovado (operador) · revisión independiente de la revisión 2 de C7 y D-C7-16 (§8) · no implementar C7, no empezar F19-D, no activar G1-A, no tocar Production
 
 === PRECEDING HANDOFF — T7-F19-C5 · F19_C5_CERTIFIED_IN_TESTING_OFF (2026-12-16; su PROXIMO quedó superado por C6)
 

@@ -7,7 +7,7 @@
 - Push 400/403: previo a C6, muy probablemente por suscripciones creadas con una clave VAPID anterior (F-T7-27). Prueba con
   una suscripción renovada autorizada y pendiente; corrección sin autorizar.
 - El operador aprobó el cierre de C6 tras la revisión independiente. F-C3-12 y F-C3-17, cerrados.
-- **C7 (retención de datos invitados):** diseño revisión 1, sin implementar y con plazos sin aprobar:
+- **C7 (retención de datos invitados):** diseño revisión 2, sin implementar y con plazos sin aprobar:
   [T7_F19_C7_DISENO_TECNICO.md](codex-reports/T7_F19_C7_DISENO_TECNICO.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
   Production; F-OPS-01 antes del 11/01/2027. El piso de rollback `b98002b0` rige en TESTING.
 - Detalle: [T7_F19_C6_CERTIFICACION_TESTING.md](codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md).
