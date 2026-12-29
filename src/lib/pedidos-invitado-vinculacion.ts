@@ -18,6 +18,8 @@ import { Prisma, type PrismaClient } from "@prisma/client"
 import type { NextRequest } from "next/server"
 import { auditLogWithClient } from "@/lib/audit"
 import { bloquearSesionClienteVigente, metodoAutenticacionReciente } from "@/lib/autenticacion-reciente"
+import { anunciosActivos, conAnuncio } from "@/lib/registro-decisiones/operacion"
+import { usarIntencion } from "@/lib/registro-decisiones/registro"
 import { bloquearAccesoParaVincular, horaBajoBloqueo } from "@/lib/sesion-invitado"
 
 export type ResultadoVinculacion =
@@ -28,6 +30,9 @@ export type ResultadoVinculacion =
   /** La sesión es de otra cuenta que la confirmada: sin leer el pedido ni escribir nada. */
   | { kind: "cuenta_cambiada" }
   | { kind: "reautenticacion_requerida" }
+
+/** Todas las condiciones se cumplen, pero falta anunciar la decisión. Revierte la transacción sin efectos. */
+class FaltaAnuncioError extends Error {}
 
 const INTENTOS = 2
 const TIMEOUT_MS = 10_000
@@ -48,9 +53,25 @@ export async function vincularPedidoInvitado(
 ): Promise<ResultadoVinculacion> {
   // La cuenta de una sesión no cambia: alcanza con compararla acá. Su vigencia y pertenencia se comprueban bajo bloqueo.
   if (p.clienteEsperadoId !== p.clienteId) return { kind: "cuenta_cambiada" }
+  // T7-F19-C7: con el registro exigido, primero se comprueba todo sin escribir. Sólo si de verdad se va a vincular se anuncia
+  // afuera, y la segunda pasada vuelve a comprobar todo bajo bloqueo. Un pedido ajeno o inexistente no genera ningún anuncio.
+  if (anunciosActivos()) {
+    try {
+      return await vincularConReintento(db, req, p, ahora, null, true)
+    } catch (error) {
+      if (!(error instanceof FaltaAnuncioError)) throw error
+    }
+    return conAnuncio(db, "vinculacion", p.pedidoId, (intencion) => vincularConReintento(db, req, p, new Date(), intencion, false))
+  }
+  return vincularConReintento(db, req, p, ahora, null, false)
+}
+
+async function vincularConReintento(
+  db: PrismaClient, req: NextRequest, p: { pedidoId: string; clienteId: string; sesionId: string }, ahora: Date, intencion: string | null, soloComprobar: boolean,
+): Promise<ResultadoVinculacion> {
   for (let intento = 1; ; intento++) {
     try {
-      return await db.$transaction((tx) => vincularEnTransaccion(tx, req, p, ahora), {
+      return await db.$transaction((tx) => vincularEnTransaccion(tx, req, p, ahora, intencion, soloComprobar), {
         isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
         timeout: TIMEOUT_MS,
       })
@@ -65,6 +86,8 @@ async function vincularEnTransaccion(
   req: NextRequest,
   { pedidoId, clienteId, sesionId }: { pedidoId: string; clienteId: string; sesionId: string },
   ahora: Date,
+  intencion: string | null,
+  soloComprobar: boolean,
 ): Promise<ResultadoVinculacion> {
   const [pedido] = await tx.$queryRaw<Array<{ clienteId: string | null; metodoEntrega: string; estado: string }>>`
     SELECT "clienteId", "metodoEntrega", "estado" FROM "pedidos" WHERE "id" = ${pedidoId} FOR UPDATE`
@@ -91,6 +114,9 @@ async function vincularEnTransaccion(
   if (!metodoAutenticacion) return { kind: "reautenticacion_requerida" }
 
   // Punto de extensión de F19-D (§13): una restricción vigente del comprador invitado se decide acá, antes de los efectos.
+
+  if (soloComprobar) throw new FaltaAnuncioError()
+  if (intencion) await usarIntencion(tx, intencion)
 
   // Efectos en el orden obligatorio de §2.4.4. La ruta no llega acá con filas que no cumplan las condiciones: un conteo
   // distinto es una inconsistencia y revierte todo.

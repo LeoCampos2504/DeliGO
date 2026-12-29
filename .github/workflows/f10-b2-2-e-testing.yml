@@ -436,6 +436,12 @@ jobs:
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-m85.integration.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-restauracion.integration.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-integridad.integration.test.ts
+      # C7 etapa 2: control de apertura (reinicios, restauraciones, latidos, rotación de claves, operador), solicitud y reintento
+      # de la baja (duplicadas, dos trabajadores, cancelación concurrente, cortes), fin de las retenciones y zona horaria.
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-apertura.integration.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-bajas.integration.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-tiempo.integration.test.ts
+      - run: bun --no-env-file test --timeout 20000 src/components/client/baja-cuenta-pendiente.test.tsx
       # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
       # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
       # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404

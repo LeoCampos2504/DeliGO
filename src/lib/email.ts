@@ -224,6 +224,23 @@ Si no creaste esta cuenta, ignorá este email.
 // creado si el envío falla, en vez de dejar un token válido que nunca pudo
 // llegarle a nadie.
 
+/**
+ * T7-F19-C7: aviso de que una baja que había quedado pendiente se completó. Sin nombre ni enlace: la cuenta ya no existe y la
+ * dirección no se conserva. Un envío fallido no se reintenta, porque para eso habría que guardarla.
+ */
+export async function sendAccountDeletedEmail(email: string): Promise<boolean> {
+  if (!EMAIL_ENABLED || !resend) return false
+  const texto = "La eliminación de tu cuenta de DeliGO que había quedado pendiente ya se completó. Si no la pediste, escribinos a contacto@deligo.ar."
+  try {
+    const { error } = await resend.emails.send({ from: EMAIL_FROM, to: [email], subject: "DeliGO — Tu cuenta fue eliminada", html: `<p>${texto}</p>`, text: texto })
+    if (error) console.error("[Email] Resend API error sending account deleted:", safeErrorForLog(error))
+    return !error
+  } catch (error) {
+    console.error("[Email] Failed to send account deleted:", safeErrorForLog(error))
+    return false
+  }
+}
+
 export async function sendPasswordResetEmail(
   email: string,
   nombre: string,

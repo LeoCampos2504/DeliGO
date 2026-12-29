@@ -3,6 +3,7 @@ import { z } from "zod"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { checkRateLimit, createRateLimitKey, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import { requireSuperadminSession } from "@/lib/superadmin-auth"
+import { REGISTRO_NO_DISPONIBLE, RegistroNoDisponibleError } from "@/lib/registro-decisiones/operacion"
 import { crearRetencion, MOTIVOS_RETENCION } from "@/lib/adjuntos-chat/retencion"
 import { RETENCION_MAX_DIAS } from "@/lib/adjuntos-chat/destino"
 
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest) {
       { status: 201, headers: NO_STORE },
     )
   } catch (error) {
+    if (error instanceof RegistroNoDisponibleError) return NextResponse.json(REGISTRO_NO_DISPONIBLE, { status: 503, headers: NO_STORE })
     console.error("[SuperAdmin Retenciones] Error:", safeErrorForLog(error))
     return NextResponse.json({ error: "Error interno" }, { status: 500, headers: NO_STORE })
   }

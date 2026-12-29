@@ -16,6 +16,8 @@ import { claveAdjunto, obtenerAlmacenAdjuntos } from "./almacen"
 import { finRetencion, GRACIA_RETENCION_DIAS, RETENCION_MAX_DIAS, retencionCubre, retencionEnEfecto, type RetencionDestino } from "./destino"
 import { ahoraTx, bloquearPedidos, cargarRetenciones, invalidarRevision } from "./evidencia"
 import { PREFIJO_ADJUNTO_HEREDADO } from "./proyeccion"
+import { conAnuncio } from "@/lib/registro-decisiones/operacion"
+import { usarIntencion } from "@/lib/registro-decisiones/registro"
 
 export const MOTIVOS_RETENCION = ["reclamo", "contracargo", "requerimiento_legal", "seguridad"] as const
 export type MotivoRetencion = (typeof MOTIVOS_RETENCION)[number]
@@ -83,7 +85,8 @@ export async function crearRetencion(p: {
   if (p.dias < 1 || p.dias > RETENCION_MAX_DIAS || !Number.isInteger(p.dias)) return { ok: false, codigo: "ELEMENTO_INVALIDO" }
   if (p.alcance === "seleccion" && adjuntoIds.length + mensajeIds.length === 0) return { ok: false, codigo: "ELEMENTO_INVALIDO" }
   if (p.alcance === "pedido" && adjuntoIds.length + mensajeIds.length > 0) return { ok: false, codigo: "ELEMENTO_INVALIDO" }
-  return db.$transaction(async (tx) => {
+  return conAnuncio(db, "retencion_creada", p.pedidoId, (intencion) => db.$transaction(async (tx) => {
+    if (intencion) await usarIntencion(tx, intencion)
     if (!(await bloquearPedidos(tx, [p.pedidoId])).has(p.pedidoId)) return { ok: false, codigo: "PEDIDO_NO_ENCONTRADO" } as const
     const [validos] = await tx.$queryRaw<Array<{ a: bigint; m: bigint }>>(Prisma.sql`
       SELECT
@@ -112,7 +115,7 @@ export async function crearRetencion(p: {
       detalle: { retencionId: id, motivo: p.motivo, alcance: p.alcance, hasta: r.hasta.toISOString(), elementos: adjuntoIds.length + mensajeIds.length, ...efectos },
     })
     return { ok: true, retencionId: id, hasta: r.hasta, ...efectos } as const
-  })
+  }))
 }
 
 /** Renovación: la vigente queda «renovada» y nace otra con los mismos elementos y hasta 90 días más. */
@@ -120,7 +123,8 @@ export async function renovarRetencion(p: { retencionId: string; dias: number; a
   if (p.dias < 1 || p.dias > RETENCION_MAX_DIAS || !Number.isInteger(p.dias)) return { ok: false, codigo: "ELEMENTO_INVALIDO" }
   const previa = await db.retencionPedido.findUnique({ where: { id: p.retencionId }, select: { pedidoId: true } })
   if (!previa) return { ok: false, codigo: "RETENCION_NO_ENCONTRADA" }
-  return db.$transaction(async (tx) => {
+  return conAnuncio(db, "retencion_creada", previa.pedidoId, (intencion) => db.$transaction(async (tx) => {
+    if (intencion) await usarIntencion(tx, intencion)
     await bloquearPedidos(tx, [previa.pedidoId])
     const [r] = await tx.$queryRaw<Array<{ motivo: string; alcance: string; vigente: boolean }>>(Prisma.sql`
       SELECT "motivo", "alcance", ("resueltaEn" IS NULL AND "hasta" > "fn_c3_ahora_utc"()) AS "vigente"
@@ -146,7 +150,7 @@ export async function renovarRetencion(p: { retencionId: string; dias: number; a
       detalle: { retencionId: id, anterior: p.retencionId, hasta: nueva.hasta.toISOString(), ...efectos },
     })
     return { ok: true, retencionId: id, hasta: nueva.hasta, ...efectos } as const
-  })
+  }))
 }
 
 /** Resolución: registra resueltaEn; el borrado queda para el cleanup cuando termine la gracia. */

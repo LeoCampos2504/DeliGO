@@ -78,6 +78,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { BAJA_CUENTA_KEY, BajaCuentaPendiente, useBajaCuenta } from "@/components/client/baja-cuenta-pendiente"
 import { AddressForm, type DireccionRecord } from "@/components/location/address-form"
 import { cn, formatPrice, timeAgo, statusLabel, statusEmoji } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
@@ -1209,6 +1210,8 @@ function HelpSection() {
 // ============================================
 function AccountSection({ onLogout }: { onLogout: () => void }) {
   const [deleteConfirm, setDeleteConfirm] = useState("")
+  const queryClient = useQueryClient()
+  const { data: baja } = useBajaCuenta()
 
   const exportMutation = useMutation({
     mutationFn: async () => {
@@ -1239,9 +1242,16 @@ function AccountSection({ onLogout }: { onLogout: () => void }) {
         const err = await res.json()
         throw new Error(err.error)
       }
-      return res.json()
+      return (await res.json()) as { ok: boolean }
     },
-    onSuccess: () => {
+    onSuccess: (r) => {
+      setDeleteConfirm("")
+      // T7-F19-C7: 202, la baja quedó pendiente. La cuenta sigue existiendo y la sesión no se cierra.
+      if (!r.ok) {
+        void queryClient.invalidateQueries({ queryKey: BAJA_CUENTA_KEY })
+        toast("Recibimos tu pedido. Tu cuenta todavía no se eliminó.")
+        return
+      }
       toast.success("Cuenta eliminada. Te extrañaremos. 💙")
       onLogout()
     },
@@ -1288,7 +1298,7 @@ function AccountSection({ onLogout }: { onLogout: () => void }) {
         <Separator className="opacity-50" />
 
         {/* Delete account */}
-        <AlertDialog>
+        {baja ? <BajaCuentaPendiente baja={baja} /> : <AlertDialog>
           <AlertDialogTrigger asChild>
             <button className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-destructive/5 transition-colors text-left group">
               <div className="w-9 h-9 rounded-lg bg-destructive/10 flex items-center justify-center shrink-0">
@@ -1339,7 +1349,7 @@ function AccountSection({ onLogout }: { onLogout: () => void }) {
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
-        </AlertDialog>
+        </AlertDialog>}
       </div>
 
       {/* App version */}

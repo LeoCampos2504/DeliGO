@@ -5,6 +5,7 @@ import { CUENTA_CAMBIADA, leerCuentaEsperada, resolverSesionCliente } from "@/li
 import { db } from "@/lib/db"
 import { invitadoJson, rechazarMutacionInvitadoDeOtroOrigen } from "@/lib/invitado-http"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { REGISTRO_NO_DISPONIBLE, RegistroNoDisponibleError } from "@/lib/registro-decisiones/operacion"
 import { vincularPedidoInvitado } from "@/lib/pedidos-invitado-vinculacion"
 import { enviarOrdenRevocacionInvitado } from "@/lib/realtime-invitado"
 
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
     if (r.sesionRevocada) await enviarOrdenRevocacionInvitado({ accion: "revocar-acceso", sesionId: r.sesionRevocada, pedidoId })
     return invitadoJson({ estado: "vinculado", pedidoId })
   } catch (error) {
+    if (error instanceof RegistroNoDisponibleError) return invitadoJson(REGISTRO_NO_DISPONIBLE, 503)
     console.error("[Vincular pedido invitado] Error:", safeErrorForLog(error))
     return invitadoJson({ error: "No se pudo vincular el pedido. Intentá de nuevo." }, 500)
   }

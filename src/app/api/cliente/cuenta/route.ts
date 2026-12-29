@@ -8,6 +8,8 @@ import {
   deleteClientAccount,
 } from "@/lib/client-account-deletion"
 import { safeErrorForLog } from "@/lib/log-safe-error"
+import { estadoDeBaja, intentarBaja, solicitarBaja, confirmarBaja } from "@/lib/baja-cuenta"
+import { configuracionRegistro } from "@/lib/registro-decisiones/configuracion"
 
 // Seguridad-6B: eliminación y exportación de cuenta manejan datos personales
 // completos — nunca cacheables.
@@ -33,7 +35,23 @@ export async function DELETE(req: NextRequest) {
 
     const clienteId = cliente.id
 
-    await deleteClientAccount(clienteId)
+    // T7-F19-C7: con el registro de decisiones exigido, la baja se pide, se registra afuera y recién entonces se ejecuta. Si no
+    // se pudo, queda pendiente y se reintenta sola: la respuesta NUNCA dice que la cuenta se eliminó sin que sea cierto.
+    const registro = configuracionRegistro()
+    if (registro.exigido) {
+      if (!registro.contexto) return NextResponse.json({ error: "Servicio no disponible" }, { status: 503, headers: NO_STORE_HEADERS })
+      const solicitud = await solicitarBaja(db, clienteId)
+      if (solicitud.estado === "A_CONFIRMAR") await confirmarBaja(db, registro.contexto, clienteId)
+      if ((await intentarBaja(db, registro.contexto, solicitud.id)) !== "ejecutada") {
+        const baja = await estadoDeBaja(db, clienteId)
+        // Sin solicitud activa y sin cuenta: otro proceso la completó en este mismo momento.
+        if (baja || (await db.cliente.count({ where: { id: clienteId } })) > 0) {
+          return NextResponse.json({ ok: false, code: "BAJA_PENDIENTE", baja }, { status: 202, headers: NO_STORE_HEADERS })
+        }
+      }
+    } else {
+      await deleteClientAccount(clienteId)
+    }
 
     // Delete the session (outside transaction — it's independent)
     const token = req.cookies.get(SESSION_COOKIE_NAME)?.value
