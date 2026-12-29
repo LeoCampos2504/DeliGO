@@ -1,12 +1,12 @@
 // ============================================
-// T7-F19-C7 — Verificador de M85 (SOLO LECTURA)
+// T7-F19-C7 — Verificador de M85 y M86 (SOLO LECTURA)
 // ============================================
-// Comprueba, sin escribir nada, que M85 quedó completa (tablas, columnas, restricciones validadas, triggers habilitados y
+// Comprueba, sin escribir nada, que M85 y M86 quedaron completas (tablas, columnas, restricciones validadas, triggers habilitados y
 // el cuerpo exacto de sus funciones, incluidas las tres que reemplaza de M80, M82 y M84), que nació apagada y que los
 // datos cumplen las invariantes de las fases y del registro. Cada invariante debe devolver 0 filas.
 import type { LectorSql } from "../adjuntos-chat/verificador-m80"
 
-export const TABLAS_M85 = ["registro_control", "intenciones_decision", "registro_decisiones", "retencion_invitados_control"] as const
+export const TABLAS_M85 = ["registro_control", "intenciones_decision", "registro_decisiones", "retencion_invitados_control", "solicitudes_baja_cuenta"] as const
 export const COLUMNAS_M85 = ["accesoCerradoEn", "ultimaRevocacionEn", "sanitizadoEn", "desvinculadoEn"] as const
 
 export const TRIGGERS_M85 = [
@@ -28,6 +28,9 @@ export const TRIGGERS_M85 = [
   ["registro_decisiones", "rd_decision"],
   ["registro_decisiones", "rd_decision_permanente"],
   ["reservas_canje_invitado", "c7_reserva_cerrada"],
+  ["registro_control", "sb_restauracion"],
+  ["solicitudes_baja_cuenta", "sb_solicitud"],
+  ["solicitudes_baja_cuenta", "sb_solicitud_permanente"],
   ["retencion_invitados_control", "c7_control"],
   ["retencion_invitados_control", "c7_control_cambios"],
   ["retencion_invitados_control", "c7_control_permanente"],
@@ -53,25 +56,28 @@ export const FUNCIONES_M85: Readonly<Record<string, string>> = {
   fn_c7_motivo_rechazo: "001cc5b444d395ed9dfc7170fb46377a",
   fn_c7_sin_repoblar: "f7cfefcc7984b05c4d53cbce7b6cedac",
   fn_rd_aviso_neutro: "21ead9e52b5be118e105f626e2a61d22",
-  fn_rd_baja_pendiente: "befbd6890b7ca65b45dd37e51d45b852",
+  fn_rd_baja_pendiente: "22fb83d53f587f997fc12aa2bfa8f473",
   fn_rd_control: "d3f8bd1f6ff25a5c8e7ab78608bcef3a",
   fn_rd_control_cambios: "dbbf06ddd9ec71b82221c9318fed9ad5",
   fn_rd_cuenta_baja: "bb60401b55aceef752c18a29f888f5b8",
-  fn_rd_decision: "c10268979c56ee468806c268e1e47b47",
+  fn_rd_decision: "cbce53f6c431306e1bc4738d1cb9db58",
   fn_rd_efecto: "f060fc50d58c9c2602accff8ba44a487",
+  fn_rd_evidencia_vencida: "5132e6a3e7749fde5a5bf37a8afad530",
   fn_rd_instancia: "0ffc53ea6c4b82738e8d028e1fecd9e6",
-  fn_rd_intencion: "dc311011db243eb72f298aeb7b4b6cdb",
+  fn_rd_intencion: "3a040351cc5c737b065018e06a1fe1e8",
   fn_rd_intencion_anulada: "465ffcd00c6d37914aee690506c92d38",
   fn_rd_iso: "4342eb12cc72e8172386e3451c1d1373",
   fn_rd_pedido_invitado: "9cfbf789f3104b96d47d05e1046e0e6e",
   fn_rd_permanente: "15fc6a659f716d343e7afa489ed8aad2",
-  fn_rd_registrar: "84e7378871540910de1ddfec4600ea1a",
+  fn_rd_registrar: "2ffd01d3ad5df668a90f70116f6945f9",
   fn_rd_retencion_alta: "133be14878eccef094c70264e8c58b6a",
   fn_rd_retencion_elemento: "a2e4f89c117326792ad7aa7a3fd4aea2",
   fn_rd_retencion_resuelta: "4bc7c0530115a5fcba036d63bc96a373",
   fn_rd_sin_titular: "d5e5c60fae7153cf7eba534a9341f6c2",
   fn_rd_vinculacion: "875f27ae4704e789fcf83606801d2677",
   fn_rd_vinculos_de: "6524f3a5c1d735b604d2c8a8bfa3d831",
+  fn_sb_restauracion: "ba28805aadfb4c2f88a21a0073d71e32",
+  fn_sb_solicitud: "03a349a5c98e08b3ec1b70932ba7c661",
 }
 
 const IGUAL_SESION = `"sesionInvitadaId"\\s*:\\s*"(?!anon-)`
@@ -118,6 +124,12 @@ export const INVARIANTES_M85: ReadonlyArray<{ nombre: string; sql: string }> = [
             OR i."tipo" <> CASE d."tipo" WHEN 'intencion_anulada' THEN d."datos" ->> 'tipoAnulado' ELSE d."tipo" END`,
   },
   {
+    nombre: "solicitud_de_baja_incoherente",
+    sql: `SELECT s."id" FROM "solicitudes_baja_cuenta" s JOIN "intenciones_decision" i ON i."id" = s."intencionId" WHERE
+            (s."estado" = 'EJECUTADA' AND (i."resultado" IS DISTINCT FROM 'ejecutada' OR EXISTS (SELECT 1 FROM "clientes" c WHERE c."id" = s."clienteId")))
+            OR (s."estado" = 'CANCELADA' AND i."resultado" IS DISTINCT FROM 'anulada')`,
+  },
+  {
     nombre: "cadena_interrumpida",
     sql: `SELECT x."id" FROM (SELECT "id", "secuencia", "cuerpo", "hash", lag("secuencia", 1, 0::bigint) OVER w AS previa,
               lag("hash", 1, repeat('0', 64)::char(64)) OVER w AS "hashPrevio"
@@ -152,7 +164,8 @@ export interface ResultadoVerificacionM85 {
   invariantes: Record<string, number>
   /** Como nace: modo APAGADO, sin plazos, sin exigir intención y con el registro sin iniciar. */
   apagadoPorDefecto: boolean
-  pendientes: { sinSellar: number; sinExportar: number; intencionesAbiertas: number }
+  /** `evidenciaVencida`: contenido enmascarado que ninguna retención protege desde hace más de 48 h. */
+  pendientes: { sinSellar: number; sinExportar: number; intencionesAbiertas: number; evidenciaVencida: number }
 }
 
 export async function verificarM85(lector: LectorSql): Promise<ResultadoVerificacionM85> {
@@ -170,7 +183,7 @@ export async function verificarM85(lector: LectorSql): Promise<ResultadoVerifica
      WHERE n."nspname" = current_schema() AND NOT con."convalidated" AND c."relname" = ANY($1::text[])`, [...TABLAS_M85, "pedidos_invitado"])
   const triggersFaltantesODeshabilitados = faltan(TRIGGERS_M85.map((t) => t.join(".")), await lista(
     `SELECT c."relname" || '.' || t."tgname" AS x FROM pg_trigger t JOIN pg_class c ON c."oid" = t."tgrelid" JOIN pg_namespace n ON n."oid" = c."relnamespace"
-     WHERE n."nspname" = current_schema() AND t."tgenabled" = 'O' AND (t."tgname" LIKE 'c7\\_%' OR t."tgname" LIKE 'rd\\_%')`))
+     WHERE n."nspname" = current_schema() AND t."tgenabled" = 'O' AND (t."tgname" LIKE 'c7\\_%' OR t."tgname" LIKE 'rd\\_%' OR t."tgname" LIKE 'sb\\_%')`))
   const cuerpos = await lista(
     `SELECT p."proname" || ':' || md5(replace(p."prosrc", chr(13), '')) AS x FROM pg_proc p JOIN pg_namespace n ON n."oid" = p."pronamespace"
      WHERE n."nspname" = current_schema() AND p."proname" = ANY($1::text[])`, Object.keys(FUNCIONES_M85))
@@ -178,20 +191,22 @@ export async function verificarM85(lector: LectorSql): Promise<ResultadoVerifica
 
   const invariantes: Record<string, number> = {}
   let apagadoPorDefecto = false
-  const pendientes = { sinSellar: 0, sinExportar: 0, intencionesAbiertas: 0 }
+  const pendientes = { sinSellar: 0, sinExportar: 0, intencionesAbiertas: 0, evidenciaVencida: 0 }
   if (tablasFaltantes.length === 0 && columnasFaltantes.length === 0) {
     for (const { nombre, sql } of INVARIANTES_M85) invariantes[nombre] = (await lector.$queryRawUnsafe<unknown[]>(sql)).length
-    const [e] = await lector.$queryRawUnsafe<Array<{ apagado: boolean; sellar: number; exportar: number; abiertas: number }>>(
+    const [e] = await lector.$queryRawUnsafe<Array<{ apagado: boolean; sellar: number; exportar: number; abiertas: number; vencida: number }>>(
       `SELECT (r."modo" = 'APAGADO' AND r."diasAcceso" IS NULL AND r."diasDatos" IS NULL AND r."diasVinculos" IS NULL AND r."diasAuditoria" IS NULL
                 AND r."enmascararNegocio" IS NULL AND NOT c."exigirIntencion" AND c."iniciadoEn" IS NULL AND c."estado" = 'NORMAL') AS apagado,
               (SELECT COUNT(*)::int FROM "registro_decisiones" WHERE "secuencia" IS NULL) AS sellar,
               (SELECT COUNT(*)::int FROM "registro_decisiones" WHERE "exportadaEn" IS NULL) AS exportar,
-              (SELECT COUNT(*)::int FROM "intenciones_decision" WHERE "cerradaEn" IS NULL) AS abiertas
+              (SELECT COUNT(*)::int FROM "intenciones_decision" WHERE "cerradaEn" IS NULL) AS abiertas,
+              "fn_rd_evidencia_vencida"(INTERVAL '48 hours')::int AS vencida
        FROM "retencion_invitados_control" r, "registro_control" c`)
     apagadoPorDefecto = e?.apagado === true
     pendientes.sinSellar = Number(e?.sellar ?? 0)
     pendientes.sinExportar = Number(e?.exportar ?? 0)
     pendientes.intencionesAbiertas = Number(e?.abiertas ?? 0)
+    pendientes.evidenciaVencida = Number(e?.vencida ?? 0)
   }
   const ok = [tablasFaltantes, columnasFaltantes, restriccionesSinValidar, triggersFaltantesODeshabilitados, funcionesDistintas].every((l) => l.length === 0)
     && Object.values(invariantes).every((n) => n === 0)

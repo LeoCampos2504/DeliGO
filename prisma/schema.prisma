@@ -2210,6 +2210,8 @@ model RegistroControl {
   conflictoEn       DateTime?
   accesosCerradosEn DateTime?
 
+  plazoMaximoBajaHoras Int? // sin valor hasta la validación legal
+
   @@map("registro_control")
 }
 
@@ -2224,10 +2226,35 @@ model IntencionDecision {
   resultado   String? // ejecutada | anulada
 
   instancia       String? // servidor que la guardó (fn_rd_instancia); la pone la base
-  motivoAnulacion String? // no_ejecutada | resolucion_manual | importada
+  motivoAnulacion String? // no_ejecutada | nunca_exportada | resolucion_manual | importada
   resueltaPor     String? // persona que resolvió una intención de resultado incierto; no se exporta
 
+  solicitudBaja SolicitudBajaCuenta?
+
   @@map("intenciones_decision")
+}
+
+// T7-F19-C7 etapa 2 (M86): pedido de baja que espera al registro externo. Una activa por cuenta (índice parcial en la migración).
+model SolicitudBajaCuenta {
+  id               String    @id @default(dbgenerated("(gen_random_uuid())::text"))
+  clienteId        String // sin FK: la fila sobrevive a la baja
+  intencionId      String    @unique
+  estado           String    @default("PENDIENTE") // PENDIENTE | EN_ESPERA | A_CONFIRMAR | EN_REVISION | CANCELADA | EJECUTADA
+  versionTexto     String
+  solicitadaEn     DateTime  @default(dbgenerated("fn_c3_ahora_utc()"))
+  confirmadaEn     DateTime  @default(dbgenerated("fn_c3_ahora_utc()"))
+  intentos         Int       @default(0)
+  ultimoIntentoEn  DateTime?
+  proximoIntentoEn DateTime  @default(dbgenerated("fn_c3_ahora_utc()"))
+  ultimoMotivo     String?
+  leaseToken       String?
+  leaseHasta       DateTime?
+  cerradaEn        DateTime?
+  instancia        String?
+
+  intencion IntencionDecision @relation(fields: [intencionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("solicitudes_baja_cuenta")
 }
 
 model RegistroDecision {
