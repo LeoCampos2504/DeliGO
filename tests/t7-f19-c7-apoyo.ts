@@ -1,12 +1,13 @@
 /// <reference types="bun-types" />
 // T7-F19-C7 — Apoyo de las pruebas de M85 y de la recuperación. SÓLO contra PostgreSQL local y efímero.
+//   · Vive fuera de src/: los contratos estáticos tratan todo src/ que no sea *.test.ts como código de producción.
 //   · Cada archivo crea sus propias bases con TODAS las migraciones: encender C7 o iniciar el registro no afecta a otras pruebas.
 //   · `ejecutarFase` es el ejecutor DE PRUEBA de las fases. El de la aplicación es la etapa 2 y todavía no existe.
 import { createHash, randomUUID } from "crypto"
 import { Prisma, PrismaClient } from "@prisma/client"
-import { AlmacenRegistroSimulado } from "./almacen"
-import type { TipoIntencion } from "./formato"
-import { anunciarDecision, iniciarRegistro, usarIntencion } from "./registro"
+import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
+import type { TipoIntencion } from "@/lib/registro-decisiones/formato"
+import { anunciarDecision, iniciarRegistro, usarIntencion } from "@/lib/registro-decisiones/registro"
 
 export type Tx = Prisma.TransactionClient
 export type Fase = "fase_a" | "fase_b" | "fase_c"

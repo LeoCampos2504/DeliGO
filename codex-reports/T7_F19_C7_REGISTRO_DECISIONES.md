@@ -185,7 +185,7 @@ sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-
 |---|---|
 | Tablas, triggers y reglas | M85, `20261229150000_t7_f19_c7_retencion_y_registro` |
 | Formato y cadena; almacenamiento simulado; exportación; recuperación y apertura; verificador | `src/lib/registro-decisiones/` |
-| Pruebas | `formato.test.ts`, `t7-f19-c7-m85.integration.test.ts`, `t7-f19-c7-restauracion.integration.test.ts` |
+| Pruebas (apoyo en `tests/t7-f19-c7-apoyo.ts`) | `formato.test.ts`, `t7-f19-c7-m85.integration.test.ts`, `t7-f19-c7-restauracion.integration.test.ts` |
 
 **Pruebas de recuperación**, con PostgreSQL real. El respaldo se hace copiando la base en el CI, y con `pg_dump` y `pg_restore` en local.
 

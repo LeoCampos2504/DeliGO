@@ -5,7 +5,7 @@
 //   E · las excepciones de M80, M82 y M84 no sirven fuera de su fase.
 //   K · concurrencia: apagado, retención, acceso y mensaje en ambos órdenes.
 //   R · registro de decisiones: triggers, intención, sellado, exportación, cortes, duplicados y conflicto.
-// El ejecutor de las fases es de prueba (pruebas.fixture.ts): el de la aplicación es la etapa 2.
+// El ejecutor de las fases es de prueba (tests/t7-f19-c7-apoyo.ts): el de la aplicación es la etapa 2.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import { randomUUID } from "crypto"
 import type { PrismaClient } from "@prisma/client"
@@ -16,7 +16,7 @@ import { claveDecision, hashCuerpo, prefijoDecisiones, verificarCadena } from "@
 import {
   abrir, adjunto, borrarBasesDePrueba, buscarEnTodaLaBase, cambiosDeFase, COLUMNA, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA,
   ejecutarFase, encender, esperarBloqueadas, faseEn, marcar, negocio, pausa, pedidoInvitado, retencion, sql, TEXTOS, type Fase, type Tx,
-} from "@/lib/registro-decisiones/pruebas.fixture"
+} from "../../tests/t7-f19-c7-apoyo"
 import {
   anularIntencion, anunciarDecision, controlRegistro, exportarPendientes, iniciarRegistro, registrarLatido, RegistroConflictoError,
   RegistroNoIniciadoError, sellarPendientes, sincronizarRegistro, usarIntencion,

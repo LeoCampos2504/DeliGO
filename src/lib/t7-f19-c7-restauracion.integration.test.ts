@@ -16,7 +16,7 @@ import { canonico, claveDecision } from "@/lib/registro-decisiones/formato"
 import {
   abrir, borrarBasesDePrueba, buscarEnTodaLaBase, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA, ejecutarFase, encender, faseEn,
   negocio, pedidoInvitado, retencion, sql, TEXTOS, type Fase, type Tx,
-} from "@/lib/registro-decisiones/pruebas.fixture"
+} from "../../tests/t7-f19-c7-apoyo"
 import { anularIntencion, anunciarDecision, controlRegistro, iniciarRegistro, registrarLatido, RegistroConflictoError, sincronizarRegistro } from "@/lib/registro-decisiones/registro"
 import {
   cerrarAccesos, evaluarApertura, importarRegistro, reaplicarDecisiones, ReaplicacionDetenidaError, RecuperacionRechazadaError, terminarRestauracion,
