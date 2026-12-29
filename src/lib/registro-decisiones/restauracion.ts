@@ -5,12 +5,13 @@
 // aplicar UNA POR UNA y en su orden histórico; la primera falla detiene el proceso. Ante cualquier duda no se abre.
 // Nada consulta `evaluarApertura` desde la aplicación todavía (etapa 2).
 import { Prisma, type PrismaClient } from "@prisma/client"
+import { deleteClientAccountInTransaction, sanearVinculosDeCuentaInexistente } from "@/lib/client-account-deletion"
 import type { AlmacenRegistro } from "./almacen"
 import {
   claveIntencion, conciliarIntenciones, prefijoDecisiones, prefijoIntenciones, verificarCadena,
   type CuerpoIntencion, type DecisionExterna, type Entorno, type ObjetoRegistro, type ProblemaRegistro, type TipoDecision,
 } from "./formato"
-import { controlRegistro, cuerpoIntencion } from "./registro"
+import { controlRegistro, cuerpoIntencion, usarIntencion } from "./registro"
 
 type Tx = Prisma.TransactionClient
 
@@ -139,9 +140,10 @@ export async function importarRegistro(db: PrismaClient, almacen: AlmacenRegistr
  * Repite el efecto dentro de la transacción. «sin_efecto»: la cuenta o el pedido no existen en el respaldo. La base no
  * acepta un resultado que no coincida con lo que quedó. La fase B se repite con la política de `datos`, no con la actual.
  */
-type ResultadoAplicador = "aplicada" | "sin_efecto" | "sin_titular"
+type ResultadoAplicador = "aplicada" | "sin_efecto" | "sin_titular" | "aplicada_sin_cuenta"
 export type Aplicador = (tx: Tx, d: { sujetoId: string; datos: Record<string, unknown>; decididaEn: Date }) => Promise<ResultadoAplicador>
-export type Aplicadores = Record<"cuenta_eliminada" | "fase_a" | "fase_b" | "fase_c", Aplicador>
+/** Las fases las aporta su ejecutor (etapa 2). Lo demás se repite con las operaciones propias de este módulo. */
+export type Aplicadores = Record<"fase_a" | "fase_b" | "fase_c", Aplicador> & Partial<Record<TipoDecision, Aplicador>>
 
 export class ReaplicacionDetenidaError extends Error {
   constructor(readonly secuencia: number, readonly tipo: string, readonly causa: unknown) {
@@ -239,6 +241,37 @@ const reaplicarVinculacion: Aplicador = async (tx, { sujetoId: pedidoId, datos }
   return conCuenta ? "aplicada" : "sin_titular"
 }
 
+/**
+ * Repite una baja. Si la cuenta está en el respaldo, con el mismo borrado que usa la aplicación. Que no esté NO significa que
+ * no haya nada que hacer: pudo crearse después del respaldo y vincular pedidos que sí están, con todos sus datos. Esos se
+ * sanean igual, sin recrear la cuenta. «sin_efecto» queda sólo para una cuenta ausente y sin pedidos vinculados.
+ */
+const reaplicarBaja: Aplicador = async (tx, { sujetoId: clienteId }) => {
+  if ((await tx.cliente.count({ where: { id: clienteId } })) > 0) {
+    await deleteClientAccountInTransaction(tx, clienteId)
+    return "aplicada"
+  }
+  const vinculos = await tx.$queryRaw<Array<{ pedidoId: string; mensajes: string[] }>>(Prisma.sql`
+    SELECT "pedidoId", "mensajes" FROM "fn_rd_vinculos_de"(${clienteId}) ORDER BY "pedidoId"`)
+  if (vinculos.length === 0) return "sin_efecto"
+  await sanearVinculosDeCuentaInexistente(tx, clienteId, vinculos)
+  return "aplicada_sin_cuenta"
+}
+
+/**
+ * Ejecuta una baja de resultado incierto que una persona ya confirmó (confirmarIntencion), exista o no la cuenta en la base.
+ * Con la cuenta, la decisión la escribe el trigger; sin ella, la escribe la misma función de la base.
+ */
+export async function completarBajaConfirmada(db: PrismaClient, intencionId: string): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const i = await tx.intencionDecision.findUniqueOrThrow({ where: { id: intencionId } })
+    if (i.tipo !== "cuenta_eliminada" || !i.resueltaPor) throw new Error("BAJA_SIN_CONFIRMAR")
+    await usarIntencion(tx, intencionId)
+    const r = await reaplicarBaja(tx, { sujetoId: i.sujetoId, datos: {}, decididaEn: new Date() })
+    if (r !== "aplicada") await tx.$executeRaw(Prisma.sql`SELECT "fn_rd_registrar"('cuenta_eliminada', ${i.sujetoId}, '{}'::jsonb, true)`)
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 30_000 })
+}
+
 /** Vinculaciones recuperadas sin su cuenta y todavía sin revisar (la misma cuenta que hace la base). */
 export async function vinculacionesSinTitular(db: PrismaClient): Promise<Array<{ decisionId: string; pedidoId: string; clienteId: string }>> {
   return db.$queryRaw(Prisma.sql`
@@ -262,8 +295,8 @@ const SIN_APLICAR: readonly TipoDecision[] = ["inicio_registro", "control", "lat
 /** Aplica lo importado en su orden histórico, una transacción por decisión. Se puede reanudar y repetir. */
 export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicadores): Promise<Record<string, number>> {
   const propios: Partial<Record<TipoDecision, Aplicador>> = {
-    ...aplicadores, retencion_creada: reaplicarRetencion, retencion_ampliada: reaplicarAmpliacion, retencion_resuelta: reaplicarResolucion,
-    vinculacion: reaplicarVinculacion,
+    cuenta_eliminada: reaplicarBaja, retencion_creada: reaplicarRetencion, retencion_ampliada: reaplicarAmpliacion,
+    retencion_resuelta: reaplicarResolucion, vinculacion: reaplicarVinculacion, ...aplicadores,
   }
   const resumen: Record<string, number> = {}
   for (;;) {
@@ -280,7 +313,7 @@ export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicad
           await tx.$executeRaw(Prisma.sql`SELECT set_config('deligo.reaplica', ${d.decisionId}, true)`)
           const r = await propios[tipo]!(tx, { sujetoId: d.sujetoId, datos: d.datos as Record<string, unknown>, decididaEn: d.decididaEn })
           // «aplicada» y «sin_titular» las marca el trigger, al ver el cambio real; si no hubo cambio, se detecta abajo.
-          if (r === "sin_efecto") await tx.registroDecision.update({ where: { id: d.id }, data: { reaplicadaEn: new Date(), resultadoReaplicacion: r } })
+          if (r === "sin_efecto" || r === "aplicada_sin_cuenta") await tx.registroDecision.update({ where: { id: d.id }, data: { reaplicadaEn: new Date(), resultadoReaplicacion: r } })
           return r
         }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 30_000 })
         const despues = await db.registroDecision.findUniqueOrThrow({ where: { id: d.id }, select: { resultadoReaplicacion: true } })

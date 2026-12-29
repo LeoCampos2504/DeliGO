@@ -2245,7 +2245,7 @@ model RegistroDecision {
   exportadaEn           DateTime?
   importadaEn           DateTime?
   reaplicadaEn          DateTime?
-  resultadoReaplicacion String? // aplicada | sin_efecto | omitida | ya_presente | sin_titular
+  resultadoReaplicacion String? // aplicada | sin_efecto | omitida | ya_presente | sin_titular | aplicada_sin_cuenta
   revisadaEn            DateTime? // vinculación recuperada sin su cuenta: la revisó una persona
   revisadaPor           String?
 

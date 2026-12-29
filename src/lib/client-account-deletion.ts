@@ -85,6 +85,177 @@ async function pedidosAsociadosALaCuenta(tx: Prisma.TransactionClient, clienteId
   return filas.map((f) => f.pedidoId)
 }
 
+// --- Pasos del borrado que también usa la recuperación de una base cuando la cuenta ya no existe (T7-F19-C7) ---------------
+
+/** PII estructurada de los pedidos alcanzados. No toca ítems, importes, estado, fechas ni negocio. */
+async function sanearPedidosDeCuenta(tx: Prisma.TransactionClient, where: Prisma.PedidoWhereInput) {
+  await tx.pedido.updateMany({
+    where,
+    data: {
+      clienteId: null,
+      clienteNombre: ANONYMIZED_REVIEW_CLIENT_NAME,
+      clienteTelefono: "",
+      direccion: null,
+      referencia: null,
+      lat: null,
+      lng: null,
+      notas: null,
+    },
+  })
+}
+
+interface SeleccionDeMensajes { idsABorrar: string[]; retenidos: Set<string>; ahora: Date }
+
+/**
+ * Separa los mensajes alcanzados en retenidos y a borrar, y encola el borrado físico de los segundos. `condicion` decide de
+ * quién son (alias `m`); sólo se miran mensajes con remitente «cliente».
+ */
+async function encolarBorradoDeMensajes(
+  tx: Prisma.TransactionClient,
+  condicion: Prisma.Sql,
+  pedidosConRetencion: string[],
+): Promise<SeleccionDeMensajes> {
+  const mensajesDelCliente = await tx.$queryRaw<
+    Array<{ id: string; pedidoId: string; adjuntoId: string | null; adjuntoEstado: string | null }>
+  >(Prisma.sql`
+    SELECT m."id", m."pedidoId", a."id" AS "adjuntoId", a."estado" AS "adjuntoEstado"
+    FROM "chat_mensajes" m LEFT JOIN "adjuntos_chat" a ON a."mensajeId" = m."id" OR a."mensajeOrigenId" = m."id"
+    WHERE ${condicion}
+      AND m."remitente" = 'cliente'
+    ORDER BY m."id"`)
+  const ahora = await ahoraTx(tx)
+  const retencionesPorPedido = await cargarRetenciones(tx, pedidosConRetencion)
+  const retenidos = new Set(
+    mensajesDelCliente
+      .filter(
+        (m) =>
+          decidirDestinoEvidencia({
+            elemento: { clase: "mensaje_retenido", adjuntoIds: m.adjuntoId ? [m.adjuntoId] : [], mensajeIds: [m.id] },
+            pedido: { entregadoFecha: null, canceladoFecha: null },
+            retenciones: retencionesPorPedido.get(m.pedidoId) ?? [],
+            motivo: "cuenta",
+            ahora,
+          }).destino === "conservar",
+      )
+      .map((m) => m.id),
+  )
+  const idsABorrar = mensajesDelCliente.filter((m) => !retenidos.has(m.id)).map((m) => m.id)
+
+  const mensajesConAdjuntoDelCliente = await tx.chatMensaje.findMany({
+    where: {
+      id: { in: idsABorrar },
+      OR: [{ imagenUrl: { not: null } }, { archivoUrl: { not: null } }],
+    },
+    select: { pedidoId: true, imagenUrl: true, archivoUrl: true },
+  })
+  const attachmentTargets = mensajesConAdjuntoDelCliente.flatMap(resolveChatAttachmentDeletionTargets)
+  await queueChatAttachmentDeletionJobs(tx, attachmentTargets)
+
+  for (const m of mensajesDelCliente) {
+    if (retenidos.has(m.id) || !m.adjuntoId || m.adjuntoEstado !== "vinculado") continue
+    await tx.$executeRaw(Prisma.sql`UPDATE "adjuntos_chat" SET "estado" = 'eliminando' WHERE "id" = ${m.adjuntoId} AND "estado" = 'vinculado'`)
+    await encolarBorradoEn(tx, m.adjuntoId)
+  }
+  return { idsABorrar, retenidos, ahora }
+}
+
+/** Retira el contenido no retenido, enmascara todo lo seleccionado e invalida la revisión de los pedidos que cambiaron. */
+async function enmascararMensajesDeCuenta(
+  tx: Prisma.TransactionClient,
+  { idsABorrar, retenidos, ahora }: SeleccionDeMensajes,
+  propios: Prisma.ChatMensajeWhereInput[],
+) {
+  const sanitizedClientMessages = await tx.chatMensaje.updateManyAndReturn({
+    where: { id: { in: idsABorrar }, remitente: "cliente", OR: propios },
+    data: {
+      clienteId: null,
+      texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT,
+      imagenUrl: null,
+      archivoUrl: null,
+      archivoNombre: null,
+      archivoTipo: null,
+      // T7-F19-C3-C (M82, §5.2): marca explícita; enmascara también un mensaje con autoría invitada vinculado.
+      enmascaradoEn: ahora,
+    },
+    select: { pedidoId: true },
+  })
+  // Retenidos: sólo el enmascarado (la autoría deja de apuntar al Cliente); texto y adjunto se conservan.
+  const maskedRetainedMessages = await tx.chatMensaje.updateManyAndReturn({
+    where: { id: { in: [...retenidos] }, remitente: "cliente", OR: propios },
+    data: { clienteId: null, enmascaradoEn: ahora },
+    select: { pedidoId: true },
+  })
+
+  // Invalida chatRevision de cada pedido cuyo historial visible cambió por
+  // el saneamiento de arriba — nunca de más (no se bumpea un pedido sin
+  // filas realmente saneadas), nunca de menos (con los pedidos y la fila
+  // Cliente bloqueados, ningún mensaje del Cliente puede escapar de este conjunto).
+  // Orden determinístico (ascendente) para reducir el riesgo de deadlock
+  // por lock-order inverso frente a otras transactions que también
+  // bumpeen múltiples pedidos.
+  const affectedPedidoIds = [...new Set([...sanitizedClientMessages, ...maskedRetainedMessages].map((m) => m.pedidoId))].sort()
+  for (const affectedPedidoId of affectedPedidoIds) {
+    await tx.pedido.update({
+      where: { id: affectedPedidoId },
+      data: { chatRevision: { increment: 1 } },
+    })
+  }
+}
+
+/** Copy neutral en los avisos de terceros que pueden embeber datos de la cuenta. */
+async function neutralizarAvisosDeCuenta(tx: Prisma.TransactionClient, pedidoIds: string[], clienteId: string) {
+  for (const tipo of NOTIFICATION_TYPES_WITH_CLIENT_PII) {
+    const copy = NEUTRAL_NOTIFICATION_COPY[tipo]
+    await tx.notificacion.updateMany({
+      where: {
+        tipo,
+        OR: [
+          { pedidoId: { in: pedidoIds } },
+          { sourceClienteId: clienteId },
+        ],
+      },
+      data: {
+        titulo: copy.titulo,
+        cuerpo: copy.cuerpo,
+        sourceClienteId: null,
+      },
+    })
+  }
+}
+
+/**
+ * T7-F19-C7 (H3): efectos del borrado sobre pedidos invitados que la cuenta había vinculado, cuando la cuenta NO existe en la
+ * base. Pasa al recuperar un respaldo anterior a su creación: no hay fila Cliente que borrar, pero el pedido y los mensajes
+ * que incorporó siguen con sus datos. No recrea la cuenta. Usa los mismos pasos que el borrado —retenciones, borrado físico,
+ * enmascarado y avisos— y las mismas condiciones: pedidos bloqueados en orden y todos terminales. `mensajes` es la lista que
+ * guardó la decisión de vincular; los de otras sesiones invitadas no están en ella y no se tocan.
+ */
+export async function sanearVinculosDeCuentaInexistente(
+  tx: Prisma.TransactionClient,
+  clienteId: string,
+  vinculos: ReadonlyArray<{ pedidoId: string; mensajes: string[] }>,
+): Promise<void> {
+  const pedidoIds = vinculos.map((v) => v.pedidoId)
+  await bloquearPedidos(tx, pedidoIds)
+  if (await tx.cliente.findUnique({ where: { id: clienteId }, select: { id: true } })) throw new Error("CUENTA_EXISTENTE")
+  const pedidoActivo = await tx.pedido.findFirst({
+    where: { id: { in: pedidoIds }, estado: { notIn: [...CLIENT_ACCOUNT_DELETION_TERMINAL_STATES] } },
+    select: { id: true },
+  })
+  if (pedidoActivo) throw new ClientHasActiveOrdersError("PEDIDO_EN_CURSO")
+
+  // Sólo pedidos vinculados que quedaron sin titular: nunca el de otra cuenta.
+  await sanearPedidosDeCuenta(tx, { id: { in: pedidoIds }, clienteId: null, pedidoInvitado: { vinculadoEn: { not: null }, vinculadoClienteId: null } })
+  const mensajes = vinculos.flatMap((v) => v.mensajes)
+  const seleccion = await encolarBorradoDeMensajes(
+    tx,
+    Prisma.sql`m."id" = ANY(${mensajes}::text[]) AND m."pedidoId" = ANY(${pedidoIds}::text[]) AND m."autorInvitado" AND m."enmascaradoEn" IS NULL`,
+    pedidoIds,
+  )
+  await enmascararMensajesDeCuenta(tx, seleccion, [{ autorInvitado: true, clienteId: null, pedidoId: { in: pedidoIds } }])
+  await neutralizarAvisosDeCuenta(tx, pedidoIds, clienteId)
+}
+
 export async function deleteClientAccountInTransaction(
   tx: Prisma.TransactionClient,
   clienteId: string,
@@ -165,19 +336,7 @@ export async function deleteClientAccountInTransaction(
   // fila que este `where: { clienteId }` alcance SIEMPRE fue creada con una
   // sesión de Cliente real autenticada, o es un pedido invitado que esa cuenta
   // vinculó: `notas` es, sin excepción, contenido de la compra de ese Cliente.
-  await tx.pedido.updateMany({
-    where: { clienteId },
-    data: {
-      clienteId: null,
-      clienteNombre: ANONYMIZED_REVIEW_CLIENT_NAME,
-      clienteTelefono: "",
-      direccion: null,
-      referencia: null,
-      lat: null,
-      lng: null,
-      notas: null,
-    },
-  })
+  await sanearPedidosDeCuenta(tx, { clienteId })
 
   // Chat: la autoría real vive en `remitente`, no en `clienteId` (única
   // marca confiable incluso después de que `clienteId` se anule — auditoría
@@ -195,48 +354,12 @@ export async function deleteClientAccountInTransaction(
   // T7-F19-C6 (§5): también los mensajes asociados a la cuenta al vincular un pedido invitado (`borradoConClienteId`), que
   // conservan su autoría invitada (`clienteId` nulo). Los de otras sesiones invitadas del mismo pedido no se tocan. M84
   // rechaza el borrado de la fila Cliente si queda alguno asociado sin enmascarar (piso de rollback, §9.2).
-  const mensajesDelCliente = await tx.$queryRaw<
-    Array<{ id: string; pedidoId: string; adjuntoId: string | null; adjuntoEstado: string | null }>
-  >(Prisma.sql`
-    SELECT m."id", m."pedidoId", a."id" AS "adjuntoId", a."estado" AS "adjuntoEstado"
-    FROM "chat_mensajes" m LEFT JOIN "adjuntos_chat" a ON a."mensajeId" = m."id" OR a."mensajeOrigenId" = m."id"
-    WHERE (m."clienteId" = ${clienteId} OR (m."borradoConClienteId" = ${clienteId} AND m."enmascaradoEn" IS NULL))
-      AND m."remitente" = 'cliente'
-    ORDER BY m."id"`)
-  const ahoraEvidencia = await ahoraTx(tx)
-  // Retenciones de todos los pedidos bloqueados, incluidos los asociados con otro titular.
-  const retencionesPorPedido = await cargarRetenciones(tx, [...new Set([...clientPedidoIds, ...asociados])])
-  const retenidos = new Set(
-    mensajesDelCliente
-      .filter(
-        (m) =>
-          decidirDestinoEvidencia({
-            elemento: { clase: "mensaje_retenido", adjuntoIds: m.adjuntoId ? [m.adjuntoId] : [], mensajeIds: [m.id] },
-            pedido: { entregadoFecha: null, canceladoFecha: null },
-            retenciones: retencionesPorPedido.get(m.pedidoId) ?? [],
-            motivo: "cuenta",
-            ahora: ahoraEvidencia,
-          }).destino === "conservar",
-      )
-      .map((m) => m.id),
+  const seleccion = await encolarBorradoDeMensajes(
+    tx,
+    Prisma.sql`(m."clienteId" = ${clienteId} OR (m."borradoConClienteId" = ${clienteId} AND m."enmascaradoEn" IS NULL))`,
+    // Retenciones de todos los pedidos bloqueados, incluidos los asociados con otro titular.
+    [...new Set([...clientPedidoIds, ...asociados])],
   )
-  const idsABorrar = mensajesDelCliente.filter((m) => !retenidos.has(m.id)).map((m) => m.id)
-
-  const mensajesConAdjuntoDelCliente = await tx.chatMensaje.findMany({
-    where: {
-      id: { in: idsABorrar },
-      OR: [{ imagenUrl: { not: null } }, { archivoUrl: { not: null } }],
-    },
-    select: { pedidoId: true, imagenUrl: true, archivoUrl: true },
-  })
-  const attachmentTargets = mensajesConAdjuntoDelCliente.flatMap(resolveChatAttachmentDeletionTargets)
-  await queueChatAttachmentDeletionJobs(tx, attachmentTargets)
-
-  for (const m of mensajesDelCliente) {
-    if (retenidos.has(m.id) || !m.adjuntoId || m.adjuntoEstado !== "vinculado") continue
-    await tx.$executeRaw(Prisma.sql`UPDATE "adjuntos_chat" SET "estado" = 'eliminando' WHERE "id" = ${m.adjuntoId} AND "estado" = 'vinculado'`)
-    await encolarBorradoEn(tx, m.adjuntoId)
-  }
 
   // Subidas del Cliente en curso sin lease vigente: se cierran ya (las que tienen lease vigente las cierra su propia
   // revalidación, que no encontrará la sesión ni el Cliente).
@@ -259,41 +382,7 @@ export async function deleteClientAccountInTransaction(
   // el conjunto de `pedidoId` afectados para el bump de revision de abajo
   // sale EXACTAMENTE de las filas que esta sentencia realmente mutó, nunca
   // de una lectura previa que podría divergir bajo concurrencia.
-  const sanitizedClientMessages = await tx.chatMensaje.updateManyAndReturn({
-    where: { id: { in: idsABorrar }, remitente: "cliente", OR: [{ clienteId }, { borradoConClienteId: clienteId }] },
-    data: {
-      clienteId: null,
-      texto: DELETED_CLIENT_CHAT_MESSAGE_TEXT,
-      imagenUrl: null,
-      archivoUrl: null,
-      archivoNombre: null,
-      archivoTipo: null,
-      // T7-F19-C3-C (M82, §5.2): marca explícita; enmascara también un mensaje con autoría invitada vinculado.
-      enmascaradoEn: ahoraEvidencia,
-    },
-    select: { pedidoId: true },
-  })
-  // Retenidos: sólo el enmascarado (la autoría deja de apuntar al Cliente); texto y adjunto se conservan.
-  const maskedRetainedMessages = await tx.chatMensaje.updateManyAndReturn({
-    where: { id: { in: [...retenidos] }, remitente: "cliente", OR: [{ clienteId }, { borradoConClienteId: clienteId }] },
-    data: { clienteId: null, enmascaradoEn: ahoraEvidencia },
-    select: { pedidoId: true },
-  })
-
-  // Invalida chatRevision de cada pedido cuyo historial visible cambió por
-  // el saneamiento de arriba — nunca de más (no se bumpea un pedido sin
-  // filas realmente saneadas), nunca de menos (con los pedidos y la fila
-  // Cliente bloqueados, ningún mensaje del Cliente puede escapar de este conjunto).
-  // Orden determinístico (ascendente) para reducir el riesgo de deadlock
-  // por lock-order inverso frente a otras transactions que también
-  // bumpeen múltiples pedidos.
-  const affectedPedidoIds = [...new Set([...sanitizedClientMessages, ...maskedRetainedMessages].map((m) => m.pedidoId))].sort()
-  for (const affectedPedidoId of affectedPedidoIds) {
-    await tx.pedido.update({
-      where: { id: affectedPedidoId },
-      data: { chatRevision: { increment: 1 } },
-    })
-  }
+  await enmascararMensajesDeCuenta(tx, seleccion, [{ clienteId }, { borradoConClienteId: clienteId }])
 
   // Red de seguridad: desvincula `clienteId` de cualquier fila legacy
   // inconsistente que lo tuviera sin `remitente="cliente"` (nunca debería
@@ -322,23 +411,7 @@ export async function deleteClientAccountInTransaction(
   // que matchee por ambos criterios sólo se actualiza una vez. Notificacion
   // legacy sin `pedidoId` seguro y sin `sourceClienteId` (provenance
   // ambigua) queda deliberadamente sin tocar.
-  for (const tipo of NOTIFICATION_TYPES_WITH_CLIENT_PII) {
-    const copy = NEUTRAL_NOTIFICATION_COPY[tipo]
-    await tx.notificacion.updateMany({
-      where: {
-        tipo,
-        OR: [
-          { pedidoId: { in: clientPedidoIds } },
-          { sourceClienteId: clienteId },
-        ],
-      },
-      data: {
-        titulo: copy.titulo,
-        cuerpo: copy.cuerpo,
-        sourceClienteId: null,
-      },
-    })
-  }
+  await neutralizarAvisosDeCuenta(tx, clientPedidoIds, clienteId)
 
   // Acotado a userType "cliente": nunca borra tokens de Negocio, Repartidor
   // ni CuentaOperativa que casualmente compartan el mismo userId.

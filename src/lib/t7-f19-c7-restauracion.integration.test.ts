@@ -47,18 +47,13 @@ const motivos = async (db: PrismaClient, s: AlmacenRegistroSimulado, p: Partial<
   return r.abrir ? [] : r.motivos
 }
 
-/** Mismas operaciones que usa la aplicación (la cuenta) o el ejecutor de prueba (las fases). */
+/** Las fases usan el ejecutor de prueba; la baja y lo demás, las operaciones del propio módulo. */
 const aplicarFase = (fase: Fase): Aplicador => async (tx, { sujetoId, datos }) => {
   if ((await tx.pedidoInvitado.count({ where: { pedidoId: sujetoId } })) === 0) return "sin_efecto"
   await faseEn(tx, sujetoId, fase, datos.enmascararNegocio === true)
   return "aplicada"
 }
-const borrarCuenta: Aplicador = async (tx, { sujetoId }) => {
-  if ((await tx.cliente.count({ where: { id: sujetoId } })) === 0) return "sin_efecto"
-  await deleteClientAccountInTransaction(tx, sujetoId)
-  return "aplicada"
-}
-const APLICADORES: Aplicadores = { cuenta_eliminada: borrarCuenta, fase_a: aplicarFase("fase_a"), fase_b: aplicarFase("fase_b"), fase_c: aplicarFase("fase_c") }
+const APLICADORES: Aplicadores = { fase_a: aplicarFase("fase_a"), fase_b: aplicarFase("fase_b"), fase_c: aplicarFase("fase_c") }
 
 test("S1 · recorrido completo: la base restaurada termina igual que la perdida y sólo entonces abre", async () => {
   const viva = await nueva()

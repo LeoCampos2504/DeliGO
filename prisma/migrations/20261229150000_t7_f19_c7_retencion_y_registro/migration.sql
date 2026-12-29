@@ -106,7 +106,7 @@ CREATE TABLE "registro_decisiones" (
         ("reaplicadaEn" IS NULL) = ("resultadoReaplicacion" IS NULL)
         AND ("reaplicadaEn" IS NULL OR "importadaEn" IS NOT NULL)
         AND ("resultadoReaplicacion" IS NULL
-            OR "resultadoReaplicacion" IN ('aplicada', 'sin_efecto', 'omitida', 'ya_presente', 'sin_titular'))),
+            OR "resultadoReaplicacion" IN ('aplicada', 'sin_efecto', 'omitida', 'ya_presente', 'sin_titular', 'aplicada_sin_cuenta'))),
     CONSTRAINT "registro_decisiones_revision_check" CHECK (
         ("revisadaEn" IS NULL) = ("revisadaPor" IS NULL)
         AND ("revisadaEn" IS NULL OR "resultadoReaplicacion" = 'sin_titular'))
@@ -118,6 +118,7 @@ CREATE INDEX "registro_decisiones_sujetoId_tipo_idx" ON "registro_decisiones"("s
 CREATE INDEX "registro_decisiones_sin_exportar_idx" ON "registro_decisiones"("id") WHERE "exportadaEn" IS NULL;
 CREATE INDEX "registro_decisiones_sin_reaplicar_idx" ON "registro_decisiones"("secuencia")
     WHERE "importadaEn" IS NOT NULL AND "reaplicadaEn" IS NULL;
+CREATE INDEX "registro_decisiones_vinculos_idx" ON "registro_decisiones"(("datos" ->> 'clienteId')) WHERE "tipo" = 'vinculacion';
 
 -- ---------------------------------------------------------------------------------------------------------
 -- 2. Retención de invitados: control y marcas
@@ -228,6 +229,49 @@ CREATE FUNCTION "fn_rd_iso"(p_fecha TIMESTAMP(3)) RETURNS TEXT LANGUAGE sql IMMU
     SELECT to_char(p_fecha, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 $$;
 
+-- Textos neutros que deja el borrado de cuenta en los avisos (NEUTRAL_NOTIFICATION_COPY; las pruebas comparan los dos).
+CREATE FUNCTION "fn_rd_aviso_neutro"(p_tipo TEXT, p_titulo TEXT, p_cuerpo TEXT) RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
+    SELECT (p_tipo, p_titulo, p_cuerpo) IN (
+        ('new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
+        ('salon_new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
+        ('operaciones_salon_new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
+        ('order_update', 'Pedido actualizado', 'Los datos del cliente ya no están disponibles.'),
+        ('new_delivery', 'Entrega', 'Los datos de entrega del cliente ya no están disponibles.'),
+        ('review', 'Reseña', 'Los datos del cliente ya no están disponibles.'),
+        ('chat', 'Mensaje no disponible', 'El contenido del mensaje ya no está disponible.'))
+$$;
+
+-- Pedidos de esta base que una cuenta había vinculado, según el registro, y los mensajes que se borran con ella.
+CREATE FUNCTION "fn_rd_vinculos_de"(p_cliente TEXT) RETURNS TABLE("pedidoId" TEXT, "mensajes" JSONB) LANGUAGE sql STABLE AS $$
+    SELECT d."sujetoId", d."datos" -> 'mensajes' FROM "registro_decisiones" d JOIN "pedidos_invitado" i ON i."pedidoId" = d."sujetoId"
+    WHERE d."tipo" = 'vinculacion' AND d."datos" ->> 'clienteId' = p_cliente AND (d."importadaEn" IS NULL OR d."reaplicadaEn" IS NOT NULL)
+$$;
+
+-- Lo que la baja de una cuenta todavía no retiró de los pedidos que había vinculado, por categoría. No mira si la cuenta
+-- existe: su ausencia no prueba que sus datos se hayan ido. Lo protegido por una retención se conserva, enmascarado.
+-- p_final (apertura): el contenido de un pedido que tuvo una retención lo termina de borrar el mantenimiento, sin plazo acá.
+CREATE FUNCTION "fn_rd_baja_pendiente"(p_cliente TEXT, p_final BOOLEAN) RETURNS TEXT[] LANGUAGE sql VOLATILE AS $$
+    WITH vinculos AS (SELECT * FROM "fn_rd_vinculos_de"(p_cliente)),
+    mensajes AS (
+        SELECT m.*, a."id" AS "adjuntoId", a."estado" AS "adjuntoEstado", CASE WHEN p_final
+                THEN EXISTS (SELECT 1 FROM "retenciones_pedido" r WHERE r."pedidoId" = m."pedidoId")
+                ELSE "fn_c3_cubierto"(m."pedidoId", m."id", a."id") END AS protegido
+        FROM vinculos v JOIN "chat_mensajes" m ON m."pedidoId" = v."pedidoId" AND v."mensajes" ? m."id"
+        LEFT JOIN "adjuntos_chat" a ON a."mensajeId" = m."id" OR a."mensajeOrigenId" = m."id")
+    SELECT COALESCE(array_agg(x.dato ORDER BY x.dato), '{}'::text[]) FROM (
+        SELECT 'pedido' AS dato WHERE EXISTS (SELECT 1 FROM vinculos v JOIN "pedidos" p ON p."id" = v."pedidoId" WHERE
+            p."clienteId" IS NOT NULL OR p."clienteNombre" <> 'Usuario eliminado' OR COALESCE(p."clienteTelefono", '') <> ''
+            OR p."direccion" IS NOT NULL OR p."referencia" IS NOT NULL OR p."notas" IS NOT NULL OR p."lat" IS NOT NULL OR p."lng" IS NOT NULL)
+        UNION ALL SELECT 'mensajes' WHERE EXISTS (SELECT 1 FROM mensajes m WHERE m."enmascaradoEn" IS NULL OR (NOT m.protegido
+            AND (m."texto" <> 'Mensaje no disponible' OR m."imagenUrl" IS NOT NULL OR m."archivoUrl" IS NOT NULL OR m."archivoNombre" IS NOT NULL)))
+        UNION ALL SELECT 'adjuntos' WHERE EXISTS (SELECT 1 FROM mensajes m WHERE (m."adjuntoEstado" = 'vinculado' AND NOT m.protegido)
+            OR (m."adjuntoEstado" = 'eliminando' AND NOT EXISTS (SELECT 1 FROM "chat_attachment_deletion_jobs" j WHERE j."adjuntoId" = m."adjuntoId")))
+        UNION ALL SELECT 'avisos' WHERE NOT p_final AND EXISTS (SELECT 1 FROM vinculos v JOIN "notificaciones" n ON n."pedidoId" = v."pedidoId"
+            WHERE n."tipo" IN ('new_order', 'salon_new_order', 'operaciones_salon_new_order', 'order_update', 'new_delivery', 'review', 'chat')
+              AND NOT "fn_rd_aviso_neutro"(n."tipo", n."titulo", n."cuerpo"))
+    ) x
+$$;
+
 -- ¿El estado de la base corresponde a lo que dice la decisión? Un sujeto que la base no tiene no contradice nada.
 -- p_final: comprobación de apertura; admite retenciones que ya terminaron y se pudieron depurar.
 CREATE FUNCTION "fn_rd_efecto"(p_tipo TEXT, p_sujeto TEXT, p_datos JSONB, p_final BOOLEAN) RETURNS BOOLEAN
@@ -236,7 +280,7 @@ DECLARE
     v_retencion "retenciones_pedido";
 BEGIN
     IF p_tipo = 'cuenta_eliminada' THEN
-        RETURN NOT EXISTS (SELECT 1 FROM "clientes" WHERE "id" = p_sujeto);
+        RETURN NOT EXISTS (SELECT 1 FROM "clientes" WHERE "id" = p_sujeto) AND cardinality("fn_rd_baja_pendiente"(p_sujeto, p_final)) = 0;
     ELSIF p_tipo = 'vinculacion' THEN
         -- Con la cuenta de la decisión o, si esa cuenta ya no existe, vinculado y sin titular: nunca otra vez invitado.
         RETURN NOT EXISTS (
@@ -308,7 +352,12 @@ BEGIN
                    WHEN 'omitida' THEN NEW."tipo" NOT IN ('inicio_registro', 'control', 'latido', 'intencion_anulada')
                    WHEN 'sin_titular' THEN NEW."tipo" <> 'vinculacion'
                        OR NOT EXISTS (SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = NEW."sujetoId" AND "vinculadoClienteId" IS NULL)
+                   WHEN 'aplicada_sin_cuenta' THEN NEW."tipo" <> 'cuenta_eliminada'
+                       OR NOT EXISTS (SELECT 1 FROM "fn_rd_vinculos_de"(NEW."sujetoId"))
                    ELSE NEW."tipo" IN ('inicio_registro', 'control', 'latido', 'intencion_anulada') END)
+               -- Una cuenta ausente que había vinculado pedidos de esta base tenía algo para retirar.
+               OR (NEW."tipo" = 'cuenta_eliminada' AND NEW."resultadoReaplicacion" = 'sin_efecto'
+                   AND EXISTS (SELECT 1 FROM "fn_rd_vinculos_de"(NEW."sujetoId")))
                OR (NEW."tipo" = 'vinculacion' AND NEW."resultadoReaplicacion" = 'aplicada'
                    AND EXISTS (SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = NEW."sujetoId" AND "vinculadoClienteId" IS NULL))
                OR NOT "fn_rd_efecto"(NEW."tipo", NEW."sujetoId", NEW."datos", false) THEN
@@ -670,14 +719,7 @@ CREATE FUNCTION "fn_c7_datos_pendientes"(p_pedido TEXT, p_negocio BOOLEAN) RETUR
         UNION ALL SELECT 'avisos' WHERE EXISTS (SELECT 1 FROM "notificaciones" n WHERE n."pedidoId" = p_pedido
             AND n."userType" <> 'cliente' -- los de la cuenta vinculada son de la propia persona
             AND n."tipo" NOT IN ('account_update', 'mesa_order_ready', 'review_request', 'general')
-            AND (n."tipo", n."titulo", n."cuerpo") NOT IN (
-                ('new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
-                ('salon_new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
-                ('operaciones_salon_new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
-                ('order_update', 'Pedido actualizado', 'Los datos del cliente ya no están disponibles.'),
-                ('new_delivery', 'Entrega', 'Los datos de entrega del cliente ya no están disponibles.'),
-                ('review', 'Reseña', 'Los datos del cliente ya no están disponibles.'),
-                ('chat', 'Mensaje no disponible', 'El contenido del mensaje ya no está disponible.')))
+            AND NOT "fn_rd_aviso_neutro"(n."tipo", n."titulo", n."cuerpo"))
         UNION ALL SELECT 'cobertura' WHERE EXISTS (SELECT 1 FROM "evaluaciones_cobertura" WHERE "pedidoId" = p_pedido
             AND ("precisionMetros" IS NOT NULL OR "distanciaBordeMetros" IS NOT NULL OR "grupoIntento" IS NOT NULL))
         UNION ALL SELECT 'intento_compra' WHERE EXISTS (SELECT 1 FROM "pedidos" p JOIN "intentos_compra_invitado" i

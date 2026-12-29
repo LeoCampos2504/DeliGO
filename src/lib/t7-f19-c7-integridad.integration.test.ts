@@ -1,10 +1,11 @@
 /// <reference types="bun-types" />
 // T7-F19-C7 etapa 1, corrección complementaria: los cuatro casos de la revisión independiente de dd2b8dd7. Cada prueba falla
-// con el código de esa revisión (reproducciones en T7_F19_C7_REGISTRO_DECISIONES.md §13).
+// con el código de esa revisión (reproducciones en T7_F19_C7_REGISTRO_DECISIONES.md §13 y §13.1).
 //   I1 · intención ya conocida por el respaldo, ejecutada y perdida antes de exportar la decisión.
 //   I2 · decisión cuya intención falta, es de otro sujeto o tipo, o se usó dos veces.
 //   I3 · vinculación posterior al respaldo, con y sin la cuenta en el respaldo.
 //   I4 · política de la fase B distinta entre el respaldo y la ejecución, en los dos sentidos.
+//   I6 e I7 (revisión de eda46b9b) · baja de una cuenta que el respaldo no tiene, pero que había vinculado pedidos que sí tiene.
 //   I5 · un resultado de reaplicación que no coincide con la base se rechaza; un efecto perdido impide abrir.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import type { PrismaClient } from "@prisma/client"
@@ -14,12 +15,12 @@ import { canonico, claveDecision, claveIntencion, hashCuerpo, type CuerpoDecisio
 import { anularIntencion, anunciarDecision, confirmarIntencion, controlRegistro, iniciarRegistro, registrarLatido, sincronizarRegistro, usarIntencion } from "@/lib/registro-decisiones/registro"
 import {
   cerrarAccesos, evaluarApertura, importarRegistro, reaplicarDecisiones, RecuperacionRechazadaError, revisarVinculacionSinTitular, terminarRestauracion,
-  vinculacionesSinTitular, type Aplicador, type Aplicadores, type MotivoCierre,
+  completarBajaConfirmada, vinculacionesSinTitular, type Aplicador, type Aplicadores, type MotivoCierre,
 } from "@/lib/registro-decisiones/restauracion"
 import { verificarM85 } from "@/lib/registro-decisiones/verificador-m85"
 import {
-  abrir, borrarBasesDePrueba, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA, ejecutarFase, encender, faseEn, negocio, pedidoInvitado,
-  sesion, sql, vincular, type Fase,
+  abrir, adjunto, borrarBasesDePrueba, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA, ejecutarFase, encender, faseEn, negocio, pedidoInvitado,
+  retencion, sesion, sql, vincular, type Fase,
 } from "../../tests/t7-f19-c7-apoyo"
 
 setDefaultTimeout(120_000)
@@ -44,13 +45,8 @@ async function motivos(db: PrismaClient, s: AlmacenRegistroSimulado, recuperando
   return r.abrir ? [] : r.motivos
 }
 const terminar = (db: PrismaClient, s: AlmacenRegistroSimulado) => terminarRestauracion(db, s, { entorno: "local", falla: falla() })
-const borrarCuenta: Aplicador = async (tx, { sujetoId }) => {
-  if ((await tx.cliente.count({ where: { id: sujetoId } })) === 0) return "sin_efecto"
-  await deleteClientAccountInTransaction(tx, sujetoId)
-  return "aplicada"
-}
 const aplicarFase = (fase: Fase): Aplicador => async (tx, { sujetoId, datos }) => { await faseEn(tx, sujetoId, fase, datos.enmascararNegocio === true); return "aplicada" }
-const APLICADORES: Aplicadores = { cuenta_eliminada: borrarCuenta, fase_a: aplicarFase("fase_a"), fase_b: aplicarFase("fase_b"), fase_c: aplicarFase("fase_c") }
+const APLICADORES: Aplicadores = { fase_a: aplicarFase("fase_a"), fase_b: aplicarFase("fase_b"), fase_c: aplicarFase("fase_c") }
 async function recuperar(db: PrismaClient, s: AlmacenRegistroSimulado, aplicadores = APLICADORES) {
   await importarRegistro(db, s, "local")
   const resumen = await reaplicarDecisiones(db, aplicadores)
@@ -173,7 +169,7 @@ test("I3 · una vinculación posterior al respaldo se repite; sin la cuenta qued
 
   const r = abrir(respaldo)
   expect(await motivos(r, s)).toEqual(["BASE_ATRASADA"])
-  expect(await recuperar(r, s)).toEqual({ "vinculacion:aplicada": 1, "vinculacion:sin_titular": 2, "cuenta_eliminada:sin_efecto": 1 })
+  expect(await recuperar(r, s)).toEqual({ "vinculacion:aplicada": 1, "vinculacion:sin_titular": 2, "cuenta_eliminada:aplicada_sin_cuenta": 1 })
   const estado = async (c: PrismaClient, id: string) => {
     const [x, i] = [await c.pedido.findUniqueOrThrow({ where: { id } }), await c.pedidoInvitado.findUniqueOrThrow({ where: { pedidoId: id } })]
     return { titular: x.clienteId, vinculado: i.vinculadoClienteId, en: i.vinculadoEn }
@@ -266,4 +262,183 @@ test("I5 · un resultado que no coincide con la base se rechaza, y un efecto per
   await cuenta(r, id)
   expect(await motivos(r, s)).toEqual(["EFECTO_AUSENTE"])
   expect((await verificarM85(r)).invariantes.decision_sin_su_efecto).toBe(1)
+})
+
+// ------------------------------------------------------------------------------------------------ baja sin su cuenta
+
+/** Pedido con dos sesiones invitadas (la que vincula y otra anterior), un mensaje del negocio, adjuntos privados y uno heredado. */
+async function pedidoConDosSesiones(db: PrismaClient, neg: string, cerrado = true) {
+  const p = await pedidoInvitado(db, neg, { cerradoHaceMs: cerrado ? DIA : undefined })
+  await db.pedidoItem.create({ data: { pedidoId: p.id, nombre: "Empanada", precio: 617.25, cantidad: 2 } })
+  const mensaje = (sesionId: string, extra: object = {}) => db.chatMensaje.create({
+    data: { pedidoId: p.id, remitente: "cliente", texto: `texto de ${sesionId}`, autorInvitado: true, autorTipo: "invitado", autorRef: sesionId, ...extra },
+  })
+  const heredado = await mensaje(p.sesionId, { imagenUrl: `/uploads/chat/${p.id}/foto.jpg` })
+  const otraSesion = await sesion(db)
+  const ajeno = await mensaje(otraSesion)
+  const adjuntoPropio = await adjunto(db, p, "vinculado")
+  const adjuntoAjeno = await adjunto(db, { id: p.id, sesionId: otraSesion, mensajeId: ajeno.id }, "vinculado")
+  return { ...p, otraSesion, propios: [p.mensajeId, heredado.id].sort(), ajeno: ajeno.id, adjuntoPropio, adjuntoAjeno }
+}
+
+/** Todo lo que la baja toca o debe conservar de un pedido. Fuera `updatedAt` y la hora del enmascarado, que pone el reloj. */
+async function foto(db: PrismaClient, id: string) {
+  const [pedido, items, mensajes, adjuntos, avisos, eventos, retenciones, auditoria] = [
+    await db.pedido.findUniqueOrThrow({ where: { id } }),
+    await db.pedidoItem.findMany({ where: { pedidoId: id }, orderBy: { id: "asc" } }),
+    (await db.chatMensaje.findMany({ where: { pedidoId: id }, orderBy: { id: "asc" } })).map((m) => ({ ...m, enmascaradoEn: m.enmascaradoEn !== null })),
+    await db.adjuntoChat.findMany({ where: { pedidoId: id }, orderBy: { id: "asc" }, select: { id: true, estado: true, autorTipo: true, autorRef: true, nombrePresentacion: true, storageKey: true, mensajeId: true } }),
+    await db.notificacion.findMany({ where: { pedidoId: id }, orderBy: { id: "asc" } }),
+    await db.pedidoEvento.findMany({ where: { pedidoId: id }, orderBy: { id: "asc" } }),
+    await db.retencionPedido.findMany({ where: { pedidoId: id }, orderBy: { id: "asc" }, select: { id: true, alcance: true, desde: true, hasta: true, resueltaEn: true, estadoFinal: true } }),
+    await db.auditLog.count({ where: { recursoId: id, accion: "pedido.estado_cambiado" } }),
+  ]
+  const trabajos = await db.chatAttachmentDeletionJob.findMany({
+    where: { OR: [{ adjuntoId: { in: adjuntos.map((a) => a.id) } }, { identifier: { contains: id } }] },
+    orderBy: { identifier: "asc" }, select: { provider: true, resourceType: true, identifier: true, adjuntoId: true },
+  })
+  const { updatedAt: _reloj, ...datos } = pedido
+  return { pedido: datos, items, mensajes, adjuntos, avisos, eventos, retenciones, auditoria, trabajos }
+}
+
+async function huellas(db: PrismaClient): Promise<Map<string, string>> {
+  const tablas = await db.$queryRaw<Array<{ t: string }>>`SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`
+  const consulta = tablas.map(({ t }) => `SELECT '${t}' AS t, count(*)::text || ':' || coalesce(sum(hashtextextended(x::text, 0)), 0)::text AS h FROM "${t}" x`).join(" UNION ALL ")
+  return new Map((await db.$queryRawUnsafe<Array<{ t: string; h: string }>>(consulta)).map((f) => [f.t, f.h]))
+}
+
+test("I6 · cuenta creada después del respaldo que vincula y después se elimina: los datos se retiran igual que en la original", async () => {
+  const viva = await nueva()
+  const s = new AlmacenRegistroSimulado()
+  await iniciarRegistro(viva.db, "local")
+  const neg = await negocio(viva.db)
+  const casos = {
+    sinRetencion: await pedidoConDosSesiones(viva.db, neg),
+    retencionPrevia: await pedidoConDosSesiones(viva.db, neg),
+    seleccion: await pedidoConDosSesiones(viva.db, neg),
+    retencionPosterior: await pedidoConDosSesiones(viva.db, neg),
+  }
+  const ajeno = await pedidoConDosSesiones(viva.db, neg) // de otro comprador: no se toca
+  await retencion(viva.db, casos.retencionPrevia.id, { desde: -1, hasta: 20 })
+  await sincronizarRegistro(viva.db, s)
+  const respaldo = await respaldar(viva)
+
+  const id = await cuenta(viva.db)
+  for (const p of Object.values(casos)) await viva.db.$transaction((tx) => vincular(tx, p, id))
+  // Protege sólo el adjunto (y con él, su mensaje): lo demás de la cuenta se borra.
+  await viva.db.$transaction(async (tx) => {
+    const r = await retencion(tx, casos.seleccion.id, { desde: 0, hasta: 15, alcance: "seleccion" })
+    await sql(tx, `INSERT INTO "retenciones_elementos" ("id", "retencionId", "pedidoId", "adjuntoId") VALUES (gen_random_uuid(), $1, $2, $3)`, r, casos.seleccion.id, casos.seleccion.adjuntoPropio)
+  })
+  await conIntencion(viva.db, s, "cuenta_eliminada", id, (tx) => deleteClientAccountInTransaction(tx, id))
+  await retencion(viva.db, casos.retencionPosterior.id, { desde: 0, hasta: 15 })
+  await sincronizarRegistro(viva.db, s)
+  expect(await motivos(viva.db, s)).toEqual([])
+
+  const r = abrir(respaldo)
+  const [antes, ajenoAntes] = [await huellas(r), await foto(r, ajeno.id)]
+  const resumen = await recuperar(r, s)
+  const diferencias: Record<string, string[]> = {}
+  for (const [caso, p] of Object.entries(casos)) {
+    const [original, recuperada] = [await foto(viva.db, p.id), await foto(r, p.id)]
+    diferencias[caso] = (Object.keys(original) as Array<keyof typeof original>).filter((k) => !Bun.deepEquals(original[k], recuperada[k]))
+  }
+  expect(diferencias).toEqual({ sinRetencion: [], retencionPrevia: [], seleccion: [], retencionPosterior: [] })
+  expect(resumen).toMatchObject({ "vinculacion:sin_titular": 4, "cuenta_eliminada:aplicada_sin_cuenta": 1 })
+  expect(await r.cliente.count({ where: { id } })).toBe(0) // no se recreó la cuenta
+
+  // Y no sólo iguales entre sí: el resultado es el que corresponde.
+  for (const [caso, p] of Object.entries(casos)) {
+    const f = await foto(r, p.id)
+    expect(f.pedido).toMatchObject({ clienteId: null, clienteNombre: "Usuario eliminado", clienteTelefono: "", direccion: null, referencia: null, lat: null, lng: null, notas: null, estado: "entregado", total: 1234.5 })
+    expect(f.items).toHaveLength(1)
+    const m = new Map(f.mensajes.map((x) => [x.id, x]))
+    expect(m.get(p.ajeno)).toMatchObject({ texto: `texto de ${p.otraSesion}`, enmascaradoEn: false, autorRef: p.otraSesion })
+    expect(f.mensajes.find((x) => x.remitente === "vendedor")).toMatchObject({ texto: "del negocio", enmascaradoEn: false })
+    for (const x of p.propios) expect(m.get(x)).toMatchObject({ enmascaradoEn: true, autorInvitado: true, autorTipo: "invitado", autorRef: p.sesionId })
+    const retenido = ({ retencionPrevia: p.propios, seleccion: [p.mensajeId] } as Record<string, string[]>)[caso] ?? []
+    for (const x of p.propios) expect([caso, m.get(x)!.texto === "Mensaje no disponible"]).toEqual([caso, !retenido.includes(x)])
+    const estado = (a: string) => f.adjuntos.find((x) => x.id === a)!.estado
+    expect([caso, estado(p.adjuntoPropio), estado(p.adjuntoAjeno)]).toEqual([caso, retenido.includes(p.mensajeId) ? "vinculado" : "eliminando", "vinculado"])
+    // Trabajos de borrado físico: el adjunto privado y la imagen heredada, salvo lo retenido.
+    expect([caso, f.trabajos.map((t) => t.provider).sort()]).toEqual([caso, { sinRetencion: ["cloudinary_privado", "local"], retencionPrevia: [], seleccion: ["local"], retencionPosterior: ["cloudinary_privado", "local"] }[caso]!])
+  }
+  expect(await foto(r, ajeno.id)).toEqual(ajenoAntes)
+  // Stock, caja, pagos, ítems, negocio y lo demás: ninguna otra tabla cambia (sesiones, por el cierre de accesos).
+  const despues = await huellas(r)
+  const cambiadas = [...antes.keys()].filter((t) => antes.get(t) !== despues.get(t)).sort()
+  expect(cambiadas).toEqual(["accesos_pedido_invitado", "adjuntos_chat", "audit_logs", "chat_attachment_deletion_jobs", "chat_mensajes", "claves_recuperacion_invitado",
+    "notificaciones", "pedidos", "pedidos_invitado", "registro_control", "registro_decisiones", "retenciones_elementos", "retenciones_pedido", "sesiones_invitado"])
+  await terminar(r, s)
+  expect((await verificarM85(r)).ok).toBe(true)
+})
+
+test("I7 · sin la cuenta, la baja incompleta no se acepta, impide abrir y respeta las condiciones del borrado", async () => {
+  const viva = await nueva()
+  const s = new AlmacenRegistroSimulado()
+  await iniciarRegistro(viva.db, "local")
+  const neg = await negocio(viva.db)
+  const [p, abierto] = [await pedidoConDosSesiones(viva.db, neg), await pedidoConDosSesiones(viva.db, neg, false)]
+  await sincronizarRegistro(viva.db, s)
+  const respaldo = await respaldar(viva)
+  const [id, conAbierto, sinPedidos, incierta] = [await cuenta(viva.db), await cuenta(viva.db), await cuenta(viva.db), await cuenta(viva.db)]
+  await viva.db.$transaction((tx) => vincular(tx, p, id))
+  await viva.db.$transaction((tx) => vincular(tx, abierto, conAbierto))
+  await viva.db.$transaction((tx) => deleteClientAccountInTransaction(tx, id))
+  await viva.db.$transaction((tx) => deleteClientAccountInTransaction(tx, sinPedidos))
+  await sql(viva.db, `UPDATE "pedidos" SET "estado" = 'entregado', "entregadoFecha" = now() WHERE "id" = $1`, abierto.id)
+  await viva.db.$transaction((tx) => deleteClientAccountInTransaction(tx, conAbierto))
+  await sincronizarRegistro(viva.db, s)
+  const intencion = await anunciarDecision(viva.db, s, "cuenta_eliminada", incierta)
+
+  const r = abrir(respaldo)
+  await importarRegistro(r, s, "local")
+  const con = (resultado: "sin_efecto" | "aplicada_sin_cuenta") => codigo(reaplicarDecisiones(r, { ...APLICADORES, cuenta_eliminada: async () => resultado }))
+  // Es lo que hacía el código anterior: decir «sin efecto» porque la cuenta no existe.
+  expect(await con("sin_efecto")).toBe("DELIGO_RD_EFECTO_DISTINTO")
+  expect(await con("aplicada_sin_cuenta")).toBe("DELIGO_RD_EFECTO_DISTINTO")
+  const pendiente = async (cliente: string, final = false) => (await r.$queryRaw<Array<{ x: string[] }>>`SELECT "fn_rd_baja_pendiente"(${cliente}, ${final}) AS x`)[0].x
+  expect(await pendiente(id)).toEqual(["adjuntos", "avisos", "mensajes", "pedido"])
+  // Falta cualquiera de las partes: tampoco.
+  const parcial = (cambio: string) => codigo(r.$transaction(async (tx) => {
+    const { sanearVinculosDeCuentaInexistente } = await import("@/lib/client-account-deletion")
+    await sanearVinculosDeCuentaInexistente(tx, id, [{ pedidoId: p.id, mensajes: p.propios }])
+    await sql(tx, cambio)
+    const [x] = await tx.$queryRaw<Array<{ x: string[] }>>`SELECT "fn_rd_baja_pendiente"(${id}, false) AS x`
+    throw new Error(`FALTA:${x.x.join("+")}`)
+  }))
+  for (const [cambio, falta] of [
+    ["SELECT 1", ""],
+    [`UPDATE "pedidos" SET "notas" = 'x' WHERE "id" = '${p.id}'`, "pedido"],
+    [`UPDATE "chat_mensajes" SET "texto" = 'x' WHERE "id" = '${p.mensajeId}'`, "mensajes"],
+    [`UPDATE "notificaciones" SET "cuerpo" = 'x' WHERE "pedidoId" = '${p.id}'`, "avisos"],
+  ]) expect([cambio, await parcial(cambio)]).toEqual([cambio, `FALTA:${falta}`])
+
+  // El trabajo de borrado físico no puede faltar: además, M81 impide quitarlo mientras el archivo esté pendiente.
+  expect(await parcial(`DELETE FROM "chat_attachment_deletion_jobs" WHERE "adjuntoId" = '${p.adjuntoPropio}'`)).toBe("DELIGO_C3_JOB_PENDIENTE_DE_BORRADO")
+
+  // El pedido que en el respaldo sigue en curso no se sanea: se detiene ahí, como el borrado de cuenta.
+  expect(await codigo(reaplicarDecisiones(r, APLICADORES))).toContain("PEDIDO_EN_CURSO")
+  expect((await r.pedido.findUniqueOrThrow({ where: { id: abierto.id } })).direccion).not.toBeNull()
+  await sql(r, `UPDATE "pedidos" SET "estado" = 'entregado', "entregadoFecha" = now() WHERE "id" = $1`, abierto.id)
+  expect(await reaplicarDecisiones(r, APLICADORES)).toEqual({ "cuenta_eliminada:aplicada_sin_cuenta": 1 })
+  const resultados = await r.registroDecision.findMany({ where: { tipo: "cuenta_eliminada" }, orderBy: { secuencia: "asc" }, select: { sujetoId: true, resultadoReaplicacion: true } })
+  expect(resultados).toEqual([[id, "aplicada_sin_cuenta"], [sinPedidos, "sin_efecto"], [conAbierto, "aplicada_sin_cuenta"]].map(([sujetoId, resultadoReaplicacion]) => ({ sujetoId, resultadoReaplicacion })))
+
+  // Baja incierta de una cuenta ausente: no se completa hasta que alguien la confirma.
+  expect(await codigo(completarBajaConfirmada(r, intencion))).toBe("BAJA_SIN_CONFIRMAR")
+  await confirmarIntencion(r, intencion, "admin-1")
+  expect(await codigo(completarBajaConfirmada(r, intencion))).toBe("ok")
+  expect(await r.registroDecision.count({ where: { sujetoId: incierta, tipo: "cuenta_eliminada", intencionId: intencion } })).toBe(1)
+  await cerrarAccesos(r)
+  await sincronizarRegistro(r, s)
+  expect(await motivos(r, s, true)).toEqual([])
+  // La apertura lo detecta también después, si los datos vuelven por otro camino.
+  await sql(r, `UPDATE "pedidos" SET "direccion" = 'Calle 1' WHERE "id" = $1`, p.id)
+  expect(await pendiente(id, true)).toEqual(["pedido"])
+  expect(await motivos(r, s, true)).toEqual(["EFECTO_AUSENTE"])
+  expect(await codigo(r.registroControl.update({ where: { id: 1 }, data: { estado: "NORMAL" } }))).toBe("DELIGO_RD_RESTAURACION_INCOMPLETA")
+  expect((await verificarM85(r)).invariantes.decision_sin_su_efecto).toBe(1)
+  await sql(r, `UPDATE "pedidos" SET "direccion" = NULL WHERE "id" = $1`, p.id)
+  await terminar(r, s)
 })
