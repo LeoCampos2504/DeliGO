@@ -2212,6 +2212,10 @@ model RegistroControl {
 
   plazoMaximoBajaHoras Int? // sin valor hasta la validación legal
 
+  alteracionEn          DateTime? // el registro externo no cuenta la misma historia; suspende lo irreversible
+  alteracionMotivos     String?
+  alteracionResueltaPor String? // no se exporta
+
   @@map("registro_control")
 }
 
