@@ -27,7 +27,8 @@
 - **H-C7-11 — El borrado de una cuenta no deja rastro: restaurar un respaldo anterior la trae de vuelta sin aviso (CONFIRMADO en un
   ensayo local, ABIERTO).** Afecta a cualquier restauración, también antes de C7. **Independiente de activar C7.** Desde el
   2026-12-29 existe en la rama funcional la parte de base (M85) y la recuperación, probadas con almacenamiento simulado
-  ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §12). Sigue abierto: falta conectarlo a la aplicación y un almacenamiento real (etapa 2).
+  ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §12), y desde el 2026-12-30 su integración con la aplicación, apagada (§16). **Sigue abierto:**
+  falta un almacenamiento real, desplegarlo e iniciar el registro.
 - **H-C7-01 a H-C7-10 y H-C7-12 — Retención de datos invitados (ABIERTOS; M85 implementada y apagada, sin ejecutor).** Entre ellos: las huellas sin clave permiten
   confirmar datos ya borrados, un mismo identificador une los pedidos de un navegador y los avisos no tienen plazo. Detalle
   y propuesta: [diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §4.
@@ -37,12 +38,16 @@
   estuvieron desplegados. Reproducciones y correcciones: [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13. **13, 14 y 16 aprobados** en la
   revisión de `eda46b9b`.
 - **H-C7-17 — Residuo de H-C7-15: la baja de una cuenta ausente del respaldo no retiraba los datos de los pedidos que había vinculado
-  (CORREGIDO en la rama funcional, pendiente de revisión).** Nunca estuvo desplegado. [Contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13.1.
-- **H-C7-18 — Una intención abierta de otro servidor impide abrir aunque nunca se haya exportado (ABIERTO, para la etapa 2).** Con el reintento
-  automático de bajas, un reinicio de PostgreSQL cerraría el servicio. Resolver antes de desplegar M85. Contrato §15.5.
+  (CORREGIDO; aprobado en la revisión de `aa1dde2d`).** Nunca estuvo desplegado. [Contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13.1.
+- **H-C7-18 — Una intención abierta de otro servidor impedía abrir aunque nunca se hubiera exportado (CORREGIDO en la rama funcional, pendiente de
+  revisión).** Ahora no impide abrir si además se comprueba que afuera no está. Contrato §16.2.
+- **H-C7-19 — Cualquier retención histórica daba por protegido para siempre el contenido de un pedido (CORREGIDO en la rama funcional, pendiente de
+  revisión).** Sólo afectaba a la comprobación de apertura; el mantenimiento ya borraba bien. Contrato §16.7.
+- **H-C7-20 — Un servicio cerrado responde 503 en todas las rutas; falta comprobar cómo lo toma la verificación de salud de Railway (ABIERTO, antes de
+  desplegar con el registro activado).** Contrato §16.9.
 - **H-C6-16 — El límite de intentos de contraseña depende de que la base esté en UTC (menor, ABIERTO).** Guarda fechas sin zona y las compara con
-  `NOW()`. En UTC funciona; con otra zona, el bloqueo por cuenta no actúa. Visto sólo en el PostgreSQL local; el CI usa UTC. Falta confirmar la
-  zona de TESTING y Production, sin cambios.
+  `NOW()`. **Comprobado en las dos zonas:** en UTC bloquea; en America/Argentina/Buenos_Aires, no (`t7-f19-c7-tiempo`, T3). El límite por IP no
+  depende de esto. Consulta de sólo lectura lista para TESTING y Production, sin ejecutar: `scripts/qa/consulta-zona-horaria.sql`. Sin corregir.
 - **F-C5-06 — Prueba de C5 que fallaba al azar, 1 de cada 32 corridas (CORREGIDO en `6008df1d`, sólo de la prueba).** «claves inválidas…» arma
   una clave falsa cambiando un carácter, que a veces coincide con el verdadero; entonces la reserva responde 200, correctamente. No es
   una falla de la recuperación. Ahora excluye ese carácter y exige que ninguna clave falsa se acepte.

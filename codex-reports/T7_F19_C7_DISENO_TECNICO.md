@@ -1,7 +1,7 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7) y corregida tras dos revisiones, en la rama funcional y sin
-desplegar; espera una nueva revisión independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7) y aprobada. Etapa 2 (registro, apertura y bajas; M86) implementada en la
+rama funcional, apagada y sin desplegar; espera revisión independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
 candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
 [contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 
@@ -380,7 +380,7 @@ mismas respuestas con pedidos en A, B y C, y los verificadores de M80 y M82 pasa
 | D-C7-2 | Romper el vínculo entre pedidos de un navegador | Aprobada conceptualmente |
 | D-C7-10 | Ejecutar el mantenimiento a mano en TESTING durante la certificación | Aprobada conceptualmente |
 | D-C7-11 | Reloj controlado en el CI, corrida activa sobre una copia restaurada y sólo simulación en TESTING | Aprobada conceptualmente |
-| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. D-C7-17 a D-C7-21 aprobadas como criterios de diseño; falta el plazo máximo de D-C7-21. Todo en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
+| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. D-C7-17 a D-C7-21 implementadas con almacenamiento simulado y apagadas; falta el plazo máximo de D-C7-21. Todo en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
 
 ### 8.2 Comerciales (operador)
 

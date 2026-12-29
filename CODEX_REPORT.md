@@ -17,7 +17,7 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C7 ETAPA 1 IMPLEMENTADA, SIN DESPLEGAR · C6 CERTIFICADA (2026-12-29)
+=== LATEST HANDOFF — T7-F19-C7 ETAPA 1 APROBADA · ETAPA 2 IMPLEMENTADA, APAGADA Y SIN DESPLEGAR · C6 CERTIFICADA (2026-12-30)
 
 TESTING=testing-codex c276e672 (código 04de21da) · DeliGO Copy 77e76e1a, chat en vivo 52833da5 y los dos crons SUCCESS · 84 migraciones (M84, 2026-12-25T19:22:11Z) · Postdeploy PASS · compras invitadas y cobertura OFF · G1-A apagada · main 35c3b2d8 (Production intacta)
 CI=testing-codex 51835574332 SUCCESS 202/202 (c276e672) · 51277282703 SUCCESS 202/202 (04de21da)
@@ -28,10 +28,14 @@ ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9 (rige en TESTING desde 2
 DETALLE=codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md · evidencia: deligo-testing-backups/mc6-certificacion-20261226
 PUSH=prueba física con suscripciones renovadas a cargo del operador, pendiente; un 400 o 403 posterior NO prueba por sí solo un par VAPID incompatible (hace falta diagnóstico adicional); sin correcciones
 C7=etapa 1 en la rama funcional: M85 (20261229150000, APAGADO, plazos sin valor) + src/lib/registro-decisiones (almacenamiento SIMULADO, nada conectado a la aplicación) · diseño revisión 3 (§5.7) y contrato T7_F19_C7_REGISTRO_DECISIONES.md revisión 4 (§12 a §15) · corrección complementaria de la revisión de dd2b8dd7 (H-C7-13 a 16: intención incierta, intenciones cruzadas, vinculaciones, política de fase B) · M85 corregida en su mismo archivo: nunca se aplicó en una base persistente · CI 52451569794 SUCCESS 205/205 (dd2b8dd7) y 52603684675 SUCCESS 206/206 (eda46b9b) · revisión de eda46b9b: H1, H2, H4 y F-C5-06 aprobados; residuo de H3 (H-C7-17, baja de una cuenta ausente del respaldo) corregido, pendiente de revisión · el borrado de cuenta se dividió en pasos compartidos, sin cambiar consultas ni orden · R2 sólo candidato, sin bucket ni credenciales
-C7_PRUEBAS=formato 8/8 · M85 25/25 · recuperación 5/5 e integridad 8/8 (también con pg_dump/pg_restore) · suites actuales 391 pasan · piso b98002b0 sobre M85: 374 pasan, falla B1 (tabla nueva prevista) · E6.5 fallaba en local por la zona horaria de la base (H-C6-16) · F-C5-06 corregido (6008df1d)
-C7_DECISIONES=pendientes D-C7-4/5/6/8/9/14/15 y el plazo máximo de D-C7-21 (validación legal) · D-C7-17 a D-C7-21 aprobadas como criterios de diseño de la etapa 2, sin autorizar Cloudflare ni credenciales
+C7_ETAPA_1=APROBADA por la revisión independiente de aa1dde2d (CI 52609678454 SUCCESS 206/206)
+C7_ETAPA_2=en la rama funcional, commits por componente fc28a9d8 (CI de cuentas) · aadc67d4 (M86, 20261230120000) · cb1165a8 (formato v2, Ed25519, latidos, H-C7-18) · 772ab049 (apertura y operador) · 594d2e0b (chat) · d690a02f (bajas, D-C7-21) · REGISTRO_DECISIONES sin definir en ningún entorno: apagada · almacenamiento simulado y claves de prueba · contrato revisión 5 §16
+C7_ETAPA_2_PRUEBAS=apertura 11 · bajas 11 · tiempo 4 · formato 12 · suites actuales 480 pasan, 0 fallan · piso b98002b0 sobre M85+M86 374 pasan. Falla B1, que espera una tabla menos · ensayo local con el servidor compilado: 21 comprobaciones, con reinicio real de PostgreSQL y recuperación con el operador
+C7_ETAPA_2_PENDIENTE=almacenamiento y claves reales · verificación de salud de Railway con 503 (H-C7-20) · dónde corre vigia · plazo máximo de una baja (legal) · ejecutor de fases de C7
+C7_PRUEBAS_ETAPA_1=formato 8/8 · M85 25/25 · recuperación 5/5 e integridad 8/8 (también con pg_dump/pg_restore) · suites actuales 391 pasan · piso b98002b0 sobre M85: 374 pasan, falla B1 (tabla nueva prevista) · E6.5 fallaba en local por la zona horaria de la base (H-C6-16) · F-C5-06 corregido (6008df1d)
+C7_DECISIONES=pendientes D-C7-4/5/6/8/9/14/15 y el plazo máximo de D-C7-21 (validación legal) · D-C7-17 a D-C7-21 implementadas y apagadas, aprobadas como criterios de diseño de la etapa 2, sin autorizar Cloudflare ni credenciales
 CI_21547016=52017176684 SUCCESS 202/202
-PROXIMO=nueva revisión independiente de la etapa 1 de C7 (residuo de H3) · prueba de push renovado (operador) · no empezar la etapa 2 ni F19-D, no desplegar M85, no activar G1-A, no tocar Production
+PROXIMO=revisión independiente de la etapa 2 de C7 · no configurar almacenamiento real ni empezar otra etapa · prueba de push renovado (operador) · no empezar F19-D, no desplegar M85 ni M86, no activar G1-A, no tocar Production
 
 === PRECEDING HANDOFF — T7-F19-C5 · F19_C5_CERTIFIED_IN_TESTING_OFF (2026-12-16; su PROXIMO quedó superado por C6)
 

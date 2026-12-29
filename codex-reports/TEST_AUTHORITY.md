@@ -2,6 +2,14 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C7 etapa 2 — apertura, firma, latidos y bajas (2026-12-30, sólo rama funcional)
+
+- **CI, pasos nuevos:** `t7-f19-c7-apertura` (11), `t7-f19-c7-bajas` (11), `t7-f19-c7-tiempo` (4), `baja-cuenta-pendiente` (3), y las tres suites de cuentas que
+  faltaban (general, avisos y denuncias). `formato` pasó a 12 y el chat sumó `apertura.test.js`.
+- **Bases propias:** estas suites inician el registro en bases creadas por ellas (`tests/t7-f19-c7-base-propia.ts`), nunca en la compartida.
+- **Sólo en local:** ensayo con el servidor compilado, con reinicio real de PostgreSQL y recuperación con el operador; piso `b98002b0` sobre M86.
+- T3 de `t7-f19-c7-tiempo` fija el comportamiento actual de H-C6-16. Si se corrige, debe cambiar.
+
 ## T7-F19-C7 etapa 1 — M85 y registro de decisiones (2026-12-29, sólo rama funcional)
 
 - **CI:** cuatro pasos: formato (8), M85 (25), recuperación (5) e integridad (8: los casos de las revisiones de `dd2b8dd7` y `eda46b9b`). Cada

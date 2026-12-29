@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 4 (2026-12-29), para una nueva revisión independiente. La base y un almacenamiento simulado están implementados y
-probados (etapa 1, §12), con las correcciones de las revisiones de `dd2b8dd7` (§13) y `eda46b9b` (§13.1); nada está conectado a la aplicación.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 5 (2026-12-29). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), APAGADA y sin desplegar, para
+revisión independiente. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -64,8 +64,8 @@ una intención vive lo que dura la operación, pero la etapa 2 necesita una pant
 
 ## 4. Exportaciones incompletas, duplicadas o desordenadas
 
-**Formato.** Un objeto por decisión, `registro/v1/<entorno>/decisiones/<secuencia de 12 dígitos>.json`, y uno por intención. Incluye
-versión, entorno, secuencia, identificador, tipo, sujeto, datos mínimos, fecha, intención y el hash del objeto anterior.
+**Formato (v2).** Un objeto por decisión, `registro/v2/<entorno>/decisiones/<secuencia de 12 dígitos>.json`, uno por intención y uno por
+latido. Cada objeto es un sobre firmado (§15.2). Adentro lleva versión, entorno, secuencia, identificador, tipo, sujeto, datos mínimos, fecha, intención y el hash del objeto anterior.
 
 | Problema | Cómo se detecta | Resultado |
 |---|---|---|
@@ -85,7 +85,8 @@ que sí, o no lo dice, su falta es un error. Las fases A, B y C sin intención s
 **Orden histórico.** El número se asigna al sellar. Dos decisiones sobre un mismo pedido o cuenta se esperan entre sí por los
 bloqueos de sus filas, así que conservan el orden real. Entre decisiones que no se tocan, el orden no importa.
 
-**Límite:** la cadena detecta errores y faltantes, **no un falsificador** que tenga la credencial de escritura (D-C7-18).
+**Límite:** la cadena detecta errores y faltantes. Contra quien tenga sólo la credencial de escritura protege la firma; contra un servidor
+tomado por completo, ninguna de las dos.
 
 ## 5. Decisiones de resultado incierto
 
@@ -170,8 +171,7 @@ cerraron.
 La base impone una parte por sí misma: no sale de `RESTAURACION` con decisiones sin aplicar o sin su efecto, intenciones abiertas ni
 vinculaciones sin revisar.
 
-**Pendiente de la etapa 2:** que la aplicación consulte esta comprobación al arrancar y responda 503. En la etapa 1 existe la
-comprobación, pero **nada la consulta todavía**.
+Quién consulta esta comprobación, cuándo, y qué queda cerrado: §16.1.
 
 **Límite:** si se restaura un respaldo y no hubo ninguna intención, decisión ni latido desde que se tomó, no hay diferencia que detectar.
 Tampoco hay ninguna decisión perdida, salvo las que se ejecutan sin intención y no llegaron a exportarse (§2). El latido acota esa ventana.
@@ -182,8 +182,9 @@ Tampoco hay ninguna decisión perdida, salvo las que se ejecutan sin intención 
 - **Con `exigirIntencion` encendido**, una versión anterior no puede borrar cuentas, vincular pedidos ni crear o ampliar retenciones: la
   base las rechaza y no cambia nada. Es deliberado: la alternativa es una baja que puede perderse.
 - Una versión anterior **no exporta**. Lo confirmado se acumula en la base y se exporta al volver a una versión que lo haga.
-- Por eso, el piso de rollback **sube** a la primera versión con exportador cuando se encienda `exigirIntencion`. Hasta entonces sigue
-  siendo candidato `b98002b0`.
+- Una versión anterior a la etapa 2 **no tiene control de apertura**: abriría una base en recuperación.
+- Por eso, **al iniciar el registro el piso de rollback sube** a la primera versión de la etapa 2. Mientras el registro siga sin iniciar, sigue siendo
+  candidato `b98002b0`, también con M86 aplicada (§16.6).
 
 Un administrador con acceso directo a la base puede desactivar triggers. El registro no protege contra eso.
 
@@ -216,11 +217,11 @@ sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-
 | ID | Decisión | Estado |
 |---|---|---|
 | D-C7-9 | Plazo del bloqueo, del registro y de los respaldos | **Pendiente.** Definir primero la antigüedad máxima de un respaldo |
-| D-C7-17 | Sin registro externo garantizado, la baja no se ejecuta | Aprobada como criterio de diseño (§15.1) |
-| D-C7-18 | Firma digital de decisiones e intenciones, con identificación y rotación de claves | Aprobada como criterio de diseño (§15.2) |
-| D-C7-19 | Latido cada 5 minutos, alerta a los 15 y exportación sin esperar al latido | Aprobada como criterio de diseño (§15.3) |
+| D-C7-17 | Sin registro externo garantizado, la baja no se ejecuta | Implementada, apagada (§16) |
+| D-C7-18 | Firma digital de decisiones e intenciones, con identificación y rotación de claves | Implementada con claves de prueba (§16) |
+| D-C7-19 | Latido cada 5 minutos, alerta a los 15 y exportación sin esperar al latido | Implementada, apagada (§16) |
 | D-C7-20 | Dos cuentas de Cloudflare | Aprobada como criterio de diseño (§15.4) |
-| D-C7-21 | Una baja que no pudo registrarse se reintenta sola, con condiciones | Aprobada como criterio de diseño (§15.5). **Pendiente el plazo máximo**, que requiere validación legal |
+| D-C7-21 | Una baja que no pudo registrarse se reintenta sola, con condiciones | Implementada, apagada (§16.3). **Pendiente el plazo máximo**, sin valor hasta la validación legal |
 
 Ninguna autoriza a tocar Cloudflare ni a crear credenciales.
 
@@ -366,7 +367,7 @@ más, pero **no menos sin eliminar antes esos respaldos**. Los respaldos actuale
 **En la base:** `registro_decisiones` guarda los identificadores de cuentas eliminadas mientras exista. Retirarlos hasta N necesita una migración
 que reemplace el origen de la cadena por el punto de control, y que el verificador lo acepte.
 
-## 15. Criterios aprobados para la etapa 2 (diseño, sin implementar)
+## 15. Criterios aprobados para la etapa 2 (implementación: §16)
 
 ### 15.1 Baja de cuenta sin registro disponible (D-C7-17)
 
@@ -406,7 +407,6 @@ del almacenamiento.
 - Así cumple una función nueva: si el último latido dice «secuencia 40» y afuera hay 38, **falta el final** y se sabe.
 - **Alerta a los 15 minutos** sin latido, o con decisiones sin exportar. La emite algo externo al servidor: un servidor caído no avisa.
 - Al recuperar, el silencio máximo aceptado son esos 15 minutos.
-- Hoy el latido de la etapa 1 es una decisión de la cadena. Se cambia en la etapa 2, junto con `v2`.
 - El arranque lee sólo desde la última secuencia que la base conoce: por la cadena, ese hash ya prueba lo anterior. La verificación completa queda
   para el mantenimiento y las recuperaciones.
 
@@ -450,8 +450,123 @@ máximo es un parámetro **sin valor** hasta la validación legal.
 - Si nunca se exportó y afuera no existe, no pudo haberse ejecutado. Aun así **no se retoma sola**, porque la persona pudo haberla cancelado después
   del respaldo y esa cancelación no consta afuera. Pasa a «a confirmar»; al confirmar se anula la anterior y nace otra intención.
 
-**Cambio que esto exige en la base, para la etapa 2.** Hoy cualquier intención abierta guardada por otro servidor impide abrir. Con solicitudes que
-esperan horas, un reinicio de PostgreSQL cerraría todo el servicio. Hay que distinguir la que **nunca se exportó y tampoco está afuera**: ésa no
-debe impedir la apertura. Las demás, sí. Conviene resolverlo antes de desplegar M85.
+**Intenciones que nunca salieron (H-C7-18, resuelto).** No impiden abrir si, además, se comprueba en ese momento que afuera no existen: §16.2.
 
 **Alcance:** sólo bajas de cuenta. No incluye vinculaciones, retenciones ni fases de C7.
+
+## 16. Etapa 2: qué existe
+
+Todo depende de la variable `REGISTRO_DECISIONES`, que **no está definida en ningún entorno**. Sin ella, la aplicación funciona como antes, con una
+excepción deliberada: una base en `RESTAURACION`, o con el registro ya iniciado, no se abre. Un valor mal escrito cierra; no abre.
+
+### 16.1 Control de apertura
+
+| Dónde | Qué hace |
+|---|---|
+| Servidor, al arrancar | Comprueba antes de atender el primer pedido. Si no puede verificar, responde **503 a todo**: páginas, API, chat, mantenimiento y SuperAdmin. No dice por qué |
+| Servidor, en marcha | Cada 15 s mira si la base cambió de servidor, entró en recuperación o en conflicto. Si cambió, cierra, vuelve a comprobar todo y recién después abre |
+| Cerrado | Vuelve a comprobar cada 15 s y abre solo cuando todo cierra |
+| Chat en vivo | Pregunta cada 10 s. Si el servidor está cerrado, **desconecta a todos** y no admite a nadie. Sin ninguna respuesta afirmativa en 2 minutos, también |
+| Procesos programados | Vencimiento de mesas y de reseñas: comprueban por su cuenta y salen con error. El mantenimiento del chat entra por el servidor |
+| Comandos que escriben (stock, importes) | Se niegan; en modo de sólo lectura, siguen |
+
+**Al arrancar** se lee sólo lo posterior a la última decisión que la base exportó. **Una vez por día**, y en toda recuperación, se verifica el
+registro completo; si algo no cierra, avisa.
+
+**Que el almacenamiento se caiga después de abrir no cierra el servicio.** Dejan de funcionar sólo las bajas, las vinculaciones y las retenciones.
+
+### 16.2 Intenciones que nunca salieron (H-C7-18)
+
+| Al arrancar, en otro servidor | ¿Abre? |
+|---|---|
+| `exportadaEn` nulo **y** recién comprobado que afuera no está | Sí. Se anula como «nunca exportada», y su solicitud pasa a «a confirmar» |
+| `exportadaEn` nulo, pero está afuera (se perdió la respuesta) | No: resultado incierto |
+| Exportada | No: resultado incierto |
+| No se puede leer el almacenamiento | No |
+
+Que `exportadaEn` sea nulo **nunca alcanza solo**. Ninguna de las cuatro se ejecuta sin una persona, y la base lo impide aunque el código lo intente.
+
+### 16.3 Baja de cuenta con reintento
+
+Implementa §15.5. Tres precisiones que surgieron al hacerlo:
+- **Con un pedido en curso no se anuncia nada afuera.** Una intención exportada que espera horas sería incierta ante cualquier reinicio.
+- **Si la persona hace un pedido después de pedir la baja**, justo entre el anuncio y el borrado, se le pide confirmar de nuevo.
+- **A los 30 intentos** pasa a revisión humana. Es un tope técnico provisional, no el plazo legal, que sigue sin valor. Si la falla fue otra que el
+  almacenamiento, vuelve a pedir confirmación.
+
+Vincular un pedido y crear o renovar una retención también se anuncian. Si no se puede, no cambian nada y **no se reintentan**. Una vinculación
+se comprueba entera antes de anunciarla: un pedido ajeno o inexistente no genera ningún anuncio.
+
+### 16.4 Alertas
+
+El servidor avisa en su registro y a SuperAdmin, una vez por hora mientras dure: latido o decisiones con más de 15 minutos de atraso, bajas
+demoradas o en revisión, evidencia vencida sin borrar, conflicto, registro inaccesible o alterado. Sólo cantidades. **Un servidor caído no puede
+avisar**: para eso está el comando `vigia`, que lee sólo el almacenamiento con las claves públicas. Falta decidir dónde corre.
+
+### 16.5 Recuperación: herramienta del operador
+
+`bun scripts/registro/operador.ts <comando>`. Es la única forma de resolver una recuperación. No hay pantalla ni ruta que lo haga, y el servicio sigue
+cerrado mientras se usa. Quien la corre necesita acceso directo a la base. Sin `--ejecutar` sólo muestra qué haría.
+
+| Paso de §6 | Comando |
+|---|---|
+| Ver el estado y qué falta | `estado`, `verificar`, `pendientes` |
+| 3 a 5, 7 y 8: importar, volver a aplicar, cerrar accesos | `recuperar` |
+| 6: resolver cada intención incierta | `anular <id> --persona <quién>` o `confirmar <id> --persona <quién>` |
+| Vinculación sin titular | `revisar <id> --persona <quién>` |
+| Comprobar todo y habilitar la apertura | `terminar --falla <momento>` |
+
+**Límite:** C7 todavía no tiene ejecutor de fases en la aplicación. Si el registro trae una fase A, B o C, la recuperación se detiene ahí. Hoy no puede
+haber ninguna, porque C7 está apagada.
+
+### 16.6 Migración M86 y piso de rollback
+
+`20261230120000_t7_f19_c7_apertura_y_bajas`, aparte de M85, que quedó como se aprobó. Agrega la tabla de solicitudes, una columna sin valor
+(`plazoMaximoBajaHoras`) y tres triggers. Reemplaza cuatro funciones de M85, cada una con un cambio puntual. No modifica filas.
+
+| Suites sobre M85 + M86, en local | Resultado |
+|---|---|
+| Código actual: C1 a C7, M84, M85, cuentas, adjuntos, chat y recuperación (con `pg_dump`) | 480 pasan, 0 fallan |
+| Código de `b98002b0` | 374 pasan. Falla B1, que espera una tabla menos |
+| Rutas reales con pedidos en A, B y C, con los dos códigos | Pasan |
+
+**Conclusión:** con el registro sin iniciar, `b98002b0` sigue siendo un piso válido. Al iniciarlo, el piso pasa a ser la primera versión de esta etapa (§9).
+
+### 16.7 Retenciones terminadas
+
+**Corregido:** la comprobación de apertura daba por protegido cualquier contenido de un pedido que hubiera tenido **alguna** retención, para siempre.
+Ahora sólo cuenta la que cubría ese mensaje cuando se decidió la baja. Terminada su gracia hay 48 horas de margen; después se avisa, y el propio
+servidor la borra si el registro está activo. Una retención vieja, o sobre otro mensaje, no disculpa nada. El mantenimiento de siempre ya
+borraba bien; se comprobó día por día.
+
+**No cierra el servicio:** ese contenido ya estaba enmascarado y no se ve en ninguna pantalla.
+
+### 16.8 Zona horaria (H-C6-16)
+
+| Zona de la base | Registro, solicitudes, candados y alertas | Límite de intentos de contraseña por cuenta |
+|---|---|---|
+| UTC | Correcto | Bloquea |
+| America/Argentina/Buenos_Aires | Correcto | **No bloquea** |
+
+El límite por dirección IP no depende de la base. Es el único código de la aplicación que compara así. No se corrigió, porque sólo se pidió comprobarlo.
+Consulta de sólo lectura para TESTING y Production: `scripts/qa/consulta-zona-horaria.sql`, sin ejecutar.
+
+### 16.9 Pruebas
+
+| Prueba | Qué cubre |
+|---|---|
+| `t7-f19-c7-apertura` (11) | §16.1, §16.2, rotación de claves y operador de punta a punta |
+| `t7-f19-c7-bajas` (11) | Duplicadas, dos trabajadores, cancelación contra borrado, pedidos en curso, cortes en cada paso, límites, rutas |
+| `t7-f19-c7-tiempo` (4) | §16.7 y §16.8 |
+| `formato` (12), pantalla (3), proxy y chat | Firma, turnos y revocación de claves; lo que ve la persona; nada pasa con el servicio cerrado |
+| **Ensayo local con el servidor compilado** (21 comprobaciones) | Procesos separados, muerte del servidor con una baja pendiente, **reinicio real de PostgreSQL**, restauración con `pg_dump` y recuperación con el operador |
+
+**Límites de la etapa 2**
+- **No prueba R2.** La firma, los latidos y la lectura se ensayaron contra una carpeta local.
+- Si la base cambia debajo de un servidor en marcha, puede atender hasta 15 segundos antes de notarlo. El procedimiento exige detenerlo antes (§6).
+- Los pedidos que ya estaban en curso cuando se cierra terminan de responder.
+- Cerrado, responde 503 también en la portada. Falta comprobar cómo lo toma la verificación de salud de Railway: si una versión nueva no «queda
+  sana», podría seguir atendiendo la anterior.
+- El ensayo con el servidor compilado es sólo local, con otra herramienta de compilación que la del CI, porque la carpeta de módulos de esta copia es un
+  enlace. El CI compila con la de siempre.
+- Falta el ejecutor de fases de C7, que esta etapa no incluía.
