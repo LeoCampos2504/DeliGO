@@ -553,6 +553,8 @@ Consulta de sólo lectura para TESTING y Production: `scripts/qa/consulta-zona-h
 
 ### 16.9 Pruebas
 
+CI 52625367527 SUCCESS 213/213 sobre `922f3959`.
+
 | Prueba | Qué cubre |
 |---|---|
 | `t7-f19-c7-apertura` (11) | §16.1, §16.2, rotación de claves y operador de punta a punta |

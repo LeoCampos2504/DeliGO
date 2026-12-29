@@ -4,6 +4,7 @@
 
 ## T7-F19-C7 etapa 2 — apertura, firma, latidos y bajas (2026-12-30, sólo rama funcional)
 
+- **Autoridad:** CI 52625367527 SUCCESS 213/213 sobre `922f3959`.
 - **CI, pasos nuevos:** `t7-f19-c7-apertura` (11), `t7-f19-c7-bajas` (11), `t7-f19-c7-tiempo` (4), `baja-cuenta-pendiente` (3), y las tres suites de cuentas que
   faltaban (general, avisos y denuncias). `formato` pasó a 12 y el chat sumó `apertura.test.js`.
 - **Bases propias:** estas suites inician el registro en bases creadas por ellas (`tests/t7-f19-c7-base-propia.ts`), nunca en la compartida.
