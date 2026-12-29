@@ -568,9 +568,18 @@ function closedResponse(isApiRoute: boolean): NextResponse {
       )
 }
 
+// T7-F19-C7 (H-C7-20): «el proceso está vivo», para la verificación de salud de la plataforma. No dice si el servicio está abierto.
+// Es la ÚNICA excepción del cierre, y no deja pasar nada: responde el proxy, sin llegar a ninguna ruta, base ni almacenamiento.
+export const RUTA_VIVO = "/api/internal/vivo"
+
 export function proxy(request: NextRequest) {
   const startTime = Date.now()
   const { pathname } = request.nextUrl
+
+  if (request.method === "GET" && pathname === RUTA_VIVO) {
+    return addSecurityHeaders(NextResponse.json({ vivo: true }, { headers: { "Cache-Control": "no-store" } }))
+  }
+
   const isApiRoute = pathname.startsWith("/api/")
   const isSocketIo = pathname.startsWith("/socket.io")
 

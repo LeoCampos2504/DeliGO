@@ -14,7 +14,7 @@
 
 import { describe, expect, test } from "bun:test"
 import { NextRequest } from "next/server"
-import { config, proxy } from "@/proxy"
+import { config, proxy, RUTA_VIVO } from "@/proxy"
 
 const CLIENTE_COOKIE = "deligo_session_cliente"
 const NEGOCIO_COOKIE = "deligo_session_negocio"
@@ -890,6 +890,30 @@ describe("T7-F19-C7 — servicio cerrado: base sin comprobar o en recuperación"
     await conEstado(null, "EXIGIDO", () => { expect(proxy(req("/")).status).toBe(503) })
     await conEstado(null, undefined, () => { expect(proxy(req("/")).status).toBe(200) })
     await conEstado(true, "EXIGIDO", () => { expect(proxy(req("/")).status).toBe(200) })
+  })
+  test("H-C7-20: «vivo» responde 200 igual abierto, cerrado o sin comprobar, sin decir nada más, y no deja pasar a ninguna ruta", async () => {
+    const respuestas = new Set<string>()
+    for (const [abierto, exigido] of [[true, "EXIGIDO"], [false, "EXIGIDO"], [false, undefined], [null, "EXIGIDO"], [null, undefined]] as const) {
+      await conEstado(abierto, exigido, async () => {
+        for (const cookies of [{}, { [SUPERADMIN_COOKIE]: superadminToken(), [CLIENTE_COOKIE]: uuid() }]) for (const ruta of [RUTA_VIVO, `${RUTA_VIVO}?actorFamily=cliente&x=/api/pedidos`]) {
+          const r = proxy(req(ruta, cookies, { headers: { host: "healthcheck.railway.app", "x-middleware-subrequest": "src/proxy" } }))
+          // La contesta el proxy: sin estos encabezados internos, Next no sigue hacia ninguna ruta.
+          expect([r.headers.get("x-middleware-next"), r.headers.get("x-middleware-rewrite"), r.headers.get("location"), r.headers.get("set-cookie")]).toEqual([null, null, null, null])
+          respuestas.add(JSON.stringify([r.status, await r.text(), [...r.headers.keys()].sort()]))
+        }
+      })
+    }
+    expect(respuestas.size).toBe(1) // idéntica siempre: no permite deducir el estado
+    expect([...respuestas][0]).toContain('[200,"{\\"vivo\\":true}"')
+  })
+  test("H-C7-20: la excepción es esa ruta exacta y sólo GET; cualquier variante sigue cerrada", async () => {
+    await conEstado(false, "EXIGIDO", () => {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]) expect([method, proxy(req(RUTA_VIVO, {}, { method })).status]).toEqual([method, 503])
+      for (const ruta of ["/api/internal/vivo/", "/api/internal/vivo/x", "/api/internal/vivo/../apertura", "/api/internal/vivo%2F..%2Fapertura", "/api/internal/vivo;x", "/api/internal/vivo.png",
+        "/api/internal/VIVO", "/api/internal/%76ivo", "//api/internal/vivo", "/api/internal", "/api/internal/apertura", "/api/internal/realtime/session", "/api/chat/mensajes", "/socket.io/?vivo", "/vivo"]) {
+        expect([ruta, proxy(req(ruta)).status]).toEqual([ruta, 503])
+      }
+    })
   })
   test("ninguna ruta de API queda fuera del proxy por su extensión", () => {
     expect(config.matcher).toContain("/api/:path*")

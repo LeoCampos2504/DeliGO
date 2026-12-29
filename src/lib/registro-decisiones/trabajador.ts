@@ -10,7 +10,7 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 import { notifySuperadmins } from "@/lib/superadmin-notifications"
 import { invalidarApertura, revisarApertura } from "./apertura"
 import { configuracionRegistro } from "./configuracion"
-import { estadoApertura } from "@/lib/apertura-estado"
+import { estadoApertura, guardarEstadoApertura } from "@/lib/apertura-estado"
 import { saludRegistro, type Alerta } from "./estado"
 import { ranuraDe } from "./formato"
 import { comprobarIntegridad, type Integridad } from "./integridad"
@@ -117,10 +117,15 @@ export async function iniciarControlDeApertura(): Promise<void> {
   const global = globalThis as unknown as Record<symbol, boolean | undefined>
   if (global[INICIADO]) return
   global[INICIADO] = true
-  await repetir("la vigilancia", async () => {
+  // Con el registro exigido, la primera verificación puede tardar (lee el almacenamiento). No se espera: el servicio nace cerrado y
+  // el proceso ya puede contestar que está vivo. Sin exigirlo sólo mira la base, con tope de segundos, y sí se espera.
+  const { exigido } = configuracionRegistro()
+  if (exigido) guardarEstadoApertura(false, ["VERIFICANDO"])
+  const primera = repetir("la vigilancia", async () => {
     await revisarApertura(db)
     return estadoApertura()?.motivos.some((m) => m === "BASE_INACCESIBLE" || m === "VERIFICANDO") ? REINTENTO_MS : VIGILANCIA_MS
   })()
+  if (!exigido) await primera
   void repetir("el trabajo", async () => {
     const config = configuracionRegistro()
     if (!config.exigido || !config.contexto || !estadoApertura()?.abierto) return VIGILANCIA_MS
