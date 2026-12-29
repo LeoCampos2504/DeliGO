@@ -2,8 +2,10 @@
 // T7-F19-C7 — Formato del registro externo: cuerpo canónico, claves, cadena e intenciones (puro). Y contrato estático de la
 // etapa 1: nada de la aplicación usa todavía este módulo ni existe un almacenamiento real.
 import { expect, test } from "bun:test"
-import { readdirSync, readFileSync, statSync } from "fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
 import { join } from "path"
+import { AlmacenRegistroCarpeta } from "./almacen-carpeta"
 import { AlmacenRegistroSimulado, RegistroBloqueadoError, RegistroInaccesibleError } from "./almacen"
 import {
   canonico, claveDecision, claveIntencion, HASH_INICIAL, hashCuerpo, claveQueRige, conciliarIntenciones, type DecisionExterna, verificarCadena,
@@ -202,4 +204,24 @@ test("una intención firmada con una clave revocada sólo vale si una decisión 
   const d = { secuencia: 2, tipo: "cuenta_eliminada", intencionId: "a", datos: {}, sujetoId: "c" } as unknown as DecisionExterna
   expect(conciliarIntenciones("testing", [i], [d], revocada)).toEqual({ ok: true, abiertas: [] })
   expect(conciliarIntenciones("testing", [i], [], revocada)).toMatchObject({ ok: false, problema: "CLAVE_REVOCADA" })
+})
+
+test("la carpeta simulada se comporta como la de memoria: crea una sola vez, lista en orden y simula el corte", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "registro-"))
+  try {
+    const s = new AlmacenRegistroCarpeta(dir)
+    const k = (n: number) => claveDecision("local", n)
+    expect(await Promise.all([s.crear(k(1), "a"), s.crear(k(1), "b")]).then((r) => r.sort())).toEqual(["creado", "ya_existe"])
+    expect(["a", "b"]).toContain((await s.leer(k(1)))!)
+    await s.crear(k(3), "c")
+    await s.crear(k(2), "d")
+    expect(await s.listar("registro/v2/local/decisiones/")).toEqual([k(1), k(2), k(3)])
+    expect(await s.listar("registro/v2/local/decisiones/", k(1))).toEqual([k(2), k(3)])
+    expect(await s.leer(k(9))).toBeNull()
+    await expect(s.leer("../afuera")).rejects.toThrow("REGISTRO_CLAVE_INVALIDA")
+    writeFileSync(join(dir, "CAIDO"), "")
+    for (const p of [s.leer(k(1)), s.listar("registro/"), s.crear(k(4), "x")]) await expect(p).rejects.toBeInstanceOf(RegistroInaccesibleError)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -307,3 +307,18 @@ test("O1 · el operador recupera una base de punta a punta con el servicio cerra
   usarRegistroParaPruebas({ exigido: false })
   expect(await correr(["recuperar", "--ejecutar"])).toEqual({ codigo: 2, datos: { error: "REGISTRO_APAGADO" } })
 })
+
+test("A4 · los comandos que escriben se niegan con la base en recuperación; leer se permite", async () => {
+  const o = await nueva()
+  const { prismaStockOpsDeps } = await import("@/lib/stock-reservation-ops")
+  const deps = prismaStockOpsDeps(o.db, (fn) => o.db.$transaction(fn))
+  usarRegistroParaPruebas(exigido(o.s))
+  await sincronizarRegistro(o.db, o.s)
+  expect(await deps.runSerializable(async () => "escribe")).toBe("escribe")
+  await o.db.registroControl.update({ where: { id: 1 }, data: { estado: "RESTAURACION" } })
+  let llego = false
+  expect(await codigo(deps.runSerializable(async () => { llego = true }))).toBe("SERVICIO_CERRADO")
+  expect([llego, typeof (await deps.dbFingerprint())]).toEqual([false, "string"])
+  usarRegistroParaPruebas({ exigido: false })
+  expect(await codigo(deps.runSerializable(async () => null))).toBe("SERVICIO_CERRADO") // también con el registro apagado
+})

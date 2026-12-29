@@ -13,16 +13,12 @@
 //     --reason="<motivo>" [--operation-ref=<id>] [--execute --confirm=ROLLBACK:<n>]
 
 import { db } from "@/lib/db"
-import { exigirApertura } from "@/lib/registro-decisiones/apertura"
 import { runStockSerializable } from "@/lib/stock-lifecycle"
 import { prismaStockOpsDeps, runStockRollbackCommand } from "@/lib/stock-reservation-ops"
 
 if (import.meta.main) {
   const deps = prismaStockOpsDeps(db, (fn) => runStockSerializable(db, fn))
-  // T7-F19-C7: el modo de sólo lectura siempre se permite; escribir, no con una base en recuperación o sin comprobar.
-  const permitido = process.argv.includes("--execute") ? exigirApertura(db, "stock-reservation-rollback") : Promise.resolve(true)
-  permitido
-    .then((si) => (si ? runStockRollbackCommand(process.argv.slice(2), deps) : { output: { result: "SERVICIO_CERRADO" }, exitCode: 1 as const }))
+  runStockRollbackCommand(process.argv.slice(2), deps)
     .then((outcome) => {
       console.log(JSON.stringify(outcome.output, null, 2))
       process.exitCode = outcome.exitCode

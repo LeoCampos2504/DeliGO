@@ -23,7 +23,8 @@
 // Nunca se ejecuta al importarse: los scripts usan `import.meta.main`.
 
 import { createHash, randomUUID } from "node:crypto"
-import type { Prisma } from "@prisma/client"
+import type { Prisma, PrismaClient } from "@prisma/client"
+import { exigirApertura } from "@/lib/registro-decisiones/apertura"
 import {
   cambiarModoReservaStock,
   evaluarCambioModoReservaStock,
@@ -254,7 +255,11 @@ export function prismaStockOpsDeps(
 ): StockOpsDeps {
   return {
     reader: client,
-    runSerializable,
+    // T7-F19-C7: leer (dry-run) siempre se permite; escribir, no con una base en recuperación o sin comprobar.
+    runSerializable: async (fn) => {
+      if (!(await exigirApertura(client as unknown as PrismaClient, "stock-reservation"))) throw new Error("SERVICIO_CERRADO")
+      return runSerializable(fn)
+    },
     dbFingerprint: async () => {
       const rows = await client.$queryRaw<Array<{ id: string }>>`SELECT system_identifier::text AS id FROM pg_control_system()`
       if (!rows[0]?.id) throw new Error("NO_SYSTEM_IDENTIFIER")

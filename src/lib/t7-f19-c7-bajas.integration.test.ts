@@ -12,7 +12,7 @@ import { GET, POST } from "@/app/api/cliente/cuenta/baja/route"
 import { crearRetencion, renovarRetencion } from "@/lib/adjuntos-chat/retencion"
 import { cancelarBaja, confirmarBaja, ESPERAS_MIN, estadoDeBaja, INTENTOS_ANTES_DE_REVISION, intentarBaja, procesarSolicitudesDeBaja, solicitarBaja } from "@/lib/baja-cuenta"
 import { usarRegistroParaPruebas } from "@/lib/registro-decisiones/configuracion"
-import { claveIntencion, prefijoIntenciones } from "@/lib/registro-decisiones/formato"
+import { claveDecision, claveIntencion, prefijoIntenciones } from "@/lib/registro-decisiones/formato"
 import { conAnuncio, RegistroNoDisponibleError } from "@/lib/registro-decisiones/operacion"
 import { usarIntencion } from "@/lib/registro-decisiones/registro"
 import { evaluarApertura } from "@/lib/registro-decisiones/restauracion"
@@ -335,6 +335,15 @@ test("B11 · trabajo de fondo: exporta, late y avisa una vez por hora, sin ident
   const avisos = await db.notificacion.findMany({ where: { userId: admin.id, titulo: "Registro de decisiones", cuerpo: { contains: "bajas de cuenta pendientes" } } })
   expect(avisos).toHaveLength(2)
   expect(JSON.stringify(avisos.map((a) => a.datos))).not.toMatch(/cli-/)
+  // La relectura diaria encuentra lo que el arranque, que lee sólo lo nuevo, no mira.
+  const clave = claveDecision("local", 2)
+  const [sano, alterada] = [s.objetos.get(clave)!, () => db.notificacion.count({ where: { userId: admin.id, cuerpo: { contains: "verificación completa" } } })]
+  s.objetos.set(clave, sano.replace("local", "loca1"))
+  const r1 = await evaluarApertura(db, s)
+  expect([r1.abrir, await alterada()]).toEqual([true, 0])
+  await trabajarRegistro(s, new Date(t + 25 * 3_600_000))
+  expect(await alterada()).toBe(1)
+  s.objetos.set(clave, sano)
   await sincronizarRegistro(db, s)
   expect((await verificarM85(db)).invariantes).toEqual(Object.fromEntries(Object.keys((await verificarM85(db)).invariantes).map((k) => [k, 0])))
   const r = await evaluarApertura(db, s, { completa: true })

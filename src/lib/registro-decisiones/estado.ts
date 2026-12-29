@@ -17,6 +17,7 @@ export type Alerta =
   | "BAJAS_EN_REVISION"
   | "EVIDENCIA_VENCIDA" // contenido que una retención terminada ya no protege y nadie borró
   | "CONFLICTO"
+  | "REGISTRO_ALTERADO" // la verificación completa diaria no cierra
 
 export interface SaludRegistro {
   ultimoLatidoHaceMs: number | null

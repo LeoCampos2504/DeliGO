@@ -14,9 +14,11 @@ import { saludRegistro, type Alerta } from "./estado"
 import { ranuraDe } from "./formato"
 import { emitirLatido } from "./latidos"
 import { sincronizarRegistro, type ContextoRegistro } from "./registro"
+import { evaluarApertura } from "./restauracion"
 
 export const VUELTA_MS = 15_000
 const REPETIR_ALERTA_MS = 60 * 60_000
+const VERIFICACION_COMPLETA_MS = 24 * 60 * 60_000
 
 const TEXTO: Record<Alerta, string> = {
   LATIDO_ATRASADO: "El registro externo no recibe señales hace más de 15 minutos.",
@@ -26,6 +28,7 @@ const TEXTO: Record<Alerta, string> = {
   BAJAS_EN_REVISION: "Hay bajas de cuenta que necesitan revisión.",
   EVIDENCIA_VENCIDA: "Quedó contenido de una retención terminada sin borrar.",
   CONFLICTO: "Dos bases escribieron el mismo registro.",
+  REGISTRO_ALTERADO: "La verificación completa del registro externo encontró diferencias.",
 }
 const avisadas = new Map<Alerta, number>()
 
@@ -56,6 +59,8 @@ async function paso(nombre: string, fn: () => Promise<unknown>) {
 
 let ultimaRanura = ""
 let ultimaVuelta = 0
+let verificadoEn = -Infinity
+let alterado = false
 
 /** Una vuelta completa, con el servicio abierto y el registro configurado. Cada paso está aislado de los demás. */
 export async function trabajarRegistro(reg: ContextoRegistro, ahora = new Date()): Promise<void> {
@@ -65,8 +70,19 @@ export async function trabajarRegistro(reg: ContextoRegistro, ahora = new Date()
     await paso("el latido", async () => { await emitirLatido(db, reg, ahora); ultimaRanura = ranura })
   }
   await paso("las bajas", () => procesarSolicitudesDeBaja(db, reg))
+  // El arranque lee sólo lo nuevo: una vez por día se relee todo. Una diferencia avisa; no cierra un servicio que está sano.
+  if (ahora.getTime() - verificadoEn >= VERIFICACION_COMPLETA_MS) {
+    await paso("la verificación completa", async () => {
+      const r = await evaluarApertura(db, reg, { completa: true })
+      if (!r.abrir && r.motivos.includes("REGISTRO_INACCESIBLE")) return // se repite en la próxima vuelta
+      alterado = !r.abrir
+      if (!r.abrir) console.error("[Registro] Verificación completa:", r.motivos.join(", "))
+      verificadoEn = ahora.getTime()
+    })
+  }
   await paso("las alertas", async () => {
     const { alertas, ...cantidades } = await saludRegistro(db, reg, ahora)
+    if (alterado) alertas.push("REGISTRO_ALTERADO")
     // Lo que venció se borra acá mismo: no depende de que alguien haya programado el mantenimiento en este entorno.
     if (cantidades.evidenciaVencida > 0) await finalizarMensajesDeCuentasEliminadas()
     await avisarAlertas(alertas, cantidades, ahora.getTime())

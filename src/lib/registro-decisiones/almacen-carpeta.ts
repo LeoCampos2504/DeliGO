@@ -45,9 +45,10 @@ export class AlmacenRegistroCarpeta implements AlmacenRegistro {
   }
 
   async leer(clave: string) {
+    const ruta = this.ruta(clave)
     await this.comprobar()
     try {
-      return await readFile(this.ruta(clave), "utf8")
+      return await readFile(ruta, "utf8")
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return null
       throw new RegistroInaccesibleError()
