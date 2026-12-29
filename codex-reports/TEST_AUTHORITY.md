@@ -5,11 +5,12 @@
 ## T7-F19-C7 etapa 2 — apertura, firma, latidos y bajas (2026-12-30, sólo rama funcional)
 
 - **Autoridad:** CI 52625367527 SUCCESS 213/213 sobre `922f3959`.
+- **Corrección de la revisión de `922f3959`:** `t7-f19-c7-apertura` pasó de 11 a 18, y T3 de `t7-f19-c7-tiempo` exige ahora que H-C6-16 esté corregido. Se sumaron al CI las suites del límite
+  de intentos (`auth-login-throttle`), que no corrían ahí.
 - **CI, pasos nuevos:** `t7-f19-c7-apertura` (11), `t7-f19-c7-bajas` (11), `t7-f19-c7-tiempo` (4), `baja-cuenta-pendiente` (3), y las tres suites de cuentas que
   faltaban (general, avisos y denuncias). `formato` pasó a 12 y el chat sumó `apertura.test.js`.
 - **Bases propias:** estas suites inician el registro en bases creadas por ellas (`tests/t7-f19-c7-base-propia.ts`), nunca en la compartida.
 - **Sólo en local:** ensayo con el servidor compilado, con reinicio real de PostgreSQL y recuperación con el operador; piso `b98002b0` sobre M86.
-- T3 de `t7-f19-c7-tiempo` fija el comportamiento actual de H-C6-16. Si se corrige, debe cambiar.
 
 ## T7-F19-C7 etapa 1 — M85 y registro de decisiones (2026-12-29, sólo rama funcional)
 
@@ -18,7 +19,7 @@
 - **F-C5-06:** la clave falsa de `t7-f19-c5-recuperacion` ya no depende del azar.
 - **Contrato actualizado:** B1 de `t7-f19-c6-vinculacion` admite una tabla más, `registro_decisiones`, y comprueba el contenido exacto de su fila.
 - **Sólo en local:** suites del piso `b98002b0` sobre M85, recuperación con `pg_dump` y `pg_restore` (`DELIGO_C7_PG_BIN`) y restauración física.
-- **E6.2 y E6.5** de `t7-f19-c6-autenticacion-reciente` necesitan la base en UTC. En un PostgreSQL local con otra zona fallan (H-C6-16).
+- **E6.2 y E6.5** de `t7-f19-c6-autenticacion-reciente` fallaban en un PostgreSQL local fuera de UTC (H-C6-16). Desde `50ce21d7` pasan en cualquier zona.
 
 ## T7-F19-C3-A0+A1 — certificación en TESTING (2026-12-14)
 

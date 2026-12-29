@@ -12,7 +12,8 @@
   complementaria (contrato §13); la de `eda46b9b` la aprobó salvo un residuo sobre bajas de cuentas ausentes del respaldo, ya corregido y
   aprobado (§13.1). La etapa 2 suma M86, firma Ed25519, latidos, control de apertura (servidor, chat y procesos programados), herramienta del operador
   y reintento de bajas (§16). Está apagada: depende de `REGISTRO_DECISIONES`, que no existe en ningún entorno. No hay almacenamiento ni claves reales. CI
-  52625367527 SUCCESS 213/213 (`922f3959`). [Diseño](codex-reports/T7_F19_C7_DISENO_TECNICO.md) §5.7 y [contrato](codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
+  52625367527 SUCCESS 213/213 (`922f3959`). Su revisión pidió una corrección complementaria, ya hecha y pendiente de otra revisión: contrato §17, M87 y
+  H-C6-16. H-C7-20 quedó diseñado, sin tocar Railway. [Diseño](codex-reports/T7_F19_C7_DISENO_TECNICO.md) §5.7 y [contrato](codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
   Production; F-OPS-01 antes del 11/01/2027. El piso de rollback `b98002b0` rige en TESTING.
 - Detalle: [T7_F19_C6_CERTIFICACION_TESTING.md](codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md).
 

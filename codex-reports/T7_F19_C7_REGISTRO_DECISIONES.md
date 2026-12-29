@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 5 (2026-12-29). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), APAGADA y sin desplegar, para
-revisión independiente. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 6 (2026-12-30). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con la corrección
+complementaria de su revisión (§17), APAGADA y sin desplegar, para una nueva revisión independiente. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -465,7 +465,8 @@ excepción deliberada: una base en `RESTAURACION`, o con el registro ya iniciado
 |---|---|
 | Servidor, al arrancar | Comprueba antes de atender el primer pedido. Si no puede verificar, responde **503 a todo**: páginas, API, chat, mantenimiento y SuperAdmin. No dice por qué |
 | Servidor, en marcha | Cada 15 s mira si la base cambió de servidor, entró en recuperación o en conflicto. Si cambió, cierra, vuelve a comprobar todo y recién después abre |
-| Cerrado | Vuelve a comprobar cada 15 s y abre solo cuando todo cierra |
+| Cerrado | Vuelve a comprobar cada 15 s y abre solo cuando todo se verifica |
+| Sin PostgreSQL | Con el registro exigido, cierra: §17.1 |
 | Chat en vivo | Pregunta cada 10 s. Si el servidor está cerrado, **desconecta a todos** y no admite a nadie. Sin ninguna respuesta afirmativa en 2 minutos, también |
 | Procesos programados | Vencimiento de mesas y de reseñas: comprueban por su cuenta y salen con error. El mantenimiento del chat entra por el servidor |
 | Comandos que escriben (stock, importes) | Se niegan; en modo de sólo lectura, siguen |
@@ -514,7 +515,9 @@ cerrado mientras se usa. Quien la corre necesita acceso directo a la base. Sin `
 | 3 a 5, 7 y 8: importar, volver a aplicar, cerrar accesos | `recuperar` |
 | 6: resolver cada intención incierta | `anular <id> --persona <quién>` o `confirmar <id> --persona <quién>` |
 | Vinculación sin titular | `revisar <id> --persona <quién>` |
-| Comprobar todo y habilitar la apertura | `terminar --falla <momento>` |
+| Comprobar todo y habilitar la apertura | `terminar` |
+
+En una base restaurada, todos exigen además las condiciones de aislamiento de §17.4.
 
 **Límite:** C7 todavía no tiene ejecutor de fases en la aplicación. Si el registro trae una fase A, B o C, la recuperación se detiene ahí. Hoy no puede
 haber ninguna, porque C7 está apagada.
@@ -546,9 +549,9 @@ borraba bien; se comprobó día por día.
 | Zona de la base | Registro, solicitudes, candados y alertas | Límite de intentos de contraseña por cuenta |
 |---|---|---|
 | UTC | Correcto | Bloquea |
-| America/Argentina/Buenos_Aires | Correcto | **No bloquea** |
+| America/Argentina/Buenos_Aires | Correcto | No bloqueaba; **corregido** (§17.6) |
 
-El límite por dirección IP no depende de la base. Es el único código de la aplicación que compara así. No se corrigió, porque sólo se pidió comprobarlo.
+El límite por dirección IP no depende de la base. Era el único código de la aplicación que comparaba así.
 Consulta de sólo lectura para TESTING y Production: `scripts/qa/consulta-zona-horaria.sql`, sin ejecutar.
 
 ### 16.9 Pruebas
@@ -567,8 +570,134 @@ CI 52625367527 SUCCESS 213/213 sobre `922f3959`.
 - **No prueba R2.** La firma, los latidos y la lectura se ensayaron contra una carpeta local.
 - Si la base cambia debajo de un servidor en marcha, puede atender hasta 15 segundos antes de notarlo. El procedimiento exige detenerlo antes (§6).
 - Los pedidos que ya estaban en curso cuando se cierra terminan de responder.
-- Cerrado, responde 503 también en la portada. Falta comprobar cómo lo toma la verificación de salud de Railway: si una versión nueva no «queda
-  sana», podría seguir atendiendo la anterior.
+- Cerrado, responde 503 también en la portada. Cómo convive eso con la verificación de salud de Railway: §17.5.
 - El ensayo con el servidor compilado es sólo local, con otra herramienta de compilación que la del CI, porque la carpeta de módulos de esta copia es un
   enlace. El CI compila con la de siempre.
 - Falta el ejecutor de fases de C7, que esta etapa no incluía.
+
+## 17. Corrección complementaria de la etapa 2 (revisión de `922f3959`)
+
+Todo se reprodujo primero con el código de `922f3959`. Todo quedó como prueba permanente.
+
+| Caso | Con `922f3959` | Ahora |
+|---|---|---|
+| Servidor abierto con la variable apagada; el registro se inicia después en la misma base | **Seguía abierto** | Cierra en la siguiente vigilancia |
+| PostgreSQL deja de responder con el registro exigido | **Seguía autorizado sin límite** | Cierra |
+| Inicio cortado: sin exportar, o sin exigir anuncios | **Abría** | No abre, y se reanuda |
+| Latido de una clave que no regía, fuera de su ranura, o que retrocede | **Abría** | No abre |
+| Registro alterado, detectado por la relectura diaria | **La baja pendiente se ejecutaba igual, en la misma vuelta** | Se suspende antes |
+
+### 17.1 Vigilancia
+
+| Situación, con el registro exigido | Qué pasa |
+|---|---|
+| Falla un instante | Nada: se prueba dos veces |
+| La base no responde o tarda más de 3 s, dos veces | Cierra (`BASE_INACCESIBLE`) y vuelve a probar cada 3 s |
+| Vuelve la misma, sin haberse reiniciado | Abre, aunque el almacenamiento esté caído: nada pudo cambiar |
+| Vuelve otra, o la misma reiniciada | Verificación entera. Sin almacenamiento, no abre |
+| Sólo cae el almacenamiento | Sigue abierto |
+| La propia vigilancia se traba | La autorización **vence sola a los 60 s** |
+
+**Cuánto tarda:** hasta 15 s entre una vigilancia y otra, más lo que tarde en convencerse de que la base no responde. En el ensayo, sin PostgreSQL cerró a
+los 17 s, y un registro iniciado por otro lado se notó a los 15 s.
+
+La vigilancia y el trabajo del registro son dos ciclos separados: una exportación lenta no demora la vigilancia. Con el registro apagado, una base
+caída no cambia nada, como hasta ahora.
+
+**Inicio.** El comando se puede cortar en cualquier punto y repetir. Antes de tocar la base comprueba que pueda firmar, que pueda leer afuera y que
+**no haya ya un registro**: si lo hay, esa base es un respaldo anterior a él. No está completo hasta que la primera decisión está afuera **y** la base
+exige anunciar.
+
+### 17.2 Latidos
+
+Cada uno debe cumplir las cinco condiciones:
+1. lo firma la clave que rige en la secuencia siguiente a la que informa, según las rotaciones de la base y de la cadena externa;
+2. su hora de emisión corresponde a su ranura. La hora es la de la base, para que dos procesos con relojes distintos no parezcan un retroceso;
+3. la secuencia y la cantidad de intenciones nunca bajan;
+4. su hash coincide con el de esa decisión;
+5. todo lo que vio sigue afuera.
+
+Para lo último, el latido informa ahora cuántas intenciones había y **cuáles seguían abiertas**. Son las peligrosas: ninguna decisión las nombra, y si se
+pierde el objeto nadie más sabe que existieron. Al arrancar se miran los últimos 24 latidos; en la lectura completa, dos días.
+
+### 17.3 Falta de conexión contra alteración
+
+| Resultado | Cuándo | Consecuencia |
+|---|---|---|
+| **Sin comprobar** | No se pudo leer, o esta versión no conoce la clave que firmó | No se ejecuta nada irreversible. Se vuelve a probar |
+| **Alterado** | Se leyó y no cuenta la misma historia, **en dos lecturas separadas por 2 s**. La segunda es completa | Bloqueo guardado en la base |
+
+**Faltan decisiones o intenciones que un latido vio:** es una alteración, no un atraso. No se importa, no se abre y se bloquea.
+
+**Mientras dura el bloqueo:**
+- No se ejecutan bajas ni vinculaciones, y no se anuncia, exporta ni late nada. Tampoco se pueden crear retenciones, porque habría que anunciarlas.
+- La base lo impone sola (M87): rechaza la decisión aunque la pida un SQL directo.
+- Las solicitudes de baja esperan sin gastar intentos.
+- Como no late, también lo nota `vigia`, desde afuera.
+- **El servicio que ya estaba abierto sigue**, porque la base está sana. Al reiniciar, no abre.
+- Que el objeto reaparezca no alcanza. Lo levanta una persona, con `levantar-bloqueo`, y sólo si la lectura completa cierra. Queda como decisión en la
+  cadena, sin el nombre de quien la tomó.
+
+**Cuándo se mira.** Antes de cada baja, en cada ranura de 5 minutos y, completo, una vez por día. Siempre **antes** de escribir.
+
+**Límite:** la comprobación previa a una baja lee sólo lo reciente. Una alteración en el medio de la cadena se descubre en la relectura diaria.
+**Pendiente de decidir (D-C7-22):** qué hacer si un objeto se perdió para siempre y el almacenamiento no puede devolverlo. La base conserva el contenido
+exacto de sus decisiones y podría reponerlo, pero no está implementado. Hoy el bloqueo no tendría salida.
+
+### 17.4 Aislamiento para recuperar
+
+Que un servidor cierre solo a los pocos segundos no alcanza. Con una base restaurada, cada comando que escribe comprueba **antes y después de cada
+tramo**, y si falta algo no escribe:
+
+| Condición | Cómo la comprueba |
+|---|---|
+| Nadie más conectado a esa base | Cuenta las conexiones ajenas: servidor nuevo, procesos programados o consolas |
+| El servidor anterior no siguió después de la falla | No hay latidos posteriores al momento declarado |
+| El servidor anterior está detenido | Su último latido tiene más de 6 minutos: pasó una ranura entera sin señales |
+| Su credencial de escritura se revocó | **No se puede comprobar.** Lo declara quien opera, con `--servidor-anterior-detenido` |
+| Un solo operador | Candado de la base |
+
+El servidor nuevo se arranca **después** de `terminar`, no antes. Para resolver una intención tras un simple reinicio de PostgreSQL hay que declarar
+`--sin-restauracion`: la herramienta no puede distinguir una cosa de la otra.
+
+### 17.5 Railway: vivo no es lo mismo que habilitado (H-C7-20, diseño)
+
+**Qué dice su documentación** ([verificación de salud](https://docs.railway.com/deployments/healthchecks)):
+- Sin una ruta configurada, una versión se considera sana apenas arranca.
+- Con una ruta, espera una respuesta 2xx hasta 300 s. Si no llega, la publicación falla y **sigue la versión anterior**.
+- Después de publicar **sigue verificando**: una réplica que falla repetidamente queda marcada como «Unresponsive».
+
+No miré qué tiene configurado hoy el proyecto.
+
+**Riesgo.** Si la ruta fuera la portada, un servicio cerrado a propósito parecería roto. Railway dejaría atendiendo la versión anterior, que podría abrir
+justo la base que no se pudo verificar.
+
+| Señal | Ruta | Cerrado al público | Quién la usa |
+|---|---|---|---|
+| **Vivo**: el proceso responde | `/api/internal/vivo` (a crear) | 200 | Railway, y nadie más |
+| **Habilitado**: puede atender | `/api/internal/apertura` (existe) | 503 | Chat y monitoreo |
+
+**Reglas para implementarla:**
+1. Sería la **única** excepción del cierre: ruta exacta, sólo GET, sin consultar la base y con una respuesta fija que no dice si está abierto.
+2. Un proceso cerrado no termina ni se reinicia: queda vivo, verificando.
+3. La portada cerrada sigue respondiendo 503. Nunca 200.
+4. Una versión nueva cerrada **debe reemplazar** a la anterior: es el resultado seguro.
+5. Orden: implementar la ruta, desplegar, recién entonces configurarla en Railway, y ensayar en TESTING una publicación con el servicio cerrado.
+
+### 17.6 Límite de intentos de contraseña (H-C6-16)
+
+Corregido en `50ce21d7`, aparte. La consulta convierte todas las fechas a UTC. Probado en UTC, America/Argentina/Buenos_Aires y Asia/Tokyo, y las suites
+de autenticación completas en las dos primeras: 114 de 114 en cada una. En una base que ya estuviera en UTC no cambia nada.
+
+### 17.7 Migración M87, pruebas y piso
+
+`20261231120000_t7_f19_c7_integridad_registro`: tres columnas nulas en `registro_control` y tres funciones reemplazadas. M85 y M86 no cambiaron.
+
+| Prueba | Resultado local |
+|---|---|
+| Apertura (18), bajas (11), tiempo (4), M85 (25), recuperación (5), integridad (8), formato (12) | Todas pasan |
+| Todas las suites de C1 a C7, M84, cuentas, adjuntos, autenticación y recuperación, con `pg_dump` | 541 pasan, 0 fallan |
+| Código de `b98002b0` sobre M85, M86 y M87 | 374 pasan. Falla B1, que espera una tabla menos |
+| Servidor compilado, con PostgreSQL detenido y reiniciado, aislamiento y alteración | 35 comprobaciones, todas pasan |
+
+El piso no cambia: `b98002b0` mientras el registro no se inicie; después, la primera versión con esta corrección.

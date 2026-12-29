@@ -39,15 +39,18 @@
   revisión de `eda46b9b`.
 - **H-C7-17 — Residuo de H-C7-15: la baja de una cuenta ausente del respaldo no retiraba los datos de los pedidos que había vinculado
   (CORREGIDO; aprobado en la revisión de `aa1dde2d`).** Nunca estuvo desplegado. [Contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13.1.
-- **H-C7-18 — Una intención abierta de otro servidor impedía abrir aunque nunca se hubiera exportado (CORREGIDO en la rama funcional, pendiente de
-  revisión).** Ahora no impide abrir si además se comprueba que afuera no está. Contrato §16.2.
-- **H-C7-19 — Cualquier retención histórica daba por protegido para siempre el contenido de un pedido (CORREGIDO en la rama funcional, pendiente de
-  revisión).** Sólo afectaba a la comprobación de apertura; el mantenimiento ya borraba bien. Contrato §16.7.
-- **H-C7-20 — Un servicio cerrado responde 503 en todas las rutas; falta comprobar cómo lo toma la verificación de salud de Railway (ABIERTO, antes de
-  desplegar con el registro activado).** Contrato §16.9.
-- **H-C6-16 — El límite de intentos de contraseña depende de que la base esté en UTC (menor, ABIERTO).** Guarda fechas sin zona y las compara con
-  `NOW()`. **Comprobado en las dos zonas:** en UTC bloquea; en America/Argentina/Buenos_Aires, no (`t7-f19-c7-tiempo`, T3). El límite por IP no
-  depende de esto. Consulta de sólo lectura lista para TESTING y Production, sin ejecutar: `scripts/qa/consulta-zona-horaria.sql`. Sin corregir.
+- **H-C7-18 — Una intención abierta de otro servidor impedía abrir aunque nunca se hubiera exportado (CORREGIDO; aprobado en la revisión de `922f3959`).** Ahora no impide abrir si además se comprueba que afuera no está. Contrato §16.2.
+- **H-C7-19 — Cualquier retención histórica daba por protegido para siempre el contenido de un pedido (CORREGIDO; aprobado en la revisión de
+  `922f3959`).** Sólo afectaba a la comprobación de apertura; el mantenimiento ya borraba bien. Contrato §16.7.
+- **H-C7-20 — Un servicio cerrado responde 503 en todas las rutas; con una verificación de salud sobre la portada, Railway lo tomaría por roto y dejaría
+  la versión anterior (ABIERTO, diseñado).** Falta implementar una ruta de «vivo» y configurarla. Contrato §17.5.
+- **H-C7-21 a H-C7-25 — Control de apertura e integridad de la etapa 2 (CORREGIDOS en la rama funcional, pendientes de revisión).** 21: no notaba un
+  registro iniciado después. 22: conservaba la autorización sin PostgreSQL. 23: abría con un inicio a medio hacer. 24: no controlaba clave, ranura ni
+  retroceso de los latidos. 25: seguía ejecutando bajas con el registro alterado. Nunca estuvieron desplegados. Contrato §17.
+- **D-C7-22 — Qué hacer si un objeto del registro se pierde para siempre (PENDIENTE de decisión).** Contrato §17.3.
+- **H-C6-16 — El límite de intentos de contraseña dependía de que la base estuviera en UTC (menor, CORREGIDO en `50ce21d7`, sin desplegar).** Comparaba
+  fechas sin zona con `NOW()`. Probado en tres zonas. Hasta desplegarlo, vale consultar la zona de TESTING y Production con
+  `scripts/qa/consulta-zona-horaria.sql`, de sólo lectura y sin ejecutar.
 - **F-C5-06 — Prueba de C5 que fallaba al azar, 1 de cada 32 corridas (CORREGIDO en `6008df1d`, sólo de la prueba).** «claves inválidas…» arma
   una clave falsa cambiando un carácter, que a veces coincide con el verdadero; entonces la reserva responde 200, correctamente. No es
   una falla de la recuperación. Ahora excluye ese carácter y exige que ninguna clave falsa se acepte.
