@@ -425,6 +425,12 @@ jobs:
       # tablas, 404 uniforme, autenticación reciente, orden G3 posterior al commit y su falla, matriz de concurrencia en
       # ambos órdenes, vencimientos durante la espera, borrado de cuenta con borradoConClienteId y piso de rollback.
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c6-vinculacion.integration.test.ts
+      # T7-F19-C7 etapa 1: registro externo de decisiones (formato y cadena, puro), M85 en bases propias creadas con todas
+      # las migraciones (fases A → B → C, orden, plazos, no reapertura, excepciones acotadas, apagado, registro, intención,
+      # exportación y conflicto) y recuperación desde un respaldo con almacenamiento SIMULADO.
+      - run: bun --no-env-file test --timeout 60000 src/lib/registro-decisiones/formato.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-m85.integration.test.ts
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-restauracion.integration.test.ts
       # T7-F19-C4: tiempo real del comprador invitado. Monolito: seudónimo y tokens con aut, evento del comprador con
       # destinatario recalculado por intento, órdenes G3, publicación única de todos los productores, cliente aislado de
       # la cuenta (fusión por id sin adelantar la revisión) y, sobre el PostgreSQL efímero, token y sala con 404

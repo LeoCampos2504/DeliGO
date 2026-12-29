@@ -1,0 +1,127 @@
+// ============================================
+// T7-F19-C7 — Registro de decisiones: formato, claves y comprobación de la cadena (puro, sin base ni red)
+// ============================================
+// Contrato: codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md §4. Un objeto por decisión, encadenado con el anterior por
+// hash. El cuerpo se construye una sola vez, al sellar, y se guarda tal cual: lo exportado y lo que hay en la base son los
+// mismos bytes. La cadena detecta faltantes, desorden y alteraciones; no autentica a quien escribe (D-C7-18).
+import { createHash } from "crypto"
+
+export const VERSION_REGISTRO = 1
+export const HASH_INICIAL = "0".repeat(64)
+export const ENTORNOS = ["production", "testing", "local"] as const
+export type Entorno = (typeof ENTORNOS)[number]
+
+export const TIPOS_DECISION = [
+  "inicio_registro", "control", "latido", "intencion_anulada", "cuenta_eliminada", "retencion_creada",
+  "retencion_ampliada", "retencion_resuelta", "vinculacion", "fase_a", "fase_b", "fase_c",
+] as const
+export type TipoDecision = (typeof TIPOS_DECISION)[number]
+
+export const TIPOS_INTENCION = ["cuenta_eliminada", "retencion_creada", "fase_a", "fase_b", "fase_c"] as const
+export type TipoIntencion = (typeof TIPOS_INTENCION)[number]
+
+export interface CuerpoDecision {
+  v: number
+  entorno: Entorno
+  secuencia: number
+  decisionId: string
+  tipo: TipoDecision
+  sujetoId: string
+  datos: Record<string, unknown>
+  decididaEn: string
+  intencionId: string | null
+  hashAnterior: string
+}
+
+export interface CuerpoIntencion {
+  v: number
+  entorno: Entorno
+  id: string
+  tipo: TipoIntencion
+  sujetoId: string
+  creadaEn: string
+}
+
+/** JSON con las claves de todos los niveles ordenadas: los mismos datos dan siempre los mismos bytes. */
+export function canonico(valor: unknown): string {
+  if (Array.isArray(valor)) return `[${valor.map(canonico).join(",")}]`
+  if (valor !== null && typeof valor === "object") {
+    const o = valor as Record<string, unknown>
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonico(o[k])}`).join(",")}}`
+  }
+  if (valor === undefined) throw new Error("REGISTRO_VALOR_INDEFINIDO")
+  return JSON.stringify(valor)
+}
+
+export const hashCuerpo = (cuerpo: string) => createHash("sha256").update(cuerpo, "utf8").digest("hex")
+
+const raiz = (entorno: Entorno) => `registro/v${VERSION_REGISTRO}/${entorno}`
+export const prefijoDecisiones = (entorno: Entorno) => `${raiz(entorno)}/decisiones/`
+export const prefijoIntenciones = (entorno: Entorno) => `${raiz(entorno)}/intenciones/`
+export const claveIntencion = (entorno: Entorno, id: string) => `${prefijoIntenciones(entorno)}${id}.json`
+export function claveDecision(entorno: Entorno, secuencia: number): string {
+  if (!Number.isSafeInteger(secuencia) || secuencia < 1) throw new Error("REGISTRO_SECUENCIA_INVALIDA")
+  return `${prefijoDecisiones(entorno)}${String(secuencia).padStart(12, "0")}.json`
+}
+
+export type ProblemaRegistro =
+  | "SECUENCIA_INCOMPLETA" // falta un objeto en el medio o al principio
+  | "OBJETO_INVALIDO" // clave, versión, entorno o contenido que no corresponden
+  | "CADENA_ROTA" // un cuerpo no coincide con el hash que guarda el siguiente
+  | "DECISION_REPETIDA" // el mismo identificador con dos secuencias
+
+export interface ObjetoRegistro { clave: string; cuerpo: string }
+export interface DecisionExterna extends CuerpoDecision { cuerpo: string; hash: string }
+
+/** Comprueba todos los objetos de decisiones. Con cualquier problema no devuelve decisiones: no se usa nada a medias. */
+export function verificarCadena(
+  entorno: Entorno,
+  objetos: readonly ObjetoRegistro[],
+): { ok: true; decisiones: DecisionExterna[] } | { ok: false; problema: ProblemaRegistro; clave: string } {
+  const ordenados = [...objetos].sort((a, b) => (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0))
+  const decisiones: DecisionExterna[] = []
+  const vistos = new Set<string>()
+  let anterior = HASH_INICIAL
+  for (const [i, objeto] of ordenados.entries()) {
+    const mal = (problema: ProblemaRegistro) => ({ ok: false as const, problema, clave: objeto.clave })
+    let c: CuerpoDecision
+    try {
+      c = JSON.parse(objeto.cuerpo) as CuerpoDecision
+      if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || !TIPOS_DECISION.includes(c.tipo)
+        || typeof c.decisionId !== "string" || typeof c.sujetoId !== "string" || c.datos === null || typeof c.datos !== "object"
+        || Number.isNaN(Date.parse(c.decididaEn)) || objeto.clave !== claveDecision(entorno, c.secuencia)
+        || canonico(c) !== objeto.cuerpo) return mal("OBJETO_INVALIDO")
+    } catch {
+      return mal("OBJETO_INVALIDO")
+    }
+    if (c.secuencia !== i + 1 || (c.secuencia === 1) !== (c.tipo === "inicio_registro")) return mal("SECUENCIA_INCOMPLETA")
+    if (c.hashAnterior !== anterior) return mal("CADENA_ROTA")
+    if (vistos.has(c.decisionId)) return mal("DECISION_REPETIDA")
+    vistos.add(c.decisionId)
+    anterior = hashCuerpo(objeto.cuerpo)
+    decisiones.push({ ...c, cuerpo: objeto.cuerpo, hash: anterior })
+  }
+  return { ok: true, decisiones }
+}
+
+/** Intenciones exportadas sin decisión que las cierre: su resultado es incierto (§5). */
+export function intencionesAbiertas(
+  entorno: Entorno,
+  objetos: readonly ObjetoRegistro[],
+  decisiones: readonly DecisionExterna[],
+): { ok: true; abiertas: CuerpoIntencion[] } | { ok: false; problema: ProblemaRegistro; clave: string } {
+  const cerradas = new Set(decisiones.map((d) => d.intencionId).filter(Boolean))
+  const abiertas: CuerpoIntencion[] = []
+  for (const objeto of objetos) {
+    try {
+      const c = JSON.parse(objeto.cuerpo) as CuerpoIntencion
+      if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || !TIPOS_INTENCION.includes(c.tipo) || typeof c.sujetoId !== "string"
+        || Number.isNaN(Date.parse(c.creadaEn)) || objeto.clave !== claveIntencion(entorno, c.id)
+        || canonico(c) !== objeto.cuerpo) throw new Error("invalida")
+      if (!cerradas.has(c.id)) abiertas.push(c)
+    } catch {
+      return { ok: false, problema: "OBJETO_INVALIDO", clave: objeto.clave }
+    }
+  }
+  return { ok: true, abiertas }
+}

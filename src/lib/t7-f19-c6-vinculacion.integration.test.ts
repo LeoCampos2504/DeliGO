@@ -393,8 +393,12 @@ test("B1 · sólo cambian las tablas previstas y sólo las columnas previstas; e
   await vinculadoOk(await vincular(c, s, p), p)
   // Ninguna otra tabla cambia: stock, reservas de stock, caja, tarifas, movimientos, pagos, negocio, notificaciones, etc.
   expect(cambiadas(antes, await huellas())).toEqual([
-    "accesos_pedido_invitado", "audit_logs", "chat_mensajes", "claves_recuperacion_invitado", "pedidos", "pedidos_invitado", "reservas_canje_invitado",
+    "accesos_pedido_invitado", "audit_logs", "chat_mensajes", "claves_recuperacion_invitado", "pedidos", "pedidos_invitado", "registro_decisiones",
+    "reservas_canje_invitado",
   ])
+  // T7-F19-C7 (M85): la única fila nueva del registro es la decisión de vincular, con ids y sin la sesión invitada.
+  const decisiones = await db.registroDecision.findMany({ where: { sujetoId: p } })
+  expect(decisiones.map((d) => [d.tipo, d.datos, d.secuencia])).toEqual([["vinculacion", { clienteId: c.id }, null]])
   const b = await foto()
 
   expect(b.pedido).toEqual({ ...a.pedido, clienteId: c.id })

@@ -2171,8 +2171,80 @@ model PedidoInvitado {
   vinculadoCliente   Cliente?  @relation("PedidoInvitadoVinculado", fields: [vinculadoClienteId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   /// T7-F19-C5 (M83): claves de recuperación (a lo sumo una ACTIVA, índice único parcial en SQL).
   claves         ClaveRecuperacionInvitado[]
+  /// T7-F19-C7 (M85): marcas de las fases A → B → C. Una sola escritura, en orden, comprobadas por triggers. Nada las
+  /// escribe todavía (modo APAGADO).
+  accesoCerradoEn    DateTime?
+  ultimaRevocacionEn DateTime?
+  sanitizadoEn       DateTime?
+  desvinculadoEn     DateTime?
 
   @@map("pedidos_invitado")
+}
+
+/// T7-F19-C7 (M85): fila única. Modo APAGADO y plazos sin valor hasta su aprobación (D-C7-4 a D-C7-6, D-C7-14).
+model RetencionInvitadosControl {
+  id                 Int       @id @default(1)
+  modo               String    @default("APAGADO") // APAGADO | SIMULACION | ACTIVO
+  diasAcceso         Int?
+  diasDatos          Int?
+  diasVinculos       Int?
+  diasAuditoria      Int?
+  enmascararNegocio  Boolean?
+  ultimaSimulacionEn DateTime?
+  actualizadoEn      DateTime?
+  actualizadoPor     String?
+
+  @@map("retencion_invitados_control")
+}
+
+/// T7-F19-C7 (M85): registro de decisiones irreversibles (T7_F19_C7_REGISTRO_DECISIONES.md). Independiente de C7
+/// (H-C7-11). Lo escriben triggers; reglas de sellado, secuencia e inmutabilidad en la migración.
+model RegistroControl {
+  id                Int       @id @default(1)
+  entorno           String? // production | testing | local
+  iniciadoEn        DateTime?
+  estado            String    @default("NORMAL") // NORMAL | RESTAURACION
+  exigirIntencion   Boolean   @default(false)
+  ultimaSecuencia   BigInt    @default(0)
+  ultimoHash        String    @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+  conflictoEn       DateTime?
+  accesosCerradosEn DateTime?
+
+  @@map("registro_control")
+}
+
+model IntencionDecision {
+  id          String    @id
+  tipo        String
+  sujetoId    String
+  creadaEn    DateTime  @default(dbgenerated("fn_c3_ahora_utc()"))
+  exportadaEn DateTime?
+  importadaEn DateTime?
+  cerradaEn   DateTime?
+  resultado   String? // ejecutada | anulada
+
+  @@map("intenciones_decision")
+}
+
+model RegistroDecision {
+  id                    BigInt    @id @default(autoincrement())
+  decisionId            String    @unique @default(dbgenerated("(gen_random_uuid())::text"))
+  tipo                  String
+  sujetoId              String
+  datos                 Json      @default("{}")
+  decididaEn            DateTime  @default(dbgenerated("fn_c3_ahora_utc()"))
+  intencionId           String?   @unique
+  secuencia             BigInt?   @unique
+  cuerpo                String?
+  hash                  String?   @db.Char(64)
+  selladaEn             DateTime?
+  exportadaEn           DateTime?
+  importadaEn           DateTime?
+  reaplicadaEn          DateTime?
+  resultadoReaplicacion String? // aplicada | sin_efecto | omitida | ya_presente
+
+  @@index([sujetoId, tipo])
+  @@map("registro_decisiones")
 }
 
 /// T7-F19-C5 (M83): clave privada de recuperación. Nunca guarda la clave: sólo el derivado HMAC (`digest`) y la

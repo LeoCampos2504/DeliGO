@@ -1,0 +1,294 @@
+// ============================================
+// T7-F19-C7 — Recuperación de una base restaurada y comprobación de apertura
+// ============================================
+// Contrato: codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md §5–§8. Las decisiones posteriores al respaldo se vuelven a
+// aplicar UNA POR UNA y en su orden histórico; la primera falla detiene el proceso. Ante cualquier duda no se abre.
+// Nada consulta `evaluarApertura` desde la aplicación todavía (etapa 2).
+import { Prisma, type PrismaClient } from "@prisma/client"
+import type { AlmacenRegistro } from "./almacen"
+import {
+  claveIntencion, intencionesAbiertas, prefijoDecisiones, prefijoIntenciones, verificarCadena,
+  type CuerpoIntencion, type DecisionExterna, type Entorno, type ObjetoRegistro, type ProblemaRegistro, type TipoDecision,
+} from "./formato"
+import { controlRegistro } from "./registro"
+
+type Tx = Prisma.TransactionClient
+
+export type MotivoCierre =
+  | "REGISTRO_INACCESIBLE"
+  | "REGISTRO_NO_INICIADO"
+  | "RESPALDO_ANTERIOR_AL_REGISTRO"
+  | "ENTORNO_DISTINTO"
+  | ProblemaRegistro
+  | "REGISTRO_EXTERNO_INCOMPLETO" // la base ya había exportado algo que afuera no está
+  | "REGISTRO_DIVERGENTE" // la base y el registro cuentan historias distintas
+  | "BASE_ATRASADA" // hay decisiones externas que la base no conoce
+  | "DECISIONES_SIN_REAPLICAR"
+  | "DECISIONES_SIN_EXPORTAR"
+  | "INTENCIONES_ABIERTAS"
+  | "CONFLICTO"
+  | "ACCESOS_SIN_CERRAR"
+  | "REGISTRO_SILENCIOSO" // el último registro es demasiado viejo respecto de la falla
+
+export class RecuperacionRechazadaError extends Error {
+  constructor(readonly motivos: MotivoCierre[]) { super(`RECUPERACION_RECHAZADA: ${motivos.join(", ")}`) }
+}
+
+type Lectura =
+  | { ok: false; motivos: MotivoCierre[] }
+  | { ok: true; entorno: Entorno; decisiones: DecisionExterna[]; abiertas: CuerpoIntencion[] }
+
+async function leerObjetos(almacen: AlmacenRegistro, prefijo: string): Promise<ObjetoRegistro[]> {
+  const claves = await almacen.listar(prefijo)
+  const objetos: ObjetoRegistro[] = []
+  for (let i = 0; i < claves.length; i += 20) {
+    objetos.push(...await Promise.all(claves.slice(i, i + 20).map(async (clave) => {
+      const cuerpo = await almacen.leer(clave)
+      if (cuerpo === null) throw new Error("REGISTRO_OBJETO_AUSENTE")
+      return { clave, cuerpo }
+    })))
+  }
+  return objetos
+}
+
+/** Lee y comprueba el registro externo completo, y que sea la continuación de lo que la base ya tenía. */
+async function leerRegistro(db: PrismaClient, almacen: AlmacenRegistro, entornoEsperado: Entorno): Promise<Lectura> {
+  const no = (...motivos: MotivoCierre[]): Lectura => ({ ok: false, motivos })
+  const control = await controlRegistro(db)
+  let objetos: ObjetoRegistro[]
+  let objetosIntencion: ObjetoRegistro[]
+  try {
+    objetos = await leerObjetos(almacen, prefijoDecisiones(entornoEsperado))
+    objetosIntencion = await leerObjetos(almacen, prefijoIntenciones(entornoEsperado))
+  } catch {
+    return no("REGISTRO_INACCESIBLE")
+  }
+  // Una base sin el inicio no puede demostrar qué pasó antes de él: no hay excepción (§7).
+  if (!control.entorno || control.ultimaSecuencia === BigInt(0)) {
+    return no(objetos.length > 0 ? "RESPALDO_ANTERIOR_AL_REGISTRO" : "REGISTRO_NO_INICIADO")
+  }
+  if (control.entorno !== entornoEsperado) return no("ENTORNO_DISTINTO")
+  const cadena = verificarCadena(entornoEsperado, objetos)
+  if (!cadena.ok) return no(cadena.problema)
+  const intenciones = intencionesAbiertas(entornoEsperado, objetosIntencion, cadena.decisiones)
+  if (!intenciones.ok) return no(intenciones.problema)
+
+  const ultimaExportada = await db.registroDecision.aggregate({ where: { exportadaEn: { not: null } }, _max: { secuencia: true } })
+  if (Number(ultimaExportada._max.secuencia ?? 0) > cadena.decisiones.length) return no("REGISTRO_EXTERNO_INCOMPLETO")
+  // La última decisión en común debe ser idéntica; por la cadena, eso prueba todo lo anterior.
+  const comun = Math.min(Number(control.ultimaSecuencia), cadena.decisiones.length)
+  if (comun > 0) {
+    const local = await db.registroDecision.findUnique({ where: { secuencia: comun }, select: { hash: true } })
+    if (local?.hash !== cadena.decisiones[comun - 1].hash) return no("REGISTRO_DIVERGENTE")
+  }
+  const externas = new Set(objetosIntencion.map((o) => o.clave))
+  const exportadas = await db.intencionDecision.findMany({ where: { exportadaEn: { not: null } }, select: { id: true } })
+  if (exportadas.some((i) => !externas.has(claveIntencion(entornoEsperado, i.id)))) return no("REGISTRO_EXTERNO_INCOMPLETO")
+  return { ok: true, entorno: entornoEsperado, decisiones: cadena.decisiones, abiertas: intenciones.abiertas }
+}
+
+/**
+ * Pasa la base a RESTAURACION e importa lo posterior al respaldo. No aplica nada. Se puede repetir tras un corte.
+ * Una decisión que la base ya tenía confirmada, pero sin numerar al tomar el respaldo, sólo recibe su número.
+ */
+export async function importarRegistro(db: PrismaClient, almacen: AlmacenRegistro, entorno: Entorno): Promise<{ importadas: number; inciertas: number }> {
+  const r = await leerRegistro(db, almacen, entorno)
+  if (!r.ok) throw new RecuperacionRechazadaError(r.motivos)
+  await db.registroControl.updateMany({ where: { id: 1, estado: "NORMAL" }, data: { estado: "RESTAURACION" } })
+  await db.registroControl.updateMany({ where: { id: 1, conflictoEn: { not: null } }, data: { conflictoEn: null } })
+
+  let importadas = 0
+  for (const d of r.decisiones.slice(Number((await controlRegistro(db)).ultimaSecuencia))) {
+    const ahora = new Date()
+    const sello = { secuencia: d.secuencia, cuerpo: d.cuerpo, hash: d.hash, selladaEn: ahora, exportadaEn: ahora, importadaEn: ahora }
+    const propia = await db.registroDecision.findUnique({ where: { decisionId: d.decisionId }, select: { id: true } })
+    if (propia) {
+      await db.registroDecision.update({ where: { id: propia.id }, data: { ...sello, reaplicadaEn: ahora, resultadoReaplicacion: "ya_presente" } })
+    } else {
+      await db.registroDecision.create({
+        data: {
+          ...sello, decisionId: d.decisionId, tipo: d.tipo, sujetoId: d.sujetoId, datos: d.datos as Prisma.InputJsonValue,
+          decididaEn: new Date(d.decididaEn), intencionId: d.intencionId,
+        },
+      })
+    }
+    importadas++
+  }
+  // Intenciones que la base tenía abiertas y cuya decisión se conoció después del respaldo.
+  await db.$executeRaw(Prisma.sql`
+    UPDATE "intenciones_decision" i SET "cerradaEn" = "fn_c3_ahora_utc"(),
+      "resultado" = CASE WHEN d."tipo" = 'intencion_anulada' THEN 'anulada' ELSE 'ejecutada' END
+    FROM "registro_decisiones" d WHERE i."cerradaEn" IS NULL AND d."intencionId" = i."id" AND d."importadaEn" IS NOT NULL`)
+  for (const i of r.abiertas) {
+    if (await db.intencionDecision.findUnique({ where: { id: i.id }, select: { id: true } })) continue
+    const ahora = new Date()
+    await db.intencionDecision.create({
+      data: { id: i.id, tipo: i.tipo, sujetoId: i.sujetoId, creadaEn: new Date(i.creadaEn), exportadaEn: ahora, importadaEn: ahora },
+    })
+  }
+  return { importadas, inciertas: await db.intencionDecision.count({ where: { cerradaEn: null } }) }
+}
+
+/** Repite el efecto dentro de la transacción. «sin_efecto»: la cuenta o el pedido no existen en el respaldo. */
+export type Aplicador = (tx: Tx, d: { sujetoId: string; datos: Record<string, unknown>; decididaEn: Date }) => Promise<"aplicada" | "sin_efecto">
+export type Aplicadores = Record<"cuenta_eliminada" | "fase_a" | "fase_b" | "fase_c", Aplicador>
+
+export class ReaplicacionDetenidaError extends Error {
+  constructor(readonly secuencia: number, readonly tipo: string, readonly causa: unknown) {
+    super(`REAPLICACION_DETENIDA en ${secuencia} (${tipo}): ${causa instanceof Error ? causa.message : String(causa)}`)
+  }
+}
+
+type Elemento = { id: string; adjuntoId: string | null; mensajeId: string | null }
+
+async function pedidoExiste(tx: Tx, id: string) {
+  return (await tx.$queryRaw<unknown[]>(Prisma.sql`SELECT 1 FROM "pedidos" WHERE "id" = ${id} FOR UPDATE`)).length > 0
+}
+
+/** Elementos que se pueden volver a cargar: existen en el respaldo. */
+async function elementosPresentes(tx: Tx, pedidoId: string, elementos: Elemento[]) {
+  for (const e of elementos) {
+    const n = e.adjuntoId
+      ? await tx.adjuntoChat.count({ where: { id: e.adjuntoId, pedidoId } })
+      : await tx.chatMensaje.count({ where: { id: e.mensajeId ?? "", pedidoId } })
+    if (n === 0) return false
+  }
+  return true
+}
+
+const cargarElementos = (tx: Tx, retencionId: string, pedidoId: string, elementos: Elemento[]) =>
+  tx.retencionElemento.createMany({ data: elementos.map((e) => ({ id: e.id, retencionId, pedidoId, adjuntoId: e.adjuntoId, mensajeId: e.mensajeId })) })
+
+/**
+ * Vuelve con su identificador y fechas originales. Una selección ya vencida, o con elementos que el respaldo no tiene,
+ * vuelve con alcance «pedido»: protege de más, nunca de menos.
+ */
+const reaplicarRetencion: Aplicador = async (tx, { sujetoId: pedidoId, datos }) => {
+  if (!(await pedidoExiste(tx, pedidoId))) return "sin_efecto"
+  const r = datos as { retencionId: string; motivo: string; alcance: string; desde: string; hasta: string; elementos: Elemento[] }
+  const hasta = new Date(r.hasta)
+  const seleccion = r.alcance === "seleccion" && hasta.getTime() > Date.now() + 60_000 && (await elementosPresentes(tx, pedidoId, r.elementos))
+  await tx.retencionPedido.create({
+    data: { id: r.retencionId, pedidoId, motivo: r.motivo, alcance: seleccion ? "seleccion" : "pedido", desde: new Date(r.desde), hasta, creadaPor: "recuperacion" },
+  })
+  if (seleccion) await cargarElementos(tx, r.retencionId, pedidoId, r.elementos)
+  return "aplicada"
+}
+
+const reaplicarAmpliacion: Aplicador = async (tx, { sujetoId: pedidoId, datos }) => {
+  if (!(await pedidoExiste(tx, pedidoId))) return "sin_efecto"
+  const { retencionId, elementos } = datos as { retencionId: string; elementos: Elemento[] }
+  const r = await tx.retencionPedido.findUnique({ where: { id: retencionId } })
+  if (!r || r.alcance === "pedido") return "sin_efecto" // ya cubre el pedido entero
+  if (r.resueltaEn || r.hasta.getTime() <= Date.now() + 60_000 || !(await elementosPresentes(tx, pedidoId, elementos))) {
+    throw new Error("RETENCION_NO_AMPLIABLE") // decide una persona: no se deja un elemento sin proteger
+  }
+  await cargarElementos(tx, retencionId, pedidoId, elementos)
+  return "aplicada"
+}
+
+const reaplicarResolucion: Aplicador = async (tx, { sujetoId: pedidoId, datos }) => {
+  if (!(await pedidoExiste(tx, pedidoId))) return "sin_efecto"
+  const r = datos as { retencionId: string; resueltaEn: string; estadoFinal: string }
+  const { count } = await tx.retencionPedido.updateMany({
+    where: { id: r.retencionId, resueltaEn: null }, data: { resueltaEn: new Date(r.resueltaEn), estadoFinal: r.estadoFinal },
+  })
+  return count === 1 ? "aplicada" : "sin_efecto"
+}
+
+/** Tipos que no cambian datos de personas: consta que se leyeron. Una vinculación se lista y la resuelve una persona. */
+const SIN_APLICAR: readonly TipoDecision[] = ["inicio_registro", "control", "latido", "intencion_anulada", "vinculacion"]
+
+/** Aplica lo importado en su orden histórico, una transacción por decisión. Se puede reanudar y repetir. */
+export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicadores): Promise<Record<string, number>> {
+  const propios: Partial<Record<TipoDecision, Aplicador>> = {
+    ...aplicadores, retencion_creada: reaplicarRetencion, retencion_ampliada: reaplicarAmpliacion, retencion_resuelta: reaplicarResolucion,
+  }
+  const resumen: Record<string, number> = {}
+  for (;;) {
+    const d = await db.registroDecision.findFirst({ where: { importadaEn: { not: null }, reaplicadaEn: null }, orderBy: { secuencia: "asc" } })
+    if (!d) return resumen
+    const tipo = d.tipo as TipoDecision
+    let resultado: string
+    try {
+      if (SIN_APLICAR.includes(tipo)) {
+        resultado = "omitida"
+        await db.registroDecision.update({ where: { id: d.id }, data: { reaplicadaEn: new Date(), resultadoReaplicacion: resultado } })
+      } else {
+        resultado = await db.$transaction(async (tx) => {
+          await tx.$executeRaw(Prisma.sql`SELECT set_config('deligo.reaplica', ${d.decisionId}, true)`)
+          const r = await propios[tipo]!(tx, { sujetoId: d.sujetoId, datos: d.datos as Record<string, unknown>, decididaEn: d.decididaEn })
+          // «aplicada» la marca el trigger, al ver el cambio real; si no hubo cambio, la verificación de abajo lo detecta.
+          if (r === "sin_efecto") await tx.registroDecision.update({ where: { id: d.id }, data: { reaplicadaEn: new Date(), resultadoReaplicacion: r } })
+          return r
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 30_000 })
+        const despues = await db.registroDecision.findUniqueOrThrow({ where: { id: d.id }, select: { resultadoReaplicacion: true } })
+        if (despues.resultadoReaplicacion !== resultado) throw new Error("SIN_CAMBIO_REGISTRADO")
+      }
+    } catch (causa) {
+      throw new ReaplicacionDetenidaError(Number(d.secuencia), tipo, causa)
+    }
+    resumen[`${tipo}:${resultado}`] = (resumen[`${tipo}:${resultado}`] ?? 0) + 1
+  }
+}
+
+/** Las revocaciones de sesiones, claves y permisos posteriores al respaldo no se conocen: se cierra todo. */
+export async function cerrarAccesos(db: PrismaClient): Promise<void> {
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw(Prisma.sql`DELETE FROM "sesiones"`)
+    await tx.$executeRaw(Prisma.sql`UPDATE "sesiones_terminal_salon" SET "revokedAt" = "fn_c3_ahora_utc"() WHERE "revokedAt" IS NULL`)
+    await tx.$executeRaw(Prisma.sql`UPDATE "sesiones_invitado" SET "revocadaEn" = "fn_c3_ahora_utc"() WHERE "revocadaEn" IS NULL`)
+    await tx.$executeRaw(Prisma.sql`DELETE FROM "reservas_canje_invitado"`)
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "claves_recuperacion_invitado" SET "estado" = 'REVOCADA', "revocadaEn" = "fn_c3_ahora_utc"(), "motivoRevocacion" = 'retencion'
+      WHERE "estado" = 'ACTIVA'`)
+    await tx.registroControl.updateMany({ where: { id: 1, estado: "RESTAURACION" }, data: { accesosCerradosEn: new Date() } })
+  }, { timeout: 60_000 })
+}
+
+/**
+ * ¿Se puede abrir al público? Sólo con todo comprobado. `falla` se informa al recuperar: exige que el registro haya
+ * dado señales hasta poco antes, para detectar que falta el final.
+ */
+export async function evaluarApertura(
+  db: PrismaClient,
+  almacen: AlmacenRegistro,
+  p: { entorno: Entorno; falla?: { momento: Date; silencioMaximoMs: number } },
+): Promise<{ abrir: true } | { abrir: false; motivos: MotivoCierre[] }> {
+  let r: Lectura
+  try {
+    r = await leerRegistro(db, almacen, p.entorno)
+  } catch {
+    return { abrir: false, motivos: ["REGISTRO_INACCESIBLE"] }
+  }
+  if (!r.ok) return { abrir: false, motivos: r.motivos }
+  const control = await controlRegistro(db)
+  const motivos: MotivoCierre[] = []
+  if (r.decisiones.length > Number(control.ultimaSecuencia)) motivos.push("BASE_ATRASADA")
+  if (await db.registroDecision.count({ where: { importadaEn: { not: null }, reaplicadaEn: null } })) motivos.push("DECISIONES_SIN_REAPLICAR")
+  // En una base que nunca se restauró, tener algo por exportar o una intención en curso es normal. Una intención externa
+  // que la base no conoce, en cambio, nunca lo es.
+  const recuperando = control.estado === "RESTAURACION" || p.falla !== undefined
+  if (recuperando && (await db.registroDecision.count({ where: { exportadaEn: null } }))) motivos.push("DECISIONES_SIN_EXPORTAR")
+  const conocidas = await db.intencionDecision.count({ where: { id: { in: r.abiertas.map((i) => i.id) } } })
+  if (conocidas < r.abiertas.length || (recuperando && (r.abiertas.length > 0 || (await db.intencionDecision.count({ where: { cerradaEn: null } })) > 0))) {
+    motivos.push("INTENCIONES_ABIERTAS")
+  }
+  if (control.conflictoEn) motivos.push("CONFLICTO")
+  if (control.estado === "RESTAURACION" && !control.accesosCerradosEn) motivos.push("ACCESOS_SIN_CERRAR")
+  if (p.falla) {
+    // Sólo cuentan las decisiones anteriores a la falla: las de la propia recuperación no prueban nada.
+    const previas = r.decisiones.map((d) => Date.parse(d.decididaEn)).filter((t) => t <= p.falla!.momento.getTime())
+    if (Math.max(0, ...previas) < p.falla.momento.getTime() - p.falla.silencioMaximoMs) motivos.push("REGISTRO_SILENCIOSO")
+  }
+  return motivos.length === 0 ? { abrir: true } : { abrir: false, motivos }
+}
+
+/** Último paso de la recuperación. La base vuelve a comprobar por su cuenta lo que puede comprobar sola. */
+export async function terminarRestauracion(
+  db: PrismaClient, almacen: AlmacenRegistro, p: { entorno: Entorno; falla: { momento: Date; silencioMaximoMs: number } },
+): Promise<void> {
+  const r = await evaluarApertura(db, almacen, p)
+  if (!r.abrir) throw new RecuperacionRechazadaError(r.motivos)
+  await db.registroControl.update({ where: { id: 1 }, data: { estado: "NORMAL" } })
+}

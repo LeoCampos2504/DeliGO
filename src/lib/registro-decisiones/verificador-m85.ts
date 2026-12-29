@@ -1,0 +1,186 @@
+// ============================================
+// T7-F19-C7 — Verificador de M85 (SOLO LECTURA)
+// ============================================
+// Comprueba, sin escribir nada, que M85 quedó completa (tablas, columnas, restricciones validadas, triggers habilitados y
+// el cuerpo exacto de sus funciones, incluidas las tres que reemplaza de M80, M82 y M84), que nació apagada y que los
+// datos cumplen las invariantes de las fases y del registro. Cada invariante debe devolver 0 filas.
+import type { LectorSql } from "../adjuntos-chat/verificador-m80"
+
+export const TABLAS_M85 = ["registro_control", "intenciones_decision", "registro_decisiones", "retencion_invitados_control"] as const
+export const COLUMNAS_M85 = ["accesoCerradoEn", "ultimaRevocacionEn", "sanitizadoEn", "desvinculadoEn"] as const
+
+export const TRIGGERS_M85 = [
+  ["accesos_pedido_invitado", "c7_acceso_cerrado"],
+  ["chat_mensajes", "c7_mensaje_sanitizado"],
+  ["claves_recuperacion_invitado", "c7_clave_cerrada"],
+  ["clientes", "rd_cuenta_baja"],
+  ["intenciones_decision", "rd_intencion"],
+  ["intenciones_decision", "rd_intencion_anulada"],
+  ["intenciones_decision", "rd_intencion_permanente"],
+  ["pedidos", "c7_sin_repoblar"],
+  ["pedidos_invitado", "c7_alta_sin_marcas"],
+  ["pedidos_invitado", "c7_marcas"],
+  ["pedidos_invitado", "rd_pedido_invitado"],
+  ["registro_control", "rd_control"],
+  ["registro_control", "rd_control_cambios"],
+  ["registro_control", "rd_control_permanente"],
+  ["registro_decisiones", "rd_decision"],
+  ["registro_decisiones", "rd_decision_permanente"],
+  ["reservas_canje_invitado", "c7_reserva_cerrada"],
+  ["retencion_invitados_control", "c7_control"],
+  ["retencion_invitados_control", "c7_control_cambios"],
+  ["retencion_invitados_control", "c7_control_permanente"],
+  ["retenciones_elementos", "rd_retencion_elemento"],
+  ["retenciones_pedido", "rd_retencion_alta"],
+  ["retenciones_pedido", "rd_retencion_resuelta"],
+] as const
+
+/** md5 del cuerpo, con saltos de línea normalizados. Un cambio en una migración posterior exige actualizarlo a conciencia. */
+export const FUNCIONES_M85: Readonly<Record<string, string>> = {
+  fn_c3_adjunto_actualizar: "e46d47e5d29582ac9aea214c3928f511",
+  fn_c3_mensaje_autoria_inmutable: "7cd957e506c658bfdb594e043887e6df",
+  fn_c6_pedido_invitado_transicion: "9ddd74afeff45a03ae6f2173617a4fbb",
+  fn_c7_acceso_cerrado: "f042bb48f05c2d05b60905bc8c2f1472",
+  fn_c7_alta_sin_marcas: "9466692a33f1034f93f83d0020a17d5b",
+  fn_c7_candado: "f5adb56ed04aaa86a8636bd6c0a3a55c",
+  fn_c7_control: "172d390c04c41a293e2063cf100a0cd9",
+  fn_c7_control_cambios: "9e3ed5db514737f4683357b0dbff2570",
+  fn_c7_impedimento: "ec3a731b09aa1eafaee600648cd47287",
+  fn_c7_marcas: "6215d1619d9575c25586c4b8e0d50ca0",
+  fn_c7_mensaje_sanitizado: "691eb0db9b98cdf6b223fb6ee761cee4",
+  fn_c7_motivo_rechazo: "001cc5b444d395ed9dfc7170fb46377a",
+  fn_c7_sin_repoblar: "7cee69845e2d15246b9fdc3049a858ee",
+  fn_rd_control: "f0571a5f7e8909745705f70a65977ab2",
+  fn_rd_control_cambios: "dbbf06ddd9ec71b82221c9318fed9ad5",
+  fn_rd_cuenta_baja: "bb60401b55aceef752c18a29f888f5b8",
+  fn_rd_decision: "1e69a097bd2ca0af3a8982b140455fca",
+  fn_rd_intencion: "a27b1e8f9e7e4ed7d0de0791015c504b",
+  fn_rd_intencion_anulada: "9c2b126bea6c87ab51ee202ee9a83f8b",
+  fn_rd_iso: "4342eb12cc72e8172386e3451c1d1373",
+  fn_rd_pedido_invitado: "dd73b99fa92bcdde0c08355d2de20786",
+  fn_rd_permanente: "15fc6a659f716d343e7afa489ed8aad2",
+  fn_rd_registrar: "3235fac6ebbaf5ffd0d492b37717c622",
+  fn_rd_retencion_alta: "133be14878eccef094c70264e8c58b6a",
+  fn_rd_retencion_elemento: "a2e4f89c117326792ad7aa7a3fd4aea2",
+  fn_rd_retencion_resuelta: "4bc7c0530115a5fcba036d63bc96a373",
+}
+
+const IGUAL_SESION = `"sesionInvitadaId"\\s*:\\s*"(?!anon-)`
+
+export const INVARIANTES_M85: ReadonlyArray<{ nombre: string; sql: string }> = [
+  {
+    nombre: "acceso_cerrado_con_acceso_o_clave_vigente",
+    sql: `SELECT i."pedidoId" FROM "pedidos_invitado" i WHERE i."accesoCerradoEn" IS NOT NULL AND (
+            EXISTS (SELECT 1 FROM "accesos_pedido_invitado" a WHERE a."pedidoId" = i."pedidoId" AND a."revocadoEn" IS NULL)
+            OR EXISTS (SELECT 1 FROM "claves_recuperacion_invitado" c WHERE c."pedidoId" = i."pedidoId" AND c."estado" = 'ACTIVA'))`,
+  },
+  {
+    nombre: "sanitizado_con_datos_personales",
+    sql: `SELECT i."pedidoId" FROM "pedidos_invitado" i JOIN "pedidos" p ON p."id" = i."pedidoId" WHERE i."sanitizadoEn" IS NOT NULL AND (
+            p."clienteNombre" NOT IN ('Invitado', 'Usuario eliminado') OR COALESCE(p."clienteTelefono", '') <> ''
+            OR COALESCE(p."direccion", p."referencia", p."notas", p."idempotencyFingerprint") IS NOT NULL
+            OR p."lat" IS NOT NULL OR p."lng" IS NOT NULL
+            OR EXISTS (SELECT 1 FROM "chat_mensajes" m WHERE m."pedidoId" = p."id" AND m."autorInvitado"
+                       AND (m."enmascaradoEn" IS NULL OR m."texto" <> 'Mensaje no disponible')))`,
+  },
+  {
+    nombre: "desvinculado_con_referencia_de_sesion",
+    sql: `SELECT i."pedidoId" FROM "pedidos_invitado" i WHERE i."desvinculadoEn" IS NOT NULL AND (
+            i."sesionOrigenId" NOT LIKE 'anon-%'
+            OR EXISTS (SELECT 1 FROM "accesos_pedido_invitado" a WHERE a."pedidoId" = i."pedidoId")
+            OR EXISTS (SELECT 1 FROM "claves_recuperacion_invitado" c WHERE c."pedidoId" = i."pedidoId")
+            OR EXISTS (SELECT 1 FROM "chat_mensajes" m WHERE m."pedidoId" = i."pedidoId" AND m."autorTipo" = 'invitado' AND m."autorRef" NOT LIKE 'anon-%')
+            OR EXISTS (SELECT 1 FROM "adjuntos_chat" a WHERE a."pedidoId" = i."pedidoId" AND a."autorTipo" = 'invitado' AND a."autorRef" NOT LIKE 'anon-%')
+            OR EXISTS (SELECT 1 FROM "audit_logs" l WHERE l."recurso" = 'pedido' AND l."recursoId" = i."pedidoId" AND l."detalle" ~ '${IGUAL_SESION}'))`,
+  },
+  {
+    nombre: "marca_sin_decision",
+    sql: `SELECT i."pedidoId" FROM "pedidos_invitado" i CROSS JOIN LATERAL (VALUES ('fase_a', i."accesoCerradoEn"), ('fase_b', i."sanitizadoEn"),
+            ('fase_c', i."desvinculadoEn")) f(tipo, en) WHERE f.en IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM "registro_decisiones" d WHERE d."sujetoId" = i."pedidoId" AND d."tipo" = f.tipo)`,
+  },
+  {
+    // Una base restaurada sin recuperar aparece acá, y en BASE_ATRASADA al comparar con el registro externo.
+    nombre: "cuenta_eliminada_que_existe",
+    sql: `SELECT c."id" FROM "clientes" c JOIN "registro_decisiones" d ON d."sujetoId" = c."id" AND d."tipo" = 'cuenta_eliminada'`,
+  },
+  {
+    nombre: "cadena_interrumpida",
+    sql: `SELECT x."id" FROM (SELECT "id", "secuencia", "cuerpo", "hash", lag("secuencia", 1, 0::bigint) OVER w AS previa,
+              lag("hash", 1, repeat('0', 64)::char(64)) OVER w AS "hashPrevio"
+            FROM "registro_decisiones" WHERE "secuencia" IS NOT NULL WINDOW w AS (ORDER BY "secuencia")) x
+          WHERE x."secuencia" <> x.previa + 1 OR x."hash" <> encode(sha256(convert_to(x."cuerpo", 'UTF8')), 'hex')
+             OR (x."cuerpo"::jsonb ->> 'hashAnterior') IS DISTINCT FROM x."hashPrevio"::text`,
+  },
+  {
+    nombre: "cabeza_distinta_de_la_ultima_decision",
+    sql: `SELECT c."id" FROM "registro_control" c WHERE c."ultimaSecuencia" <> COALESCE((SELECT max("secuencia") FROM "registro_decisiones"), 0)
+            OR (c."ultimaSecuencia" > 0 AND NOT EXISTS (SELECT 1 FROM "registro_decisiones" d WHERE d."secuencia" = c."ultimaSecuencia" AND d."hash" = c."ultimoHash"))`,
+  },
+  {
+    nombre: "exportada_con_hueco_anterior",
+    sql: `SELECT d."id" FROM "registro_decisiones" d WHERE d."secuencia" IS NOT NULL AND d."exportadaEn" IS NULL
+            AND d."secuencia" < (SELECT max("secuencia") FROM "registro_decisiones" WHERE "exportadaEn" IS NOT NULL)`,
+  },
+  {
+    nombre: "intencion_ejecutada_sin_decision",
+    sql: `SELECT i."id" FROM "intenciones_decision" i WHERE i."cerradaEn" IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM "registro_decisiones" d WHERE d."intencionId" = i."id")`,
+  },
+]
+
+export interface ResultadoVerificacionM85 {
+  ok: boolean
+  tablasFaltantes: string[]
+  columnasFaltantes: string[]
+  restriccionesSinValidar: string[]
+  triggersFaltantesODeshabilitados: string[]
+  funcionesDistintas: string[]
+  invariantes: Record<string, number>
+  /** Como nace: modo APAGADO, sin plazos, sin exigir intención y con el registro sin iniciar. */
+  apagadoPorDefecto: boolean
+  pendientes: { sinSellar: number; sinExportar: number; intencionesAbiertas: number }
+}
+
+export async function verificarM85(lector: LectorSql): Promise<ResultadoVerificacionM85> {
+  const lista = async (sql: string, ...v: unknown[]) => (await lector.$queryRawUnsafe<Array<{ x: string }>>(sql, ...v)).map((f) => f.x)
+  const faltan = (esperados: readonly string[], presentes: string[]) => esperados.filter((e) => !presentes.includes(e))
+
+  const tablasFaltantes = faltan(TABLAS_M85, await lista(
+    `SELECT c."relname"::text AS x FROM pg_class c JOIN pg_namespace n ON n."oid" = c."relnamespace"
+     WHERE n."nspname" = current_schema() AND c."relkind" = 'r' AND c."relname" = ANY($1::text[])`, [...TABLAS_M85]))
+  const columnasFaltantes = faltan(COLUMNAS_M85, await lista(
+    `SELECT "column_name"::text AS x FROM information_schema.columns
+     WHERE "table_schema" = current_schema() AND "table_name" = 'pedidos_invitado' AND "column_name" = ANY($1::text[])`, [...COLUMNAS_M85]))
+  const restriccionesSinValidar = await lista(
+    `SELECT con."conname"::text AS x FROM pg_constraint con JOIN pg_class c ON c."oid" = con."conrelid" JOIN pg_namespace n ON n."oid" = c."relnamespace"
+     WHERE n."nspname" = current_schema() AND NOT con."convalidated" AND c."relname" = ANY($1::text[])`, [...TABLAS_M85, "pedidos_invitado"])
+  const triggersFaltantesODeshabilitados = faltan(TRIGGERS_M85.map((t) => t.join(".")), await lista(
+    `SELECT c."relname" || '.' || t."tgname" AS x FROM pg_trigger t JOIN pg_class c ON c."oid" = t."tgrelid" JOIN pg_namespace n ON n."oid" = c."relnamespace"
+     WHERE n."nspname" = current_schema() AND t."tgenabled" = 'O' AND (t."tgname" LIKE 'c7\\_%' OR t."tgname" LIKE 'rd\\_%')`))
+  const cuerpos = await lista(
+    `SELECT p."proname" || ':' || md5(replace(p."prosrc", chr(13), '')) AS x FROM pg_proc p JOIN pg_namespace n ON n."oid" = p."pronamespace"
+     WHERE n."nspname" = current_schema() AND p."proname" = ANY($1::text[])`, Object.keys(FUNCIONES_M85))
+  const funcionesDistintas = Object.entries(FUNCIONES_M85).filter(([f, md5]) => !cuerpos.includes(`${f}:${md5}`)).map(([f]) => f)
+
+  const invariantes: Record<string, number> = {}
+  let apagadoPorDefecto = false
+  const pendientes = { sinSellar: 0, sinExportar: 0, intencionesAbiertas: 0 }
+  if (tablasFaltantes.length === 0 && columnasFaltantes.length === 0) {
+    for (const { nombre, sql } of INVARIANTES_M85) invariantes[nombre] = (await lector.$queryRawUnsafe<unknown[]>(sql)).length
+    const [e] = await lector.$queryRawUnsafe<Array<{ apagado: boolean; sellar: number; exportar: number; abiertas: number }>>(
+      `SELECT (r."modo" = 'APAGADO' AND r."diasAcceso" IS NULL AND r."diasDatos" IS NULL AND r."diasVinculos" IS NULL AND r."diasAuditoria" IS NULL
+                AND r."enmascararNegocio" IS NULL AND NOT c."exigirIntencion" AND c."iniciadoEn" IS NULL AND c."estado" = 'NORMAL') AS apagado,
+              (SELECT COUNT(*)::int FROM "registro_decisiones" WHERE "secuencia" IS NULL) AS sellar,
+              (SELECT COUNT(*)::int FROM "registro_decisiones" WHERE "exportadaEn" IS NULL) AS exportar,
+              (SELECT COUNT(*)::int FROM "intenciones_decision" WHERE "cerradaEn" IS NULL) AS abiertas
+       FROM "retencion_invitados_control" r, "registro_control" c`)
+    apagadoPorDefecto = e?.apagado === true
+    pendientes.sinSellar = Number(e?.sellar ?? 0)
+    pendientes.sinExportar = Number(e?.exportar ?? 0)
+    pendientes.intencionesAbiertas = Number(e?.abiertas ?? 0)
+  }
+  const ok = [tablasFaltantes, columnasFaltantes, restriccionesSinValidar, triggersFaltantesODeshabilitados, funcionesDistintas].every((l) => l.length === 0)
+    && Object.values(invariantes).every((n) => n === 0)
+  return { ok, tablasFaltantes, columnasFaltantes, restriccionesSinValidar, triggersFaltantesODeshabilitados, funcionesDistintas, invariantes, apagadoPorDefecto, pendientes }
+}
