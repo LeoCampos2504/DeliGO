@@ -220,7 +220,7 @@ test("la carpeta simulada se comporta como la de memoria: crea una sola vez, lis
     expect(await s.leer(k(9))).toBeNull()
     await expect(s.leer("../afuera")).rejects.toThrow("REGISTRO_CLAVE_INVALIDA")
     writeFileSync(join(dir, "CAIDO"), "")
-    for (const p of [s.leer(k(1)), s.listar("registro/"), s.crear(k(4), "x")]) await expect(p).rejects.toBeInstanceOf(RegistroInaccesibleError)
+    for (const p of [() => s.leer(k(1)), () => s.listar("registro/"), () => s.crear(k(4), "x")]) await expect(p()).rejects.toBeInstanceOf(RegistroInaccesibleError)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
