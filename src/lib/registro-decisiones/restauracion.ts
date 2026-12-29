@@ -337,6 +337,7 @@ export async function completarBajaConfirmada(db: PrismaClient, intencionId: str
     await usarIntencion(tx, intencionId)
     const r = await reaplicarBaja(tx, { sujetoId: i.sujetoId, datos: {}, decididaEn: new Date() })
     if (r !== "aplicada") await tx.$executeRaw(Prisma.sql`SELECT "fn_rd_registrar"('cuenta_eliminada', ${i.sujetoId}, '{}'::jsonb, true)`)
+    await tx.solicitudBajaCuenta.updateMany({ where: { intencionId, estado: { notIn: ["CANCELADA", "EJECUTADA"] } }, data: { estado: "EJECUTADA", cerradaEn: new Date(), leaseToken: null, leaseHasta: null } })
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 30_000 })
 }
 

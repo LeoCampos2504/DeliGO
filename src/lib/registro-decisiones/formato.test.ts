@@ -10,6 +10,7 @@ import {
   type CuerpoDecision, type ObjetoRegistro, type TipoDecision,
 } from "./formato"
 import { abrirSobre, cerrarSobre, crearFirmante, datosDeRotacion, type Llavero } from "./firma"
+import { CLAVES_PUBLICAS } from "./claves"
 import { generateKeyPairSync } from "crypto"
 
 const nueva = () => crearFirmante(generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"))
@@ -118,21 +119,26 @@ test("la simulación crea sólo si no existe, bloquea sobrescribir y borrar, y r
   expect(await s.leer("m")).toBe("1")
 })
 
-test("etapa 1: la aplicación no usa el registro ni enciende C7, y no hay almacenamiento real", () => {
+test("etapa 2: apagado por defecto, sin almacenamiento ni claves reales, y nadie enciende las fases de C7", () => {
   const usos: string[] = []
   const recorrer = (dir: string) => {
     for (const n of readdirSync(dir)) {
       const ruta = join(dir, n)
       if (statSync(ruta).isDirectory()) { recorrer(ruta); continue }
       if (!/\.tsx?$/.test(n) || /\.test\.tsx?$/.test(n) || ruta.includes("registro-decisiones")) continue
-      if (/registro-decisiones|retencionInvitadosControl|retencion_invitados_control|registroControl|registro_control/.test(readFileSync(ruta, "utf8"))) usos.push(ruta)
+      const texto = readFileSync(ruta, "utf8")
+      if (/retencionInvitadosControl|retencion_invitados_control/.test(texto)) usos.push(`fases: ${ruta}`)
+      if (/env\??\.REGISTRO_/.test(texto) && !ruta.endsWith("apertura-estado.ts")) usos.push(`variables: ${ruta}`)
+      if (/AlmacenRegistro(Simulado|Carpeta)/.test(texto)) usos.push(`almacenamiento simulado: ${ruta}`)
     }
   }
   recorrer("src")
   expect(usos).toEqual([])
-  for (const f of ["canonico", "firma", "formato", "almacen", "almacen-carpeta", "registro", "latidos", "restauracion"]) {
-    const codigo = readFileSync(`src/lib/registro-decisiones/${f}.ts`, "utf8")
-    expect(codigo).not.toMatch(/process\.env|fetch\(|aws|@aws-sdk|https?:\/\//)
+  expect(CLAVES_PUBLICAS).toEqual({ production: [], testing: [], local: [] })
+  for (const f of readdirSync("src/lib/registro-decisiones").filter((n) => !n.endsWith(".test.ts"))) {
+    const codigo = readFileSync(`src/lib/registro-decisiones/${f}`, "utf8")
+    if (f !== "configuracion.ts") expect([f, /process\.env/.test(codigo)]).toEqual([f, false])
+    expect([f, /fetch\(|aws|https?:\/\/|PRIVATE KEY/.test(codigo)]).toEqual([f, false])
   }
 })
 

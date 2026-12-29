@@ -1,4 +1,5 @@
 import { NextResponse, NextRequest } from "next/server"
+import { CODIGO_SERVICIO_CERRADO, servicioCerrado } from "@/lib/apertura-estado"
 import {
   getAllowedCorsOrigin,
   hasDisallowedCorsOrigin,
@@ -551,11 +552,33 @@ function logApiRequest(
 // Main middleware
 // ---------------------------------------------------------------------------
 
+/**
+ * T7-F19-C7: base sin comprobar o en recuperación. Nadie entra: ni páginas, ni API, ni chat, ni mantenimiento, ni SuperAdmin. Los
+ * motivos quedan en el registro del servidor; hacia afuera sólo se dice que no está disponible. La recuperación se hace con
+ * scripts/registro/operador.ts, que no pasa por acá.
+ */
+function closedResponse(isApiRoute: boolean): NextResponse {
+  const headers = { "Cache-Control": "no-store", "Retry-After": "30", "X-DeliGO-Estado": CODIGO_SERVICIO_CERRADO }
+  const texto = "DeliGO no está disponible en este momento. Volvé a intentar en unos minutos."
+  return isApiRoute
+    ? NextResponse.json({ error: texto, code: CODIGO_SERVICIO_CERRADO }, { status: 503, headers })
+    : new NextResponse(
+        `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DeliGO</title><body style="font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0;padding:24px;text-align:center"><p>${texto}</p></body></html>`,
+        { status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } },
+      )
+}
+
 export function proxy(request: NextRequest) {
   const startTime = Date.now()
   const { pathname } = request.nextUrl
   const isApiRoute = pathname.startsWith("/api/")
   const isSocketIo = pathname.startsWith("/socket.io")
+
+  if (servicioCerrado()) {
+    const response = closedResponse(isApiRoute || isSocketIo)
+    addSecurityHeaders(response)
+    return response
+  }
 
   // --- Socket.IO requests — skip middleware, let Next.js rewrites handle them ---
   if (isSocketIo) {
@@ -663,6 +686,8 @@ export const config = {
      * - favicon.ico
      * - public folder assets (sw.js, icons, manifest, etc.)
      */
+    // T7-F19-C7: toda la API pasa por acá, aunque la ruta termine en .png u otra extensión excluida abajo.
+    "/api/:path*",
     "/((?!_next/static|_next/image|favicon\\.ico|sw\\.js|manifest\\.json|icons/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|ttf|eot)$).*)",
   ],
 }

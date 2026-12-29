@@ -106,9 +106,13 @@ export async function rotarClave(db: PrismaClient, reg: ContextoRegistro, entran
 /** Guarda la intención, la exporta y recién entonces la da por exportada. Si lanza, la operación NO debe ejecutarse. */
 export async function anunciarDecision(db: PrismaClient, reg: ContextoRegistro, tipo: TipoIntencion, sujetoId: string): Promise<string> {
   await exigirIniciado(db, reg)
-  const fila = await db.intencionDecision.create({ data: { id: randomUUID(), tipo, sujetoId } })
-  await exportarIntencion(db, reg, fila.id)
-  return fila.id
+  const id = await guardarIntencion(db, tipo, sujetoId)
+  await exportarIntencion(db, reg, id)
+  return id
+}
+
+export async function guardarIntencion(db: PrismaClient, tipo: TipoIntencion, sujetoId: string): Promise<string> {
+  return (await db.intencionDecision.create({ data: { id: randomUUID(), tipo, sujetoId }, select: { id: true } })).id
 }
 
 export function cuerpoIntencion(entorno: Entorno, f: { id: string; tipo: string; sujetoId: string; creadaEn: Date }): string {

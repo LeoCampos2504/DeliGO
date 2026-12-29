@@ -15,6 +15,7 @@
 
 import { createHash } from "node:crypto"
 import { db } from "@/lib/db"
+import { exigirApertura } from "@/lib/registro-decisiones/apertura"
 import { ejecutarMoneyBackfill, reportarMoneyBackfill } from "@/lib/money-backfill"
 
 async function main(argv: string[]) {
@@ -26,6 +27,7 @@ async function main(argv: string[]) {
   const sys = await db.$queryRaw<Array<{ id: string }>>`SELECT system_identifier::text AS id FROM pg_control_system()`
   const fingerprint = createHash("sha256").update(sys[0].id).digest("hex").slice(0, 12)
   if (fingerprint !== expected) return { result: "ABORTED_WRONG_DATABASE", fingerprint, exitCode: 3 }
+  if (execute && !(await exigirApertura(db, "money-decimal-backfill"))) return { result: "SERVICIO_CERRADO", exitCode: 4 }
   const tables = execute ? await ejecutarMoneyBackfill(db) : await reportarMoneyBackfill(db)
   return { result: execute ? "EXECUTED" : "DRY_RUN", fingerprint, tables, exitCode: 0 }
 }

@@ -11,6 +11,7 @@
 // resuelve @/lib/db, sin ningún override ni parámetro de este script.
 
 import { db } from "@/lib/db"
+import { exigirApertura } from "@/lib/registro-decisiones/apertura"
 import { expireStaleMesaOccupancies, type ExpireStaleMesaOccupanciesResult } from "@/lib/mesa-occupancy-expiration"
 
 // P0-D.3C.1: función pura y testeable — decide el código de salida a partir
@@ -24,6 +25,11 @@ export function getExpirationExitCode(result: Pick<ExpireStaleMesaOccupanciesRes
 }
 
 async function main(): Promise<void> {
+  // T7-F19-C7: no toca una base en recuperación o cuyo registro no se puede comprobar.
+  if (!(await exigirApertura(db, "expire-mesa-occupancies"))) {
+    process.exitCode = 1
+    return
+  }
   const startedAt = Date.now()
   const result = await expireStaleMesaOccupancies()
   const durationMs = Date.now() - startedAt

@@ -1,0 +1,64 @@
+// ============================================
+// T7-F19-C7 — Salud del registro y alertas operativas
+// ============================================
+// Contrato §15.3. Sólo cantidades y antigüedades: nunca identificadores. Estas alertas las emite el propio servidor; las de un
+// servidor caído las da `vigia` (scripts/registro/operador.ts), que lee sólo el almacenamiento.
+import { Prisma, type PrismaClient } from "@prisma/client"
+import { ultimoLatido } from "./latidos"
+import type { ContextoRegistro } from "./registro"
+
+export const UMBRAL_ALERTA_MS = 15 * 60_000
+
+export type Alerta =
+  | "LATIDO_ATRASADO"
+  | "REGISTRO_INACCESIBLE"
+  | "DECISIONES_SIN_EXPORTAR"
+  | "BAJAS_DEMORADAS"
+  | "BAJAS_EN_REVISION"
+  | "EVIDENCIA_VENCIDA" // contenido que una retención terminada ya no protege y nadie borró
+  | "CONFLICTO"
+
+export interface SaludRegistro {
+  ultimoLatidoHaceMs: number | null
+  sinExportar: number
+  sinExportarHaceMs: number | null
+  bajas: { pendientes: number; haceMs: number | null; aConfirmar: number; enRevision: number }
+  evidenciaVencida: number
+  alertas: Alerta[]
+}
+
+export async function saludRegistro(db: PrismaClient, reg: ContextoRegistro, ahora = new Date()): Promise<SaludRegistro> {
+  const alertas: Alerta[] = []
+  const [f] = await db.$queryRaw<Array<{
+    sinExportar: number; desde: Date | null; pendientes: number; bajaDesde: Date | null; aConfirmar: number; enRevision: number; vencida: number; conflicto: boolean; iniciadoEn: Date | null
+  }>>(Prisma.sql`
+    SELECT (SELECT count(*)::int FROM "registro_decisiones" WHERE "exportadaEn" IS NULL) AS "sinExportar",
+      (SELECT min("decididaEn") FROM "registro_decisiones" WHERE "exportadaEn" IS NULL) AS "desde",
+      (SELECT count(*)::int FROM "solicitudes_baja_cuenta" WHERE "estado" IN ('PENDIENTE', 'EN_ESPERA')) AS "pendientes",
+      (SELECT min("confirmadaEn") FROM "solicitudes_baja_cuenta" WHERE "estado" = 'PENDIENTE') AS "bajaDesde",
+      (SELECT count(*)::int FROM "solicitudes_baja_cuenta" WHERE "estado" = 'A_CONFIRMAR') AS "aConfirmar",
+      (SELECT count(*)::int FROM "solicitudes_baja_cuenta" WHERE "estado" = 'EN_REVISION') AS "enRevision",
+      "fn_rd_evidencia_vencida"(INTERVAL '48 hours')::int AS "vencida", "conflictoEn" IS NOT NULL AS "conflicto", "iniciadoEn"
+    FROM "registro_control" WHERE "id" = 1`)
+  const hace = (d: Date | null) => (d ? Math.max(0, ahora.getTime() - d.getTime()) : null)
+  let ultimoLatidoHaceMs: number | null = null
+  try {
+    const l = await ultimoLatido(reg, ahora)
+    if (!l.ok) alertas.push("LATIDO_ATRASADO")
+    else {
+      ultimoLatidoHaceMs = l.latido ? hace(new Date(l.latido.emitidoEn)) : null
+      if ((ultimoLatidoHaceMs ?? hace(f.iniciadoEn) ?? 0) > UMBRAL_ALERTA_MS) alertas.push("LATIDO_ATRASADO")
+    }
+  } catch {
+    alertas.push("REGISTRO_INACCESIBLE")
+  }
+  if ((hace(f.desde) ?? 0) > UMBRAL_ALERTA_MS) alertas.push("DECISIONES_SIN_EXPORTAR")
+  if ((hace(f.bajaDesde) ?? 0) > UMBRAL_ALERTA_MS) alertas.push("BAJAS_DEMORADAS")
+  if (f.enRevision > 0) alertas.push("BAJAS_EN_REVISION")
+  if (f.vencida > 0) alertas.push("EVIDENCIA_VENCIDA")
+  if (f.conflicto) alertas.push("CONFLICTO")
+  return {
+    ultimoLatidoHaceMs, sinExportar: f.sinExportar, sinExportarHaceMs: hace(f.desde),
+    bajas: { pendientes: f.pendientes, haceMs: hace(f.bajaDesde), aConfirmar: f.aConfirmar, enRevision: f.enRevision }, evidenciaVencida: f.vencida, alertas,
+  }
+}

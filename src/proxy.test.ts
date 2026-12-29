@@ -14,7 +14,7 @@
 
 import { describe, expect, test } from "bun:test"
 import { NextRequest } from "next/server"
-import { proxy } from "@/proxy"
+import { config, proxy } from "@/proxy"
 
 const CLIENTE_COOKIE = "deligo_session_cliente"
 const NEGOCIO_COOKIE = "deligo_session_negocio"
@@ -859,5 +859,39 @@ describe("T7-F19-C1 — /api/invitado/pedidos fuera de las familias de cuenta", 
     expect(res.status).not.toBe(401)
     expect(res.headers.get("set-cookie")).toBeNull()
     expect(forwardedCookie(res) ?? "").not.toContain(`${LEGACY_COOKIE}=${tokenInvitado}`)
+  })
+})
+
+describe("T7-F19-C7 — servicio cerrado: base sin comprobar o en recuperación", () => {
+  const CLAVE = Symbol.for("deligo.apertura")
+  const estado = globalThis as unknown as Record<symbol, unknown>
+  const conEstado = async (abierto: boolean | null, exigido: string | undefined, fn: () => unknown) => {
+    const previo = process.env.REGISTRO_DECISIONES
+    if (abierto !== null) estado[CLAVE] = { abierto, motivos: ["BASE_ATRASADA"], desde: 0 }
+    if (exigido) process.env.REGISTRO_DECISIONES = exigido
+    try { await fn() } finally {
+      delete estado[CLAVE]
+      if (previo === undefined) delete process.env.REGISTRO_DECISIONES; else process.env.REGISTRO_DECISIONES = previo
+    }
+  }
+  const rutas = ["/", "/n/un-negocio", "/superadmin", "/api/pedidos", "/api/superadmin/retenciones", "/api/chat/cleanup", "/api/internal/realtime/session", "/api/internal/apertura", "/api/auth/me", "/socket.io/?EIO=4", "/api/cualquiera/foto.png"]
+
+  test("cerrado: todas las rutas responden 503 sin motivos, y nadie se saltea, ni con sesión de SuperAdmin ni con OPTIONS", async () => {
+    await conEstado(false, undefined, async () => {
+      for (const ruta of rutas) for (const method of ["GET", "POST", "OPTIONS"]) {
+        const r = proxy(req(ruta, { [SUPERADMIN_COOKIE]: superadminToken(), [CLIENTE_COOKIE]: uuid() }, { method }))
+        const texto = await r.text()
+        expect([ruta, method, r.status, r.headers.get("x-deligo-estado"), r.headers.get("cache-control")]).toEqual([ruta, method, 503, "SERVICIO_CERRADO", "no-store"])
+        expect(texto).not.toMatch(/ATRASADA|restaur|registro/i)
+      }
+    })
+  })
+  test("sin comprobar todavía: cerrado si el registro se exige; como siempre si no", async () => {
+    await conEstado(null, "EXIGIDO", () => { expect(proxy(req("/")).status).toBe(503) })
+    await conEstado(null, undefined, () => { expect(proxy(req("/")).status).toBe(200) })
+    await conEstado(true, "EXIGIDO", () => { expect(proxy(req("/")).status).toBe(200) })
+  })
+  test("ninguna ruta de API queda fuera del proxy por su extensión", () => {
+    expect(config.matcher).toContain("/api/:path*")
   })
 })

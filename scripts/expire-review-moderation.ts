@@ -15,6 +15,7 @@
 // junto al core en src/lib/review-moderation-expiry.ts.
 
 import { db } from "@/lib/db"
+import { exigirApertura } from "@/lib/registro-decisiones/apertura"
 import { expireReviewModerationRequests, type ExpireReviewModerationRequestsResult } from "@/lib/review-moderation-expiry"
 
 // `errors` son fallos inesperados reales de candidatas (p. ej. una
@@ -30,6 +31,11 @@ export function getExpirationExitCode(result: Pick<ExpireReviewModerationRequest
 }
 
 async function main(): Promise<void> {
+  // T7-F19-C7: no toca una base en recuperación o cuyo registro no se puede comprobar.
+  if (!(await exigirApertura(db, "expire-review-moderation"))) {
+    process.exitCode = 1
+    return
+  }
   const startedAt = Date.now()
   const result = await expireReviewModerationRequests()
   const durationMs = Date.now() - startedAt

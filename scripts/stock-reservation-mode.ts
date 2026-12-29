@@ -16,6 +16,7 @@
 // La salida es un único JSON sin credenciales ni URL de la base.
 
 import { db } from "@/lib/db"
+import { exigirApertura } from "@/lib/registro-decisiones/apertura"
 import { runStockSerializable } from "@/lib/stock-lifecycle"
 import { prismaStockOpsDeps, runStockModeCommand } from "@/lib/stock-reservation-ops"
 
@@ -23,7 +24,10 @@ import { prismaStockOpsDeps, runStockModeCommand } from "@/lib/stock-reservation
 // principal, nunca al importarse.
 if (import.meta.main) {
   const deps = prismaStockOpsDeps(db, (fn) => runStockSerializable(db, fn))
-  runStockModeCommand(process.argv.slice(2), deps)
+  // T7-F19-C7: el modo de sólo lectura siempre se permite; escribir, no con una base en recuperación o sin comprobar.
+  const permitido = process.argv.includes("--execute") ? exigirApertura(db, "stock-reservation-mode") : Promise.resolve(true)
+  permitido
+    .then((si) => (si ? runStockModeCommand(process.argv.slice(2), deps) : { output: { result: "SERVICIO_CERRADO" }, exitCode: 1 as const }))
     .then((outcome) => {
       console.log(JSON.stringify(outcome.output, null, 2))
       process.exitCode = outcome.exitCode
