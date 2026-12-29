@@ -2,11 +2,11 @@
 // T7-F19-C7 etapa 2, bloque D: lo que depende del tiempo.
 //   T1 · fin de una retención: la gracia, el borrado pendiente, el aviso y la limpieza; una retención vieja no protege para siempre.
 //   T2 · el registro y las bajas dan lo mismo con la base en UTC y en America/Argentina/Buenos_Aires.
-//   T3 · H-C6-16: el límite de intentos de contraseña SÍ depende de la zona de la base (comprobado, sin corregir).
+//   T3 · H-C6-16: el límite de intentos de contraseña ya no depende de la zona de la base.
 import { usarBase } from "../../tests/t7-f19-c7-base-propia"
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import type { PrismaClient } from "@prisma/client"
-import { ACCOUNT_FAILURE_LIMIT, checkLoginAccountThrottle, loginThrottleKey, recordLoginFailure } from "@/lib/auth-login-throttle"
+import { ACCOUNT_FAILURE_LIMIT, ACCOUNT_WINDOW_MS, checkLoginAccountThrottle, loginThrottleKey, recordLoginFailure } from "@/lib/auth-login-throttle"
 import { intentarBaja, solicitarBaja } from "@/lib/baja-cuenta"
 import { deleteClientAccountInTransaction } from "@/lib/client-account-deletion"
 import { saludRegistro } from "@/lib/registro-decisiones/estado"
@@ -120,14 +120,24 @@ for (const zona of ["UTC", "America/Argentina/Buenos_Aires"]) {
   })
 }
 
-test("T3 · H-C6-16: con la base en UTC el límite por cuenta bloquea; en America/Argentina/Buenos_Aires, no", async () => {
-  const bloquea: Record<string, boolean> = {}
-  for (const zona of ["UTC", "America/Argentina/Buenos_Aires"]) {
-    await nueva(zona)
+test("T3 · H-C6-16: el límite de intentos por cuenta actúa igual con la base en cualquier zona", async () => {
+  for (const zona of ["UTC", "America/Argentina/Buenos_Aires", "Asia/Tokyo"]) {
+    const { db } = await nueva(zona)
     const clave = loginThrottleKey("cliente", `${zona}@example.test`)
-    for (let i = 0; i < ACCOUNT_FAILURE_LIMIT; i++) await recordLoginFailure(clave)
-    bloquea[zona] = !(await checkLoginAccountThrottle(clave)).allowed
+    const fila = () => db.loginThrottle.findUniqueOrThrow({ where: { throttleKey: clave } })
+    const antes = Date.now()
+    for (let i = 1; i < ACCOUNT_FAILURE_LIMIT; i++) await recordLoginFailure(clave)
+    expect([zona, await checkLoginAccountThrottle(clave)]).toEqual([zona, { allowed: true, hadActiveFailures: true }])
+    const inicial = (await fila()).resetAt
+    expect([zona, Math.abs(inicial.getTime() - antes - ACCOUNT_WINDOW_MS) < 30_000]).toEqual([zona, true])
+    expect((await recordLoginFailure(clave))?.throttled).toBe(true)
+    const bloqueo = await checkLoginAccountThrottle(clave)
+    expect([zona, bloqueo.allowed, bloqueo.retryAfterMs! > ACCOUNT_WINDOW_MS - 30_000 && bloqueo.retryAfterMs! <= ACCOUNT_WINDOW_MS]).toEqual([zona, false, true])
+    expect((await fila()).resetAt).toEqual(inicial) // un fallo más no corre la ventana
+    // Vencida la ventana, empieza de cero; un minuto antes, no.
+    await db.loginThrottle.update({ where: { throttleKey: clave }, data: { resetAt: new Date(Date.now() + 60_000) } })
+    expect((await recordLoginFailure(clave))?.count).toBe(ACCOUNT_FAILURE_LIMIT + 1)
+    await db.loginThrottle.update({ where: { throttleKey: clave }, data: { resetAt: new Date(Date.now() - 1_000) } })
+    expect([zona, (await checkLoginAccountThrottle(clave)).allowed, (await recordLoginFailure(clave))?.count]).toEqual([zona, true, 1])
   }
-  // Si esto cambia porque se corrigió H-C6-16, el segundo valor debe pasar a ser true.
-  expect(bloquea).toEqual({ UTC: true, "America/Argentina/Buenos_Aires": false })
 })

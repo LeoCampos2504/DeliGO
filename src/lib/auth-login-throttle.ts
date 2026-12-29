@@ -141,6 +141,10 @@ async function opportunisticCleanup(): Promise<void> {
  * original. Falla abierto (retorna null) ante un error inesperado — el
  * llamador debe tratar null como "no throttled" (mismo criterio de
  * degradación que checkLoginAccountThrottle).
+ *
+ * H-C6-16: las columnas son TIMESTAMP sin zona y Prisma las lee y escribe en UTC. Toda fecha se convierte acá a UTC de forma
+ * explícita: con NOW() a secas valía la zona de la sesión, y en una base que no estuviera en UTC la ventana nacía vencida y el
+ * límite no actuaba nunca.
  */
 export async function recordLoginFailure(throttleKey: string): Promise<LoginFailureResult | null> {
   void opportunisticCleanup()
@@ -151,11 +155,11 @@ export async function recordLoginFailure(throttleKey: string): Promise<LoginFail
   try {
     const rows = await db.$queryRaw<{ count: number; reset_at: Date }[]>`
       INSERT INTO "login_throttle" ("throttle_key", "count", "reset_at", "updated_at")
-      VALUES (${throttleKey}, 1, ${freshResetAt}, NOW())
+      VALUES (${throttleKey}, 1, ${freshResetAt}::timestamptz AT TIME ZONE 'UTC', NOW() AT TIME ZONE 'UTC')
       ON CONFLICT ("throttle_key") DO UPDATE SET
-        "count" = CASE WHEN "login_throttle"."reset_at" <= NOW() THEN 1 ELSE "login_throttle"."count" + 1 END,
-        "reset_at" = CASE WHEN "login_throttle"."reset_at" <= NOW() THEN EXCLUDED."reset_at" ELSE "login_throttle"."reset_at" END,
-        "updated_at" = NOW()
+        "count" = CASE WHEN "login_throttle"."reset_at" <= NOW() AT TIME ZONE 'UTC' THEN 1 ELSE "login_throttle"."count" + 1 END,
+        "reset_at" = CASE WHEN "login_throttle"."reset_at" <= NOW() AT TIME ZONE 'UTC' THEN EXCLUDED."reset_at" ELSE "login_throttle"."reset_at" END,
+        "updated_at" = NOW() AT TIME ZONE 'UTC'
       RETURNING "count", "reset_at"
     `
     const row = rows[0]
