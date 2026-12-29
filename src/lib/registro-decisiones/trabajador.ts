@@ -8,7 +8,7 @@ import { finalizarMensajesDeCuentasEliminadas } from "@/lib/adjuntos-chat/limpie
 import { procesarSolicitudesDeBaja } from "@/lib/baja-cuenta"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { notifySuperadmins } from "@/lib/superadmin-notifications"
-import { revisarApertura } from "./apertura"
+import { invalidarApertura, revisarApertura } from "./apertura"
 import { configuracionRegistro } from "./configuracion"
 import { estadoApertura } from "@/lib/apertura-estado"
 import { saludRegistro, type Alerta } from "./estado"
@@ -77,7 +77,11 @@ export async function trabajarRegistro(reg: ContextoRegistro, momento?: Date): P
     if (c.alteracionEn || c.conflictoEn) { integridad = "alterado"; return }
     // En cada ranura, lo nuevo; una vez por día, todo. Entre ranuras vale la anterior: cada baja lo comprueba por su cuenta.
     const completa = ahora.getTime() - verificadoEn >= VERIFICACION_COMPLETA_MS
-    integridad = ranura !== ultimaRanura || completa ? (await comprobarIntegridad(db, reg, { completa })).estado : "integro"
+    if (ranura === ultimaRanura && !completa) { integridad = "integro"; return }
+    const i = await comprobarIntegridad(db, reg, { completa })
+    integridad = i.estado
+    // Un respaldo viejo o un dato que volvió: con esta base no se habría abierto, así que tampoco se sigue.
+    if (i.estado === "incompatible") invalidarApertura(i.motivos)
     if (completa && integridad !== "sin_comprobar") verificadoEn = ahora.getTime()
   })
   if (integridad === "integro") {

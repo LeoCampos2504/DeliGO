@@ -66,6 +66,11 @@ export async function leerLatidos(reg: ContextoRegistro, hasta: Date, cantidad: 
   return { ok: true, latidos }
 }
 
+/** ¿Hay algún objeto de latido posterior a la ranura de ese momento? Se mira la ruta, sin abrirlo: que exista ya es una señal. */
+export async function hayLatidosDespues(reg: ContextoRegistro, momento: Date): Promise<boolean> {
+  return (await reg.almacen.listar(prefijoLatidos(reg.entorno, ""), claveLatido(reg.entorno, ranuraDe(momento)))).length > 0
+}
+
 export async function ultimoLatido(reg: ContextoRegistro, hasta: Date): Promise<{ ok: true; latido: LatidoLeido | null } | { ok: false; problema: ProblemaRegistro }> {
   const r = await leerLatidos(reg, hasta, 1)
   return r.ok ? { ok: true, latido: r.latidos[0] ?? null } : r

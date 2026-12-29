@@ -261,6 +261,7 @@ export async function intentarBaja(db: PrismaClient, reg: ContextoRegistro, id?:
     const codigo = codigoBase(error)
     if (codigo === "DELIGO_RD_RESULTADO_INCIERTO") return pausar(db, reg, s, "incierta")
     if (codigo === "DELIGO_SB_SOLICITUD_NO_ACTIVA" || codigo === "DELIGO_RD_INTENCION_CERRADA") return "nada"
+    if (codigo === "DELIGO_RD_REGISTRO_BLOQUEADO") return reprogramar(db, reg, s, "registro_inaccesible") // se bloqueó después de comprobarlo
     console.error("[Baja] Falló el intento; se reintenta:", safeErrorForLog(error))
     return reprogramar(db, reg, s, error instanceof ClientAccountDeletionConflictError ? "conflicto" : "error")
   }

@@ -83,6 +83,12 @@ function sigueValiendo(s: Senal | null, verificada: string | null, exigido: bool
   return s !== null && s.iniciado && s.completo && s.estado === "NORMAL" && !s.conflicto
 }
 
+/** Con el servicio abierto se descubrió que esta base no es la que debería: cierra ya, y la vigilancia vuelve a verificar todo. */
+export function invalidarApertura(motivos: string[]): void {
+  global[VERIFICADA] = undefined
+  cerrar(motivos)
+}
+
 function cerrar(motivos: string[]): false {
   const nuevo = estadoApertura()?.motivos.join() !== motivos.join() || estadoApertura()?.abierto
   guardarEstadoApertura(false, motivos)

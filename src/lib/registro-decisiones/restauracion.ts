@@ -179,6 +179,14 @@ export async function anularNuncaExportadas(db: PrismaClient, ids: readonly stri
  * Pasa la base a RESTAURACION e importa lo posterior al respaldo. No aplica nada. Se puede repetir tras un corte.
  * Una decisión que la base ya tenía confirmada, pero sin numerar al tomar el respaldo, sólo recibe su número.
  */
+/** ¿Ese latido es de este registro? Su clave debía regir en ese momento y su hash debe ser el de la cadena, leída entera. */
+export async function problemaDeLatido(db: PrismaClient, reg: ContextoRegistro, latido: LatidoLeido): Promise<MotivoCierre | null> {
+  const r = await leerRegistro(db, reg, true)
+  if (r.ok) return cotejarLatidos(db, reg, [latido], r)
+  if (r.motivos.includes("REGISTRO_INACCESIBLE")) throw new Error("REGISTRO_INACCESIBLE")
+  return r.motivos[0]
+}
+
 export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro): Promise<{ importadas: number; inciertas: number }> {
   // Antes de escribir nada: los latidos pueden mostrar que falta algo que ninguna decisión nombra.
   let l: Awaited<ReturnType<typeof leerLatidos>>
@@ -362,6 +370,8 @@ export async function completarBajaConfirmada(db: PrismaClient, intencionId: str
   await db.$transaction(async (tx) => {
     const i = await tx.intencionDecision.findUniqueOrThrow({ where: { id: intencionId } })
     if (i.tipo !== "cuenta_eliminada" || !i.resueltaPor) throw new Error("BAJA_SIN_CONFIRMAR")
+    // La solicitud, si la hay, se bloquea antes que las filas de la cuenta: el mismo orden que cancelar y que el reintento.
+    await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "solicitudes_baja_cuenta" WHERE "intencionId" = ${intencionId} FOR UPDATE`)
     await usarIntencion(tx, intencionId)
     const r = await reaplicarBaja(tx, { sujetoId: i.sujetoId, datos: {}, decididaEn: new Date() })
     if (r !== "aplicada") await tx.$executeRaw(Prisma.sql`SELECT "fn_rd_registrar"('cuenta_eliminada', ${i.sujetoId}, '{}'::jsonb, true)`)

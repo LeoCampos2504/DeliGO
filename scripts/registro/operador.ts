@@ -124,8 +124,10 @@ async function escribir(comando: string, db: PrismaClient, reg: ContextoRegistro
       await p.aislar() // ya en RESTAURACION: un servidor que arranque ahora no abre
       const aplicadas = await reaplicarDecisiones(db, APLICADORES)
       await cerrarAccesos(db)
-      await sincronizarRegistro(db, reg)
-      return { codigo: 0, datos: { importacion, aplicadas, pendientes: await pendientes(db) } }
+      // Con un bloqueo heredado del respaldo no se exporta nada hasta que alguien lo levante, ya con lo importado a la vista.
+      const bloqueada = (await controlRegistro(db)).alteracionEn !== null
+      if (!bloqueada) await sincronizarRegistro(db, reg)
+      return { codigo: 0, datos: { importacion, aplicadas, pendientes: await pendientes(db), ...(bloqueada ? { siguiente: "levantar-bloqueo" } : {}) } }
     }
     case "anular": {
       const hecho = await anularIntencion(db, p.id!, p.persona!)
@@ -153,7 +155,7 @@ async function escribir(comando: string, db: PrismaClient, reg: ContextoRegistro
       return { codigo: 0, datos: { recuperada: true, apertura: await resumen(db), siguiente: "arrancar el servidor" } }
     case "levantar-bloqueo": {
       const i = await levantarBloqueo(db, reg, p.persona!)
-      if (i.estado !== "integro") return { codigo: 1, datos: { levantado: false, estado: i.estado, motivos: i.motivos } }
+      if (i.estado !== "integro" && i.estado !== "en_recuperacion") return { codigo: 1, datos: { levantado: false, estado: i.estado, motivos: i.motivos } }
       await sincronizarRegistro(db, reg)
       return { codigo: 0, datos: { levantado: true, apertura: await resumen(db) } }
     }
