@@ -9,6 +9,7 @@ const {
   trackingCorrelationKey,
 } = require("./internal-publish-handler")
 const { checkSessionActive } = require("./internal-session-check-client")
+const { CONSULTA_CADA_MS, createOpeningGate } = require("./apertura-monolito")
 const { createInternalPublishAuth } = require("./internal-publish-auth")
 const { COMPRADOR_EVENT_TYPE } = require("./internal-publish-schema")
 const {
@@ -264,6 +265,14 @@ function createChatService(options = {}) {
   const sweepTimer = setInterval(() => revocations.barrer(), 30000)
   sweepTimer.unref?.()
   let internalRevokeHandler
+  // T7-F19-C7: servidor principal cerrado (base sin comprobar o en recuperación). Corta todos los sockets y no admite otros.
+  const opening = createOpeningGate({
+    consultar: options.consultarApertura,
+    now: options.now,
+    alCerrar: () => io.disconnectSockets(true),
+  })
+  const openingTimer = setInterval(() => void opening.comprobar(), options.consultaAperturaMs ?? CONSULTA_CADA_MS)
+  openingTimer.unref?.()
 
   const httpServer = createServer((req, res) => {
     const url = req.url || ""
@@ -283,7 +292,7 @@ function createChatService(options = {}) {
         res.end(JSON.stringify({ ok: false, error: "Method not allowed" }))
         return
       }
-      if (!internalPublishHandler) {
+      if (!internalPublishHandler || opening.estaCerrado()) {
         res.writeHead(503, { "Content-Type": "application/json; charset=utf-8" })
         res.end(JSON.stringify({ ok: false, error: "Internal publish unavailable" }))
         return
@@ -439,6 +448,10 @@ function createChatService(options = {}) {
   })
 
   io.use(async (socket, next) => {
+    if (opening.estaCerrado()) {
+      metrics.authRejects += 1
+      return next(new Error("TOKEN_INVALID"))
+    }
     try {
       const token = socket.handshake.auth?.token
       // 1-3) local JWT verify (signature/issuer/audience/kind/exp, jose) —
@@ -468,6 +481,9 @@ function createChatService(options = {}) {
         console.warn("[Chat] socket_auth_rejected category=GUEST_REVOKED")
         return next(new Error("TOKEN_INVALID"))
       }
+
+      // T7-F19-C7: pudo cerrarse mientras se validaba la sesión.
+      if (opening.estaCerrado()) return next(new Error("TOKEN_INVALID"))
 
       // 6) accept only after both checks pass.
       socket.data.actor = {
@@ -771,8 +787,10 @@ function createChatService(options = {}) {
       return httpServer.listen(port, "0.0.0.0", callback)
     },
     revocations,
+    opening,
     async close() {
       clearInterval(sweepTimer)
+      clearInterval(openingTimer)
       io.disconnectSockets(true)
       await new Promise((resolve) => httpServer.close(resolve))
     },
