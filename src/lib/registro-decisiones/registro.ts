@@ -59,13 +59,17 @@ export async function anunciarDecision(db: PrismaClient, almacen: AlmacenRegistr
   return fila.id
 }
 
+export function cuerpoIntencion(entorno: Entorno, f: { id: string; tipo: string; sujetoId: string; creadaEn: Date }): string {
+  const c: CuerpoIntencion = {
+    v: VERSION_REGISTRO, entorno, id: f.id, tipo: f.tipo as TipoIntencion, sujetoId: f.sujetoId, creadaEn: f.creadaEn.toISOString(),
+  }
+  return canonico(c)
+}
+
 async function exportarIntencion(
   db: PrismaClient, almacen: AlmacenRegistro, entorno: Entorno, f: { id: string; tipo: string; sujetoId: string; creadaEn: Date },
 ) {
-  const cuerpo: CuerpoIntencion = {
-    v: VERSION_REGISTRO, entorno, id: f.id, tipo: f.tipo as TipoIntencion, sujetoId: f.sujetoId, creadaEn: f.creadaEn.toISOString(),
-  }
-  await exportarObjeto(db, almacen, claveIntencion(entorno, f.id), canonico(cuerpo))
+  await exportarObjeto(db, almacen, claveIntencion(entorno, f.id), cuerpoIntencion(entorno, f))
   await db.intencionDecision.updateMany({ where: { id: f.id, exportadaEn: null }, data: { exportadaEn: new Date() } })
 }
 
@@ -77,10 +81,22 @@ export async function usarIntencion(tx: Tx, intencionId: string): Promise<void> 
 /**
  * Cierra una intención que no se ejecutó. Espera a la transacción que la esté usando (bloquea la misma fila): si
  * termina ejecutándose, no anula nada y devuelve false.
+ *
+ * Sin `persona`, afirma que no se ejecutó: la base sólo lo acepta si el servidor es el mismo, sin interrupciones, que la
+ * guardó. Si pudo haber una restauración en el medio lanza DELIGO_RD_RESULTADO_INCIERTO, y la tiene que resolver alguien.
  */
-export async function anularIntencion(db: PrismaClient, intencionId: string): Promise<boolean> {
+export async function anularIntencion(db: PrismaClient, intencionId: string, persona?: string): Promise<boolean> {
   const { count } = await db.intencionDecision.updateMany({
-    where: { id: intencionId, cerradaEn: null }, data: { cerradaEn: new Date(), resultado: "anulada" },
+    where: { id: intencionId, cerradaEn: null },
+    data: { cerradaEn: new Date(), resultado: "anulada", ...(persona ? { motivoAnulacion: "resolucion_manual", resueltaPor: persona } : { motivoAnulacion: "no_ejecutada" }) },
+  })
+  return count === 1
+}
+
+/** Una persona confirma que una intención de resultado incierto se debe ejecutar. No ejecuta nada por sí misma. */
+export async function confirmarIntencion(db: PrismaClient, intencionId: string, persona: string): Promise<boolean> {
+  const { count } = await db.intencionDecision.updateMany({
+    where: { id: intencionId, cerradaEn: null, resueltaPor: null }, data: { resueltaPor: persona },
   })
   return count === 1
 }

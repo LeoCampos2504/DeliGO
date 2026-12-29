@@ -2223,6 +2223,10 @@ model IntencionDecision {
   cerradaEn   DateTime?
   resultado   String? // ejecutada | anulada
 
+  instancia       String? // servidor que la guardó (fn_rd_instancia); la pone la base
+  motivoAnulacion String? // no_ejecutada | resolucion_manual | importada
+  resueltaPor     String? // persona que resolvió una intención de resultado incierto; no se exporta
+
   @@map("intenciones_decision")
 }
 
@@ -2241,7 +2245,9 @@ model RegistroDecision {
   exportadaEn           DateTime?
   importadaEn           DateTime?
   reaplicadaEn          DateTime?
-  resultadoReaplicacion String? // aplicada | sin_efecto | omitida | ya_presente
+  resultadoReaplicacion String? // aplicada | sin_efecto | omitida | ya_presente | sin_titular
+  revisadaEn            DateTime? // vinculación recuperada sin su cuenta: la revisó una persona
+  revisadaPor           String?
 
   @@index([sujetoId, tipo])
   @@map("registro_decisiones")

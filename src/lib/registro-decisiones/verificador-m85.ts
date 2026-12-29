@@ -21,6 +21,7 @@ export const TRIGGERS_M85 = [
   ["pedidos_invitado", "c7_alta_sin_marcas"],
   ["pedidos_invitado", "c7_marcas"],
   ["pedidos_invitado", "rd_pedido_invitado"],
+  ["pedidos_invitado", "rd_vinculacion"],
   ["registro_control", "rd_control"],
   ["registro_control", "rd_control_cambios"],
   ["registro_control", "rd_control_permanente"],
@@ -39,30 +40,35 @@ export const TRIGGERS_M85 = [
 export const FUNCIONES_M85: Readonly<Record<string, string>> = {
   fn_c3_adjunto_actualizar: "e46d47e5d29582ac9aea214c3928f511",
   fn_c3_mensaje_autoria_inmutable: "7cd957e506c658bfdb594e043887e6df",
-  fn_c6_pedido_invitado_transicion: "9ddd74afeff45a03ae6f2173617a4fbb",
+  fn_c6_pedido_invitado_transicion: "92a13b766393efb38d7d30252d7fc584",
   fn_c7_acceso_cerrado: "f042bb48f05c2d05b60905bc8c2f1472",
   fn_c7_alta_sin_marcas: "9466692a33f1034f93f83d0020a17d5b",
   fn_c7_candado: "f5adb56ed04aaa86a8636bd6c0a3a55c",
   fn_c7_control: "172d390c04c41a293e2063cf100a0cd9",
-  fn_c7_control_cambios: "9e3ed5db514737f4683357b0dbff2570",
+  fn_c7_control_cambios: "1b78d0e69578626c773332ece5a3d9d2",
+  fn_c7_datos_pendientes: "f164104420519c9ea62d4c50692268d6",
   fn_c7_impedimento: "ec3a731b09aa1eafaee600648cd47287",
-  fn_c7_marcas: "6215d1619d9575c25586c4b8e0d50ca0",
+  fn_c7_marcas: "b70d0ccecc93bd1536411108950c5526",
   fn_c7_mensaje_sanitizado: "691eb0db9b98cdf6b223fb6ee761cee4",
   fn_c7_motivo_rechazo: "001cc5b444d395ed9dfc7170fb46377a",
-  fn_c7_sin_repoblar: "7cee69845e2d15246b9fdc3049a858ee",
-  fn_rd_control: "f0571a5f7e8909745705f70a65977ab2",
+  fn_c7_sin_repoblar: "f7cfefcc7984b05c4d53cbce7b6cedac",
+  fn_rd_control: "d3f8bd1f6ff25a5c8e7ab78608bcef3a",
   fn_rd_control_cambios: "dbbf06ddd9ec71b82221c9318fed9ad5",
   fn_rd_cuenta_baja: "bb60401b55aceef752c18a29f888f5b8",
-  fn_rd_decision: "1e69a097bd2ca0af3a8982b140455fca",
-  fn_rd_intencion: "a27b1e8f9e7e4ed7d0de0791015c504b",
-  fn_rd_intencion_anulada: "9c2b126bea6c87ab51ee202ee9a83f8b",
+  fn_rd_decision: "a5758b4b5ed3747b0f9aa64fad712066",
+  fn_rd_efecto: "d49434f6ddeeda430254e61c83e17dd9",
+  fn_rd_instancia: "0ffc53ea6c4b82738e8d028e1fecd9e6",
+  fn_rd_intencion: "dc311011db243eb72f298aeb7b4b6cdb",
+  fn_rd_intencion_anulada: "465ffcd00c6d37914aee690506c92d38",
   fn_rd_iso: "4342eb12cc72e8172386e3451c1d1373",
-  fn_rd_pedido_invitado: "dd73b99fa92bcdde0c08355d2de20786",
+  fn_rd_pedido_invitado: "9cfbf789f3104b96d47d05e1046e0e6e",
   fn_rd_permanente: "15fc6a659f716d343e7afa489ed8aad2",
-  fn_rd_registrar: "3235fac6ebbaf5ffd0d492b37717c622",
+  fn_rd_registrar: "84e7378871540910de1ddfec4600ea1a",
   fn_rd_retencion_alta: "133be14878eccef094c70264e8c58b6a",
   fn_rd_retencion_elemento: "a2e4f89c117326792ad7aa7a3fd4aea2",
   fn_rd_retencion_resuelta: "4bc7c0530115a5fcba036d63bc96a373",
+  fn_rd_sin_titular: "d5e5c60fae7153cf7eba534a9341f6c2",
+  fn_rd_vinculacion: "875f27ae4704e789fcf83606801d2677",
 }
 
 const IGUAL_SESION = `"sesionInvitadaId"\\s*:\\s*"(?!anon-)`
@@ -76,12 +82,10 @@ export const INVARIANTES_M85: ReadonlyArray<{ nombre: string; sql: string }> = [
   },
   {
     nombre: "sanitizado_con_datos_personales",
-    sql: `SELECT i."pedidoId" FROM "pedidos_invitado" i JOIN "pedidos" p ON p."id" = i."pedidoId" WHERE i."sanitizadoEn" IS NOT NULL AND (
-            p."clienteNombre" NOT IN ('Invitado', 'Usuario eliminado') OR COALESCE(p."clienteTelefono", '') <> ''
-            OR COALESCE(p."direccion", p."referencia", p."notas", p."idempotencyFingerprint") IS NOT NULL
-            OR p."lat" IS NOT NULL OR p."lng" IS NOT NULL
-            OR EXISTS (SELECT 1 FROM "chat_mensajes" m WHERE m."pedidoId" = p."id" AND m."autorInvitado"
-                       AND (m."enmascaradoEn" IS NULL OR m."texto" <> 'Mensaje no disponible')))`,
+    // Las mismas categorías que exige la base para marcar la fase B, con la política con que se ejecutó.
+    sql: `SELECT i."pedidoId" FROM "pedidos_invitado" i WHERE i."sanitizadoEn" IS NOT NULL AND cardinality("fn_c7_datos_pendientes"(i."pedidoId",
+            (SELECT (d."datos" ->> 'enmascararNegocio')::boolean FROM "registro_decisiones" d
+             WHERE d."tipo" = 'fase_b' AND d."sujetoId" = i."pedidoId" LIMIT 1))) > 0`,
   },
   {
     nombre: "desvinculado_con_referencia_de_sesion",
@@ -100,9 +104,15 @@ export const INVARIANTES_M85: ReadonlyArray<{ nombre: string; sql: string }> = [
             SELECT 1 FROM "registro_decisiones" d WHERE d."sujetoId" = i."pedidoId" AND d."tipo" = f.tipo)`,
   },
   {
-    // Una base restaurada sin recuperar aparece acá, y en BASE_ATRASADA al comparar con el registro externo.
-    nombre: "cuenta_eliminada_que_existe",
-    sql: `SELECT c."id" FROM "clientes" c JOIN "registro_decisiones" d ON d."sujetoId" = c."id" AND d."tipo" = 'cuenta_eliminada'`,
+    // Incluye una cuenta eliminada que existe, un vínculo perdido, una fase sin marca o una retención que falta.
+    nombre: "decision_sin_su_efecto",
+    sql: `SELECT "id" FROM "registro_decisiones" WHERE ("importadaEn" IS NULL OR "reaplicadaEn" IS NOT NULL)
+            AND NOT "fn_rd_efecto"("tipo", "sujetoId", "datos", true)`,
+  },
+  {
+    nombre: "decision_con_intencion_de_otra_cosa",
+    sql: `SELECT d."id" FROM "registro_decisiones" d JOIN "intenciones_decision" i ON i."id" = d."intencionId" WHERE i."sujetoId" <> d."sujetoId"
+            OR i."tipo" <> CASE d."tipo" WHEN 'intencion_anulada' THEN d."datos" ->> 'tipoAnulado' ELSE d."tipo" END`,
   },
   {
     nombre: "cadena_interrumpida",

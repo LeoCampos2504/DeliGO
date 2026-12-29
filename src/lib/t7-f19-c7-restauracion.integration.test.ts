@@ -15,9 +15,9 @@ import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
 import { canonico, claveDecision } from "@/lib/registro-decisiones/formato"
 import {
   abrir, borrarBasesDePrueba, buscarEnTodaLaBase, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA, ejecutarFase, encender, faseEn,
-  negocio, pedidoInvitado, retencion, sql, TEXTOS, type Fase, type Tx,
+  negocio, pedidoInvitado, retencion, sql, TEXTOS, vincular, type Fase,
 } from "../../tests/t7-f19-c7-apoyo"
-import { anularIntencion, anunciarDecision, controlRegistro, iniciarRegistro, registrarLatido, RegistroConflictoError, sincronizarRegistro } from "@/lib/registro-decisiones/registro"
+import { anularIntencion, anunciarDecision, confirmarIntencion, controlRegistro, iniciarRegistro, registrarLatido, RegistroConflictoError, sincronizarRegistro } from "@/lib/registro-decisiones/registro"
 import {
   cerrarAccesos, evaluarApertura, importarRegistro, reaplicarDecisiones, ReaplicacionDetenidaError, RecuperacionRechazadaError, terminarRestauracion,
   type Aplicador, type Aplicadores, type MotivoCierre,
@@ -48,9 +48,9 @@ const motivos = async (db: PrismaClient, s: AlmacenRegistroSimulado, p: Partial<
 }
 
 /** Mismas operaciones que usa la aplicación (la cuenta) o el ejecutor de prueba (las fases). */
-const aplicarFase = (fase: Fase): Aplicador => async (tx, { sujetoId }) => {
+const aplicarFase = (fase: Fase): Aplicador => async (tx, { sujetoId, datos }) => {
   if ((await tx.pedidoInvitado.count({ where: { pedidoId: sujetoId } })) === 0) return "sin_efecto"
-  await faseEn(tx, sujetoId, fase)
+  await faseEn(tx, sujetoId, fase, datos.enmascararNegocio === true)
   return "aplicada"
 }
 const borrarCuenta: Aplicador = async (tx, { sujetoId }) => {
@@ -59,14 +59,6 @@ const borrarCuenta: Aplicador = async (tx, { sujetoId }) => {
   return "aplicada"
 }
 const APLICADORES: Aplicadores = { cuenta_eliminada: borrarCuenta, fase_a: aplicarFase("fase_a"), fase_b: aplicarFase("fase_b"), fase_c: aplicarFase("fase_c") }
-
-async function vincular(tx: Tx, pedidoId: string, clienteId: string) {
-  await sql(tx, `SELECT 1 FROM "pedidos" WHERE "id" = $1 FOR UPDATE`, pedidoId)
-  await sql(tx, `UPDATE "accesos_pedido_invitado" SET "revocadoEn" = now(), "motivoRevocacion" = 'vinculacion' WHERE "pedidoId" = $1`, pedidoId)
-  await sql(tx, `UPDATE "claves_recuperacion_invitado" SET "estado" = 'REVOCADA', "revocadaEn" = now(), "motivoRevocacion" = 'vinculacion' WHERE "pedidoId" = $1`, pedidoId)
-  await sql(tx, `UPDATE "pedidos" SET "clienteId" = $2 WHERE "id" = $1`, pedidoId, clienteId)
-  await sql(tx, `UPDATE "pedidos_invitado" SET "vinculadoClienteId" = $2, "vinculadoEn" = now() WHERE "pedidoId" = $1`, pedidoId, clienteId)
-}
 
 test("S1 · recorrido completo: la base restaurada termina igual que la perdida y sólo entonces abre", async () => {
   const viva = await nueva()
@@ -102,7 +94,7 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
     return id
   })
   await sql(db, `UPDATE "retenciones_pedido" SET "resueltaEn" = "fn_c3_ahora_utc"(), "estadoFinal" = 'resuelta', "resueltaPor" = 'admin' WHERE "id" = $1`, resuelta)
-  await db.$transaction((tx) => vincular(tx, pVinculo.id, vinculante))
+  await db.$transaction((tx) => vincular(tx, pVinculo, vinculante))
   // Pedido y cuenta que el respaldo no conoce.
   const perdido = await viejo()
   await ejecutarFase(db, s, perdido.id, "fase_a")
@@ -120,7 +112,8 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   expect(await r.cliente.count({ where: { id: { in: [seBorra, enCurso] } } })).toBe(2)
   expect((await r.pedido.findUniqueOrThrow({ where: { id: pB.id } })).direccion).toBe(TEXTOS.direccion)
   // Comparada con el registro, no abre: ni con el control habitual del arranque ni con el de recuperación.
-  expect(await motivos(r, s)).toEqual(["BASE_ATRASADA"])
+  // La intención en curso del respaldo es incierta hasta importar la decisión que la cerró.
+  expect(await motivos(r, s)).toEqual(["BASE_ATRASADA", "INTENCIONES_ABIERTAS"])
   expect(await codigo(terminarRestauracion(r, s, { entorno: "local", falla: falla() }))).toContain("BASE_ATRASADA")
 
   const { importadas, inciertas } = await importarRegistro(r, s, "local")
@@ -137,7 +130,7 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   expect((await r.pedido.findUniqueOrThrow({ where: { id: pB.id } })).direccion).toBe(TEXTOS.direccion) // y B se deshizo entera
   expect(await codigo(sincronizarRegistro(r, s))).toBe("DELIGO_RD_SIN_REAPLICAR")
   const resumen = await reaplicarDecisiones(r, APLICADORES)
-  expect(resumen).toMatchObject({ "fase_b:aplicada": 1, "fase_c:aplicada": 1, "retencion_creada:aplicada": 2, "retencion_resuelta:aplicada": 1, "vinculacion:omitida": 1, "fase_a:sin_efecto": 1, "cuenta_eliminada:sin_efecto": 1 })
+  expect(resumen).toMatchObject({ "fase_b:aplicada": 1, "fase_c:aplicada": 1, "retencion_creada:aplicada": 2, "retencion_resuelta:aplicada": 1, "vinculacion:aplicada": 1, "fase_a:sin_efecto": 1, "cuenta_eliminada:sin_efecto": 1 })
   expect(await reaplicarDecisiones(r, APLICADORES)).toEqual({})
   expect((await importarRegistro(r, s, "local")).importadas).toBe(0)
 
@@ -157,7 +150,7 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
     const f = await c.pedidoInvitado.findUniqueOrThrow({ where: { pedidoId: id } })
     return [f.accesoCerradoEn, f.sanitizadoEn, f.desvinculadoEn].map(Boolean)
   }
-  for (const p of [pA, pB, pC, pRet, pResuelta]) {
+  for (const p of [pA, pB, pC, pRet, pResuelta, pVinculo]) {
     expect([p.id, await marcas(r, p.id)]).toEqual([p.id, await marcas(db, p.id)])
     const limpiar = async (c: PrismaClient) => c.pedido.findUniqueOrThrow({ where: { id: p.id } })
     expect(await limpiar(r)).toEqual(await limpiar(db))
@@ -170,8 +163,14 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   expect(await r.sesion.count()).toBe(0)
   expect(await r.sesionInvitado.count({ where: { revocadaEn: null } })).toBe(0)
   expect(await r.claveRecuperacionInvitado.count({ where: { estado: "ACTIVA" } })).toBe(0)
-  // La vinculación no se repite sola: consta como omitida y el pedido sigue siendo invitado hasta que alguien decida.
-  expect((await r.pedidoInvitado.findUniqueOrThrow({ where: { pedidoId: pVinculo.id } })).vinculadoEn).toBeNull()
+  // La vinculación vuelve entera: titular, fecha y mensajes que se borran con la cuenta.
+  const vinculo = async (c: PrismaClient) => {
+    const { vinculadoEn, vinculadoClienteId } = await c.pedidoInvitado.findUniqueOrThrow({ where: { pedidoId: pVinculo.id } })
+    return { vinculadoEn, vinculadoClienteId, mensajes: await c.chatMensaje.findMany({ where: { pedidoId: pVinculo.id }, orderBy: { id: "asc" }, select: { id: true, borradoConClienteId: true } }) }
+  }
+  expect(await vinculo(r)).toEqual(await vinculo(db))
+  expect((await vinculo(r)).vinculadoClienteId).toBe(vinculante)
+  expect((await r.retencionInvitadosControl.findUniqueOrThrow({ where: { id: 1 } })).modo).toBe("APAGADO") // el respaldo la traía activa
   expect(await verificarM85(r)).toMatchObject({ ok: true, pendientes: { sinSellar: 0, sinExportar: 0, intencionesAbiertas: 0 } })
   expect((await verificarM80(r)).ok).toBe(true)
   expect((await verificarM82(r)).ok).toBe(true)
@@ -202,12 +201,17 @@ test("S2 · intención sin decisión: no se borra ni se reabre nada hasta que al
   await sincronizarRegistro(r, s)
   expect(await r.cliente.count({ where: { id: { in: [noEjecutada, ejecutada] } } })).toBe(2) // nada se borró por las dudas
   expect(await motivos(r, s, { falla: falla() })).toEqual(["INTENCIONES_ABIERTAS"])
-  // La persona a cargo decide cada una: anular, o ejecutar con la misma intención.
-  expect(await anularIntencion(r, i1)).toBe(true)
-  await r.$transaction(async (tx) => { await sql(tx, `SELECT set_config('deligo.intencion', $1, true)`, i2); await deleteClientAccountInTransaction(tx, ejecutada) })
+  // Ni el código puede darlas por no ejecutadas, ni ejecutarlas de nuevo: decide una persona, y consta quién.
+  expect(await codigo(anularIntencion(r, i1))).toBe("DELIGO_RD_RESULTADO_INCIERTO")
+  const borrarEjecutada = () => codigo(r.$transaction(async (tx) => { await sql(tx, `SELECT set_config('deligo.intencion', $1, true)`, i2); await deleteClientAccountInTransaction(tx, ejecutada) }))
+  expect(await borrarEjecutada()).toBe("DELIGO_RD_RESULTADO_INCIERTO")
+  expect(await anularIntencion(r, i1, "admin-1")).toBe(true)
+  expect(await confirmarIntencion(r, i2, "admin-1")).toBe(true)
+  expect(await borrarEjecutada()).toBe("ok")
   await sincronizarRegistro(r, s)
   await terminarRestauracion(r, s, { entorno: "local", falla: falla() })
   expect((await r.cliente.findMany({ where: { id: { in: [noEjecutada, ejecutada] } } })).map((c) => c.id)).toEqual([noEjecutada])
+  expect([...s.objetos.values()].join()).not.toContain("admin-1") // quién decidió queda en la base, no afuera
 })
 
 test("S3 · un respaldo anterior al registro no se abre, y una base que nunca lo inició tampoco", async () => {

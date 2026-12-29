@@ -11,11 +11,12 @@ import { randomUUID } from "crypto"
 import type { PrismaClient } from "@prisma/client"
 import { verificarM80 } from "@/lib/adjuntos-chat/verificador-m80"
 import { verificarM82 } from "@/lib/adjuntos-chat/verificador-m82"
+import { NEUTRAL_NOTIFICATION_COPY } from "@/lib/notification-account-deletion"
 import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
 import { claveDecision, hashCuerpo, prefijoDecisiones, verificarCadena } from "@/lib/registro-decisiones/formato"
 import {
   abrir, adjunto, borrarBasesDePrueba, buscarEnTodaLaBase, cambiosDeFase, COLUMNA, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA,
-  ejecutarFase, encender, esperarBloqueadas, faseEn, marcar, negocio, pausa, pedidoInvitado, retencion, sql, TEXTOS, type Fase, type Tx,
+  ejecutarFase, encender, esperarBloqueadas, faseEn, marcar, negocio, pausa, pedidoInvitado, retencion, sql, TEXTOS, vincular, type Fase, type Tx,
 } from "../../tests/t7-f19-c7-apoyo"
 import {
   anularIntencion, anunciarDecision, controlRegistro, exportarPendientes, iniciarRegistro, registrarLatido, RegistroConflictoError,
@@ -69,7 +70,7 @@ test("V2 · apagada, ninguna fase se ejecuta aunque el pedido sea viejo y la int
   expect(await codigo(ejecutarFase(c, s, p.id, "fase_a"))).toBe("REGISTRO_NO_INICIADO")
   await iniciarRegistro(c, "local")
   for (const f of FASES) expect(await codigo(ejecutarFase(c, s, p.id, f))).toBe(f === "fase_a" ? "DELIGO_C7_APAGADO" : "DELIGO_C3_AUTORIA_INMUTABLE")
-  expect(await buscarEnTodaLaBase(c, TEXTOS.direccion)).toEqual(["pedidos"])
+  expect(await buscarEnTodaLaBase(c, TEXTOS.direccion)).toEqual(["notificaciones", "pedidos"])
 })
 
 test("V3 · encender exige registro, plazos y una simulación reciente; en ACTIVO los plazos no cambian", async () => {
@@ -102,7 +103,7 @@ test("F1 · A → B → C completo: sin datos personales ni sesión en ninguna t
   await hasta(p.id, "fase_c")
 
   const b = await db.pedido.findUniqueOrThrow({ where: { id: p.id } })
-  expect(b).toEqual({ ...antes, clienteNombre: "Invitado", direccion: null, referencia: null, lat: null, lng: null, notas: null, idempotencyFingerprint: null, chatRevision: b.chatRevision })
+  expect(b).toEqual({ ...antes, clienteNombre: "Invitado", direccion: null, referencia: null, lat: null, lng: null, notas: null, canceladoMotivo: null, idempotencyFingerprint: null, chatRevision: b.chatRevision })
   const inv = await db.pedidoInvitado.findUniqueOrThrow({ where: { pedidoId: p.id } })
   expect([inv.accesoCerradoEn, inv.ultimaRevocacionEn, inv.sanitizadoEn, inv.desvinculadoEn].every(Boolean)).toBe(true)
   // La sesión queda sólo en su propia fila y en el hermano; del pedido no queda nada que lleve a ella.
@@ -115,7 +116,7 @@ test("F1 · A → B → C completo: sin datos personales ni sesión en ninguna t
   for (const t of textos) for (const dato of [TEXTOS.mensaje, TEXTOS.archivo, "a".repeat(64), "b".repeat(64), "c".repeat(64)]) expect(t.t).not.toContain(dato)
   expect(await db.pedido.findUniqueOrThrow({ where: { id: hermano.id } })).toEqual(hermanoAntes)
   expect(await db.accesoPedidoInvitado.count({ where: { pedidoId: hermano.id, revocadoEn: null } })).toBe(1)
-  expect((await decisiones(db, p.id)).map((d) => [d.tipo, d.intencionId !== null, d.datos])).toEqual(FASES.map((f) => [f, true, {}]))
+  expect((await decisiones(db, p.id)).map((d) => [d.tipo, d.intencionId !== null, d.datos])).toEqual(FASES.map((f) => [f, true, f === "fase_b" ? { enmascararNegocio: false } : {}]))
   expect(await verificarM85(db)).toMatchObject({ ok: true, apagadoPorDefecto: false })
   expect((await verificarM80(db)).ok).toBe(true)
   expect((await verificarM82(db)).ok).toBe(true)
@@ -236,12 +237,57 @@ test("F8 · con enmascararNegocio, B también exige los mensajes del negocio (D-
   const s = new AlmacenRegistroSimulado()
   const p = await pedidoInvitado(c, await negocio(c), { cerradoHaceMs: 100 * DIA })
   expect(await codigo(ejecutarFase(c, s, p.id, "fase_a"))).toBe("ok")
-  expect(await codigo(ejecutarFase(c, s, p.id, "fase_b"))).toBe("DELIGO_C7_INCOMPLETA")
-  expect(await codigo(conIntencion(c, s, "fase_b", p.id, async (tx) => {
-    await cambiosDeFase(tx, p.id, "fase_b")
-    await sql(tx, `UPDATE "chat_mensajes" SET "texto" = 'Mensaje no disponible', "enmascaradoEn" = "fn_c3_ahora_utc"() WHERE "pedidoId" = $1 AND "autorTipo" = 'negocio'`, p.id)
-    await marcar(tx, p.id, "fase_b")
-  }))).toBe("ok")
+  expect(await codigo(conIntencion(c, s, "fase_b", p.id, (tx) => faseEn(tx, p.id, "fase_b", false)))).toBe("DELIGO_C7_INCOMPLETA")
+  expect(await codigo(ejecutarFase(c, s, p.id, "fase_b"))).toBe("ok")
+  expect((await decisiones(c, p.id)).at(-1)!.datos).toEqual({ enmascararNegocio: true })
+  // Y sin esa política no se puede enmascarar de más.
+  const q = await viejo()
+  await hasta(q.id, "fase_a")
+  expect(await codigo(conIntencion(db, almacen, "fase_b", q.id, (tx) => faseEn(tx, q.id, "fase_b", true)))).toBe("DELIGO_C7_EXCESO")
+})
+
+test("F10 · la base no marca B mientras quede cualquiera de los datos de §5.6, y dice cuál", async () => {
+  const p = await viejo()
+  await adjunto(db, p, "eliminado")
+  await hasta(p.id, "fase_a")
+  const pendientes = async (t: Tx | PrismaClient, negocio = false) => (await t.$queryRaw<Array<{ x: string[] }>>`SELECT "fn_c7_datos_pendientes"(${p.id}, ${negocio}) AS x`)[0].x
+  expect(await pendientes(db)).toEqual(["adjuntos", "auditoria", "avisos", "cobertura", "eventos", "intento_compra", "mensajes", "motivo_cancelacion", "pedido"])
+  const aviso = (tipo: string, userType = "negocio") => `INSERT INTO "notificaciones" ("id", "userId", "userType", "tipo", "titulo", "cuerpo", "pedidoId") VALUES (gen_random_uuid()::text, 'x', '${userType}', '${tipo}', 'Ana', 'Calle 1', '${p.id}')`
+  const casos: Array<[string, string]> = [
+    ["motivo_cancelacion", `UPDATE "pedidos" SET "canceladoMotivo" = 'Ana no atiende' WHERE "id" = '${p.id}'`],
+    ["eventos", `UPDATE "pedido_eventos" SET "nota" = 'Ana no atiende' WHERE "pedidoId" = '${p.id}'`],
+    ["auditoria", `UPDATE "audit_logs" SET "detalle" = '{"nota": "Ana"}' WHERE "recursoId" = '${p.id}'`],
+    ["avisos", aviso("chat")],
+    ["avisos", aviso("un_tipo_nuevo")], // lo que no se reconoce cuenta como pendiente
+    ["cobertura", `UPDATE "evaluaciones_cobertura" SET "distanciaBordeMetros" = 5 WHERE "pedidoId" = '${p.id}'`],
+    ["cobertura", `UPDATE "evaluaciones_cobertura" SET "grupoIntento" = repeat('g', 16) WHERE "pedidoId" = '${p.id}'`],
+    ["intento_compra", `INSERT INTO "intentos_compra_invitado" SELECT "negocioId", "idempotencyKey"::uuid, '${p.sesionId}', gen_random_uuid(), repeat('e', 64), t, t + interval '15 minutes', NULL FROM "pedidos", (SELECT now()::timestamp(3) AS t) h WHERE "id" = '${p.id}'`],
+    ["mensajes", `UPDATE "chat_mensajes" SET "archivoNombre" = 'dni-ana.pdf' WHERE "id" = '${p.mensajeId}'`],
+  ]
+  for (const [categoria, cambio] of casos) {
+    let vistas: string[] = []
+    const r = await codigo(conIntencion(db, almacen, "fase_b", p.id, async (tx) => {
+      await cambiosDeFase(tx, p.id, "fase_b"); await sql(tx, cambio); vistas = await pendientes(tx); await marcar(tx, p.id, "fase_b")
+    }))
+    expect([cambio, vistas, r]).toEqual([cambio, [categoria], "DELIGO_C7_INCOMPLETA"])
+  }
+  // Se admiten los textos neutros y lo que §5.6 no toca: el aviso de la propia cuenta y una auditoría sin nota.
+  expect(await fase(p.id, "fase_b", async (tx) => {
+    await sql(tx, aviso("order_update", "cliente"))
+    // Los textos neutros de la base son los de la aplicación, para todos los tipos.
+    for (const [tipo, t] of Object.entries(NEUTRAL_NOTIFICATION_COPY)) await tx.notificacion.create({ data: { userId: "x", userType: "empleado", tipo, titulo: t.titulo, cuerpo: t.cuerpo, pedidoId: p.id } })
+    await sql(tx, `UPDATE "pedido_eventos" SET "nota" = 'Motivo no disponible' WHERE "pedidoId" = $1`, p.id)
+  })).toBe("ok")
+  for (const dato of Object.values(TEXTOS)) {
+    const filas = await db.$queryRawUnsafe<Array<{ t: string }>>(["pedidos:id", "pedido_eventos:pedidoId", "audit_logs:recursoId", "notificaciones:pedidoId", "evaluaciones_cobertura:pedidoId", "chat_mensajes:pedidoId", "adjuntos_chat:pedidoId"]
+      .map((x) => x.split(":")).map(([t, c]) => `SELECT '${t}' AS t FROM "${t}" x WHERE "${c}" = $1 AND x::text LIKE '%' || $2 || '%'`).join(" UNION ALL "), p.id, dato)
+    expect([dato, filas]).toEqual([dato, []])
+  }
+  expect(await codigo(sql(db, `UPDATE "pedidos" SET "canceladoMotivo" = 'Ana' WHERE "id" = $1`, p.id))).toBe("DELIGO_C7_SANITIZADO")
+  // El verificador lo ve aunque alguien lo vuelva a cargar por un camino que la base no bloquea.
+  await sql(db, `UPDATE "pedido_eventos" SET "nota" = 'Ana' WHERE "pedidoId" = $1`, p.id)
+  expect((await verificarM85(db)).invariantes.sanitizado_con_datos_personales).toBe(1)
+  await sql(db, `UPDATE "pedido_eventos" SET "nota" = '' WHERE "pedidoId" = $1`, p.id)
 })
 
 test("F9 · el plazo de auditoría de C corre desde la última revocación, no desde el cierre", async () => {
@@ -403,6 +449,11 @@ test("R2 · con exigirIntencion, una baja o una retención sin anunciar se recha
   const baja = (tx: Tx | PrismaClient) => sql(tx, `DELETE FROM "clientes" WHERE "id" = $1`, id)
   expect(await codigo(baja(c))).toBe("DELIGO_RD_SIN_INTENCION")
   expect(await codigo(retencion(c, p.id, { desde: 0, hasta: 5 }))).toBe("DELIGO_RD_SIN_INTENCION")
+  // También una vinculación: perderla devolvería el pedido al comprador invitado.
+  const titular = await cuenta(c)
+  expect(await codigo(c.$transaction((tx) => vincular(tx, p, titular)))).toBe("DELIGO_RD_SIN_INTENCION")
+  await conIntencion(c, s, "vinculacion", p.id, (tx) => vincular(tx, p, titular))
+  expect((await decisiones(c, p.id)).map((d) => [d.tipo, d.datos])).toEqual([["vinculacion", { clienteId: titular, vinculadoEn: expect.any(String), mensajes: [p.mensajeId] }]])
   // La intención de otra cuenta no sirve, y una sin exportar tampoco.
   const ajena = await anunciarDecision(c, s, "cuenta_eliminada", "otra")
   expect(await codigo(c.$transaction(async (tx) => { await usarIntencion(tx, ajena); await baja(tx) }))).toBe("DELIGO_RD_SIN_INTENCION")
@@ -419,7 +470,7 @@ test("R2 · con exigirIntencion, una baja o una retención sin anunciar se recha
   expect(await codigo(c.$transaction(async (tx) => { await usarIntencion(tx, i); await baja(tx) }))).toBe("DELIGO_RD_INTENCION_CERRADA")
   expect(await anularIntencion(c, i)).toBe(false)
   expect(await anularIntencion(c, ajena)).toBe(true)
-  expect((await decisiones(c, "otra")).map((d) => [d.tipo, d.intencionId])).toEqual([["intencion_anulada", ajena]])
+  expect((await decisiones(c, "otra")).map((d) => [d.tipo, d.intencionId, d.datos])).toEqual([["intencion_anulada", ajena, { tipoAnulado: "cuenta_eliminada", motivo: "no_ejecutada", exportada: true }]])
 })
 
 test("R3 · anular espera a la transacción que está usando la intención: nunca quedan las dos cosas", async () => {

@@ -6,15 +6,15 @@ import { readdirSync, readFileSync, statSync } from "fs"
 import { join } from "path"
 import { AlmacenRegistroSimulado, RegistroBloqueadoError, RegistroInaccesibleError } from "./almacen"
 import {
-  canonico, claveDecision, claveIntencion, HASH_INICIAL, hashCuerpo, intencionesAbiertas, verificarCadena,
+  canonico, claveDecision, claveIntencion, HASH_INICIAL, hashCuerpo, conciliarIntenciones, type DecisionExterna, verificarCadena,
   type CuerpoDecision, type ObjetoRegistro, type TipoDecision,
 } from "./formato"
 
 function cadena(tipos: TipoDecision[]): ObjetoRegistro[] {
   let hashAnterior = HASH_INICIAL
   return tipos.map((tipo, i) => {
-    const c: CuerpoDecision = { v: 1, entorno: "testing", secuencia: i + 1, decisionId: `d${i + 1}`, tipo, sujetoId: `s${i + 1}`, datos: { b: 1, a: [2, null] },
-      decididaEn: "2026-12-29T00:00:00.000Z", intencionId: i === 2 ? "i3" : null, hashAnterior }
+    const c: CuerpoDecision = { v: 1, entorno: "testing", secuencia: i + 1, decisionId: `d${i + 1}`, tipo, sujetoId: `s${i + 1}`, datos: tipo === "fase_b" ? { enmascararNegocio: false } : { b: 1, a: [2, null] },
+      decididaEn: "2026-12-29T00:00:00.000Z", intencionId: i === 2 ? "i3" : tipo === "fase_b" ? "i4" : null, hashAnterior }
     const cuerpo = canonico(c)
     hashAnterior = hashCuerpo(cuerpo)
     return { clave: claveDecision("testing", i + 1), cuerpo }
@@ -46,6 +46,8 @@ test("faltantes, alteraciones, repeticiones y objetos ajenos se rechazan sin dev
   expect(problema(cinco().filter((_, i) => i !== 2))).toBe("SECUENCIA_INCOMPLETA")
   expect(problema(cinco().slice(1))).toBe("SECUENCIA_INCOMPLETA")
   expect(problema(cadena(["latido", "latido"]))).toBe("SECUENCIA_INCOMPLETA") // sin inicio
+  // Una fase B que no dice con qué política se ejecutó no se puede reproducir.
+  expect(problema(cinco().with(3, editar(cinco()[3], (x) => { x.datos = {} })))).toBe("OBJETO_INVALIDO")
   const c = cinco()
   expect(problema(c.with(1, editar(c[1], (x) => { x.sujetoId = "otro" })))).toBe("CADENA_ROTA")
   expect(problema(c.with(2, { ...c[2], cuerpo: c[2].cuerpo + " " }))).toBe("OBJETO_INVALIDO")
@@ -60,12 +62,35 @@ test("faltantes, alteraciones, repeticiones y objetos ajenos se rechazan sin dev
 })
 
 test("una intención sin decisión queda abierta; una ajena o alterada invalida la lectura", () => {
-  const i = (id: string, entorno = "testing") => ({ clave: claveIntencion("testing", id), cuerpo: canonico({ v: 1, entorno, id, tipo: "cuenta_eliminada", sujetoId: "x", creadaEn: "2026-12-29T00:00:00.000Z" }) })
+  const i = (id: string, sujetoId = "x", tipo = "cuenta_eliminada", entorno = "testing") => ({ clave: claveIntencion("testing", id), cuerpo: canonico({ v: 1, entorno, id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }) })
   const r = verificarCadena("testing", cinco())
   if (!r.ok) throw new Error("cadena")
-  const a = intencionesAbiertas("testing", [i("i3"), i("i9")], r.decisiones)
+  const a = conciliarIntenciones("testing", [i("i3", "s3"), i("i4", "s4", "fase_b"), i("i9")], r.decisiones)
   expect(a.ok && a.abiertas.map((x) => x.id)).toEqual(["i9"])
-  expect(intencionesAbiertas("testing", [i("i9", "production")], r.decisiones).ok).toBe(false)
+  expect(conciliarIntenciones("testing", [i("i3", "s3"), i("i4", "s4", "fase_b"), i("i9", "x", "cuenta_eliminada", "production")], r.decisiones)).toMatchObject({ ok: false, problema: "OBJETO_INVALIDO" })
+})
+
+test("cada decisión debe coincidir con su intención: presente, del mismo sujeto y tipo, y usada una sola vez", () => {
+  const i = (id: string, tipo = "cuenta_eliminada", sujetoId = "c1") => ({ clave: claveIntencion("testing", id), cuerpo: canonico({ v: 1, entorno: "testing", id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }) })
+  const d = (secuencia: number, tipo: string, intencionId: string | null, datos: object = {}, sujetoId = "c1") => ({ secuencia, tipo, intencionId, datos, sujetoId }) as unknown as DecisionExterna
+  const ver = (objetos: ReturnType<typeof i>[], decisiones: DecisionExterna[]) => { const r = conciliarIntenciones("testing", objetos, decisiones); return r.ok ? r.abiertas.length : r.problema }
+  const anulada = (exportada: unknown, tipoAnulado = "cuenta_eliminada") => d(2, "intencion_anulada", "a", { tipoAnulado, exportada })
+  const casos: Array<[string, ReturnType<typeof i>[], DecisionExterna[], number | string]> = [
+    ["coincide", [i("a")], [d(2, "cuenta_eliminada", "a")], 0],
+    ["ejecutada y su intención no está", [], [d(2, "cuenta_eliminada", "a")], "INTENCION_AUSENTE"],
+    ["de otro sujeto", [i("a", "cuenta_eliminada", "c2")], [d(2, "cuenta_eliminada", "a")], "INTENCION_DISTINTA"],
+    ["de otro tipo", [i("a", "fase_b")], [d(2, "cuenta_eliminada", "a")], "INTENCION_DISTINTA"],
+    ["usada dos veces", [i("a")], [d(2, "cuenta_eliminada", "a"), d(3, "cuenta_eliminada", "a")], "INTENCION_REPETIDA"],
+    ["ejecutada y anulada", [i("a")], [d(2, "cuenta_eliminada", "a"), d(3, "intencion_anulada", "a", { tipoAnulado: "cuenta_eliminada", exportada: true })], "INTENCION_REPETIDA"],
+    ["fase sin intención", [], [d(2, "fase_a", null)], "INTENCION_AUSENTE"],
+    ["baja sin intención, admitida con exigirIntencion apagado", [], [d(2, "cuenta_eliminada", null)], 0],
+    ["anulada que nunca se exportó", [], [anulada(false)], 0],
+    ["anulada que sí se había exportado", [], [anulada(true)], "INTENCION_AUSENTE"],
+    ["anulada sin decir si se exportó", [], [anulada(undefined)], "INTENCION_AUSENTE"],
+    ["anulada cuya exportación llegó tarde", [i("a")], [anulada(false)], 0],
+    ["anulación de otro tipo", [i("a")], [anulada(true, "fase_b")], "INTENCION_DISTINTA"],
+  ]
+  for (const [nombre, objetos, decisiones, esperado] of casos) expect([nombre, ver(objetos, decisiones)]).toEqual([nombre, esperado])
 })
 
 test("la simulación crea sólo si no existe, bloquea sobrescribir y borrar, y reproduce un corte ambiguo", async () => {

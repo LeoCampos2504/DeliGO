@@ -398,7 +398,10 @@ test("B1 · sólo cambian las tablas previstas y sólo las columnas previstas; e
   ])
   // T7-F19-C7 (M85): la única fila nueva del registro es la decisión de vincular, con ids y sin la sesión invitada.
   const decisiones = await db.registroDecision.findMany({ where: { sujetoId: p } })
-  expect(decisiones.map((d) => [d.tipo, d.datos, d.secuencia])).toEqual([["vinculacion", { clienteId: c.id }, null]])
+  expect(decisiones.map((d) => [d.tipo, d.datos, d.secuencia])).toEqual([["vinculacion", {
+    clienteId: c.id, vinculadoEn: (await db.pedidoInvitado.findUniqueOrThrow({ where: { pedidoId: p } })).vinculadoEn!.toISOString(),
+    mensajes: (await db.chatMensaje.findMany({ where: { pedidoId: p, borradoConClienteId: c.id }, orderBy: { id: "asc" } })).map((m) => m.id),
+  }, null]])
   const b = await foto()
 
   expect(b.pedido).toEqual({ ...a.pedido, clienteId: c.id })

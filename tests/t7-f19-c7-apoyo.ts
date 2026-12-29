@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from "crypto"
 import { Prisma, PrismaClient } from "@prisma/client"
 import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
+import { NEUTRAL_NOTIFICATION_COPY } from "@/lib/notification-account-deletion"
 import type { TipoIntencion } from "@/lib/registro-decisiones/formato"
 import { anunciarDecision, iniciarRegistro, usarIntencion } from "@/lib/registro-decisiones/registro"
 
@@ -89,7 +90,7 @@ export async function codigo(p: Promise<unknown>): Promise<string> {
 
 // ------------------------------------------------------------------------------------------------ datos ficticios
 
-export const TEXTOS = { alias: "ZALIASZ", direccion: "ZDIRECCIONZ", referencia: "ZREFERENCIAZ", nota: "ZNOTAZ", mensaje: "ZMENSAJEZ", archivo: "ZARCHIVOZ.pdf" }
+export const TEXTOS = { alias: "ZALIASZ", direccion: "ZDIRECCIONZ", referencia: "ZREFERENCIAZ", nota: "ZNOTAZ", mensaje: "ZMENSAJEZ", archivo: "ZARCHIVOZ.pdf", motivo: "ZMOTIVOZ" }
 
 export async function negocio(db: PrismaClient): Promise<string> {
   const slug = `neg-${randomUUID().slice(0, 8)}`
@@ -109,19 +110,26 @@ export async function sesion(db: PrismaClient): Promise<string> {
 
 export const DIA = 86_400_000
 
-/** Pedido invitado con todos sus datos: destino, notas, acceso, clave ACTIVA, chat y un adjunto ya borrado. */
+/** Pedido invitado con todos los datos que alcanza la fase B: destino, notas, motivo, eventos, auditoría, avisos, cobertura, intento y chat. */
 export async function pedidoInvitado(db: PrismaClient, negocioId: string, p: { cerradoHaceMs?: number; sesionId?: string; sinAcceso?: boolean } = {}) {
   const id = `ped-${randomUUID()}`
   const sesionId = p.sesionId ?? (await sesion(db))
   const cerrado = p.cerradoHaceMs !== undefined
+  const idempotencyKey = randomUUID()
+  const preparadoEn = new Date()
   await db.pedido.create({
     data: {
       id, negocioId, negocioSlug: "slug", negocioNombre: "negocio", clienteNombre: TEXTOS.alias, clienteTelefono: "", direccion: TEXTOS.direccion,
       referencia: TEXTOS.referencia, lat: -34.7, lng: -58.7, notas: TEXTOS.nota, total: 1234.5, totalProductos: 1234.5, metodoEntrega: "delivery",
       estado: cerrado ? "entregado" : "recibido", entregadoFecha: cerrado ? new Date(Date.now() - p.cerradoHaceMs!) : null,
-      idempotencyFingerprint: createHash("sha256").update(id).digest("hex"),
+      idempotencyKey, idempotencyFingerprint: createHash("sha256").update(id).digest("hex"), canceladoMotivo: TEXTOS.motivo,
     },
   })
+  await db.pedidoEvento.create({ data: { pedidoId: id, estado: "entregado", nota: TEXTOS.motivo } })
+  await db.auditLog.create({ data: { userId: negocioId, userType: "negocio", accion: "pedido.estado_cambiado", recurso: "pedido", recursoId: id, detalle: JSON.stringify({ estadoNuevo: "entregado", nota: TEXTOS.motivo }) } })
+  await db.notificacion.createMany({ data: (["new_order", "order_update", "new_delivery", "chat"] as const).map((tipo) => ({ userId: negocioId, userType: "negocio", tipo, titulo: TEXTOS.alias, cuerpo: TEXTOS.direccion, pedidoId: id })) })
+  await db.evaluacionCobertura.create({ data: { negocioId, modo: "OBSERVE", metodo: "domicilio", resultado: "permitido", motivo: "ok", lectura: "valida", precisionMetros: 12, distanciaBordeMetros: 34, negocioConfigurado: true, pedidoId: id, grupoIntento: "0123456789abcdef" } })
+  await db.intentoCompraInvitado.create({ data: { negocioId, idempotencyKey, sesionId, preparacionId: randomUUID(), huella: "d".repeat(64), preparadoEn, venceEn: new Date(preparadoEn.getTime() + 15 * 60_000) } })
   await db.pedidoInvitado.create({ data: { pedidoId: id, sesionOrigenId: sesionId } })
   if (!p.sinAcceso) {
     await db.accesoPedidoInvitado.create({ data: { pedidoId: id, sesionId } })
@@ -166,8 +174,11 @@ export async function encender(db: PrismaClient, p: Plazos) {
   await db.retencionInvitadosControl.update({ where: { id: 1 }, data: { modo: "ACTIVO" } })
 }
 
-/** Cambios de cada fase, en el orden de bloqueo del diseño (§6.2). Sin la marca, para probar fases incompletas. */
-export async function cambiosDeFase(tx: Tx, pedidoId: string, fase: Fase) {
+/**
+ * Cambios de cada fase, en el orden de bloqueo del diseño (§6.2). Sin la marca, para probar fases incompletas.
+ * `negocio`: política sobre los mensajes del negocio; por defecto la vigente. Al reaplicar se pasa la histórica.
+ */
+export async function cambiosDeFase(tx: Tx, pedidoId: string, fase: Fase, negocio?: boolean) {
   await sql(tx, `SELECT 1 FROM "pedidos" WHERE "id" = $1 FOR UPDATE`, pedidoId)
   await sql(tx, `SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = $1 FOR NO KEY UPDATE`, pedidoId)
   if (fase === "fase_a") {
@@ -176,7 +187,18 @@ export async function cambiosDeFase(tx: Tx, pedidoId: string, fase: Fase) {
     await sql(tx, `UPDATE "claves_recuperacion_invitado" SET "estado" = 'REVOCADA', "revocadaEn" = "fn_c3_ahora_utc"(), "motivoRevocacion" = 'retencion' WHERE "pedidoId" = $1 AND "estado" = 'ACTIVA'`, pedidoId)
   } else if (fase === "fase_b") {
     await sql(tx, `UPDATE "pedidos" SET "clienteNombre" = CASE WHEN "clienteNombre" = 'Usuario eliminado' THEN "clienteNombre" ELSE 'Invitado' END, "clienteTelefono" = '',
-      "direccion" = NULL, "referencia" = NULL, "lat" = NULL, "lng" = NULL, "notas" = NULL, "idempotencyFingerprint" = NULL, "chatRevision" = "chatRevision" + 1 WHERE "id" = $1`, pedidoId)
+      "direccion" = NULL, "referencia" = NULL, "lat" = NULL, "lng" = NULL, "notas" = NULL, "idempotencyFingerprint" = NULL, "canceladoMotivo" = NULL, "chatRevision" = "chatRevision" + 1 WHERE "id" = $1`, pedidoId)
+    await sql(tx, `UPDATE "pedido_eventos" SET "nota" = '' WHERE "pedidoId" = $1`, pedidoId)
+    await sql(tx, `UPDATE "audit_logs" SET "detalle" = jsonb_set("detalle"::jsonb, '{nota}', '""')::text WHERE "recurso" = 'pedido' AND "recursoId" = $1 AND "detalle" LIKE '%"nota"%'`, pedidoId)
+    for (const [tipo, neutro] of Object.entries(NEUTRAL_NOTIFICATION_COPY)) {
+      await sql(tx, `UPDATE "notificaciones" SET "titulo" = $3, "cuerpo" = $4 WHERE "pedidoId" = $1 AND "tipo" = $2 AND "userType" <> 'cliente'`, pedidoId, tipo, neutro.titulo, neutro.cuerpo)
+    }
+    await sql(tx, `UPDATE "evaluaciones_cobertura" SET "precisionMetros" = NULL, "distanciaBordeMetros" = NULL, "grupoIntento" = NULL WHERE "pedidoId" = $1`, pedidoId)
+    await sql(tx, `DELETE FROM "intentos_compra_invitado" i USING "pedidos" p WHERE p."id" = $1 AND i."negocioId" = p."negocioId" AND i."idempotencyKey"::text = p."idempotencyKey"`, pedidoId)
+    if (negocio ?? (await tx.retencionInvitadosControl.findUniqueOrThrow({ where: { id: 1 } })).enmascararNegocio) {
+      await sql(tx, `UPDATE "chat_mensajes" SET "texto" = 'Mensaje no disponible', "enmascaradoEn" = COALESCE("enmascaradoEn", "fn_c3_ahora_utc"()),
+        "claveIdempotencia" = NULL, "huellaIdempotencia" = NULL WHERE "pedidoId" = $1 AND "remitente" <> 'cliente'`, pedidoId)
+    }
     await sql(tx, `UPDATE "chat_mensajes" SET "texto" = 'Mensaje no disponible', "archivoNombre" = NULL, "enmascaradoEn" = COALESCE("enmascaradoEn", "fn_c3_ahora_utc"()),
       "claveIdempotencia" = NULL, "huellaIdempotencia" = NULL WHERE "pedidoId" = $1 AND "autorTipo" = 'invitado'`, pedidoId)
     await sql(tx, `UPDATE "adjuntos_chat" SET "nombrePresentacion" = NULL, "huella" = CASE WHEN "huella" IS NOT NULL THEN repeat('0', 64) END,
@@ -200,11 +222,21 @@ export async function marcar(tx: Tx | PrismaClient, pedidoId: string, fase: Fase
   await sql(tx, `UPDATE "pedidos_invitado" SET "${COLUMNA[fase]}" = "fn_c3_ahora_utc"()${extra} WHERE "pedidoId" = $1`, pedidoId)
 }
 
-export async function faseEn(tx: Tx, pedidoId: string, fase: Fase) {
+export async function faseEn(tx: Tx, pedidoId: string, fase: Fase, negocio?: boolean) {
   // Mismo candado que los triggers, tomado antes que cualquier fila (diseño §6.2).
   await sql(tx, `SELECT "fn_c7_candado"(false)`)
-  await cambiosDeFase(tx, pedidoId, fase)
+  await cambiosDeFase(tx, pedidoId, fase, negocio)
   await marcar(tx, pedidoId, fase)
+}
+
+/** Mismos efectos y orden que la vinculación de C6, sin su autenticación. */
+export async function vincular(tx: Tx, p: { id: string; sesionId: string }, clienteId: string) {
+  await sql(tx, `SELECT 1 FROM "pedidos" WHERE "id" = $1 FOR UPDATE`, p.id)
+  await sql(tx, `UPDATE "pedidos" SET "clienteId" = $2 WHERE "id" = $1`, p.id, clienteId)
+  await sql(tx, `UPDATE "pedidos_invitado" SET "vinculadoClienteId" = $2, "vinculadoEn" = "fn_c3_ahora_utc"() WHERE "pedidoId" = $1`, p.id, clienteId)
+  await sql(tx, `UPDATE "accesos_pedido_invitado" SET "revocadoEn" = "fn_c3_ahora_utc"(), "motivoRevocacion" = 'vinculacion' WHERE "pedidoId" = $1 AND "revocadoEn" IS NULL`, p.id)
+  await sql(tx, `UPDATE "claves_recuperacion_invitado" SET "estado" = 'REVOCADA', "revocadaEn" = "fn_c3_ahora_utc"(), "motivoRevocacion" = 'vinculacion' WHERE "pedidoId" = $1 AND "estado" = 'ACTIVA'`, p.id)
+  await sql(tx, `UPDATE "chat_mensajes" SET "borradoConClienteId" = $2 WHERE "pedidoId" = $1 AND "autorTipo" = 'invitado' AND "autorRef" = $3 AND "enmascaradoEn" IS NULL`, p.id, clienteId, p.sesionId)
 }
 
 /** Recorrido completo: intención exportada → transacción con la fase → decisión escrita por el trigger. */

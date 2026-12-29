@@ -7,10 +7,10 @@
 import { Prisma, type PrismaClient } from "@prisma/client"
 import type { AlmacenRegistro } from "./almacen"
 import {
-  claveIntencion, intencionesAbiertas, prefijoDecisiones, prefijoIntenciones, verificarCadena,
+  claveIntencion, conciliarIntenciones, prefijoDecisiones, prefijoIntenciones, verificarCadena,
   type CuerpoIntencion, type DecisionExterna, type Entorno, type ObjetoRegistro, type ProblemaRegistro, type TipoDecision,
 } from "./formato"
-import { controlRegistro } from "./registro"
+import { controlRegistro, cuerpoIntencion } from "./registro"
 
 type Tx = Prisma.TransactionClient
 
@@ -25,7 +25,9 @@ export type MotivoCierre =
   | "BASE_ATRASADA" // hay decisiones externas que la base no conoce
   | "DECISIONES_SIN_REAPLICAR"
   | "DECISIONES_SIN_EXPORTAR"
-  | "INTENCIONES_ABIERTAS"
+  | "INTENCIONES_ABIERTAS" // de resultado incierto: la base no puede asegurar si se ejecutaron
+  | "VINCULACIONES_SIN_TITULAR" // la cuenta no estaba en el respaldo y nadie lo revisó
+  | "EFECTO_AUSENTE" // una decisión consta, pero la base no la refleja
   | "CONFLICTO"
   | "ACCESOS_SIN_CERRAR"
   | "REGISTRO_SILENCIOSO" // el último registro es demasiado viejo respecto de la falla
@@ -70,7 +72,7 @@ async function leerRegistro(db: PrismaClient, almacen: AlmacenRegistro, entornoE
   if (control.entorno !== entornoEsperado) return no("ENTORNO_DISTINTO")
   const cadena = verificarCadena(entornoEsperado, objetos)
   if (!cadena.ok) return no(cadena.problema)
-  const intenciones = intencionesAbiertas(entornoEsperado, objetosIntencion, cadena.decisiones)
+  const intenciones = conciliarIntenciones(entornoEsperado, objetosIntencion, cadena.decisiones)
   if (!intenciones.ok) return no(intenciones.problema)
 
   const ultimaExportada = await db.registroDecision.aggregate({ where: { exportadaEn: { not: null } }, _max: { secuencia: true } })
@@ -81,9 +83,12 @@ async function leerRegistro(db: PrismaClient, almacen: AlmacenRegistro, entornoE
     const local = await db.registroDecision.findUnique({ where: { secuencia: comun }, select: { hash: true } })
     if (local?.hash !== cadena.decisiones[comun - 1].hash) return no("REGISTRO_DIVERGENTE")
   }
-  const externas = new Set(objetosIntencion.map((o) => o.clave))
-  const exportadas = await db.intencionDecision.findMany({ where: { exportadaEn: { not: null } }, select: { id: true } })
-  if (exportadas.some((i) => !externas.has(claveIntencion(entornoEsperado, i.id)))) return no("REGISTRO_EXTERNO_INCOMPLETO")
+  const externas = new Map(objetosIntencion.map((o) => [o.clave, o.cuerpo]))
+  for (const i of await db.intencionDecision.findMany({ select: { id: true, tipo: true, sujetoId: true, creadaEn: true, exportadaEn: true } })) {
+    const externa = externas.get(claveIntencion(entornoEsperado, i.id))
+    if (externa === undefined && i.exportadaEn) return no("REGISTRO_EXTERNO_INCOMPLETO")
+    if (externa !== undefined && externa !== cuerpoIntencion(entornoEsperado, i)) return no("REGISTRO_DIVERGENTE")
+  }
   return { ok: true, entorno: entornoEsperado, decisiones: cadena.decisiones, abiertas: intenciones.abiertas }
 }
 
@@ -117,7 +122,8 @@ export async function importarRegistro(db: PrismaClient, almacen: AlmacenRegistr
   // Intenciones que la base tenía abiertas y cuya decisión se conoció después del respaldo.
   await db.$executeRaw(Prisma.sql`
     UPDATE "intenciones_decision" i SET "cerradaEn" = "fn_c3_ahora_utc"(),
-      "resultado" = CASE WHEN d."tipo" = 'intencion_anulada' THEN 'anulada' ELSE 'ejecutada' END
+      "resultado" = CASE WHEN d."tipo" = 'intencion_anulada' THEN 'anulada' ELSE 'ejecutada' END,
+      "motivoAnulacion" = CASE WHEN d."tipo" = 'intencion_anulada' THEN 'importada' END
     FROM "registro_decisiones" d WHERE i."cerradaEn" IS NULL AND d."intencionId" = i."id" AND d."importadaEn" IS NOT NULL`)
   for (const i of r.abiertas) {
     if (await db.intencionDecision.findUnique({ where: { id: i.id }, select: { id: true } })) continue
@@ -129,8 +135,12 @@ export async function importarRegistro(db: PrismaClient, almacen: AlmacenRegistr
   return { importadas, inciertas: await db.intencionDecision.count({ where: { cerradaEn: null } }) }
 }
 
-/** Repite el efecto dentro de la transacción. «sin_efecto»: la cuenta o el pedido no existen en el respaldo. */
-export type Aplicador = (tx: Tx, d: { sujetoId: string; datos: Record<string, unknown>; decididaEn: Date }) => Promise<"aplicada" | "sin_efecto">
+/**
+ * Repite el efecto dentro de la transacción. «sin_efecto»: la cuenta o el pedido no existen en el respaldo. La base no
+ * acepta un resultado que no coincida con lo que quedó. La fase B se repite con la política de `datos`, no con la actual.
+ */
+type ResultadoAplicador = "aplicada" | "sin_efecto" | "sin_titular"
+export type Aplicador = (tx: Tx, d: { sujetoId: string; datos: Record<string, unknown>; decididaEn: Date }) => Promise<ResultadoAplicador>
 export type Aplicadores = Record<"cuenta_eliminada" | "fase_a" | "fase_b" | "fase_c", Aplicador>
 
 export class ReaplicacionDetenidaError extends Error {
@@ -196,13 +206,64 @@ const reaplicarResolucion: Aplicador = async (tx, { sujetoId: pedidoId, datos })
   return count === 1 ? "aplicada" : "sin_efecto"
 }
 
-/** Tipos que no cambian datos de personas: consta que se leyeron. Una vinculación se lista y la resuelve una persona. */
-const SIN_APLICAR: readonly TipoDecision[] = ["inicio_registro", "control", "latido", "intencion_anulada", "vinculacion"]
+/**
+ * Repite una vinculación confirmada: titularidad, cierre de accesos y asociación de mensajes, en el orden que exige M84.
+ * Si el respaldo no tiene la cuenta, el pedido queda vinculado y sin titular —el estado que deja una cuenta borrada—: nunca
+ * vuelve a ser invitado. Ese caso no se da por resuelto: impide abrir hasta que una persona lo revise.
+ */
+const reaplicarVinculacion: Aplicador = async (tx, { sujetoId: pedidoId, datos }) => {
+  if (!(await pedidoExiste(tx, pedidoId))) return "sin_efecto"
+  const { clienteId, vinculadoEn, mensajes } = datos as { clienteId: string; vinculadoEn: string; mensajes: string[] }
+  const fila = await tx.$queryRaw<unknown[]>(Prisma.sql`SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = ${pedidoId} FOR NO KEY UPDATE`)
+  if (fila.length === 0) return "sin_efecto"
+  const conCuenta = (await tx.$queryRaw<unknown[]>(Prisma.sql`SELECT 1 FROM "clientes" WHERE "id" = ${clienteId} FOR SHARE`)).length > 0
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE "accesos_pedido_invitado" SET "revocadoEn" = "fn_c3_ahora_utc"(), "motivoRevocacion" = 'vinculacion'
+    WHERE "pedidoId" = ${pedidoId} AND "revocadoEn" IS NULL`)
+  await tx.$executeRaw(Prisma.sql`
+    DELETE FROM "reservas_canje_invitado" WHERE "claveId" IN (SELECT "id" FROM "claves_recuperacion_invitado" WHERE "pedidoId" = ${pedidoId})`)
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE "claves_recuperacion_invitado" SET "estado" = 'REVOCADA', "revocadaEn" = "fn_c3_ahora_utc"(), "motivoRevocacion" = 'vinculacion'
+    WHERE "pedidoId" = ${pedidoId} AND "estado" = 'ACTIVA'`)
+  if (conCuenta) await tx.$executeRaw(Prisma.sql`UPDATE "pedidos" SET "clienteId" = ${clienteId} WHERE "id" = ${pedidoId}`)
+  await tx.pedidoInvitado.update({ where: { pedidoId }, data: { vinculadoClienteId: conCuenta ? clienteId : null, vinculadoEn: new Date(vinculadoEn) } })
+  if (conCuenta) {
+    await tx.chatMensaje.updateMany({ where: { id: { in: mensajes }, pedidoId, autorTipo: "invitado", enmascaradoEn: null }, data: { borradoConClienteId: clienteId } })
+  }
+  await tx.auditLog.create({
+    data: {
+      userId: clienteId, userType: "cliente", accion: "pedido.invitado_vinculado", recurso: "pedido", recursoId: pedidoId,
+      detalle: JSON.stringify({ recuperacion: true, vinculadoEn, titularAusente: !conCuenta }),
+    },
+  })
+  return conCuenta ? "aplicada" : "sin_titular"
+}
+
+/** Vinculaciones recuperadas sin su cuenta y todavía sin revisar (la misma cuenta que hace la base). */
+export async function vinculacionesSinTitular(db: PrismaClient): Promise<Array<{ decisionId: string; pedidoId: string; clienteId: string }>> {
+  return db.$queryRaw(Prisma.sql`
+    SELECT d."decisionId", d."sujetoId" AS "pedidoId", d."datos" ->> 'clienteId' AS "clienteId" FROM "registro_decisiones" d
+    WHERE d."resultadoReaplicacion" = 'sin_titular' AND d."revisadaEn" IS NULL AND NOT EXISTS (
+      SELECT 1 FROM "registro_decisiones" b WHERE b."tipo" = 'cuenta_eliminada' AND b."sujetoId" = d."datos" ->> 'clienteId')
+    ORDER BY d."secuencia"`)
+}
+
+/** Una persona deja constancia de que revisó ese caso. No cambia el pedido: sigue vinculado y sin titular. */
+export async function revisarVinculacionSinTitular(db: PrismaClient, decisionId: string, persona: string): Promise<boolean> {
+  const { count } = await db.registroDecision.updateMany({
+    where: { decisionId, resultadoReaplicacion: "sin_titular", revisadaEn: null }, data: { revisadaEn: new Date(), revisadaPor: persona },
+  })
+  return count === 1
+}
+
+/** Tipos que no cambian datos de personas: consta que se leyeron. */
+const SIN_APLICAR: readonly TipoDecision[] = ["inicio_registro", "control", "latido", "intencion_anulada"]
 
 /** Aplica lo importado en su orden histórico, una transacción por decisión. Se puede reanudar y repetir. */
 export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicadores): Promise<Record<string, number>> {
   const propios: Partial<Record<TipoDecision, Aplicador>> = {
     ...aplicadores, retencion_creada: reaplicarRetencion, retencion_ampliada: reaplicarAmpliacion, retencion_resuelta: reaplicarResolucion,
+    vinculacion: reaplicarVinculacion,
   }
   const resumen: Record<string, number> = {}
   for (;;) {
@@ -218,7 +279,7 @@ export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicad
         resultado = await db.$transaction(async (tx) => {
           await tx.$executeRaw(Prisma.sql`SELECT set_config('deligo.reaplica', ${d.decisionId}, true)`)
           const r = await propios[tipo]!(tx, { sujetoId: d.sujetoId, datos: d.datos as Record<string, unknown>, decididaEn: d.decididaEn })
-          // «aplicada» la marca el trigger, al ver el cambio real; si no hubo cambio, la verificación de abajo lo detecta.
+          // «aplicada» y «sin_titular» las marca el trigger, al ver el cambio real; si no hubo cambio, se detecta abajo.
           if (r === "sin_efecto") await tx.registroDecision.update({ where: { id: d.id }, data: { reaplicadaEn: new Date(), resultadoReaplicacion: r } })
           return r
         }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 30_000 })
@@ -266,14 +327,24 @@ export async function evaluarApertura(
   const motivos: MotivoCierre[] = []
   if (r.decisiones.length > Number(control.ultimaSecuencia)) motivos.push("BASE_ATRASADA")
   if (await db.registroDecision.count({ where: { importadaEn: { not: null }, reaplicadaEn: null } })) motivos.push("DECISIONES_SIN_REAPLICAR")
-  // En una base que nunca se restauró, tener algo por exportar o una intención en curso es normal. Una intención externa
-  // que la base no conoce, en cambio, nunca lo es.
+  // En una base que nunca se restauró, tener algo por exportar o una intención en curso es normal. Pero una base restaurada
+  // puede no saberlo: por eso una intención abierta sólo es normal si la guardó este mismo servidor, sin interrupciones
+  // (fn_rd_instancia). Si no, su resultado es incierto, también en el arranque habitual. Tampoco es normal una intención
+  // externa que la base no conoce.
   const recuperando = control.estado === "RESTAURACION" || p.falla !== undefined
   if (recuperando && (await db.registroDecision.count({ where: { exportadaEn: null } }))) motivos.push("DECISIONES_SIN_EXPORTAR")
   const conocidas = await db.intencionDecision.count({ where: { id: { in: r.abiertas.map((i) => i.id) } } })
-  if (conocidas < r.abiertas.length || (recuperando && (r.abiertas.length > 0 || (await db.intencionDecision.count({ where: { cerradaEn: null } })) > 0))) {
+  const [abiertas] = await db.$queryRaw<Array<{ total: number; inciertas: number }>>(Prisma.sql`
+    SELECT count(*)::int AS "total", (count(*) FILTER (WHERE "instancia" IS DISTINCT FROM "fn_rd_instancia"()))::int AS "inciertas"
+    FROM "intenciones_decision" WHERE "cerradaEn" IS NULL`)
+  if (conocidas < r.abiertas.length || abiertas.inciertas > 0 || (recuperando && (r.abiertas.length > 0 || abiertas.total > 0))) {
     motivos.push("INTENCIONES_ABIERTAS")
   }
+  if ((await vinculacionesSinTitular(db)).length > 0) motivos.push("VINCULACIONES_SIN_TITULAR")
+  const [efectos] = await db.$queryRaw<Array<{ ausentes: number }>>(Prisma.sql`
+    SELECT count(*)::int AS "ausentes" FROM "registro_decisiones"
+    WHERE ("importadaEn" IS NULL OR "reaplicadaEn" IS NOT NULL) AND NOT "fn_rd_efecto"("tipo", "sujetoId", "datos", true)`)
+  if (efectos.ausentes > 0) motivos.push("EFECTO_AUSENTE")
   if (control.conflictoEn) motivos.push("CONFLICTO")
   if (control.estado === "RESTAURACION" && !control.accesosCerradosEn) motivos.push("ACCESOS_SIN_CERRAR")
   if (p.falla) {

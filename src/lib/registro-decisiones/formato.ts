@@ -17,7 +17,9 @@ export const TIPOS_DECISION = [
 ] as const
 export type TipoDecision = (typeof TIPOS_DECISION)[number]
 
-export const TIPOS_INTENCION = ["cuenta_eliminada", "retencion_creada", "fase_a", "fase_b", "fase_c"] as const
+export const TIPOS_INTENCION = [
+  "cuenta_eliminada", "retencion_creada", "retencion_ampliada", "vinculacion", "fase_a", "fase_b", "fase_c",
+] as const
 export type TipoIntencion = (typeof TIPOS_INTENCION)[number]
 
 export interface CuerpoDecision {
@@ -69,6 +71,9 @@ export type ProblemaRegistro =
   | "OBJETO_INVALIDO" // clave, versión, entorno o contenido que no corresponden
   | "CADENA_ROTA" // un cuerpo no coincide con el hash que guarda el siguiente
   | "DECISION_REPETIDA" // el mismo identificador con dos secuencias
+  | "INTENCION_AUSENTE" // una decisión que se ejecutó con intención, y esa intención no está
+  | "INTENCION_DISTINTA" // la intención es de otro sujeto o de otro tipo
+  | "INTENCION_REPETIDA" // dos decisiones consumieron la misma intención
 
 export interface ObjetoRegistro { clave: string; cuerpo: string }
 export interface DecisionExterna extends CuerpoDecision { cuerpo: string; hash: string }
@@ -91,6 +96,8 @@ export function verificarCadena(
         || typeof c.decisionId !== "string" || typeof c.sujetoId !== "string" || c.datos === null || typeof c.datos !== "object"
         || Number.isNaN(Date.parse(c.decididaEn)) || objeto.clave !== claveDecision(entorno, c.secuencia)
         || canonico(c) !== objeto.cuerpo) return mal("OBJETO_INVALIDO")
+      // Sin la política con que se ejecutó, una fase B no se puede reproducir.
+      if (c.tipo === "fase_b" && typeof c.datos.enmascararNegocio !== "boolean") return mal("OBJETO_INVALIDO")
     } catch {
       return mal("OBJETO_INVALIDO")
     }
@@ -104,24 +111,47 @@ export function verificarCadena(
   return { ok: true, decisiones }
 }
 
-/** Intenciones exportadas sin decisión que las cierre: su resultado es incierto (§5). */
-export function intencionesAbiertas(
+/** Fases: la base no las ejecuta nunca sin intención. En los demás tipos depende de `exigirIntencion`. */
+const SIEMPRE_CON_INTENCION: readonly TipoDecision[] = ["fase_a", "fase_b", "fase_c", "intencion_anulada"]
+
+/**
+ * Comprueba que cada decisión y su intención cuenten lo mismo, y devuelve las intenciones exportadas sin decisión que las
+ * cierre: su resultado es incierto (§5). Las decisiones se deben haber leído ANTES que las intenciones.
+ */
+export function conciliarIntenciones(
   entorno: Entorno,
   objetos: readonly ObjetoRegistro[],
   decisiones: readonly DecisionExterna[],
 ): { ok: true; abiertas: CuerpoIntencion[] } | { ok: false; problema: ProblemaRegistro; clave: string } {
-  const cerradas = new Set(decisiones.map((d) => d.intencionId).filter(Boolean))
-  const abiertas: CuerpoIntencion[] = []
+  const intenciones = new Map<string, CuerpoIntencion>()
   for (const objeto of objetos) {
     try {
       const c = JSON.parse(objeto.cuerpo) as CuerpoIntencion
       if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || !TIPOS_INTENCION.includes(c.tipo) || typeof c.sujetoId !== "string"
         || Number.isNaN(Date.parse(c.creadaEn)) || objeto.clave !== claveIntencion(entorno, c.id)
         || canonico(c) !== objeto.cuerpo) throw new Error("invalida")
-      if (!cerradas.has(c.id)) abiertas.push(c)
+      intenciones.set(c.id, c)
     } catch {
       return { ok: false, problema: "OBJETO_INVALIDO", clave: objeto.clave }
     }
   }
-  return { ok: true, abiertas }
+  const consumidas = new Set<string>()
+  for (const d of decisiones) {
+    const mal = (problema: ProblemaRegistro) => ({ ok: false as const, problema, clave: claveDecision(entorno, d.secuencia) })
+    const anulada = d.tipo === "intencion_anulada"
+    if (d.intencionId === null) {
+      if (SIEMPRE_CON_INTENCION.includes(d.tipo)) return mal("INTENCION_AUSENTE")
+      continue
+    }
+    if (consumidas.has(d.intencionId)) return mal("INTENCION_REPETIDA")
+    consumidas.add(d.intencionId)
+    const i = intenciones.get(d.intencionId)
+    if (!i) {
+      // Única ausencia legítima: se anuló sin haberse llegado a exportar, y la propia anulación lo dice.
+      if (anulada && d.datos.exportada === false) continue
+      return mal("INTENCION_AUSENTE")
+    }
+    if (i.sujetoId !== d.sujetoId || i.tipo !== (anulada ? d.datos.tipoAnulado : d.tipo)) return mal("INTENCION_DISTINTA")
+  }
+  return { ok: true, abiertas: [...intenciones.values()].filter((i) => !consumidas.has(i.id)) }
 }

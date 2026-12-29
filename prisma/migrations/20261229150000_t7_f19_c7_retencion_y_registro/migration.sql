@@ -6,11 +6,12 @@
 -- triggers. Todo nace apagado: modo APAGADO, plazos sin valor, exigirIntencion apagado y registro sin iniciar.
 -- Pasar a ACTIVO exige los plazos, el registro iniciado y una simulación reciente; hoy nada escribe esas condiciones.
 --
--- Reemplaza TRES funciones de seguridad existentes. Cada una conserva todas sus reglas y suma una única excepción,
+-- Reemplaza TRES funciones de seguridad existentes. Cada una conserva todas sus reglas y suma una excepción,
 -- que sólo vale dentro de una fase autorizada por fn_c7_motivo_rechazo:
 --   · fn_c3_mensaje_autoria_inmutable (M82): vaciar la idempotencia (B) o reemplazar autorRef (C);
 --   · fn_c3_adjunto_actualizar (M80): vaciar nombre y huellas de un adjunto ya borrado (B) o reemplazar autorRef (C);
---   · fn_c6_pedido_invitado_transicion (M84): reemplazar sesionOrigenId junto con la marca de C.
+--   · fn_c6_pedido_invitado_transicion (M84): reemplazar sesionOrigenId junto con la marca de C. Suma una segunda, que sólo vale
+--     en RESTAURACION: volver a vincular un pedido cuya cuenta el respaldo no tiene, sin titular.
 --
 -- El registro de decisiones NO depende de C7 (H-C7-11): lo escriben triggers en la misma transacción que el cambio,
 -- así que una versión anterior del código tampoco puede omitirlo.
@@ -41,6 +42,14 @@ CREATE TABLE "registro_control" (
 );
 INSERT INTO "registro_control" ("id") VALUES (1);
 
+-- Identifica al servidor que está corriendo sobre ESTA tabla: base, tabla y arranque de PostgreSQL. Si no cambió desde que
+-- se guardó una intención, no hubo restauración en el medio y la base sabe con certeza si se ejecutó. Restaurar un
+-- respaldo, lógico o físico, siempre lo cambia; un reinicio común también, y por eso ante la duda decide una persona.
+CREATE FUNCTION "fn_rd_instancia"() RETURNS TEXT LANGUAGE sql STABLE AS $$
+    SELECT concat_ws(':', (SELECT "oid" FROM pg_database WHERE "datname" = current_database()),
+        to_regclass('intenciones_decision')::oid, extract(epoch FROM pg_postmaster_start_time()))
+$$;
+
 -- Intención: se guarda y se exporta ANTES de ejecutar. Sin decisión ni anulación, su resultado es incierto.
 CREATE TABLE "intenciones_decision" (
     "id" TEXT NOT NULL,
@@ -51,12 +60,20 @@ CREATE TABLE "intenciones_decision" (
     "importadaEn" TIMESTAMP(3),
     "cerradaEn" TIMESTAMP(3),
     "resultado" TEXT,
+    "instancia" TEXT,
+    "motivoAnulacion" TEXT,
+    "resueltaPor" TEXT,
     CONSTRAINT "intenciones_decision_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "intenciones_decision_id_check" CHECK ("id" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
     CONSTRAINT "intenciones_decision_tipo_check" CHECK (
-        "tipo" IN ('cuenta_eliminada', 'retencion_creada', 'fase_a', 'fase_b', 'fase_c')),
+        "tipo" IN ('cuenta_eliminada', 'retencion_creada', 'retencion_ampliada', 'vinculacion', 'fase_a', 'fase_b', 'fase_c')),
     CONSTRAINT "intenciones_decision_cierre_check" CHECK (
-        ("cerradaEn" IS NULL) = ("resultado" IS NULL) AND ("resultado" IS NULL OR "resultado" IN ('ejecutada', 'anulada')))
+        ("cerradaEn" IS NULL) = ("resultado" IS NULL) AND ("resultado" IS NULL OR "resultado" IN ('ejecutada', 'anulada'))),
+    -- «importada»: la anulación ya constaba en el registro externo.
+    CONSTRAINT "intenciones_decision_anulacion_check" CHECK (
+        ("motivoAnulacion" IS NOT NULL) = ("resultado" IS NOT DISTINCT FROM 'anulada')
+        AND ("motivoAnulacion" IS NULL OR "motivoAnulacion" IN ('no_ejecutada', 'resolucion_manual', 'importada'))
+        AND ("motivoAnulacion" IS DISTINCT FROM 'resolucion_manual' OR "resueltaPor" IS NOT NULL))
 );
 CREATE INDEX "intenciones_decision_abiertas_idx" ON "intenciones_decision"("creadaEn") WHERE "cerradaEn" IS NULL;
 
@@ -76,6 +93,8 @@ CREATE TABLE "registro_decisiones" (
     "importadaEn" TIMESTAMP(3),
     "reaplicadaEn" TIMESTAMP(3),
     "resultadoReaplicacion" TEXT,
+    "revisadaEn" TIMESTAMP(3),
+    "revisadaPor" TEXT,
     CONSTRAINT "registro_decisiones_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "registro_decisiones_tipo_check" CHECK ("tipo" IN (
         'inicio_registro', 'control', 'latido', 'intencion_anulada', 'cuenta_eliminada', 'retencion_creada',
@@ -87,7 +106,10 @@ CREATE TABLE "registro_decisiones" (
         ("reaplicadaEn" IS NULL) = ("resultadoReaplicacion" IS NULL)
         AND ("reaplicadaEn" IS NULL OR "importadaEn" IS NOT NULL)
         AND ("resultadoReaplicacion" IS NULL
-            OR "resultadoReaplicacion" IN ('aplicada', 'sin_efecto', 'omitida', 'ya_presente')))
+            OR "resultadoReaplicacion" IN ('aplicada', 'sin_efecto', 'omitida', 'ya_presente', 'sin_titular'))),
+    CONSTRAINT "registro_decisiones_revision_check" CHECK (
+        ("revisadaEn" IS NULL) = ("revisadaPor" IS NULL)
+        AND ("revisadaEn" IS NULL OR "resultadoReaplicacion" = 'sin_titular'))
 );
 CREATE UNIQUE INDEX "registro_decisiones_decisionId_key" ON "registro_decisiones"("decisionId");
 CREATE UNIQUE INDEX "registro_decisiones_secuencia_key" ON "registro_decisiones"("secuencia");
@@ -169,7 +191,8 @@ BEGIN
         IF v_control."estado" <> 'RESTAURACION' THEN
             RAISE EXCEPTION 'DELIGO_RD_REAPLICA_FUERA_DE_RESTAURACION';
         END IF;
-        UPDATE "registro_decisiones" SET "reaplicadaEn" = "fn_c3_ahora_utc"(), "resultadoReaplicacion" = 'aplicada'
+        UPDATE "registro_decisiones" SET "reaplicadaEn" = "fn_c3_ahora_utc"(), "resultadoReaplicacion" = CASE
+            WHEN p_tipo = 'vinculacion' AND p_datos ->> 'clienteId' IS NULL THEN 'sin_titular' ELSE 'aplicada' END
         WHERE "decisionId" = v_reaplica AND "tipo" = p_tipo AND "sujetoId" = p_sujeto
           AND "importadaEn" IS NOT NULL AND "reaplicadaEn" IS NULL;
         IF NOT FOUND THEN
@@ -187,11 +210,14 @@ BEGIN
             RAISE EXCEPTION 'DELIGO_RD_INTENCION_SIN_EXPORTAR';
         ELSIF v_fila."cerradaEn" IS NOT NULL THEN
             RAISE EXCEPTION 'DELIGO_RD_INTENCION_CERRADA';
+        ELSIF v_fila."instancia" IS DISTINCT FROM "fn_rd_instancia"() AND v_fila."resueltaPor" IS NULL THEN
+            RAISE EXCEPTION 'DELIGO_RD_RESULTADO_INCIERTO'; -- pudo haberse ejecutado antes de restaurar: la confirma una persona
         ELSE
             UPDATE "intenciones_decision" SET "cerradaEn" = "fn_c3_ahora_utc"(), "resultado" = 'ejecutada' WHERE "id" = v_intencion;
         END IF;
     END IF;
-    IF v_intencion IS NULL AND (p_exige OR (v_control."exigirIntencion" AND p_tipo IN ('cuenta_eliminada', 'retencion_creada'))) THEN
+    IF v_intencion IS NULL AND (p_exige OR (v_control."exigirIntencion"
+        AND p_tipo IN ('cuenta_eliminada', 'retencion_creada', 'retencion_ampliada', 'vinculacion'))) THEN
         RAISE EXCEPTION 'DELIGO_RD_SIN_INTENCION';
     END IF;
     INSERT INTO "registro_decisiones" ("tipo", "sujetoId", "datos", "intencionId") VALUES (p_tipo, p_sujeto, p_datos, v_intencion);
@@ -200,6 +226,57 @@ $$;
 
 CREATE FUNCTION "fn_rd_iso"(p_fecha TIMESTAMP(3)) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
     SELECT to_char(p_fecha, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+$$;
+
+-- ¿El estado de la base corresponde a lo que dice la decisión? Un sujeto que la base no tiene no contradice nada.
+-- p_final: comprobación de apertura; admite retenciones que ya terminaron y se pudieron depurar.
+CREATE FUNCTION "fn_rd_efecto"(p_tipo TEXT, p_sujeto TEXT, p_datos JSONB, p_final BOOLEAN) RETURNS BOOLEAN
+LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+    v_retencion "retenciones_pedido";
+BEGIN
+    IF p_tipo = 'cuenta_eliminada' THEN
+        RETURN NOT EXISTS (SELECT 1 FROM "clientes" WHERE "id" = p_sujeto);
+    ELSIF p_tipo = 'vinculacion' THEN
+        -- Con la cuenta de la decisión o, si esa cuenta ya no existe, vinculado y sin titular: nunca otra vez invitado.
+        RETURN NOT EXISTS (
+            SELECT 1 FROM "pedidos_invitado" i JOIN "pedidos" p ON p."id" = i."pedidoId" WHERE i."pedidoId" = p_sujeto AND (
+                i."vinculadoEn" IS NULL OR p."clienteId" IS DISTINCT FROM i."vinculadoClienteId"
+                OR i."vinculadoClienteId" IS DISTINCT FROM (SELECT "id" FROM "clientes" WHERE "id" = p_datos ->> 'clienteId')));
+    ELSIF p_tipo IN ('fase_a', 'fase_b', 'fase_c') THEN
+        RETURN NOT EXISTS (SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = p_sujeto AND CASE p_tipo
+            WHEN 'fase_a' THEN "accesoCerradoEn" WHEN 'fase_b' THEN "sanitizadoEn" ELSE "desvinculadoEn" END IS NULL);
+    ELSIF p_tipo IN ('retencion_creada', 'retencion_ampliada', 'retencion_resuelta') THEN
+        IF NOT EXISTS (SELECT 1 FROM "pedidos" WHERE "id" = p_sujeto) THEN
+            RETURN TRUE;
+        END IF;
+        SELECT * INTO v_retencion FROM "retenciones_pedido" WHERE "id" = p_datos ->> 'retencionId' AND "pedidoId" = p_sujeto;
+        IF NOT FOUND THEN
+            RETURN p_final AND (p_tipo <> 'retencion_creada'
+                OR (p_datos ->> 'hasta')::timestamp(3) + INTERVAL '30 days' <= "fn_c3_ahora_utc"());
+        END IF;
+        IF p_tipo = 'retencion_resuelta' THEN
+            RETURN "fn_rd_iso"(v_retencion."resueltaEn") IS NOT DISTINCT FROM p_datos ->> 'resueltaEn'
+                AND v_retencion."estadoFinal" IS NOT DISTINCT FROM p_datos ->> 'estadoFinal';
+        END IF;
+        IF p_tipo = 'retencion_creada' AND (v_retencion."motivo" IS DISTINCT FROM p_datos ->> 'motivo'
+           OR "fn_rd_iso"(v_retencion."desde") IS DISTINCT FROM p_datos ->> 'desde'
+           OR "fn_rd_iso"(v_retencion."hasta") IS DISTINCT FROM p_datos ->> 'hasta') THEN
+            RETURN FALSE;
+        END IF;
+        RETURN v_retencion."alcance" = 'pedido' OR (p_datos ->> 'alcance' IS DISTINCT FROM 'pedido' AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(p_datos -> 'elementos') e WHERE NOT EXISTS (
+                SELECT 1 FROM "retenciones_elementos" x WHERE x."id" = e ->> 'id' AND x."retencionId" = v_retencion."id")));
+    END IF;
+    RETURN TRUE;
+END;
+$$;
+
+-- Vinculaciones recuperadas cuya cuenta no estaba en el respaldo y que nadie revisó. Si la cuenta además se borró después,
+-- no hay nada que revisar: el pedido queda igual que en la historia original.
+CREATE FUNCTION "fn_rd_sin_titular"() RETURNS BIGINT LANGUAGE sql STABLE AS $$
+    SELECT count(*) FROM "registro_decisiones" d WHERE d."resultadoReaplicacion" = 'sin_titular' AND d."revisadaEn" IS NULL
+        AND NOT EXISTS (SELECT 1 FROM "registro_decisiones" b WHERE b."tipo" = 'cuenta_eliminada' AND b."sujetoId" = d."datos" ->> 'clienteId')
 $$;
 
 -- Filas del registro: nada se borra ni se reescribe. Sellar asigna el número siguiente y encadena con el anterior.
@@ -219,14 +296,34 @@ BEGIN
                OR NEW."selladaEn" IS DISTINCT FROM OLD."selladaEn" OR NEW."importadaEn" IS DISTINCT FROM OLD."importadaEn"))
            OR (OLD."exportadaEn" IS NOT NULL AND NEW."exportadaEn" IS DISTINCT FROM OLD."exportadaEn")
            OR (OLD."reaplicadaEn" IS NOT NULL AND (NEW."reaplicadaEn" IS DISTINCT FROM OLD."reaplicadaEn"
-               OR NEW."resultadoReaplicacion" IS DISTINCT FROM OLD."resultadoReaplicacion")) THEN
+               OR NEW."resultadoReaplicacion" IS DISTINCT FROM OLD."resultadoReaplicacion"))
+           OR (OLD."revisadaEn" IS NOT NULL AND (NEW."revisadaEn" IS DISTINCT FROM OLD."revisadaEn"
+               OR NEW."revisadaPor" IS DISTINCT FROM OLD."revisadaPor")) THEN
             RAISE EXCEPTION 'DELIGO_RD_INMUTABLE';
+        END IF;
+        -- El resultado de una reaplicación sólo se acepta si coincide con lo que quedó en la base.
+        IF OLD."reaplicadaEn" IS NULL AND NEW."reaplicadaEn" IS NOT NULL THEN
+            IF (CASE NEW."resultadoReaplicacion"
+                   WHEN 'ya_presente' THEN OLD."importadaEn" IS NOT NULL
+                   WHEN 'omitida' THEN NEW."tipo" NOT IN ('inicio_registro', 'control', 'latido', 'intencion_anulada')
+                   WHEN 'sin_titular' THEN NEW."tipo" <> 'vinculacion'
+                       OR NOT EXISTS (SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = NEW."sujetoId" AND "vinculadoClienteId" IS NULL)
+                   ELSE NEW."tipo" IN ('inicio_registro', 'control', 'latido', 'intencion_anulada') END)
+               OR (NEW."tipo" = 'vinculacion' AND NEW."resultadoReaplicacion" = 'aplicada'
+                   AND EXISTS (SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = NEW."sujetoId" AND "vinculadoClienteId" IS NULL))
+               OR NOT "fn_rd_efecto"(NEW."tipo", NEW."sujetoId", NEW."datos", false) THEN
+                RAISE EXCEPTION 'DELIGO_RD_EFECTO_DISTINTO';
+            END IF;
         END IF;
         v_sella := OLD."secuencia" IS NULL AND NEW."secuencia" IS NOT NULL;
     ELSE
         v_sella := NEW."secuencia" IS NOT NULL;
-        IF v_sella AND NEW."importadaEn" IS NULL THEN
-            RAISE EXCEPTION 'DELIGO_RD_INMUTABLE'; -- una decisión propia nace sin sellar
+        IF (v_sella AND NEW."importadaEn" IS NULL) OR NEW."reaplicadaEn" IS NOT NULL THEN
+            RAISE EXCEPTION 'DELIGO_RD_INMUTABLE'; -- una decisión propia nace sin sellar, y ninguna nace aplicada
+        END IF;
+        IF EXISTS (SELECT 1 FROM "intenciones_decision" i WHERE i."id" = NEW."intencionId" AND (i."sujetoId" <> NEW."sujetoId"
+            OR i."tipo" <> CASE NEW."tipo" WHEN 'intencion_anulada' THEN NEW."datos" ->> 'tipoAnulado' ELSE NEW."tipo" END)) THEN
+            RAISE EXCEPTION 'DELIGO_RD_INTENCION_DISTINTA';
         END IF;
     END IF;
 
@@ -275,14 +372,27 @@ BEGIN
            AND NOT EXISTS (SELECT 1 FROM "registro_control" WHERE "estado" = 'RESTAURACION') THEN
             RAISE EXCEPTION 'DELIGO_RD_IMPORTACION';
         END IF;
+        -- Una importada no es de esta instancia: su resultado es incierto desde que llega.
+        NEW."instancia" := CASE WHEN NEW."importadaEn" IS NULL THEN "fn_rd_instancia"() END;
         RETURN NEW;
     END IF;
-    IF NEW."id" IS DISTINCT FROM OLD."id" OR NEW."tipo" IS DISTINCT FROM OLD."tipo"
+    IF NEW."instancia" IS DISTINCT FROM OLD."instancia"
+       OR (OLD."resueltaPor" IS NOT NULL AND NEW."resueltaPor" IS DISTINCT FROM OLD."resueltaPor")
+       OR NEW."id" IS DISTINCT FROM OLD."id" OR NEW."tipo" IS DISTINCT FROM OLD."tipo"
        OR NEW."sujetoId" IS DISTINCT FROM OLD."sujetoId" OR NEW."creadaEn" IS DISTINCT FROM OLD."creadaEn"
        OR NEW."importadaEn" IS DISTINCT FROM OLD."importadaEn"
        OR (OLD."exportadaEn" IS NOT NULL AND NEW."exportadaEn" IS DISTINCT FROM OLD."exportadaEn")
        OR OLD."cerradaEn" IS NOT NULL THEN
         RAISE EXCEPTION 'DELIGO_RD_INMUTABLE';
+    END IF;
+    -- «No se ejecutó» sólo puede afirmarlo la misma instancia que la guardó. Después de un reinicio o de una restauración
+    -- la anula una persona, que queda registrada; o consta anulada en el registro externo importado.
+    IF NEW."motivoAnulacion" = 'no_ejecutada' AND OLD."instancia" IS DISTINCT FROM "fn_rd_instancia"() THEN
+        RAISE EXCEPTION 'DELIGO_RD_RESULTADO_INCIERTO';
+    END IF;
+    IF NEW."motivoAnulacion" = 'importada' AND NOT EXISTS (SELECT 1 FROM "registro_decisiones"
+        WHERE "intencionId" = NEW."id" AND "tipo" = 'intencion_anulada' AND "importadaEn" IS NOT NULL) THEN
+        RAISE EXCEPTION 'DELIGO_RD_IMPORTACION';
     END IF;
     RETURN NEW;
 END;
@@ -295,7 +405,8 @@ CREATE FUNCTION "fn_rd_intencion_anulada"() RETURNS trigger LANGUAGE plpgsql AS 
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM "registro_decisiones" WHERE "intencionId" = NEW."id") THEN
         INSERT INTO "registro_decisiones" ("tipo", "sujetoId", "datos", "intencionId")
-        VALUES ('intencion_anulada', NEW."sujetoId", jsonb_build_object('tipoAnulado', NEW."tipo"), NEW."id");
+        VALUES ('intencion_anulada', NEW."sujetoId", jsonb_build_object('tipoAnulado', NEW."tipo",
+            'motivo', NEW."motivoAnulacion", 'exportada', NEW."exportadaEn" IS NOT NULL), NEW."id");
     END IF;
     RETURN NULL;
 END;
@@ -333,10 +444,14 @@ BEGIN
         PERFORM "fn_c7_candado"(true);
         IF NEW."estado" = 'RESTAURACION' THEN
             NEW."accesosCerradosEn" := NULL;
+            -- El respaldo trae el modo y los plazos de entonces: C7 queda apagada hasta que alguien vuelva a encenderla.
+            UPDATE "retencion_invitados_control" SET "modo" = 'APAGADO' WHERE "modo" <> 'APAGADO';
         ELSIF NEW."accesosCerradosEn" IS NULL OR NEW."conflictoEn" IS NOT NULL
            OR EXISTS (SELECT 1 FROM "registro_decisiones" WHERE "importadaEn" IS NOT NULL AND "reaplicadaEn" IS NULL)
            OR EXISTS (SELECT 1 FROM "registro_decisiones" WHERE "exportadaEn" IS NULL)
-           OR EXISTS (SELECT 1 FROM "intenciones_decision" WHERE "cerradaEn" IS NULL) THEN
+           OR EXISTS (SELECT 1 FROM "intenciones_decision" WHERE "cerradaEn" IS NULL)
+           OR "fn_rd_sin_titular"() > 0
+           OR EXISTS (SELECT 1 FROM "registro_decisiones" WHERE NOT "fn_rd_efecto"("tipo", "sujetoId", "datos", true)) THEN
             RAISE EXCEPTION 'DELIGO_RD_RESTAURACION_INCOMPLETA';
         END IF;
     END IF;
@@ -409,14 +524,13 @@ CREATE TRIGGER "rd_retencion_resuelta" AFTER UPDATE OF "resueltaEn" ON "retencio
 
 CREATE FUNCTION "fn_rd_pedido_invitado"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF OLD."vinculadoEn" IS NULL AND NEW."vinculadoEn" IS NOT NULL THEN
-        PERFORM "fn_rd_registrar"('vinculacion', NEW."pedidoId", jsonb_build_object('clienteId', NEW."vinculadoClienteId"), false);
-    END IF;
     IF OLD."accesoCerradoEn" IS NULL AND NEW."accesoCerradoEn" IS NOT NULL THEN
         PERFORM "fn_rd_registrar"('fase_a', NEW."pedidoId", '{}'::jsonb, true);
     END IF;
     IF OLD."sanitizadoEn" IS NULL AND NEW."sanitizadoEn" IS NOT NULL THEN
-        PERFORM "fn_rd_registrar"('fase_b', NEW."pedidoId", '{}'::jsonb, true);
+        -- La política con que se ejecutó: al recuperar vale ésta, no la que tenga el respaldo.
+        PERFORM "fn_rd_registrar"('fase_b', NEW."pedidoId", (SELECT jsonb_build_object('enmascararNegocio', "enmascararNegocio")
+            FROM "retencion_invitados_control" WHERE "id" = 1), true);
     END IF;
     IF OLD."desvinculadoEn" IS NULL AND NEW."desvinculadoEn" IS NOT NULL THEN
         PERFORM "fn_rd_registrar"('fase_c', NEW."pedidoId", '{}'::jsonb, true);
@@ -426,6 +540,20 @@ END;
 $$;
 CREATE TRIGGER "rd_pedido_invitado" AFTER UPDATE ON "pedidos_invitado"
     FOR EACH ROW EXECUTE FUNCTION "fn_rd_pedido_invitado"();
+
+-- Al commit, para incluir los mensajes que la vinculación asocia a la cuenta en la misma transacción (C6 §5).
+CREATE FUNCTION "fn_rd_vinculacion"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM "fn_rd_registrar"('vinculacion', NEW."pedidoId", jsonb_build_object(
+        'clienteId', NEW."vinculadoClienteId", 'vinculadoEn', "fn_rd_iso"(NEW."vinculadoEn"),
+        'mensajes', COALESCE((SELECT jsonb_agg(m."id" ORDER BY m."id") FROM "chat_mensajes" m
+            WHERE m."pedidoId" = NEW."pedidoId" AND m."borradoConClienteId" = NEW."vinculadoClienteId"), '[]'::jsonb)), false);
+    RETURN NULL;
+END;
+$$;
+CREATE CONSTRAINT TRIGGER "rd_vinculacion" AFTER UPDATE ON "pedidos_invitado"
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."vinculadoEn" IS NULL AND NEW."vinculadoEn" IS NOT NULL)
+    EXECUTE FUNCTION "fn_rd_vinculacion"();
 
 -- ---------------------------------------------------------------------------------------------------------
 -- 4. Fases A → B → C
@@ -455,7 +583,9 @@ CREATE TRIGGER "c7_control" BEFORE UPDATE ON "retencion_invitados_control" FOR E
 
 CREATE FUNCTION "fn_c7_control_cambios"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM "fn_rd_registrar"('control', 'retencion_invitados', jsonb_build_object('campo', 'modo', 'valor', NEW."modo"), false);
+    PERFORM "fn_rd_registrar"('control', 'retencion_invitados', jsonb_build_object('campo', 'modo', 'valor', NEW."modo",
+        'diasAcceso', NEW."diasAcceso", 'diasDatos', NEW."diasDatos", 'diasVinculos', NEW."diasVinculos",
+        'diasAuditoria', NEW."diasAuditoria", 'enmascararNegocio', NEW."enmascararNegocio"), false);
     RETURN NULL;
 END;
 $$;
@@ -516,6 +646,45 @@ CREATE TRIGGER "c7_alta_sin_marcas" BEFORE INSERT ON "pedidos_invitado"
         OR NEW."sanitizadoEn" IS NOT NULL OR NEW."desvinculadoEn" IS NOT NULL)
     EXECUTE FUNCTION "fn_c7_alta_sin_marcas"();
 
+-- Datos personales que la fase B todavía no retiró de un pedido (diseño §5.6), por categoría. Lista vacía: completa.
+-- p_negocio: política sobre los mensajes del negocio y de PyR (D-C7-6). Lo que no se reconoce cuenta como pendiente.
+CREATE FUNCTION "fn_c7_datos_pendientes"(p_pedido TEXT, p_negocio BOOLEAN) RETURNS TEXT[] LANGUAGE sql VOLATILE AS $$
+    SELECT COALESCE(array_agg(x.dato ORDER BY x.dato), '{}'::text[]) FROM (
+        SELECT 'pedido' AS dato WHERE EXISTS (SELECT 1 FROM "pedidos" WHERE "id" = p_pedido AND (
+            "clienteNombre" NOT IN ('Invitado', 'Usuario eliminado') OR COALESCE("clienteTelefono", '') <> ''
+            OR "direccion" IS NOT NULL OR "referencia" IS NOT NULL OR "notas" IS NOT NULL
+            OR "lat" IS NOT NULL OR "lng" IS NOT NULL OR "idempotencyFingerprint" IS NOT NULL))
+        UNION ALL SELECT 'motivo_cancelacion' WHERE EXISTS (SELECT 1 FROM "pedidos" WHERE "id" = p_pedido
+            AND COALESCE("canceladoMotivo", '') NOT IN ('', 'Motivo no disponible'))
+        UNION ALL SELECT 'eventos' WHERE EXISTS (SELECT 1 FROM "pedido_eventos" WHERE "pedidoId" = p_pedido
+            AND "nota" NOT IN ('', 'Motivo no disponible'))
+        UNION ALL SELECT 'auditoria' WHERE EXISTS (SELECT 1 FROM "audit_logs" WHERE "recurso" = 'pedido' AND "recursoId" = p_pedido
+            AND "detalle" ~ '"nota"\s*:(?!\s*(null|""|"Motivo no disponible"))')
+        UNION ALL SELECT 'mensajes' WHERE EXISTS (SELECT 1 FROM "chat_mensajes" m WHERE m."pedidoId" = p_pedido
+            AND (m."autorInvitado" OR (p_negocio IS TRUE AND m."remitente" <> 'cliente'))
+            AND (m."enmascaradoEn" IS NULL OR m."texto" <> 'Mensaje no disponible' OR m."huellaIdempotencia" IS NOT NULL
+                 OR m."claveIdempotencia" IS NOT NULL OR m."archivoNombre" IS NOT NULL OR m."imagenUrl" IS NOT NULL
+                 OR m."archivoUrl" IS NOT NULL))
+        UNION ALL SELECT 'adjuntos' WHERE EXISTS (SELECT 1 FROM "adjuntos_chat" WHERE "pedidoId" = p_pedido
+            AND ("nombrePresentacion" IS NOT NULL OR "huella" <> repeat('0', 64) OR "sha256" <> repeat('0', 64)))
+        UNION ALL SELECT 'avisos' WHERE EXISTS (SELECT 1 FROM "notificaciones" n WHERE n."pedidoId" = p_pedido
+            AND n."userType" <> 'cliente' -- los de la cuenta vinculada son de la propia persona
+            AND n."tipo" NOT IN ('account_update', 'mesa_order_ready', 'review_request', 'general')
+            AND (n."tipo", n."titulo", n."cuerpo") NOT IN (
+                ('new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
+                ('salon_new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
+                ('operaciones_salon_new_order', 'Pedido recibido', 'Los datos del cliente ya no están disponibles.'),
+                ('order_update', 'Pedido actualizado', 'Los datos del cliente ya no están disponibles.'),
+                ('new_delivery', 'Entrega', 'Los datos de entrega del cliente ya no están disponibles.'),
+                ('review', 'Reseña', 'Los datos del cliente ya no están disponibles.'),
+                ('chat', 'Mensaje no disponible', 'El contenido del mensaje ya no está disponible.')))
+        UNION ALL SELECT 'cobertura' WHERE EXISTS (SELECT 1 FROM "evaluaciones_cobertura" WHERE "pedidoId" = p_pedido
+            AND ("precisionMetros" IS NOT NULL OR "distanciaBordeMetros" IS NOT NULL OR "grupoIntento" IS NOT NULL))
+        UNION ALL SELECT 'intento_compra' WHERE EXISTS (SELECT 1 FROM "pedidos" p JOIN "intentos_compra_invitado" i
+            ON i."negocioId" = p."negocioId" AND i."idempotencyKey"::text = p."idempotencyKey" WHERE p."id" = p_pedido)
+    ) x
+$$;
+
 -- Cada marca se escribe una vez, en orden, con la hora de la base y sólo si la fase quedó completa.
 CREATE FUNCTION "fn_c7_marcas"() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
@@ -525,6 +694,8 @@ DECLARE
     v_fase TEXT;
     v_motivo TEXT;
     v_cierre TIMESTAMP(3);
+    v_negocio BOOLEAN;
+    v_pendientes TEXT[];
 BEGIN
     IF (OLD."accesoCerradoEn" IS NOT NULL AND (NEW."accesoCerradoEn" IS DISTINCT FROM OLD."accesoCerradoEn"
             OR NEW."ultimaRevocacionEn" IS DISTINCT FROM OLD."ultimaRevocacionEn"))
@@ -600,17 +771,23 @@ BEGIN
         IF EXISTS (SELECT 1 FROM "adjuntos_chat" WHERE "pedidoId" = NEW."pedidoId" AND "estado" NOT IN ('rechazado', 'eliminado')) THEN
             RAISE EXCEPTION 'DELIGO_C7_ADJUNTO_PENDIENTE';
         END IF;
-        IF EXISTS (SELECT 1 FROM "pedidos" WHERE "id" = NEW."pedidoId" AND (
-               "clienteNombre" NOT IN ('Invitado', 'Usuario eliminado') OR COALESCE("clienteTelefono", '') <> ''
-               OR "direccion" IS NOT NULL OR "referencia" IS NOT NULL OR "notas" IS NOT NULL
-               OR "lat" IS NOT NULL OR "lng" IS NOT NULL OR "idempotencyFingerprint" IS NOT NULL))
-           OR EXISTS (SELECT 1 FROM "chat_mensajes" m WHERE m."pedidoId" = NEW."pedidoId"
-               AND (m."autorInvitado" OR (v_control."enmascararNegocio" IS TRUE AND m."remitente" <> 'cliente'))
-               AND (m."enmascaradoEn" IS NULL OR m."texto" <> 'Mensaje no disponible' OR m."huellaIdempotencia" IS NOT NULL
-                    OR m."claveIdempotencia" IS NOT NULL))
-           OR EXISTS (SELECT 1 FROM "adjuntos_chat" a WHERE a."pedidoId" = NEW."pedidoId"
-               AND (a."nombrePresentacion" IS NOT NULL OR a."huella" <> repeat('0', 64) OR a."sha256" <> repeat('0', 64))) THEN
-            RAISE EXCEPTION 'DELIGO_C7_INCOMPLETA';
+        -- Al recuperar vale la política con que se ejecutó la decisión original, no la del respaldo.
+        v_negocio := v_control."enmascararNegocio";
+        IF v_restaura THEN
+            SELECT ("datos" ->> 'enmascararNegocio')::boolean INTO v_negocio FROM "registro_decisiones"
+                WHERE "decisionId" = current_setting('deligo.reaplica', true);
+            IF v_negocio IS NULL THEN
+                RAISE EXCEPTION 'DELIGO_C7_POLITICA_DESCONOCIDA';
+            END IF;
+        END IF;
+        v_pendientes := "fn_c7_datos_pendientes"(NEW."pedidoId", v_negocio);
+        IF cardinality(v_pendientes) > 0 THEN
+            RAISE EXCEPTION 'DELIGO_C7_INCOMPLETA' USING DETAIL = array_to_string(v_pendientes, ', ');
+        END IF;
+        -- Ni de más: lo que la política conserva no se enmascara en esta misma transacción.
+        IF EXISTS (SELECT 1 FROM "chat_mensajes" m WHERE m."pedidoId" = NEW."pedidoId" AND NOT m."autorInvitado"
+               AND (m."remitente" = 'cliente' OR v_negocio IS NOT TRUE) AND m."enmascaradoEn" >= "fn_c3_inicio_tx_utc"()) THEN
+            RAISE EXCEPTION 'DELIGO_C7_EXCESO';
         END IF;
         NEW."sanitizadoEn" := v_ahora;
     ELSE
@@ -666,7 +843,7 @@ CREATE FUNCTION "fn_c7_sin_repoblar"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF (NEW."clienteNombre" IN ('Invitado', 'Usuario eliminado') AND COALESCE(NEW."clienteTelefono", '') = '' AND NEW."direccion" IS NULL
         AND NEW."referencia" IS NULL AND NEW."notas" IS NULL AND NEW."lat" IS NULL AND NEW."lng" IS NULL
-        AND NEW."idempotencyFingerprint" IS NULL) THEN
+        AND NEW."idempotencyFingerprint" IS NULL AND COALESCE(NEW."canceladoMotivo", '') IN ('', 'Motivo no disponible')) THEN
         RETURN NEW;
     END IF;
     IF EXISTS (SELECT 1 FROM "pedidos_invitado" WHERE "pedidoId" = NEW."id" AND "sanitizadoEn" IS NOT NULL) THEN
@@ -676,7 +853,7 @@ BEGIN
 END;
 $$;
 CREATE TRIGGER "c7_sin_repoblar" BEFORE UPDATE OF "clienteNombre", "clienteTelefono", "direccion", "referencia", "notas",
-    "lat", "lng", "idempotencyFingerprint" ON "pedidos"
+    "lat", "lng", "idempotencyFingerprint", "canceladoMotivo" ON "pedidos"
     FOR EACH ROW EXECUTE FUNCTION "fn_c7_sin_repoblar"();
 
 CREATE FUNCTION "fn_c7_mensaje_sanitizado"() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -886,10 +1063,16 @@ BEGIN
         END IF;
         -- Primera vinculación: con cuenta, la misma que ya tiene el pedido (paso 2 de §2.4.4 antes que éste),
         -- y en READ COMMITTED, para que la verificación al commit lea lo confirmado por otras transacciones.
-        IF NEW."vinculadoClienteId" IS NULL THEN
+        -- C7 (M85): al recuperar una vinculación cuya cuenta no estaba en el respaldo, el pedido queda como si esa cuenta se
+        -- hubiera borrado: vinculado y sin titular. Nunca vuelve a ser invitado.
+        IF NEW."vinculadoClienteId" IS NULL AND NOT EXISTS (
+            SELECT 1 FROM "registro_decisiones" d JOIN "registro_control" c ON c."estado" = 'RESTAURACION'
+            WHERE d."decisionId" = NULLIF(current_setting('deligo.reaplica', true), '') AND d."tipo" = 'vinculacion'
+              AND d."sujetoId" = NEW."pedidoId" AND d."importadaEn" IS NOT NULL AND d."reaplicadaEn" IS NULL
+              AND NOT EXISTS (SELECT 1 FROM "clientes" WHERE "id" = d."datos" ->> 'clienteId')) THEN
             RAISE EXCEPTION 'DELIGO_C6_PRIMERA_VINCULACION';
         END IF;
-        IF NOT EXISTS (SELECT 1 FROM "pedidos" WHERE "id" = NEW."pedidoId" AND "clienteId" = NEW."vinculadoClienteId") THEN
+        IF NOT EXISTS (SELECT 1 FROM "pedidos" WHERE "id" = NEW."pedidoId" AND "clienteId" IS NOT DISTINCT FROM NEW."vinculadoClienteId") THEN
             RAISE EXCEPTION 'DELIGO_C6_PRIMERA_VINCULACION';
         END IF;
         IF current_setting('transaction_isolation') <> 'read committed' THEN
