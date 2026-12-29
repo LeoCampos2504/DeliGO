@@ -895,7 +895,7 @@ describe("T7-F19-C7 — servicio cerrado: base sin comprobar o en recuperación"
     const respuestas = new Set<string>()
     for (const [abierto, exigido] of [[true, "EXIGIDO"], [false, "EXIGIDO"], [false, undefined], [null, "EXIGIDO"], [null, undefined]] as const) {
       await conEstado(abierto, exigido, async () => {
-        for (const cookies of [{}, { [SUPERADMIN_COOKIE]: superadminToken(), [CLIENTE_COOKIE]: uuid() }]) for (const ruta of [RUTA_VIVO, `${RUTA_VIVO}?actorFamily=cliente&x=/api/pedidos`]) {
+        for (const cookies of [{}, { [SUPERADMIN_COOKIE]: superadminToken(), [CLIENTE_COOKIE]: uuid() }] as Array<Record<string, string>>) for (const ruta of [RUTA_VIVO, `${RUTA_VIVO}?actorFamily=cliente&x=/api/pedidos`]) {
           const r = proxy(req(ruta, cookies, { headers: { host: "healthcheck.railway.app", "x-middleware-subrequest": "src/proxy" } }))
           // La contesta el proxy: sin estos encabezados internos, Next no sigue hacia ninguna ruta.
           expect([r.headers.get("x-middleware-next"), r.headers.get("x-middleware-rewrite"), r.headers.get("location"), r.headers.get("set-cookie")]).toEqual([null, null, null, null])
