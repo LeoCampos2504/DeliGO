@@ -376,6 +376,10 @@ jobs:
       # F-C3-12: pruebas unitarias del borrado de cuenta (mock de la transacción). Fallaban desde F19-C3-A1 porque el mock
       # no admitía Prisma.sql ni $executeRaw; no estaban en el workflow. Corregidas sin quitar aserciones.
       - run: bun --no-env-file test src/lib/client-account-deletion.test.ts
+      # C7 etapa 2: las otras tres suites de integración del borrado de cuenta, que hasta ahora sólo corrían en local.
+      - run: bun --no-env-file test --timeout 60000 src/lib/client-account-deletion.integration.test.ts
+      - run: bun --no-env-file test --timeout 60000 src/lib/client-account-deletion-notification.integration.test.ts
+      - run: bun --no-env-file test --timeout 60000 src/lib/client-account-deletion-denuncia.integration.test.ts
       # F-C4-03: este paso quedó trabado 6 h sin ningún resultado (CI 49617688610). Mismo comando, con un límite efectivo
       # del proceso (300 s, después KILL) y, si a los 180 s sigue corriendo, una foto de solo lectura de las sesiones y
       # los bloqueos de PostgreSQL para saber si espera un lock, una conexión o nada.
