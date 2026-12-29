@@ -31,9 +31,13 @@
 - **H-C7-01 a H-C7-10 y H-C7-12 — Retención de datos invitados (ABIERTOS; M85 implementada y apagada, sin ejecutor).** Entre ellos: las huellas sin clave permiten
   confirmar datos ya borrados, un mismo identificador une los pedidos de un navegador y los avisos no tienen plazo. Detalle
   y propuesta: [diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §4.
-- **F-C5-06 — Prueba de C5 que falla al azar, 1 de cada 32 corridas (ABIERTO, menor, sólo de la prueba).** «claves inválidas…» arma
+- **H-C7-13 a H-C7-16 — Recuperación de la etapa 1 (revisión independiente de `dd2b8dd7`; CORREGIDOS en la rama funcional, pendientes de
+  revisión).** 13: abría con una intención de baja de resultado incierto. 14: no comparaba decisiones con sus intenciones. 15: una
+  vinculación posterior al respaldo se perdía y el pedido volvía a ser invitado. 16: la fase B se repetía con la política del respaldo. Nunca
+  estuvieron desplegados. Reproducciones y correcciones: [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13.
+- **F-C5-06 — Prueba de C5 que fallaba al azar, 1 de cada 32 corridas (CORREGIDO en `6008df1d`, sólo de la prueba).** «claves inválidas…» arma
   una clave falsa cambiando un carácter, que a veces coincide con el verdadero; entonces la reserva responde 200, correctamente. No es
-  una falla de la recuperación. Visto en local el 2026-12-29; corrección sin hacer: excluir ese carácter.
+  una falla de la recuperación. Ahora excluye ese carácter y exige que ninguna clave falsa se acepte.
 - **En TESTING no hay registro de ninguna ejecución de `/api/chat/cleanup` entre el 20 y el 26/12/2026.** Ahí no corre
   ninguna limpieza periódica; en Production sí (22 y 23/12).
 

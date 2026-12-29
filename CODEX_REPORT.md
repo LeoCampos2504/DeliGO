@@ -27,11 +27,11 @@ HALLAZGOS=push 400/403 diagnosticado, previo a C6: suscripciones con una clave V
 ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9 (rige en TESTING desde 2026-12-25; en Production, desde su promoción)
 DETALLE=codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md · evidencia: deligo-testing-backups/mc6-certificacion-20261226
 PUSH=prueba física con suscripciones renovadas a cargo del operador, pendiente; un 400 o 403 posterior NO prueba por sí solo un par VAPID incompatible (hace falta diagnóstico adicional); sin correcciones
-C7=etapa 1 en la rama funcional: M85 (20261229150000, APAGADO, plazos sin valor) + src/lib/registro-decisiones (almacenamiento SIMULADO, nada conectado a la aplicación) · diseño revisión 3 (§5.7) y contrato T7_F19_C7_REGISTRO_DECISIONES.md (§12) · R2 sólo candidato, sin bucket ni credenciales
-C7_PRUEBAS=formato 7/7 · M85 24/24 · recuperación 5/5 (también con pg_dump/pg_restore) · piso b98002b0 sobre M85: 320 pasan, E6.5 falla por el entorno local y B1 por la tabla nueva prevista
-C7_DECISIONES=D-C7-4/5/6/9/14 y D-C7-17 a D-C7-20
+C7=etapa 1 en la rama funcional: M85 (20261229150000, APAGADO, plazos sin valor) + src/lib/registro-decisiones (almacenamiento SIMULADO, nada conectado a la aplicación) · diseño revisión 3 (§5.7) y contrato T7_F19_C7_REGISTRO_DECISIONES.md revisión 3 (§12 a §15) · corrección complementaria de la revisión de dd2b8dd7 (H-C7-13 a 16: intención incierta, intenciones cruzadas, vinculaciones, política de fase B) · M85 corregida en su mismo archivo: nunca se aplicó en una base persistente · CI 52451569794 SUCCESS 205/205 (dd2b8dd7) · R2 sólo candidato, sin bucket ni credenciales
+C7_PRUEBAS=formato 8/8 · M85 25/25 · recuperación 5/5 e integridad 6/6 (también con pg_dump/pg_restore) · suites actuales 390 pasan, E6.5 falla por el entorno local · piso b98002b0 sobre M85: 373 pasan, E6.5 y B1 (tabla nueva prevista) · F-C5-06 corregido (6008df1d)
+C7_DECISIONES=pendientes D-C7-4/5/6/8/9/14/15 y D-C7-21 · D-C7-17 a D-C7-20 aprobadas como criterios de diseño de la etapa 2, sin autorizar Cloudflare ni credenciales
 CI_21547016=52017176684 SUCCESS 202/202
-PROXIMO=revisión independiente de la etapa 1 de C7 · prueba de push renovado (operador) · no empezar la etapa 2 ni F19-D, no desplegar M85, no activar G1-A, no tocar Production
+PROXIMO=nueva revisión independiente de la etapa 1 de C7 (corrección complementaria) · prueba de push renovado (operador) · no empezar la etapa 2 ni F19-D, no desplegar M85, no activar G1-A, no tocar Production
 
 === PRECEDING HANDOFF — T7-F19-C5 · F19_C5_CERTIFIED_IN_TESTING_OFF (2026-12-16; su PROXIMO quedó superado por C6)
 

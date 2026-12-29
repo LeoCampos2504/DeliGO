@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 2 (2026-12-29), para revisión independiente. La base y un almacenamiento simulado están implementados y probados
-(etapa 1, §12); nada está conectado a la aplicación.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 3 (2026-12-29), para una nueva revisión independiente. La base y un almacenamiento simulado están implementados y
+probados (etapa 1, §12), con la corrección complementaria de la revisión de `dd2b8dd7` (§13); nada está conectado a la aplicación.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -30,9 +30,9 @@ Recorrido completo de una operación protegida:
 | Decisión | ¿Exige intención? | Motivo |
 |---|---|---|
 | Fases A, B y C | Siempre | Son irreversibles y las inicia el sistema |
-| Baja de cuenta y retención nueva | Con `exigirIntencion` encendido | Perderlas reviviría una cuenta o destruiría evidencia |
+| Baja de cuenta, retención nueva o ampliada | Con `exigirIntencion` encendido | Perderlas reviviría una cuenta o destruiría evidencia |
+| Vinculación | Con `exigirIntencion` encendido | Perderla devolvería el pedido al comprador invitado |
 | Retención resuelta | No | Perderla sólo conserva datos de más |
-| Vinculación | No | Perderla deja el pedido como invitado y sin acceso; se lista para resolver |
 | Latido, inicio, cambios de control | No | No cambian datos de personas |
 
 `exigirIntencion` nace **apagado**: hoy no hay almacenamiento. Apagado, las bajas y las retenciones se registran igual, pero lo no
@@ -48,8 +48,19 @@ exportado puede perderse.
 | Decisión exportada | Intención y decisión | Se vuelve a aplicar |
 | Falla durante una exportación | Puede llegar tarde | Un «no existe» no es definitivo mientras haya envíos en curso. Antes de recuperar, se detiene el servidor viejo y se revoca su credencial |
 
-Si la base vuelve **sin restaurar un respaldo**, no hay nada que recuperar: se reanuda la exportación y se anulan las intenciones que no
-se ejecutaron. La anulación espera a la transacción en curso, porque ambas bloquean la intención.
+Si la base vuelve **sin restaurar un respaldo**, no hay nada que recuperar: se reanuda la exportación. La anulación espera a la
+transacción en curso, porque ambas bloquean la intención.
+
+**Quién puede decir «no se ejecutó».** Una base restaurada no sabe que lo es: puede contener la intención, abierta, y no la baja que se
+hizo después. Por eso cada intención guarda qué servidor la escribió: base, tabla y momento de arranque de PostgreSQL. La base compara:
+
+| Servidor actual | Significado | Qué se permite |
+|---|---|---|
+| El mismo, sin interrupciones | No hubo restauración: si la decisión no está, no se ejecutó | El código puede anularla, y la apertura no se frena |
+| Otro, o reiniciado | **Resultado incierto** | No abre. Sólo una persona la anula o la confirma, y queda quién |
+
+**Costo:** un reinicio común de PostgreSQL con una operación a medias también cierra el servicio hasta que alguien decida. Es raro, porque
+una intención vive lo que dura la operación, pero la etapa 2 necesita una pantalla y un aviso para resolverlo.
 
 ## 4. Exportaciones incompletas, duplicadas o desordenadas
 
@@ -61,10 +72,15 @@ versión, entorno, secuencia, identificador, tipo, sujeto, datos mínimos, fecha
 | Falta un objeto en el medio | La secuencia no es continua | No se abre |
 | Falta el final | La base tiene como exportado algo que afuera no está, o el último latido es demasiado viejo respecto de la falla | No se abre |
 | Contenido alterado | El hash no coincide con el que guarda el siguiente, o con el de la base | No se abre |
+| Decisión sin su intención, con la de otro sujeto o de otro tipo, o dos decisiones con la misma | Cada decisión se compara con su intención | No se importa ni se abre |
+| Intención externa distinta de la que guardó la base | Se comparan byte a byte | No se abre |
 | Exportación repetida | Sólo se crea si no existe. Si ya existe, se compara: idéntico es éxito | Sin efecto |
 | Mismo número con otro contenido | La comparación difiere: hay dos bases escribiendo | **Conflicto**: se detiene todo |
 | Desorden | Se exporta estrictamente en secuencia y se detiene en la primera falla | No puede ocurrir; si aparece, no se abre |
 | Objeto de otro entorno | El entorno está en la ruta, en el contenido y en la base | Se rechaza |
+
+**Única ausencia legítima:** una intención anulada que nunca llegó a exportarse. La propia anulación dice `exportada: false`; si dice
+que sí, o no lo dice, su falta es un error. Las fases A, B y C sin intención se rechazan siempre.
 
 **Orden histórico.** El número se asigna al sellar. Dos decisiones sobre un mismo pedido o cuenta se esperan entre sí por los
 bloqueos de sus filas, así que conservan el orden real. Entre decisiones que no se tocan, el orden no importa.
@@ -76,10 +92,12 @@ bloqueos de sus filas, así que conservan el orden real. Entre decisiones que no
 | Tipo | Qué se hace al recuperar | Por qué |
 |---|---|---|
 | Baja de cuenta | **Bloquea la apertura.** SuperAdmin la completa o la anula, y queda registrado | Completarla sola podría borrar una cuenta cuya baja se había rechazado; ignorarla podría reactivar una eliminada |
-| Fase A, B o C | No se aplica; se anula. C7 la vuelve a evaluar con las retenciones ya recuperadas | Los datos se conservan y el acceso está cerrado |
+| Fase A, B o C | **Bloquea la apertura.** No se aplica sola; al anularla, C7 la vuelve a evaluar con las retenciones ya recuperadas | Los datos se conservan y el acceso está cerrado |
+| Vinculación | **Bloquea la apertura** hasta confirmarla o anularla | Si se había hecho, el pedido ya no era del invitado |
 | Retención nueva | **Bloquea la apertura** hasta confirmarla o anularla | La intención no guarda los elementos elegidos; decide una persona |
 
-La base no permite salir del modo de recuperación mientras quede una intención abierta.
+Nada de esto se resuelve solo: ni la aplicación ni el mantenimiento pueden anular o ejecutar una intención incierta. La base no permite
+salir del modo de recuperación mientras quede una abierta.
 
 ## 6. Recuperación
 
@@ -88,7 +106,8 @@ Con el servicio cerrado al público y **sin el programador del mantenimiento**:
 1. Detener el servidor anterior y revocar su credencial de escritura.
 2. Restaurar en una base nueva y aplicar las migraciones pendientes.
 3. Leer y comprobar el registro completo (§4). Si algo no cierra, no se sigue.
-4. Pasar la base a `RESTAURACION` e importar las decisiones posteriores al respaldo.
+4. Pasar la base a `RESTAURACION` e importar las decisiones posteriores al respaldo. C7 queda **apagada**: el modo y los plazos que trae
+   el respaldo son viejos, y volver a encenderla exige una simulación nueva.
 5. **Volver a aplicarlas una por una, en su orden histórico.** Una falla detiene el proceso en ese punto; se corrige y se continúa.
 6. Resolver las intenciones inciertas (§5).
 7. Cerrar todas las sesiones, revocar claves activas y borrar reservas: esas revocaciones no están en el registro.
@@ -105,8 +124,23 @@ Con el servicio cerrado al público y **sin el programador del mantenimiento**:
 Las retenciones vuelven con su identificador y fechas originales. Una de alcance «selección» ya vencida, o cuyos elementos no existen en
 el respaldo, vuelve con alcance **«pedido»**: protege de más, nunca de menos.
 
-Cada decisión recuperada termina **aplicada**, **sin efecto** (la cuenta o el pedido no existen en el respaldo) u **omitida** (una
-vinculación, que se lista para resolverla con la persona). Repetir la recuperación no cambia nada.
+| Resultado | Cuándo |
+|---|---|
+| **Aplicada** | El cambio se repitió |
+| **Sin efecto** | La cuenta o el pedido no existen en el respaldo |
+| **Omitida** | No cambia datos: inicio, control, latido o anulación |
+| **Ya presente** | La base la tenía, sin numerar |
+| **Sin titular** | Vinculación cuya cuenta no estaba en el respaldo. Impide abrir hasta que alguien la revise |
+
+**La base comprueba cada resultado contra lo que quedó.** Si el código dice «sin efecto» y la cuenta existe, o «aplicada» y no hubo cambio,
+se detiene. Repetir la recuperación no cambia nada.
+
+**Vinculaciones.** Se repiten enteras: titular, fecha, cierre de accesos y mensajes que se borran con la cuenta. Si la cuenta se creó
+después del respaldo, no se la puede reconstruir: el registro no guarda datos personales. El pedido queda **vinculado y sin titular**, el
+mismo estado que deja una cuenta borrada. Nunca vuelve a ser invitado, y `M84` impide reasignarlo.
+
+**Fase B.** La decisión guarda si se enmascararon los mensajes del negocio (`enmascararNegocio`). Se repite con **esa** política, no con la
+del respaldo. La base rechaza enmascarar de menos y también de más.
 
 **Límite:** la baja de una cuenta falla si en el respaldo tiene un pedido en curso, aunque después haya terminado. La recuperación se
 detiene ahí y una persona debe cerrar ese pedido.
@@ -122,23 +156,26 @@ respaldos actuales tienen esa limitación. Cuándo eliminarlos es parte de D-C7-
 ## 8. Apertura al público
 
 Se puede abrir sólo si **todo** esto se cumple: el registro externo se leyó completo; está iniciado y es del mismo entorno; secuencia y
-hashes son válidos; la base y el registro terminan en la misma decisión; no hay decisiones sin aplicar o exportar, intenciones
-abiertas ni conflictos; el último latido es reciente respecto de la falla, y los accesos anteriores se cerraron.
+hashes son válidos y cada decisión coincide con su intención; la base y el registro terminan en la misma decisión; no hay decisiones sin
+aplicar o exportar, intenciones de resultado incierto ni conflictos; no hay vinculaciones sin titular por revisar; **la base refleja cada decisión** (una cuenta eliminada
+no existe, una fase tiene su marca, un vínculo sigue); el último latido es reciente respecto de la falla, y los accesos anteriores se
+cerraron.
 **Si algo no puede comprobarse, la respuesta es no.** También cuando el almacenamiento no responde.
 
-La base impone una parte por sí misma: no sale de `RESTAURACION` con decisiones sin aplicar ni intenciones abiertas.
+La base impone una parte por sí misma: no sale de `RESTAURACION` con decisiones sin aplicar o sin su efecto, intenciones abiertas ni
+vinculaciones sin revisar.
 
 **Pendiente de la etapa 2:** que la aplicación consulte esta comprobación al arrancar y responda 503. En la etapa 1 existe la
 comprobación, pero **nada la consulta todavía**.
 
-**Límite:** si se restaura un respaldo y no hubo ninguna decisión ni latido desde que se tomó, no hay diferencia que detectar. El latido
-periódico acota esa ventana.
+**Límite:** si se restaura un respaldo y no hubo ninguna intención, decisión ni latido desde que se tomó, no hay diferencia que detectar.
+Tampoco hay ninguna decisión perdida, salvo las que se ejecutan sin intención y no llegaron a exportarse (§2). El latido acota esa ventana.
 
 ## 9. Versiones anteriores del código
 
 - **No pueden omitir el registro:** las decisiones las escriben triggers de la base, no la aplicación.
-- **Con `exigirIntencion` encendido**, una versión anterior no puede borrar cuentas ni crear retenciones: la base las rechaza y no cambia
-  nada. Es deliberado: la alternativa es una baja que puede perderse.
+- **Con `exigirIntencion` encendido**, una versión anterior no puede borrar cuentas, vincular pedidos ni crear o ampliar retenciones: la
+  base las rechaza y no cambia nada. Es deliberado: la alternativa es una baja que puede perderse.
 - Una versión anterior **no exporta**. Lo confirmado se acumula en la base y se exporta al volver a una versión que lo haga.
 - Por eso, el piso de rollback **sube** a la primera versión con exportador cuando se encienda `exigirIntencion`. Hasta entonces sigue
   siendo candidato `b98002b0`.
@@ -169,15 +206,18 @@ Un administrador con acceso directo a la base puede desactivar triggers. El regi
 vencimiento. Nunca nombres, correos, textos, direcciones, sesiones invitadas ni quién la creó. El identificador de una cuenta eliminada
 sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-C7-9).
 
-## 11. Decisiones pendientes
+## 11. Decisiones
 
-| ID | Decisión | Recomendación |
+| ID | Decisión | Estado |
 |---|---|---|
-| D-C7-9 | Plazo del bloqueo, del registro y de los respaldos | Definir primero la antigüedad máxima de un respaldo |
-| D-C7-17 | Con el almacenamiento caído, ¿una baja de cuenta espera o se ejecuta igual? | Que espere y responda «intentá más tarde». Cambia lo dicho en la revisión 2, que la ejecutaba |
-| D-C7-18 | Firmar cada objeto con una clave propia, además de encadenarlo | Sí, antes de Production, con copia de la clave fuera de Railway |
-| D-C7-19 | Frecuencia del latido y atraso máximo aceptado | Diario, junto con el mantenimiento |
-| D-C7-20 | ¿Una cuenta de Cloudflare o dos? | Dos |
+| D-C7-9 | Plazo del bloqueo, del registro y de los respaldos | **Pendiente.** Definir primero la antigüedad máxima de un respaldo |
+| D-C7-17 | Sin registro externo garantizado, la baja no se ejecuta | Aprobada como criterio de diseño (§15.1) |
+| D-C7-18 | Firma digital de decisiones e intenciones, con identificación y rotación de claves | Aprobada como criterio de diseño (§15.2) |
+| D-C7-19 | Latido cada 5 minutos, alerta a los 15 y exportación sin esperar al latido | Aprobada como criterio de diseño (§15.3) |
+| D-C7-20 | Dos cuentas de Cloudflare | Aprobada como criterio de diseño (§15.4) |
+| D-C7-21 | Una baja que no pudo registrarse, ¿se reintenta sola o la repite la persona? | **Pendiente.** Recomiendo guardarla y reintentarla sola: un pedido de baja no debería depender de que la persona vuelva |
+
+Ninguna autoriza a tocar Cloudflare ni a crear credenciales.
 
 ## 12. Etapa 1: qué existe y qué se probó
 
@@ -185,7 +225,7 @@ sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-
 |---|---|
 | Tablas, triggers y reglas | M85, `20261229150000_t7_f19_c7_retencion_y_registro` |
 | Formato y cadena; almacenamiento simulado; exportación; recuperación y apertura; verificador | `src/lib/registro-decisiones/` |
-| Pruebas (apoyo en `tests/t7-f19-c7-apoyo.ts`) | `formato.test.ts`, `t7-f19-c7-m85.integration.test.ts`, `t7-f19-c7-restauracion.integration.test.ts` |
+| Pruebas (apoyo en `tests/t7-f19-c7-apoyo.ts`) | `formato.test.ts`, `t7-f19-c7-m85.integration.test.ts`, `t7-f19-c7-restauracion.integration.test.ts`, `t7-f19-c7-integridad.integration.test.ts` |
 
 **Pruebas de recuperación**, con PostgreSQL real. El respaldo se hace copiando la base en el CI, y con `pg_dump` y `pg_restore` en local.
 
@@ -206,3 +246,125 @@ muestra que está atrasada.
 - Nada llama a este módulo: ni las bajas de cuenta anuncian su intención, ni la aplicación responde 503 al arrancar. **H-C7-11 sigue
   abierto** hasta la etapa 2.
 - Mientras no se inicie el registro, las decisiones se anotan en la base pero no se numeran ni se exportan.
+
+## 13. Corrección complementaria (revisión de `dd2b8dd7`)
+
+Los cuatro casos se reprodujeron primero con el código de `dd2b8dd7`, sobre PostgreSQL real. Después se corrigieron y quedaron como
+pruebas permanentes (I1 a I5).
+
+| Caso | Con `dd2b8dd7` | Ahora |
+|---|---|---|
+| **I1.** Respaldo con la intención de baja exportada; la baja se ejecuta y la base se pierde | En modo normal **abría**. Se podía anular sin control y, anulada, también abría en modo recuperación, con la cuenta borrada de vuelta | No abre en ningún modo. Ni se anula ni se ejecuta sin una persona |
+| **I2.** Intención de otro sujeto o de otro tipo | Abría | Rechazado |
+| **I2.** Intención ausente, vista desde un respaldo que no la conocía | Se importaba y abría | Rechazado, sin tocar la base |
+| **I2.** Intención usada dos veces, con hashes y secuencia correctos | La comprobación la daba por buena; sólo la frenaba después un índice único de la base | Rechazado antes de importar |
+| **I3.** Vinculación posterior al respaldo | «Omitida»: abría, y el pedido volvía a ser invitado y sin titular | Se repite entera. Sin la cuenta, queda sin titular, cerrada al invitado y no abre hasta revisarla |
+| **I4.** Se enmascaró el texto del negocio; el respaldo tenía la política contraria | **Reaparecía** el texto del negocio | Se repite la política original |
+| **I4.** No se enmascaró; el respaldo decía que sí | **Se borraba de más** | Ídem. Un ejecutor equivocado se rechaza en los dos sentidos |
+
+**Además:**
+- La base exige **todos** los campos de la fase B ([diseño](T7_F19_C7_DISENO_TECNICO.md) §5.6), no sólo pedido, chat y adjuntos. Dice qué falta; un tipo de
+  aviso que no conoce cuenta como pendiente.
+- El resultado de cada decisión reaplicada se contrasta con la base, y se vuelve a comprobar al abrir (I5).
+- Restauración física ensayada en local: con una copia del directorio de datos, la base se reconoce como otro servidor y rechaza la anulación.
+
+**M85 se corrigió en su mismo archivo**, porque no se aplicó en ninguna base persistente. La función de M84 que reemplaza suma una segunda
+excepción: volver a vincular sin titular, sólo en `RESTAURACION` y con la decisión importada exacta.
+
+**Resultados locales**
+
+| Prueba | Resultado |
+|---|---|
+| Formato 8, M85 25, recuperación 5, integridad 6 | Todas pasan. Las tres últimas, también con `pg_dump` y `pg_restore` |
+| Invitados, cuentas, chat, vinculación, M84 y adjuntos, con el código actual | 390 pasan. Falla E6.5, que ya fallaba en esta PC sin M85 |
+| Las mismas suites con el código de `b98002b0` | 373 pasan. Fallan E6.5 y B1, igual que en la revisión anterior |
+| Rutas reales con pedidos en A, B y C | Pasan con los dos códigos |
+
+**Límites**
+- La base no puede recuperar una cuenta creada después del respaldo, ni avisarle a su titular.
+- Al restaurar **en la misma base, en marcha y sólo los datos**, sin recrear las tablas, el servidor parece el mismo. El procedimiento exige una
+  base nueva (§6, paso 2).
+- El efecto se comprueba sobre la cuenta, el vínculo, la marca o la retención. Que la baja haya limpiado también chat y avisos depende de la
+  operación de siempre, que es la que se repite.
+- Una fase B con mensajes del negocio posteriores al respaldo se repite sobre los que el respaldo tiene.
+
+## 14. Conservación y compactación (diseño, sin implementar)
+
+**Hoy no se borra nada:** ni afuera ni en la base. Compactar será una etapa aparte, con su migración, después de definir D-C7-9.
+
+**Qué se necesita.** Para recuperar un respaldo sólo hacen falta las decisiones **posteriores** a él. Todo respaldo conoce su última
+secuencia y su hash. Por eso:
+
+> Se puede retirar hasta la secuencia N sólo si **ningún respaldo restaurable** termina antes de N.
+
+**Cómo, sin romper la cadena:**
+1. Listar los respaldos vigentes, de Railway y del operador, con la secuencia en que termina cada uno. Si de alguno no se sabe, no se compacta.
+2. Elegir N menor o igual que la más baja de esas secuencias, y que todas las intenciones hasta N estén cerradas.
+3. Verificar la cadena completa hasta N.
+4. Escribir un **punto de control**: entorno, N, hash de N, cantidad por tipo y hash del punto anterior, firmado (§15.2). Sin identificadores de
+   personas. Se crea una sola vez, como cualquier objeto.
+5. Desde entonces, la verificación empieza en el punto de control: la decisión N+1 debe traer el hash de N. Lo anterior ya no se lee.
+6. Recién cuando vence el bloqueo del almacenamiento, retirar los objetos hasta N. Nunca reescribirlos ni renumerarlos.
+
+| Situación | Resultado |
+|---|---|
+| Respaldo que termina antes de N | No se puede abrir, igual que uno anterior al registro (§7) |
+| Corte entre los pasos 4 y 6 | Sobran objetos viejos. No falta nada |
+| Falta el punto de control, o su firma no vale | No se abre |
+| Dos puntos de control distintos para el mismo N | Conflicto |
+
+**Relación entre plazos:** bloqueo ≥ antigüedad máxima de un respaldo restaurable + margen para detectar una falla. El plazo legal puede exigir
+más, pero **no menos sin eliminar antes esos respaldos**. Los respaldos actuales sin fecha de baja impiden compactar.
+
+**En la base:** `registro_decisiones` guarda los identificadores de cuentas eliminadas mientras exista. Retirarlos hasta N necesita una migración
+que reemplace el origen de la cadena por el punto de control, y que el verificador lo acepte.
+
+## 15. Criterios aprobados para la etapa 2 (diseño, sin implementar)
+
+### 15.1 Baja de cuenta sin registro disponible (D-C7-17)
+
+1. Guardar la intención y exportarla, con pocos reintentos y un tope de segundos. El tiempo se mide; no se ejecuta nada mientras tanto.
+2. **Si se confirma:** se ejecuta la baja.
+3. **Si no:** no cambia ningún dato y la cuenta sigue activa. La persona ve que la baja **todavía no se hizo**, y qué va a pasar. Nunca un «listo».
+4. Si la respuesta fue ambigua, el objeto puede haber quedado afuera. Se reintenta con el **mismo** identificador: crear dos veces lo mismo no
+   tiene efecto.
+5. Reintento automático o manual: D-C7-21. La espera debe tener un máximo, a definir con el asesoramiento legal.
+6. **Alerta operativa** en la primera falla y otra si dura 15 minutos, con cantidades y sin identificar cuentas.
+
+Lo mismo vale para vincular y para crear o ampliar una retención. Comprar, chatear y vender no dependen del registro.
+
+### 15.2 Firma (D-C7-18)
+
+| Tema | Diseño |
+|---|---|
+| Qué se firma | Los bytes exactos de cada decisión, intención, latido y punto de control, precedidos por el propósito y el entorno, para que una firma no sirva en otro lugar |
+| Algoritmo | Ed25519 |
+| Dónde va | Junto al contenido, fuera de su hash: `{ cuerpo, firma: { clave, valor } }`. Es otra versión del formato (`v2`) |
+| Identificación | `clave` es una huella de la clave pública. Las públicas van en el repositorio, con la secuencia desde la que valen |
+| Clave privada | Una por entorno, sólo en el servidor que exporta. Nunca en la base ni en sus respaldos |
+| Copia del operador | La clave **pública** y la lista de claves, fuera de Railway y de Cloudflare: alcanzan para verificar y recuperar |
+| Rotación normal | Una decisión `rotacion_clave`, firmada por la clave que sale y por la que entra. Desde la siguiente secuencia vale la nueva |
+| Clave comprometida | El operador la revoca desde una secuencia. Lo posterior no se acepta sin revisión, aunque la firma sea válida |
+| Verificación | Firma ausente, desconocida, revocada o inválida: no se abre |
+
+**Lo que no resuelve:** un servidor tomado por completo puede firmar decisiones falsas. La firma protege contra quien sólo tiene la credencial
+del almacenamiento.
+
+### 15.3 Latido y exportación (D-C7-19)
+
+- **La exportación no espera al latido:** se intenta apenas se confirma cada decisión, y un proceso repasa lo que haya quedado.
+- **Latido cada 5 minutos, fuera de la cadena.** Serían unos 105.000 por año. Dentro de la cadena habría que leerlos y guardarlos todos. Va en
+  `latidos/<fecha y hora>`, con la última secuencia, su hash, las intenciones abiertas y la firma, y puede tener un bloqueo más corto.
+- Así cumple una función nueva: si el último latido dice «secuencia 40» y afuera hay 38, **falta el final** y se sabe.
+- **Alerta a los 15 minutos** sin latido, o con decisiones sin exportar. La emite algo externo al servidor: un servidor caído no avisa.
+- Al recuperar, el silencio máximo aceptado son esos 15 minutos.
+- Hoy el latido de la etapa 1 es una decisión de la cadena. Se cambia en la etapa 2, junto con `v2`.
+- El arranque lee sólo desde la última secuencia que la base conoce: por la cadena, ese hash ya prueba lo anterior. La verificación completa queda
+  para el mantenimiento y las recuperaciones.
+
+### 15.4 Dos cuentas de Cloudflare (D-C7-20)
+
+- TESTING y Production en cuentas distintas, con administradores, facturación y credenciales propios. Ninguna credencial sirve en la otra.
+- El entorno está además en la ruta, en el contenido y en la firma: un error de configuración se detecta antes de escribir.
+- La cuenta de Production sólo la administra el operador, con segundo factor, y no se usa para nada más.
+- Orden: primero TESTING, con una recuperación completa ensayada; después, Production.

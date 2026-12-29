@@ -1,7 +1,7 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7), en la rama funcional y sin desplegar; espera revisión
-independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7) y corregida tras su primera revisión, en la rama funcional y sin
+desplegar; espera una nueva revisión independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
 candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
 [contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 
@@ -234,7 +234,7 @@ parte que más revisión necesita.
 
 ### 5.6 Alcance exacto de la fase B
 
-La tabla siguiente obliga al ejecutor de la etapa 2. Qué parte comprueba además la base: §5.7.
+La tabla siguiente obliga al ejecutor de la etapa 2, y la base la comprueba entera antes de marcar la fase (§5.7).
 
 | Campo | Tratamiento |
 |---|---|
@@ -250,6 +250,7 @@ La tabla siguiente obliga al ejecutor de la etapa 2. Qué parte comprueba ademá
 | **Avisos** al negocio, PyR y repartidores | Título y cuerpo neutros, con los textos que ya usa el borrado de cuenta |
 | Avisos a la cuenta vinculada | No se tocan: son de la propia persona |
 | Adjuntos ya borrados: nombre, `sha256` y huella | Nulo, o valor constante donde la base exige un valor |
+| Intento de compra del pedido (`intentos_compra_invitado`) | Se borra |
 | Cobertura: precisión, distancia y grupo del intento | Nulo en ese pedido |
 | Repartidor, empleado y negocio | Fuera de C7: no son datos del comprador |
 | Denuncias y reseñas | Hoy un invitado no puede tenerlas. Las de un pedido vinculado siguen la política de cuenta |
@@ -259,7 +260,7 @@ agregue más adelante quedaría afuera; por eso la prueba 6 de §9 recorre toda 
 
 ### 5.7 M85 implementada (etapa 1)
 
-`20261229150000_t7_f19_c7_retencion_y_registro`. Agrega cuatro columnas nulas a `pedidos_invitado`, cuatro tablas, 23 triggers y las
+`20261229150000_t7_f19_c7_retencion_y_registro`. Agrega cuatro columnas nulas a `pedidos_invitado`, cuatro tablas, 24 triggers y las
 funciones que usan. No modifica ni borra ningún dato. Diferencias con lo previsto en §5.5:
 
 | Tema | Cómo quedó |
@@ -271,9 +272,10 @@ funciones que usan. No modifica ni borra ningún dato. Diferencias con lo previs
 | Restricciones de F19-D | Una sola función, `fn_c7_impedimento`, que F19-D reemplaza. Hoy mira sólo retenciones |
 | Mensajes del negocio (D-C7-6) | `enmascararNegocio`, sin valor: hay que decidirlo para poder encender |
 
-**Lo que la base comprueba antes de marcar B:** datos del pedido, mensajes del comprador (y del negocio, según D-C7-6), adjuntos y sus
-nombres y huellas. **No comprueba** motivo de cancelación, notas de eventos, auditoría, avisos ni cobertura: dependen del ejecutor y de la
-prueba que busca en toda la base (§9.2, punto 6).
+**Lo que la base comprueba antes de marcar B:** todas las filas de §5.6, en una sola función, `fn_c7_datos_pendientes`, que devuelve qué falta. La
+usan la marca y el verificador. Un tipo de aviso desconocido cuenta como pendiente. También rechaza **enmascarar de más**: lo que la política
+conserva no puede cambiar en la misma transacción. La decisión guarda esa política ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §6).
+**Sigue sin comprobar** un texto personal en una columna que hoy no existe: para eso está la prueba que busca en toda la base (§9.2, punto 6).
 
 **Corregido durante la etapa.** La primera versión bloqueaba el pedido al dar un acceso y podía frenar una vinculación. Lo detectó la suite
 de M84. Ahora usa el mismo bloqueo que ya toma la clave foránea.
@@ -357,7 +359,7 @@ Se ejecutó el código real de `b98002b0` sobre el esquema con el prototipo y co
 | La que falla: E6.5, cupo por fuerza bruta de la reautenticación | Falla igual **sin** el prototipo en esta PC, así que no la causa el esquema. En el CI pasa |
 | Pedidos procesados con A, B y C: lista y chat del negocio, lista y chat de la cuenta, rutas invitadas, cambio de estado, mantenimiento, reintento de una compra vieja, baja de cuenta y retención posterior | Mismas respuestas que sin procesar, sin errores |
 
-**Repetido con la M85 definitiva (2026-12-29, en local):** 320 pruebas pasan y 2 fallan. E6.5 es la misma de arriba. La otra, B1 de
+**Repetido con la M85 corregida (2026-12-29, en local), y sumando las suites de adjuntos:** 373 pruebas pasan y 2 fallan. E6.5 es la misma de arriba. La otra, B1 de
 vinculación, exige que sólo cambien siete tablas, y ahora cambia una más: `registro_decisiones`, que es lo buscado. Las rutas dieron las
 mismas respuestas con pedidos en A, B y C, y los verificadores de M80 y M82 pasan.
 
@@ -377,7 +379,7 @@ mismas respuestas con pedidos en A, B y C, y los verificadores de M80 y M82 pasa
 | D-C7-2 | Romper el vínculo entre pedidos de un navegador | Aprobada conceptualmente |
 | D-C7-10 | Ejecutar el mantenimiento a mano en TESTING durante la certificación | Aprobada conceptualmente |
 | D-C7-11 | Reloj controlado en el CI, corrida activa sobre una copia restaurada y sólo simulación en TESTING | Aprobada conceptualmente |
-| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. Diseño y decisiones derivadas (D-C7-17 a D-C7-20) en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
+| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. D-C7-17 a D-C7-20 aprobadas como criterios de diseño; D-C7-21 pendiente. Todo en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
 
 ### 8.2 Comerciales (operador)
 

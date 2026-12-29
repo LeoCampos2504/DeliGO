@@ -4,9 +4,11 @@
 
 ## T7-F19-C7 etapa 1 — M85 y registro de decisiones (2026-12-29, sólo rama funcional)
 
-- **CI:** tres pasos nuevos: formato (7), M85 (24) y recuperación (5). Cada archivo crea sus propias bases con todas las migraciones.
+- **CI:** cuatro pasos: formato (8), M85 (25), recuperación (5) e integridad (6: los cuatro casos de la revisión de `dd2b8dd7`). Cada
+  archivo crea sus propias bases con todas las migraciones.
+- **F-C5-06:** la clave falsa de `t7-f19-c5-recuperacion` ya no depende del azar.
 - **Contrato actualizado:** B1 de `t7-f19-c6-vinculacion` admite una tabla más, `registro_decisiones`, y comprueba el contenido exacto de su fila.
-- **Sólo en local:** suites del piso `b98002b0` sobre M85, y recuperación con `pg_dump` y `pg_restore` (`DELIGO_C7_PG_BIN`).
+- **Sólo en local:** suites del piso `b98002b0` sobre M85, recuperación con `pg_dump` y `pg_restore` (`DELIGO_C7_PG_BIN`) y restauración física.
 
 ## T7-F19-C3-A0+A1 — certificación en TESTING (2026-12-14)
 
