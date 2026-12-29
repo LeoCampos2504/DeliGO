@@ -1,9 +1,9 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: DISEÑO, revisión 2 (2026-12-26), para revisión independiente. Nada implementado.** La revisión independiente aprobó
-conceptualmente D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11, sujetas a las ocho observaciones que resuelve esta revisión
-(§11). No hay código, migración ni borrado nuevo en el repositorio. **Ningún plazo está aprobado:** son parámetros sin valor
-(§5.1).
+**Estado: DISEÑO, revisión 3 (2026-12-29). Revisión 2 aprobada por la revisión independiente; autorizada sólo la etapa 1 (§10), en
+desarrollo local y en la rama funcional.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
+[contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 
 Base: código `c276e672`, 84 migraciones. Antecedentes: [F19-C §5.3](T7_F19_C_DISENO_TECNICO.md) (P5, D6),
 [C3 §3.11 y §3.13](T7_F19_C3_DISENO_TECNICO.md) (retenciones y destino de evidencias), [C6 §13](T7_F19_C6_DISENO_TECNICO.md) (P4).
@@ -321,31 +321,8 @@ sólo se recupera desde un respaldo, por pedido y a mano. Por eso la primera cor
 | Clave y sesión invitada revocadas después del respaldo | **Volvieron a estar activas** | Revocadas |
 | Pedido ya saneado | Saneado | Saneado |
 
-**Registro externo de decisiones.** Guarda sólo identificadores internos, tipo, fecha y, en las retenciones, motivo, alcance, elementos
-y vencimiento. Nunca nombres, textos ni direcciones.
-- **Qué registra:** bajas de cuenta, fases A, B y C, retenciones creadas, renovadas y resueltas, restricciones de F19-D y vinculaciones.
-- **Cómo:** la decisión se anota en la base en la misma transacción y se exporta enseguida a un almacenamiento **separado de la base y
-  de sus respaldos**, con reintentos y alerta de atraso. Una caída del almacenamiento no frena una baja de cuenta; sí frena a C7, que
-  exporta su lista **antes** de ejecutar.
-- **Cuánto dura:** al menos lo que dure el respaldo más antiguo que se pueda restaurar. Sin un plazo máximo para los respaldos
-  (D-C7-9), no hay plazo para el registro.
-- **Límite:** lo decidido entre la última exportación y la falla puede perderse. Si la base dañada todavía se puede leer, primero se
-  recupera de ahí.
-
-**Procedimiento, con el servicio cerrado al público:**
-1. Restaurar en una base nueva, con C7 en `APAGADO` y **sin el programador del mantenimiento**. Sus limpiezas actuales también
-   podrían borrar un adjunto cuya retención falta.
-2. Aplicar **primero las retenciones y restricciones**, con sus fechas originales.
-3. Repetir las bajas de cuenta con la función real, que respeta esas retenciones.
-4. Repetir A, B y C **según el registro**, no según la antigüedad.
-5. Cerrar todas las sesiones, revocar las claves activas y borrar las reservas: una revocación perdida no se puede deducir.
-6. Listar las vinculaciones posteriores al respaldo. No se rehacen solas: el pedido vuelve a figurar como invitado y sin acceso, y
-   se resuelve caso por caso.
-7. Conciliar los adjuntos: la base puede señalar archivos que ya no existen.
-8. Comprobar que cada decisión del registro se cumple. Repetir el procedimiento no cambia nada más.
-9. Recién entonces, `SIMULACION`, revisión, `ACTIVO` y apertura.
-
-El ensayo cubrió los pasos 2 a 5 y su repetición, con las fases A y B. Los pasos 6, 7 y 8, la fase C y la exportación real están por probarse.
+**Registro externo y procedimiento:** [contrato](T7_F19_C7_REGISTRO_DECISIONES.md). Corrige dos puntos de la revisión 2: las decisiones se
+vuelven a aplicar en su **orden histórico**, no «primero las retenciones», y un respaldo anterior al registro no puede abrirse al público.
 
 ### 7.3 Volver a una versión anterior
 
@@ -373,7 +350,7 @@ el CI. Además:
 | D-C7-2 | Romper el vínculo entre pedidos de un navegador | Aprobada conceptualmente |
 | D-C7-10 | Ejecutar el mantenimiento a mano en TESTING durante la certificación | Aprobada conceptualmente |
 | D-C7-11 | Reloj controlado en el CI, corrida activa sobre una copia restaurada y sólo simulación en TESTING | Aprobada conceptualmente |
-| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | **Pendiente.** Recomiendo un almacenamiento privado separado, escrito por el servidor y sin borrado |
+| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. Diseño y decisiones derivadas (D-C7-17 a D-C7-20) en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
 
 ### 8.2 Comerciales (operador)
 
