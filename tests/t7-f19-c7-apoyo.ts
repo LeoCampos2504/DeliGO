@@ -67,7 +67,7 @@ if (process.env.DELIGO_EPHEMERAL_TEST_DB !== "1" || conexion !== process.env.DAT
 }
 
 const PREFIJO = `c7_${randomUUID().slice(0, 8)}`
-const urlDe = (base: string) => { const u = new URL(conexion); u.pathname = `/${base}`; return u.toString() }
+export const urlDe = (base: string) => { const u = new URL(conexion); u.pathname = `/${base}`; return u.toString() }
 const admin = new PrismaClient({ datasourceUrl: conexion, log: [] })
 const clientes: PrismaClient[] = []
 const bases: string[] = []
