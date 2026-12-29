@@ -3,12 +3,59 @@
 //   · Vive fuera de src/: los contratos estáticos tratan todo src/ que no sea *.test.ts como código de producción.
 //   · Cada archivo crea sus propias bases con TODAS las migraciones: encender C7 o iniciar el registro no afecta a otras pruebas.
 //   · `ejecutarFase` es el ejecutor DE PRUEBA de las fases. El de la aplicación es la etapa 2 y todavía no existe.
-import { createHash, randomUUID } from "crypto"
+import { createHash, generateKeyPairSync, randomUUID } from "crypto"
 import { Prisma, PrismaClient } from "@prisma/client"
 import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
 import { NEUTRAL_NOTIFICATION_COPY } from "@/lib/notification-account-deletion"
-import type { TipoIntencion } from "@/lib/registro-decisiones/formato"
-import { anunciarDecision, iniciarRegistro, usarIntencion } from "@/lib/registro-decisiones/registro"
+import { abrirSobre, cerrarSobre, crearFirmante, type Firmante, type Llavero } from "@/lib/registro-decisiones/firma"
+import { hashCuerpo, type CuerpoDecision, type Entorno, type TipoIntencion } from "@/lib/registro-decisiones/formato"
+import { emitirLatido } from "@/lib/registro-decisiones/latidos"
+import * as registro from "@/lib/registro-decisiones/registro"
+import { anunciarDecision, usarIntencion, type ContextoRegistro } from "@/lib/registro-decisiones/registro"
+
+// ------------------------------------------------------------------------------------------------ registro con claves de prueba
+
+/** Claves Ed25519 nuevas en cada corrida: ninguna clave privada vive en el repositorio. */
+export const nuevaClave = (): Firmante => crearFirmante(generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"))
+export const CLAVE_A = nuevaClave()
+export const CLAVE_B = nuevaClave()
+const publica = (f: Firmante) => ({ id: f.id, publica: f.publica })
+
+/** Almacenamiento en memoria más las claves de prueba: sirve como contexto completo del registro. */
+export class RegistroDePrueba extends AlmacenRegistroSimulado implements ContextoRegistro {
+  entorno: Entorno = "local"
+  llavero: Llavero = [publica(CLAVE_A), publica(CLAVE_B)]
+  firmantes: readonly Firmante[] = [CLAVE_A]
+  get almacen() { return this }
+  /** Copia con cambios, para simular alteraciones. */
+  con(cambio: (m: Map<string, string>) => void) {
+    const x = new RegistroDePrueba()
+    x.entorno = this.entorno; x.llavero = this.llavero; x.firmantes = this.firmantes
+    for (const [k, v] of this.objetos) x.objetos.set(k, v)
+    cambio(x.objetos)
+    return x
+  }
+}
+export function cuerpoDe(m: Map<string, string>, clave: string): string {
+  const s = abrirSobre(clave, m.get(clave)!, [publica(CLAVE_A), publica(CLAVE_B)])
+  if (!s.ok) throw new Error(s.problema)
+  return s.cuerpo
+}
+/** Guarda un cuerpo cualquiera, bien firmado: lo que podría hacer alguien con la clave privada. */
+export const ponerFirmado = (m: Map<string, string>, clave: string, cuerpo: string, f = CLAVE_A) => m.set(clave, cerrarSobre(clave, cuerpo, f))
+
+export const iniciarRegistro = (db: PrismaClient, entorno: Entorno) => registro.iniciarRegistro(db, { entorno, firmantes: [CLAVE_A] })
+/** Una decisión cualquiera que no cambia datos de personas. */
+export async function relleno(db: PrismaClient) {
+  if (!(await registro.controlRegistro(db)).iniciadoEn) throw new registro.RegistroNoIniciadoError()
+  await db.registroDecision.create({ data: { tipo: "control", sujetoId: "registro", datos: { campo: "prueba" } } })
+}
+/** Lo que hace el proceso del servidor en cada vuelta: sellar, exportar y latir. */
+export async function sincronizarRegistro(db: PrismaClient, reg: ContextoRegistro) {
+  await registro.sincronizarRegistro(db, reg)
+  await emitirLatido(db, reg)
+}
+export { hashCuerpo, type CuerpoDecision }
 
 export type Tx = Prisma.TransactionClient
 export type Fase = "fase_a" | "fase_b" | "fase_c"
@@ -240,11 +287,11 @@ export async function vincular(tx: Tx, p: { id: string; sesionId: string }, clie
 }
 
 /** Recorrido completo: intención exportada → transacción con la fase → decisión escrita por el trigger. */
-export async function ejecutarFase(db: PrismaClient, almacen: AlmacenRegistroSimulado, pedidoId: string, fase: Fase, dentro?: (tx: Tx) => Promise<unknown>) {
+export async function ejecutarFase(db: PrismaClient, almacen: ContextoRegistro, pedidoId: string, fase: Fase, dentro?: (tx: Tx) => Promise<unknown>) {
   await conIntencion(db, almacen, fase, pedidoId, async (tx) => { await faseEn(tx, pedidoId, fase); await dentro?.(tx) })
 }
 
-export async function conIntencion(db: PrismaClient, almacen: AlmacenRegistroSimulado, tipo: TipoIntencion, sujetoId: string, fn: (tx: Tx) => Promise<unknown>) {
+export async function conIntencion(db: PrismaClient, almacen: ContextoRegistro, tipo: TipoIntencion, sujetoId: string, fn: (tx: Tx) => Promise<unknown>) {
   const intencion = await anunciarDecision(db, almacen, tipo, sujetoId)
   await db.$transaction(async (tx) => { await usarIntencion(tx, intencion); await fn(tx) },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 10_000, timeout: 30_000 })

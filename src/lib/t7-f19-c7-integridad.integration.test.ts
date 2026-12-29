@@ -10,9 +10,8 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import type { PrismaClient } from "@prisma/client"
 import { deleteClientAccountInTransaction } from "@/lib/client-account-deletion"
-import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
 import { canonico, claveDecision, claveIntencion, hashCuerpo, type CuerpoDecision } from "@/lib/registro-decisiones/formato"
-import { anularIntencion, anunciarDecision, confirmarIntencion, controlRegistro, iniciarRegistro, registrarLatido, sincronizarRegistro, usarIntencion } from "@/lib/registro-decisiones/registro"
+import { anularIntencion, anunciarDecision, confirmarIntencion, controlRegistro, usarIntencion } from "@/lib/registro-decisiones/registro"
 import {
   cerrarAccesos, evaluarApertura, importarRegistro, reaplicarDecisiones, RecuperacionRechazadaError, revisarVinculacionSinTitular, terminarRestauracion,
   completarBajaConfirmada, vinculacionesSinTitular, type Aplicador, type Aplicadores, type MotivoCierre,
@@ -21,6 +20,7 @@ import { verificarM85 } from "@/lib/registro-decisiones/verificador-m85"
 import {
   abrir, adjunto, borrarBasesDePrueba, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA, ejecutarFase, encender, faseEn, negocio, pedidoInvitado,
   retencion, sesion, sql, vincular, type Fase,
+  cuerpoDe, iniciarRegistro, ponerFirmado, RegistroDePrueba, relleno, sincronizarRegistro,
 } from "../../tests/t7-f19-c7-apoyo"
 
 setDefaultTimeout(120_000)
@@ -40,15 +40,15 @@ async function respaldar(o: { base: string; db: PrismaClient }) {
   return copiarBase(o.base, `j${++numero}`)
 }
 const falla = () => ({ momento: new Date(), silencioMaximoMs: 3_600_000 })
-async function motivos(db: PrismaClient, s: AlmacenRegistroSimulado, recuperando = false): Promise<MotivoCierre[]> {
-  const r = await evaluarApertura(db, s, { entorno: "local", ...(recuperando ? { falla: falla() } : {}) })
+async function motivos(db: PrismaClient, s: RegistroDePrueba, recuperando = false): Promise<MotivoCierre[]> {
+  const r = await evaluarApertura(db, s, recuperando ? { falla: falla() } : { completa: true })
   return r.abrir ? [] : r.motivos
 }
-const terminar = (db: PrismaClient, s: AlmacenRegistroSimulado) => terminarRestauracion(db, s, { entorno: "local", falla: falla() })
+const terminar = (db: PrismaClient, s: RegistroDePrueba) => terminarRestauracion(db, s, falla())
 const aplicarFase = (fase: Fase): Aplicador => async (tx, { sujetoId, datos }) => { await faseEn(tx, sujetoId, fase, datos.enmascararNegocio === true); return "aplicada" }
 const APLICADORES: Aplicadores = { fase_a: aplicarFase("fase_a"), fase_b: aplicarFase("fase_b"), fase_c: aplicarFase("fase_c") }
-async function recuperar(db: PrismaClient, s: AlmacenRegistroSimulado, aplicadores = APLICADORES) {
-  await importarRegistro(db, s, "local")
+async function recuperar(db: PrismaClient, s: RegistroDePrueba, aplicadores = APLICADORES) {
+  await importarRegistro(db, s)
   const resumen = await reaplicarDecisiones(db, aplicadores)
   await cerrarAccesos(db)
   await sincronizarRegistro(db, s)
@@ -57,10 +57,10 @@ async function recuperar(db: PrismaClient, s: AlmacenRegistroSimulado, aplicador
 
 test("I1 · respaldo con la intención ya exportada, baja ejecutada y base perdida: no abre en ningún modo ni la anula sola", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(viva.db, "local")
   const id = await cuenta(viva.db)
-  await registrarLatido(viva.db)
+  await relleno(viva.db)
   await sincronizarRegistro(viva.db, s)
   const i = await anunciarDecision(viva.db, s, "cuenta_eliminada", id)
   // En la base que la guardó, una operación en curso es normal: no cierra el servicio.
@@ -94,7 +94,7 @@ test("I1 · respaldo con la intención ya exportada, baja ejecutada y base perdi
 
 test("I2 · una decisión con su intención ausente, de otro sujeto, de otro tipo o usada dos veces no se importa ni abre", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(viva.db, "local")
   const [a, b] = [await cuenta(viva.db), await cuenta(viva.db)]
   await sincronizarRegistro(viva.db, s)
@@ -112,24 +112,19 @@ test("I2 · una decisión con su intención ausente, de otro sujeto, de otro tip
   expect(await motivos(viva.db, s)).toEqual([])
 
   const r = abrir(respaldo)
-  const con = (cambio: (m: Map<string, string>) => void) => {
-    const x = new AlmacenRegistroSimulado()
-    for (const [k, v] of s.objetos) x.objetos.set(k, v)
-    cambio(x.objetos)
-    return x
-  }
+  const con = (cambio: (m: Map<string, string>) => void) => s.con(cambio)
   const clave = claveIntencion("local", ia)
-  const cambiar = (cambio: object) => (m: Map<string, string>) => m.set(clave, canonico({ ...JSON.parse(m.get(clave)!), ...cambio }))
+  const cambiar = (cambio: object) => (m: Map<string, string>) => ponerFirmado(m, clave, canonico({ ...JSON.parse(cuerpoDe(m, clave)), ...cambio }))
   /** Cambia decisiones y vuelve a encadenar: hashes y secuencia quedan perfectos, sólo miente la relación. */
   const reencadenar = (cambio: (c: CuerpoDecision) => CuerpoDecision) => (m: Map<string, string>) => {
     let anterior = "0".repeat(64)
     for (let n = 1; m.has(claveDecision("local", n)); n++) {
-      const cuerpo = canonico({ ...cambio(JSON.parse(m.get(claveDecision("local", n))!)), hashAnterior: anterior })
+      const cuerpo = canonico({ ...cambio(JSON.parse(cuerpoDe(m, claveDecision("local", n)))), hashAnterior: anterior })
       anterior = hashCuerpo(cuerpo)
-      m.set(claveDecision("local", n), cuerpo)
+      ponerFirmado(m, claveDecision("local", n), cuerpo)
     }
   }
-  const casos: Array<[string, AlmacenRegistroSimulado, MotivoCierre]> = [
+  const casos: Array<[string, RegistroDePrueba, MotivoCierre]> = [
     ["falta", con((m) => m.delete(clave)), "INTENCION_AUSENTE"],
     ["otro sujeto", con(cambiar({ sujetoId: b })), "INTENCION_DISTINTA"],
     ["otro tipo", con(cambiar({ tipo: "retencion_creada" })), "INTENCION_DISTINTA"],
@@ -138,7 +133,7 @@ test("I2 · una decisión con su intención ausente, de otro sujeto, de otro tip
   ]
   for (const [nombre, almacen, esperado] of casos) {
     expect([nombre, await motivos(r, almacen), await motivos(r, almacen, true)]).toEqual([nombre, [esperado], [esperado]])
-    const rechazo = await importarRegistro(r, almacen, "local").then(() => null, (e: unknown) => e)
+    const rechazo = await importarRegistro(r, almacen).then(() => null, (e: unknown) => e)
     expect(rechazo).toBeInstanceOf(RecuperacionRechazadaError)
     expect((rechazo as RecuperacionRechazadaError).motivos).toEqual([esperado])
   }
@@ -152,7 +147,7 @@ test("I2 · una decisión con su intención ausente, de otro sujeto, de otro tip
 
 test("I3 · una vinculación posterior al respaldo se repite; sin la cuenta queda sin titular, cerrada al invitado y a revisar", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(viva.db, "local")
   const neg = await negocio(viva.db)
   const [p, huerfano, deBorrada] = [await pedidoInvitado(viva.db, neg), await pedidoInvitado(viva.db, neg), await pedidoInvitado(viva.db, neg, { cerradoHaceMs: DIA })]
@@ -203,7 +198,7 @@ test("I3 · una vinculación posterior al respaldo se repite; sin la cuenta qued
 for (const [enRespaldo, enOriginal] of [[false, true], [true, false]] as const) {
   test(`I4 · fase B ejecutada con enmascararNegocio=${enOriginal} y un respaldo con ${enRespaldo}: se repite la política histórica`, async () => {
     const viva = await nueva()
-    const s = new AlmacenRegistroSimulado()
+    const s = new RegistroDePrueba()
     await encender(viva.db, { ...PLAZOS, negocio: enRespaldo })
     const p = await pedidoInvitado(viva.db, await negocio(viva.db), { cerradoHaceMs: 120 * DIA })
     await ejecutarFase(viva.db, s, p.id, "fase_a")
@@ -217,7 +212,7 @@ for (const [enRespaldo, enOriginal] of [[false, true], [true, false]] as const) 
     const r = abrir(respaldo)
     // Un ejecutor que use la política equivocada no llega a escribir nada: ni de menos ni de más.
     const equivocado: Aplicadores = { ...APLICADORES, fase_b: async (tx, { sujetoId }) => { await faseEn(tx, sujetoId, "fase_b", enRespaldo); return "aplicada" } }
-    await importarRegistro(r, s, "local")
+    await importarRegistro(r, s)
     expect(await codigo(reaplicarDecisiones(r, equivocado))).toBe(enOriginal ? "DELIGO_C7_INCOMPLETA" : "DELIGO_C7_EXCESO")
     expect((await r.pedidoInvitado.findUniqueOrThrow({ where: { pedidoId: p.id } })).sanitizadoEn).toBeNull()
     expect(await recuperar(r, s)).toEqual({ "fase_b:aplicada": 1 })
@@ -233,7 +228,7 @@ for (const [enRespaldo, enOriginal] of [[false, true], [true, false]] as const) 
 
 test("I5 · un resultado que no coincide con la base se rechaza, y un efecto perdido después impide abrir", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await encender(viva.db, PLAZOS)
   const p = await pedidoInvitado(viva.db, await negocio(viva.db), { cerradoHaceMs: 120 * DIA })
   const id = await cuenta(viva.db)
@@ -244,7 +239,7 @@ test("I5 · un resultado que no coincide con la base se rechaza, y un efecto per
   await sincronizarRegistro(viva.db, s)
 
   const r = abrir(respaldo)
-  await importarRegistro(r, s, "local")
+  await importarRegistro(r, s)
   const nada = (resultado: "aplicada" | "sin_efecto"): Aplicador => async () => resultado
   // Dice que no había nada que hacer, pero la cuenta existe; dice que aplicó, pero no hubo cambio.
   expect(await codigo(reaplicarDecisiones(r, { ...APLICADORES, cuenta_eliminada: nada("sin_efecto") }))).toBe("DELIGO_RD_EFECTO_DISTINTO")
@@ -309,7 +304,7 @@ async function huellas(db: PrismaClient): Promise<Map<string, string>> {
 
 test("I6 · cuenta creada después del respaldo que vincula y después se elimina: los datos se retiran igual que en la original", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(viva.db, "local")
   const neg = await negocio(viva.db)
   const casos = {
@@ -375,7 +370,7 @@ test("I6 · cuenta creada después del respaldo que vincula y después se elimin
 
 test("I7 · sin la cuenta, la baja incompleta no se acepta, impide abrir y respeta las condiciones del borrado", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(viva.db, "local")
   const neg = await negocio(viva.db)
   const [p, abierto] = [await pedidoConDosSesiones(viva.db, neg), await pedidoConDosSesiones(viva.db, neg, false)]
@@ -392,7 +387,7 @@ test("I7 · sin la cuenta, la baja incompleta no se acepta, impide abrir y respe
   const intencion = await anunciarDecision(viva.db, s, "cuenta_eliminada", incierta)
 
   const r = abrir(respaldo)
-  await importarRegistro(r, s, "local")
+  await importarRegistro(r, s)
   const con = (resultado: "sin_efecto" | "aplicada_sin_cuenta") => codigo(reaplicarDecisiones(r, { ...APLICADORES, cuenta_eliminada: async () => resultado }))
   // Es lo que hacía el código anterior: decir «sin efecto» porque la cuenta no existe.
   expect(await con("sin_efecto")).toBe("DELIGO_RD_EFECTO_DISTINTO")

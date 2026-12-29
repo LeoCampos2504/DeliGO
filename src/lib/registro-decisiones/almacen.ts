@@ -1,15 +1,16 @@
 // ============================================
 // T7-F19-C7 — Almacenamiento externo del registro de decisiones: interfaz y simulación
 // ============================================
-// La única implementación es la SIMULADA, en memoria, para pruebas. No existe todavía una implementación real: no hay
-// bucket, credenciales ni variables (contrato §10). La simulación reproduce lo que el diseño usa de R2: creación
+// Las implementaciones son SIMULADAS: en memoria, para pruebas, y en una carpeta local (almacen-carpeta.ts), para ensayar el
+// servidor completo. No existe todavía una real: no hay bucket, credenciales ni variables (contrato §10). La simulación reproduce lo que el diseño usa de R2: creación
 // condicional (If-None-Match: *), bloqueo contra borrado y sobrescritura, listado consistente y fallas ambiguas.
 
 /** «ya_existe» no es un error: el llamador lee el objeto y compara. Un corte de red lanza: el resultado es desconocido. */
 export interface AlmacenRegistro {
   crear(clave: string, cuerpo: string): Promise<"creado" | "ya_existe">
   leer(clave: string): Promise<string | null>
-  listar(prefijo: string): Promise<string[]>
+  /** En orden. `despuesDe`: sólo claves posteriores a ésa (en S3, start-after). */
+  listar(prefijo: string, despuesDe?: string): Promise<string[]>
 }
 
 export class RegistroInaccesibleError extends Error {
@@ -44,9 +45,9 @@ export class AlmacenRegistroSimulado implements AlmacenRegistro {
     return this.objetos.get(clave) ?? null
   }
 
-  async listar(prefijo: string) {
+  async listar(prefijo: string, despuesDe = "") {
     if (this.caido) throw new RegistroInaccesibleError()
-    return [...this.objetos.keys()].filter((k) => k.startsWith(prefijo)).sort()
+    return [...this.objetos.keys()].filter((k) => k.startsWith(prefijo) && k > despuesDe).sort()
   }
 
   /** Lo que intentaría un error o un tercero con la credencial de escritura: con el bloqueo activo se rechaza. */

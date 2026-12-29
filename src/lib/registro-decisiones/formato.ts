@@ -3,16 +3,19 @@
 // ============================================
 // Contrato: codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md §4. Un objeto por decisión, encadenado con el anterior por
 // hash. El cuerpo se construye una sola vez, al sellar, y se guarda tal cual: lo exportado y lo que hay en la base son los
-// mismos bytes. La cadena detecta faltantes, desorden y alteraciones; no autentica a quien escribe (D-C7-18).
-import { createHash } from "crypto"
+// mismos bytes. La cadena detecta faltantes, desorden y alteraciones; la firma (firma.ts) autentica a quien escribe.
+import { canonico, hashCuerpo } from "./canonico"
+import { abrirSobre, clavePublicaDe, rotacionValida, type Llavero, type ProblemaFirma } from "./firma"
 
-export const VERSION_REGISTRO = 1
+export { canonico, hashCuerpo }
+
+export const VERSION_REGISTRO = 2
 export const HASH_INICIAL = "0".repeat(64)
 export const ENTORNOS = ["production", "testing", "local"] as const
 export type Entorno = (typeof ENTORNOS)[number]
 
 export const TIPOS_DECISION = [
-  "inicio_registro", "control", "latido", "intencion_anulada", "cuenta_eliminada", "retencion_creada",
+  "inicio_registro", "control", "rotacion_clave", "intencion_anulada", "cuenta_eliminada", "retencion_creada",
   "retencion_ampliada", "retencion_resuelta", "vinculacion", "fase_a", "fase_b", "fase_c",
 ] as const
 export type TipoDecision = (typeof TIPOS_DECISION)[number]
@@ -44,29 +47,35 @@ export interface CuerpoIntencion {
   creadaEn: string
 }
 
-/** JSON con las claves de todos los niveles ordenadas: los mismos datos dan siempre los mismos bytes. */
-export function canonico(valor: unknown): string {
-  if (Array.isArray(valor)) return `[${valor.map(canonico).join(",")}]`
-  if (valor !== null && typeof valor === "object") {
-    const o = valor as Record<string, unknown>
-    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonico(o[k])}`).join(",")}}`
-  }
-  if (valor === undefined) throw new Error("REGISTRO_VALOR_INDEFINIDO")
-  return JSON.stringify(valor)
+/** Señal de vida: hasta dónde llegó la exportación en ese momento. Va fuera de la cadena, uno por ranura de 5 minutos. */
+export interface CuerpoLatido {
+  v: number
+  entorno: Entorno
+  ranura: string
+  emitidoEn: string
+  secuencia: number
+  hash: string
+  intencionesAbiertas: number
 }
-
-export const hashCuerpo = (cuerpo: string) => createHash("sha256").update(cuerpo, "utf8").digest("hex")
 
 const raiz = (entorno: Entorno) => `registro/v${VERSION_REGISTRO}/${entorno}`
 export const prefijoDecisiones = (entorno: Entorno) => `${raiz(entorno)}/decisiones/`
 export const prefijoIntenciones = (entorno: Entorno) => `${raiz(entorno)}/intenciones/`
 export const claveIntencion = (entorno: Entorno, id: string) => `${prefijoIntenciones(entorno)}${id}.json`
+export const RANURA_LATIDO_MS = 5 * 60_000
+export const prefijoLatidos = (entorno: Entorno, dia: string) => `${raiz(entorno)}/latidos/${dia}`
+export const ranuraDe = (momento: Date) => new Date(Math.floor(momento.getTime() / RANURA_LATIDO_MS) * RANURA_LATIDO_MS).toISOString().slice(0, 16)
+export const claveLatido = (entorno: Entorno, ranura: string) => `${raiz(entorno)}/latidos/${ranura.slice(0, 10)}/${ranura.slice(11).replace(":", "-")}.json`
 export function claveDecision(entorno: Entorno, secuencia: number): string {
   if (!Number.isSafeInteger(secuencia) || secuencia < 1) throw new Error("REGISTRO_SECUENCIA_INVALIDA")
   return `${prefijoDecisiones(entorno)}${String(secuencia).padStart(12, "0")}.json`
 }
 
 export type ProblemaRegistro =
+  | ProblemaFirma
+  | "CLAVE_FUERA_DE_TURNO" // firmada por una clave conocida que no regía en esa secuencia
+  | "CLAVE_REVOCADA"
+  | "ROTACION_INVALIDA"
   | "SECUENCIA_INCOMPLETA" // falta un objeto en el medio o al principio
   | "OBJETO_INVALIDO" // clave, versión, entorno o contenido que no corresponden
   | "CADENA_ROTA" // un cuerpo no coincide con el hash que guarda el siguiente
@@ -75,38 +84,58 @@ export type ProblemaRegistro =
   | "INTENCION_DISTINTA" // la intención es de otro sujeto o de otro tipo
   | "INTENCION_REPETIDA" // dos decisiones consumieron la misma intención
 
-export interface ObjetoRegistro { clave: string; cuerpo: string }
+/** `contenido`: el sobre tal como está guardado afuera. */
+export interface ObjetoRegistro { clave: string; contenido: string }
+/** `cuerpo`: los bytes firmados, iguales a los de la base. */
 export interface DecisionExterna extends CuerpoDecision { cuerpo: string; hash: string }
+/** Punto de la cadena ya conocido por la base: lo anterior queda probado por su hash. */
+export interface PuntoDePartida { secuencia: number; hashAnterior: string; claveVigente: string }
 
-/** Comprueba todos los objetos de decisiones. Con cualquier problema no devuelve decisiones: no se usa nada a medias. */
+/**
+ * Comprueba los objetos de decisiones: firma y turno de cada clave, secuencia y hashes. Desde el principio o desde un punto
+ * que la base ya conoce. Con cualquier problema no devuelve decisiones: no se usa nada a medias.
+ */
 export function verificarCadena(
   entorno: Entorno,
   objetos: readonly ObjetoRegistro[],
+  llavero: Llavero,
+  desde: PuntoDePartida = { secuencia: 1, hashAnterior: HASH_INICIAL, claveVigente: "" },
 ): { ok: true; decisiones: DecisionExterna[] } | { ok: false; problema: ProblemaRegistro; clave: string } {
   const ordenados = [...objetos].sort((a, b) => (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0))
   const decisiones: DecisionExterna[] = []
   const vistos = new Set<string>()
-  let anterior = HASH_INICIAL
+  let anterior = desde.hashAnterior
+  let vigente = desde.claveVigente
   for (const [i, objeto] of ordenados.entries()) {
     const mal = (problema: ProblemaRegistro) => ({ ok: false as const, problema, clave: objeto.clave })
+    const sobre = abrirSobre(objeto.clave, objeto.contenido, llavero)
+    if (!sobre.ok) return mal(sobre.problema)
     let c: CuerpoDecision
     try {
-      c = JSON.parse(objeto.cuerpo) as CuerpoDecision
+      c = JSON.parse(sobre.cuerpo) as CuerpoDecision
       if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || !TIPOS_DECISION.includes(c.tipo)
         || typeof c.decisionId !== "string" || typeof c.sujetoId !== "string" || c.datos === null || typeof c.datos !== "object"
         || Number.isNaN(Date.parse(c.decididaEn)) || objeto.clave !== claveDecision(entorno, c.secuencia)
-        || canonico(c) !== objeto.cuerpo) return mal("OBJETO_INVALIDO")
+        || canonico(c) !== sobre.cuerpo) return mal("OBJETO_INVALIDO")
       // Sin la política con que se ejecutó, una fase B no se puede reproducir.
       if (c.tipo === "fase_b" && typeof c.datos.enmascararNegocio !== "boolean") return mal("OBJETO_INVALIDO")
     } catch {
       return mal("OBJETO_INVALIDO")
     }
-    if (c.secuencia !== i + 1 || (c.secuencia === 1) !== (c.tipo === "inicio_registro")) return mal("SECUENCIA_INCOMPLETA")
+    if (c.secuencia !== desde.secuencia + i || (c.secuencia === 1) !== (c.tipo === "inicio_registro")) return mal("SECUENCIA_INCOMPLETA")
     if (c.hashAnterior !== anterior) return mal("CADENA_ROTA")
     if (vistos.has(c.decisionId)) return mal("DECISION_REPETIDA")
     vistos.add(c.decisionId)
-    anterior = hashCuerpo(objeto.cuerpo)
-    decisiones.push({ ...c, cuerpo: objeto.cuerpo, hash: anterior })
+    if (c.tipo === "inicio_registro") vigente = typeof c.datos.clave === "string" ? c.datos.clave : ""
+    vigente = llavero.find((k) => k.relevoDesde === c.secuencia)?.id ?? vigente
+    if (sobre.clave.id !== vigente) return mal("CLAVE_FUERA_DE_TURNO")
+    if (sobre.clave.revocadaDesde !== undefined && c.secuencia >= sobre.clave.revocadaDesde) return mal("CLAVE_REVOCADA")
+    if (c.tipo === "rotacion_clave") {
+      if (!rotacionValida(entorno, c.datos, vigente, llavero)) return mal("ROTACION_INVALIDA")
+      vigente = c.datos.entra as string
+    }
+    anterior = hashCuerpo(sobre.cuerpo)
+    decisiones.push({ ...c, cuerpo: sobre.cuerpo, hash: anterior })
   }
   return { ok: true, decisiones }
 }
@@ -122,15 +151,20 @@ export function conciliarIntenciones(
   entorno: Entorno,
   objetos: readonly ObjetoRegistro[],
   decisiones: readonly DecisionExterna[],
+  llavero: Llavero,
 ): { ok: true; abiertas: CuerpoIntencion[] } | { ok: false; problema: ProblemaRegistro; clave: string } {
   const intenciones = new Map<string, CuerpoIntencion>()
+  const conClaveRevocada = new Set<string>()
   for (const objeto of objetos) {
+    const sobre = abrirSobre(objeto.clave, objeto.contenido, llavero)
+    if (!sobre.ok) return { ok: false, problema: sobre.problema, clave: objeto.clave }
     try {
-      const c = JSON.parse(objeto.cuerpo) as CuerpoIntencion
+      const c = JSON.parse(sobre.cuerpo) as CuerpoIntencion
       if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || !TIPOS_INTENCION.includes(c.tipo) || typeof c.sujetoId !== "string"
         || Number.isNaN(Date.parse(c.creadaEn)) || objeto.clave !== claveIntencion(entorno, c.id)
-        || canonico(c) !== objeto.cuerpo) throw new Error("invalida")
+        || canonico(c) !== sobre.cuerpo) throw new Error("invalida")
       intenciones.set(c.id, c)
+      if (sobre.clave.revocadaDesde !== undefined) conClaveRevocada.add(c.id)
     } catch {
       return { ok: false, problema: "OBJETO_INVALIDO", clave: objeto.clave }
     }
@@ -153,5 +187,33 @@ export function conciliarIntenciones(
     }
     if (i.sujetoId !== d.sujetoId || i.tipo !== (anulada ? d.datos.tipoAnulado : d.tipo)) return mal("INTENCION_DISTINTA")
   }
-  return { ok: true, abiertas: [...intenciones.values()].filter((i) => !consumidas.has(i.id)) }
+  const abiertas = [...intenciones.values()].filter((i) => !consumidas.has(i.id))
+  // Una intención no tiene secuencia: con una clave revocada sólo se acepta si una decisión válida la consumió.
+  const dudosa = abiertas.find((i) => conClaveRevocada.has(i.id))
+  if (dudosa) return { ok: false, problema: "CLAVE_REVOCADA", clave: claveIntencion(entorno, dudosa.id) }
+  return { ok: true, abiertas }
 }
+
+export function leerLatido(entorno: Entorno, objeto: ObjetoRegistro, llavero: Llavero): { ok: true; latido: CuerpoLatido } | { ok: false; problema: ProblemaRegistro } {
+  const sobre = abrirSobre(objeto.clave, objeto.contenido, llavero)
+  if (!sobre.ok) return sobre
+  try {
+    const c = JSON.parse(sobre.cuerpo) as CuerpoLatido
+    if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || objeto.clave !== claveLatido(entorno, c.ranura) || canonico(c) !== sobre.cuerpo
+      || !Number.isSafeInteger(c.secuencia) || typeof c.hash !== "string" || Number.isNaN(Date.parse(c.emitidoEn))) return { ok: false, problema: "OBJETO_INVALIDO" }
+    if (sobre.clave.revocadaDesde !== undefined && c.secuencia >= sobre.clave.revocadaDesde) return { ok: false, problema: "CLAVE_REVOCADA" }
+    return { ok: true, latido: c }
+  } catch {
+    return { ok: false, problema: "OBJETO_INVALIDO" }
+  }
+}
+
+/** Clave que debe firmar una secuencia, según las rotaciones de la base y los relevos del llavero. */
+export function claveQueRige(secuencia: number, inicial: string, rotaciones: ReadonlyArray<{ secuencia: number; entra: string }>, llavero: Llavero): string {
+  let rige = { desde: 1, id: inicial }
+  for (const x of rotaciones) if (x.secuencia < secuencia && x.secuencia + 1 > rige.desde) rige = { desde: x.secuencia + 1, id: x.entra }
+  for (const k of llavero) if (k.relevoDesde !== undefined && k.relevoDesde <= secuencia && k.relevoDesde >= rige.desde) rige = { desde: k.relevoDesde, id: k.id }
+  return rige.id
+}
+
+export { clavePublicaDe }

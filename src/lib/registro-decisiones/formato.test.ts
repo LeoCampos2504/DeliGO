@@ -6,22 +6,31 @@ import { readdirSync, readFileSync, statSync } from "fs"
 import { join } from "path"
 import { AlmacenRegistroSimulado, RegistroBloqueadoError, RegistroInaccesibleError } from "./almacen"
 import {
-  canonico, claveDecision, claveIntencion, HASH_INICIAL, hashCuerpo, conciliarIntenciones, type DecisionExterna, verificarCadena,
+  canonico, claveDecision, claveIntencion, HASH_INICIAL, hashCuerpo, claveQueRige, conciliarIntenciones, type DecisionExterna, verificarCadena,
   type CuerpoDecision, type ObjetoRegistro, type TipoDecision,
 } from "./formato"
+import { abrirSobre, cerrarSobre, crearFirmante, datosDeRotacion, type Llavero } from "./firma"
+import { generateKeyPairSync } from "crypto"
+
+const nueva = () => crearFirmante(generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"))
+const [A, B, AJENA] = [nueva(), nueva(), nueva()]
+const publica = (f: typeof A) => ({ id: f.id, publica: f.publica })
+const LLAVERO = [publica(A), publica(B)]
+const firmado = (clave: string, cuerpo: string, f = A): ObjetoRegistro => ({ clave, contenido: cerrarSobre(clave, cuerpo, f) })
 
 function cadena(tipos: TipoDecision[]): ObjetoRegistro[] {
   let hashAnterior = HASH_INICIAL
   return tipos.map((tipo, i) => {
-    const c: CuerpoDecision = { v: 1, entorno: "testing", secuencia: i + 1, decisionId: `d${i + 1}`, tipo, sujetoId: `s${i + 1}`, datos: tipo === "fase_b" ? { enmascararNegocio: false } : { b: 1, a: [2, null] },
+    const c: CuerpoDecision = { v: 2, entorno: "testing", secuencia: i + 1, decisionId: `d${i + 1}`, tipo, sujetoId: `s${i + 1}`, datos: tipo === "fase_b" ? { enmascararNegocio: false } : tipo === "inicio_registro" ? { clave: A.id } : { b: 1, a: [2, null] },
       decididaEn: "2026-12-29T00:00:00.000Z", intencionId: i === 2 ? "i3" : tipo === "fase_b" ? "i4" : null, hashAnterior }
     const cuerpo = canonico(c)
     hashAnterior = hashCuerpo(cuerpo)
-    return { clave: claveDecision("testing", i + 1), cuerpo }
+    return firmado(claveDecision("testing", i + 1), cuerpo)
   })
 }
-const cinco = () => cadena(["inicio_registro", "latido", "cuenta_eliminada", "fase_b", "latido"])
-const editar = (o: ObjetoRegistro, f: (c: CuerpoDecision) => void) => { const c = JSON.parse(o.cuerpo); f(c); return { ...o, cuerpo: canonico(c) } }
+const cinco = () => cadena(["inicio_registro", "control", "cuenta_eliminada", "fase_b", "control"])
+const cuerpoDe = (o: ObjetoRegistro) => JSON.parse(JSON.parse(o.contenido).cuerpo) as CuerpoDecision
+const editar = (o: ObjetoRegistro, f: (c: CuerpoDecision) => void) => { const c = cuerpoDe(o); f(c); return firmado(o.clave, canonico(c)) }
 
 test("el cuerpo canónico no depende del orden de las claves y rechaza valores indefinidos", () => {
   expect(canonico({ b: { d: 1, c: "ñ" }, a: [3, { z: null, y: true }] })).toBe('{"a":[3,{"y":true,"z":null}],"b":{"c":"ñ","d":1}}')
@@ -31,29 +40,30 @@ test("el cuerpo canónico no depende del orden de las claves y rechaza valores i
 
 test("las claves ordenan igual que la secuencia y separan los entornos", () => {
   expect(claveDecision("testing", 10) > claveDecision("testing", 9)).toBe(true)
-  expect(claveDecision("production", 1)).toBe("registro/v1/production/decisiones/000000000001.json")
+  expect(claveDecision("production", 1)).toBe("registro/v2/production/decisiones/000000000001.json")
   expect(() => claveDecision("testing", 0)).toThrow("REGISTRO_SECUENCIA_INVALIDA")
 })
 
 test("una cadena completa se acepta en cualquier orden de listado", () => {
-  const r = verificarCadena("testing", cinco().reverse())
+  const r = verificarCadena("testing", cinco().reverse(), LLAVERO)
   expect(r.ok && r.decisiones.map((d) => d.secuencia)).toEqual([1, 2, 3, 4, 5])
-  expect(verificarCadena("testing", [])).toEqual({ ok: true, decisiones: [] })
+  expect(verificarCadena("testing", [], LLAVERO)).toEqual({ ok: true, decisiones: [] })
 })
 
 test("faltantes, alteraciones, repeticiones y objetos ajenos se rechazan sin devolver decisiones", () => {
-  const problema = (o: ObjetoRegistro[]) => { const r = verificarCadena("testing", o); return r.ok ? "ok" : r.problema }
+  const problema = (o: ObjetoRegistro[]) => { const r = verificarCadena("testing", o, LLAVERO); return r.ok ? "ok" : r.problema }
   expect(problema(cinco().filter((_, i) => i !== 2))).toBe("SECUENCIA_INCOMPLETA")
   expect(problema(cinco().slice(1))).toBe("SECUENCIA_INCOMPLETA")
-  expect(problema(cadena(["latido", "latido"]))).toBe("SECUENCIA_INCOMPLETA") // sin inicio
+  expect(problema(cadena(["control", "control"]))).toBe("SECUENCIA_INCOMPLETA") // sin inicio
   // Una fase B que no dice con qué política se ejecutó no se puede reproducir.
   expect(problema(cinco().with(3, editar(cinco()[3], (x) => { x.datos = {} })))).toBe("OBJETO_INVALIDO")
   const c = cinco()
   expect(problema(c.with(1, editar(c[1], (x) => { x.sujetoId = "otro" })))).toBe("CADENA_ROTA")
-  expect(problema(c.with(2, { ...c[2], cuerpo: c[2].cuerpo + " " }))).toBe("OBJETO_INVALIDO")
-  expect(problema(c.with(2, { ...c[2], cuerpo: "{" }))).toBe("OBJETO_INVALIDO")
+  expect(problema(c.with(2, { ...c[2], contenido: c[2].contenido + " " }))).toBe("FIRMA_INVALIDA")
+  expect(problema(c.with(2, firmado(c[2].clave, JSON.parse(c[2].contenido).cuerpo + " ")))).toBe("OBJETO_INVALIDO") // firmado, pero no canónico
+  expect(problema(c.with(2, { ...c[2], contenido: "{" }))).toBe("FIRMA_INVALIDA")
   expect(problema(c.with(2, editar(c[2], (x) => { x.entorno = "production" })))).toBe("OBJETO_INVALIDO")
-  expect(problema([...c, { clave: "registro/v1/testing/decisiones/copia.json", cuerpo: c[4].cuerpo }])).toBe("OBJETO_INVALIDO")
+  expect(problema([...c, firmado("registro/v2/testing/decisiones/copia.json", JSON.parse(c[4].contenido).cuerpo)])).toBe("OBJETO_INVALIDO")
   const cuatro = c.slice(0, 4)
   const repetida = editar(c[4], (x) => { x.decisionId = "d2" })
   expect(problema([...cuatro, repetida])).toBe("DECISION_REPETIDA")
@@ -62,18 +72,18 @@ test("faltantes, alteraciones, repeticiones y objetos ajenos se rechazan sin dev
 })
 
 test("una intención sin decisión queda abierta; una ajena o alterada invalida la lectura", () => {
-  const i = (id: string, sujetoId = "x", tipo = "cuenta_eliminada", entorno = "testing") => ({ clave: claveIntencion("testing", id), cuerpo: canonico({ v: 1, entorno, id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }) })
-  const r = verificarCadena("testing", cinco())
+  const i = (id: string, sujetoId = "x", tipo = "cuenta_eliminada", entorno = "testing") => firmado(claveIntencion("testing", id), canonico({ v: 2, entorno, id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }))
+  const r = verificarCadena("testing", cinco(), LLAVERO)
   if (!r.ok) throw new Error("cadena")
-  const a = conciliarIntenciones("testing", [i("i3", "s3"), i("i4", "s4", "fase_b"), i("i9")], r.decisiones)
+  const a = conciliarIntenciones("testing", [i("i3", "s3"), i("i4", "s4", "fase_b"), i("i9")], r.decisiones, LLAVERO)
   expect(a.ok && a.abiertas.map((x) => x.id)).toEqual(["i9"])
-  expect(conciliarIntenciones("testing", [i("i3", "s3"), i("i4", "s4", "fase_b"), i("i9", "x", "cuenta_eliminada", "production")], r.decisiones)).toMatchObject({ ok: false, problema: "OBJETO_INVALIDO" })
+  expect(conciliarIntenciones("testing", [i("i3", "s3"), i("i4", "s4", "fase_b"), i("i9", "x", "cuenta_eliminada", "production")], r.decisiones, LLAVERO)).toMatchObject({ ok: false, problema: "OBJETO_INVALIDO" })
 })
 
 test("cada decisión debe coincidir con su intención: presente, del mismo sujeto y tipo, y usada una sola vez", () => {
-  const i = (id: string, tipo = "cuenta_eliminada", sujetoId = "c1") => ({ clave: claveIntencion("testing", id), cuerpo: canonico({ v: 1, entorno: "testing", id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }) })
+  const i = (id: string, tipo = "cuenta_eliminada", sujetoId = "c1") => firmado(claveIntencion("testing", id), canonico({ v: 2, entorno: "testing", id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }))
   const d = (secuencia: number, tipo: string, intencionId: string | null, datos: object = {}, sujetoId = "c1") => ({ secuencia, tipo, intencionId, datos, sujetoId }) as unknown as DecisionExterna
-  const ver = (objetos: ReturnType<typeof i>[], decisiones: DecisionExterna[]) => { const r = conciliarIntenciones("testing", objetos, decisiones); return r.ok ? r.abiertas.length : r.problema }
+  const ver = (objetos: ReturnType<typeof i>[], decisiones: DecisionExterna[]) => { const r = conciliarIntenciones("testing", objetos, decisiones, LLAVERO); return r.ok ? r.abiertas.length : r.problema }
   const anulada = (exportada: unknown, tipoAnulado = "cuenta_eliminada") => d(2, "intencion_anulada", "a", { tipoAnulado, exportada })
   const casos: Array<[string, ReturnType<typeof i>[], DecisionExterna[], number | string]> = [
     ["coincide", [i("a")], [d(2, "cuenta_eliminada", "a")], 0],
@@ -120,8 +130,70 @@ test("etapa 1: la aplicación no usa el registro ni enciende C7, y no hay almace
   }
   recorrer("src")
   expect(usos).toEqual([])
-  for (const f of ["formato", "almacen", "registro", "restauracion"]) {
+  for (const f of ["canonico", "firma", "formato", "almacen", "almacen-carpeta", "registro", "latidos", "restauracion"]) {
     const codigo = readFileSync(`src/lib/registro-decisiones/${f}.ts`, "utf8")
     expect(codigo).not.toMatch(/process\.env|fetch\(|aws|@aws-sdk|https?:\/\//)
   }
+})
+
+test("una firma vale sólo para esa ruta, ese cuerpo y esa clave", () => {
+  const o = cinco()[1]
+  const ver = (clave: string, contenido: string, llavero = LLAVERO) => { const r = abrirSobre(clave, contenido, llavero); return r.ok ? "ok" : r.problema }
+  expect(ver(o.clave, o.contenido)).toBe("ok")
+  expect(ver(claveDecision("testing", 3), o.contenido)).toBe("FIRMA_INVALIDA") // otra ruta
+  expect(ver(o.clave.replace("testing", "production"), o.contenido)).toBe("FIRMA_INVALIDA") // otro entorno
+  expect(ver(o.clave, o.contenido.replace('d2', 'd9'))).toBe("FIRMA_INVALIDA")
+  expect(ver(o.clave, JSON.stringify({ cuerpo: JSON.parse(o.contenido).cuerpo }))).toBe("FIRMA_INVALIDA")
+  expect(ver(o.clave, firmado(o.clave, JSON.parse(o.contenido).cuerpo, AJENA).contenido)).toBe("CLAVE_DESCONOCIDA")
+  // Una entrada del llavero cuyo identificador no es la huella de su clave no sirve: no se puede suplantar un nombre.
+  expect(ver(o.clave, o.contenido, [{ id: A.id, publica: B.publica }])).toBe("CLAVE_DESCONOCIDA")
+  expect(ver(o.clave, o.contenido, [])).toBe("CLAVE_DESCONOCIDA")
+  // Ed25519 es determinista: repetir una exportación da los mismos bytes.
+  expect(firmado(o.clave, "x")).toEqual(firmado(o.clave, "x"))
+})
+
+test("rotación de claves: la firman las dos, rige desde la secuencia siguiente, y una revocación corta desde donde se indique", () => {
+  /** inicio (A) · control (A) · rotación A→B (A) · control (quien) · control (quien) */
+  const armar = (quien = B, datos: object = datosDeRotacion("testing", A.id, B), firmaRotacion = A) => {
+    let hashAnterior = HASH_INICIAL
+    return (["inicio_registro", "control", "rotacion_clave", "control", "control"] as TipoDecision[]).map((tipo, i) => {
+      const c = { v: 2, entorno: "testing", secuencia: i + 1, decisionId: `d${i}`, tipo, sujetoId: "registro", datos: tipo === "inicio_registro" ? { clave: A.id } : tipo === "rotacion_clave" ? datos : {},
+        decididaEn: "2026-12-29T00:00:00.000Z", intencionId: null, hashAnterior }
+      const cuerpo = canonico(c)
+      hashAnterior = hashCuerpo(cuerpo)
+      return firmado(claveDecision("testing", i + 1), cuerpo, i < 2 ? A : i === 2 ? firmaRotacion : quien)
+    })
+  }
+  const ver = (o: ObjetoRegistro[], llavero: Llavero = LLAVERO) => { const r = verificarCadena("testing", o, llavero); return r.ok ? "ok" : `${r.problema}@${r.clave.slice(-6, -5)}` }
+  expect(ver(armar())).toBe("ok")
+  expect(ver(armar(A))).toBe("CLAVE_FUERA_DE_TURNO@4") // la anterior ya no puede firmar
+  expect(ver(armar(B, datosDeRotacion("testing", A.id, B), B))).toBe("CLAVE_FUERA_DE_TURNO@3") // la entrante no se nombra sola
+  expect(ver(armar(B, { ...datosDeRotacion("testing", A.id, B), firmaEntrante: AJENA.firmar(Buffer.from("x")) }))).toBe("ROTACION_INVALIDA@3")
+  expect(ver(armar(B, datosDeRotacion("production", A.id, B)))).toBe("ROTACION_INVALIDA@3")
+  expect(ver(armar(AJENA, datosDeRotacion("testing", A.id, AJENA)))).toBe("ROTACION_INVALIDA@3") // entra una clave que nadie publicó
+  // Compromiso de B: el operador la revoca desde la 5 y pone otra en su lugar, sin que B tenga que firmarlo.
+  expect(ver(armar(), [publica(A), { ...publica(B), revocadaDesde: 5 }])).toBe("CLAVE_REVOCADA@5")
+  const relevo: Llavero = [publica(A), { ...publica(B), revocadaDesde: 5 }, { ...publica(AJENA), relevoDesde: 5 }]
+  expect(ver(armar(), relevo)).toBe("CLAVE_FUERA_DE_TURNO@5")
+  const conRelevo = armar()
+  conRelevo[4] = firmado(conRelevo[4].clave, JSON.parse(conRelevo[4].contenido).cuerpo, AJENA)
+  expect(ver(conRelevo, relevo)).toBe("ok")
+  // El exportador elige con la misma regla con que se verifica.
+  const rige = (n: number, llavero: Llavero = LLAVERO) => claveQueRige(n, A.id, [{ secuencia: 3, entra: B.id }], llavero)
+  expect([1, 3, 4, 9].map((n) => rige(n))).toEqual([A.id, A.id, B.id, B.id])
+  expect([4, 5].map((n) => rige(n, relevo))).toEqual([B.id, AJENA.id])
+  // Desde un punto conocido por la base se verifica sólo lo nuevo, con la clave que regía ahí.
+  const o = armar()
+  const punto = { secuencia: 4, hashAnterior: hashCuerpo(JSON.parse(o[2].contenido).cuerpo), claveVigente: B.id }
+  expect(verificarCadena("testing", o.slice(3), LLAVERO, punto).ok).toBe(true)
+  expect(verificarCadena("testing", o.slice(3), LLAVERO, { ...punto, claveVigente: A.id }).ok).toBe(false)
+  expect(verificarCadena("testing", o.slice(4), LLAVERO, punto)).toMatchObject({ ok: false, problema: "SECUENCIA_INCOMPLETA" })
+})
+
+test("una intención firmada con una clave revocada sólo vale si una decisión la consumió", () => {
+  const i = firmado(claveIntencion("testing", "a"), canonico({ v: 2, entorno: "testing", id: "a", tipo: "cuenta_eliminada", sujetoId: "c", creadaEn: "2026-12-29T00:00:00.000Z" }))
+  const revocada: Llavero = [{ ...publica(A), revocadaDesde: 3 }]
+  const d = { secuencia: 2, tipo: "cuenta_eliminada", intencionId: "a", datos: {}, sujetoId: "c" } as unknown as DecisionExterna
+  expect(conciliarIntenciones("testing", [i], [d], revocada)).toEqual({ ok: true, abiertas: [] })
+  expect(conciliarIntenciones("testing", [i], [], revocada)).toMatchObject({ ok: false, problema: "CLAVE_REVOCADA" })
 })

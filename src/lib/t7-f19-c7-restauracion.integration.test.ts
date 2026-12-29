@@ -11,13 +11,13 @@ import type { PrismaClient } from "@prisma/client"
 import { verificarM80 } from "@/lib/adjuntos-chat/verificador-m80"
 import { verificarM82 } from "@/lib/adjuntos-chat/verificador-m82"
 import { deleteClientAccountInTransaction } from "@/lib/client-account-deletion"
-import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
 import { canonico, claveDecision } from "@/lib/registro-decisiones/formato"
 import {
   abrir, borrarBasesDePrueba, buscarEnTodaLaBase, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA, ejecutarFase, encender, faseEn,
   negocio, pedidoInvitado, retencion, sql, TEXTOS, vincular, type Fase,
+  CLAVE_B, cuerpoDe, iniciarRegistro, nuevaClave, ponerFirmado, RegistroDePrueba, relleno, sincronizarRegistro,
 } from "../../tests/t7-f19-c7-apoyo"
-import { anularIntencion, anunciarDecision, confirmarIntencion, controlRegistro, iniciarRegistro, registrarLatido, RegistroConflictoError, sincronizarRegistro } from "@/lib/registro-decisiones/registro"
+import { anularIntencion, anunciarDecision, confirmarIntencion, controlRegistro, RegistroConflictoError } from "@/lib/registro-decisiones/registro"
 import {
   cerrarAccesos, evaluarApertura, importarRegistro, reaplicarDecisiones, ReaplicacionDetenidaError, RecuperacionRechazadaError, terminarRestauracion,
   type Aplicador, type Aplicadores, type MotivoCierre,
@@ -42,8 +42,8 @@ async function respaldar(o: { base: string; db: PrismaClient }) {
   return copiarBase(o.base, `s${++numero}`)
 }
 const falla = (silencioMaximoMs = 3_600_000) => ({ momento: new Date(), silencioMaximoMs })
-const motivos = async (db: PrismaClient, s: AlmacenRegistroSimulado, p: Partial<Parameters<typeof evaluarApertura>[2]> = {}): Promise<MotivoCierre[]> => {
-  const r = await evaluarApertura(db, s, { entorno: "local", ...p })
+const motivos = async (db: PrismaClient, s: RegistroDePrueba, p: Parameters<typeof evaluarApertura>[2] = {}): Promise<MotivoCierre[]> => {
+  const r = await evaluarApertura(db, s, p)
   return r.abrir ? [] : r.motivos
 }
 
@@ -58,7 +58,7 @@ const APLICADORES: Aplicadores = { fase_a: aplicarFase("fase_a"), fase_b: aplica
 test("S1 · recorrido completo: la base restaurada termina igual que la perdida y sólo entonces abre", async () => {
   const viva = await nueva()
   const { db } = viva
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await encender(db, PLAZOS)
   const neg = await negocio(db)
   const viejo = () => pedidoInvitado(db, neg, { cerradoHaceMs: 120 * DIA })
@@ -70,7 +70,7 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   await db.sesion.create({ data: { userId: seQueda, userType: "cliente", token: "t".repeat(64), expiresAt: new Date(Date.now() + DIA) } })
   await sincronizarRegistro(db, s)
   // Al tomar el respaldo hay una decisión sin numerar y una intención en curso que después se ejecuta.
-  await registrarLatido(db)
+  await relleno(db)
   const enCurso = await cuenta(db)
   const intencionEnCurso = await anunciarDecision(db, s, "cuenta_eliminada", enCurso)
 
@@ -96,7 +96,7 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   const efimera = await cuenta(db)
   await sql(db, `DELETE FROM "clientes" WHERE "id" = $1`, efimera)
   expect(await anularIntencion(db, await anunciarDecision(db, s, "cuenta_eliminada", seQueda))).toBe(true)
-  await registrarLatido(db)
+  await relleno(db)
   await sincronizarRegistro(db, s)
   expect(await motivos(db, s)).toEqual([])
 
@@ -109,9 +109,9 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   // Comparada con el registro, no abre: ni con el control habitual del arranque ni con el de recuperación.
   // La intención en curso del respaldo es incierta hasta importar la decisión que la cerró.
   expect(await motivos(r, s)).toEqual(["BASE_ATRASADA", "INTENCIONES_ABIERTAS"])
-  expect(await codigo(terminarRestauracion(r, s, { entorno: "local", falla: falla() }))).toContain("BASE_ATRASADA")
+  expect(await codigo(terminarRestauracion(r, s, falla()))).toContain("BASE_ATRASADA")
 
-  const { importadas, inciertas } = await importarRegistro(r, s, "local")
+  const { importadas, inciertas } = await importarRegistro(r, s)
   expect(importadas).toBeGreaterThan(10)
   expect(inciertas).toBe(0)
   expect(await motivos(r, s)).toContain("DECISIONES_SIN_REAPLICAR")
@@ -127,13 +127,13 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   const resumen = await reaplicarDecisiones(r, APLICADORES)
   expect(resumen).toMatchObject({ "fase_b:aplicada": 1, "fase_c:aplicada": 1, "retencion_creada:aplicada": 2, "retencion_resuelta:aplicada": 1, "vinculacion:aplicada": 1, "fase_a:sin_efecto": 1, "cuenta_eliminada:sin_efecto": 1 })
   expect(await reaplicarDecisiones(r, APLICADORES)).toEqual({})
-  expect((await importarRegistro(r, s, "local")).importadas).toBe(0)
+  expect((await importarRegistro(r, s)).importadas).toBe(0)
 
   await sincronizarRegistro(r, s)
   expect(await motivos(r, s, { falla: falla() })).toEqual(["ACCESOS_SIN_CERRAR"])
   expect(await codigo(r.registroControl.update({ where: { id: 1 }, data: { estado: "NORMAL" } }))).toBe("DELIGO_RD_RESTAURACION_INCOMPLETA")
   await cerrarAccesos(r)
-  await terminarRestauracion(r, s, { entorno: "local", falla: falla() })
+  await terminarRestauracion(r, s, falla())
   await sincronizarRegistro(r, s)
   expect(await motivos(r, s)).toEqual([])
 
@@ -171,17 +171,17 @@ test("S1 · recorrido completo: la base restaurada termina igual que la perdida 
   expect((await verificarM82(r)).ok).toBe(true)
 
   // La base anterior, si reapareciera, no puede seguir el registro: choca y se detiene.
-  await registrarLatido(db)
+  await relleno(db)
   await expect(sincronizarRegistro(db, s)).rejects.toBeInstanceOf(RegistroConflictoError)
   expect(await motivos(db, s)).toContain("REGISTRO_DIVERGENTE")
 })
 
 test("S2 · intención sin decisión: no se borra ni se reabre nada hasta que alguien la resuelve", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(viva.db, "local")
   const [noEjecutada, ejecutada] = [await cuenta(viva.db), await cuenta(viva.db)]
-  await registrarLatido(viva.db)
+  await relleno(viva.db)
   await sincronizarRegistro(viva.db, s)
   const respaldo = await respaldar(viva)
   // Una se anunció y PostgreSQL cayó antes del commit; la otra confirmó y cayó antes de exportarse. Afuera se ven igual.
@@ -190,7 +190,7 @@ test("S2 · intención sin decisión: no se borra ni se reabre nada hasta que al
 
   const r = abrir(respaldo)
   expect(await motivos(r, s)).toEqual(["INTENCIONES_ABIERTAS"])
-  expect(await importarRegistro(r, s, "local")).toEqual({ importadas: 0, inciertas: 2 })
+  expect(await importarRegistro(r, s)).toEqual({ importadas: 0, inciertas: 2 })
   await reaplicarDecisiones(r, APLICADORES)
   await cerrarAccesos(r)
   await sincronizarRegistro(r, s)
@@ -204,14 +204,14 @@ test("S2 · intención sin decisión: no se borra ni se reabre nada hasta que al
   expect(await confirmarIntencion(r, i2, "admin-1")).toBe(true)
   expect(await borrarEjecutada()).toBe("ok")
   await sincronizarRegistro(r, s)
-  await terminarRestauracion(r, s, { entorno: "local", falla: falla() })
+  await terminarRestauracion(r, s, falla())
   expect((await r.cliente.findMany({ where: { id: { in: [noEjecutada, ejecutada] } } })).map((c) => c.id)).toEqual([noEjecutada])
   expect([...s.objetos.values()].join()).not.toContain("admin-1") // quién decidió queda en la base, no afuera
 })
 
 test("S3 · un respaldo anterior al registro no se abre, y una base que nunca lo inició tampoco", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   const id = await cuenta(viva.db)
   const respaldo = await respaldar(viva)
   await iniciarRegistro(viva.db, "local")
@@ -219,54 +219,57 @@ test("S3 · un respaldo anterior al registro no se abre, y una base que nunca lo
   await sincronizarRegistro(viva.db, s)
   const r = abrir(respaldo)
   expect(await motivos(r, s)).toEqual(["RESPALDO_ANTERIOR_AL_REGISTRO"])
-  expect(await importarRegistro(r, s, "local").then(() => null, (e: unknown) => e)).toBeInstanceOf(RecuperacionRechazadaError)
+  expect(await importarRegistro(r, s).then(() => null, (e: unknown) => e)).toBeInstanceOf(RecuperacionRechazadaError)
   expect((await controlRegistro(r)).estado).toBe("NORMAL") // el rechazo no cambia la base
-  expect(await motivos(r, new AlmacenRegistroSimulado())).toEqual(["REGISTRO_NO_INICIADO"])
+  expect(await motivos(r, new RegistroDePrueba())).toEqual(["REGISTRO_NO_INICIADO"])
 })
 
 test("S4 · registro inaccesible, incompleto, alterado, de otro entorno o silencioso: siempre cerrado", async () => {
   const { db } = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(db, "local")
-  for (let i = 0; i < 4; i++) await registrarLatido(db)
+  for (let i = 0; i < 4; i++) await relleno(db)
   await sincronizarRegistro(db, s)
   expect(await motivos(db, s, { falla: falla() })).toEqual([])
-  const con = (cambio: (m: Map<string, string>) => void) => {
-    const x = new AlmacenRegistroSimulado()
-    for (const [k, v] of s.objetos) x.objetos.set(k, v)
-    cambio(x.objetos)
-    return x
-  }
+  const con = (cambio: (m: Map<string, string>) => void) => s.con(cambio)
   const k = (n: number) => claveDecision("local", n)
-  const alterar = (m: Map<string, string>, n: number, cambio: object) => m.set(k(n), canonico({ ...JSON.parse(m.get(k(n))!), ...cambio }))
-  const casos: Array<[string, AlmacenRegistroSimulado, MotivoCierre]> = [
+  /** Cambia el contenido y lo vuelve a firmar bien: sólo la cadena o la base pueden notarlo. */
+  const alterar = (m: Map<string, string>, n: number, cambio: object) => ponerFirmado(m, k(n), canonico({ ...JSON.parse(cuerpoDe(m, k(n))), ...cambio }))
+  const casos: Array<[string, RegistroDePrueba, MotivoCierre]> = [
     ["falta uno en el medio", con((m) => m.delete(k(3))), "SECUENCIA_INCOMPLETA"],
     ["falta el primero", con((m) => m.delete(k(1))), "SECUENCIA_INCOMPLETA"],
     ["falta el último", con((m) => m.delete(k(5))), "REGISTRO_EXTERNO_INCOMPLETO"],
     ["vacío", con((m) => m.clear()), "REGISTRO_EXTERNO_INCOMPLETO"],
     ["contenido cambiado", con((m) => alterar(m, 3, { sujetoId: "otro" })), "CADENA_ROTA"],
     ["último cambiado", con((m) => alterar(m, 5, { sujetoId: "otro" })), "REGISTRO_DIVERGENTE"],
-    ["ilegible", con((m) => m.set(k(3), "x")), "OBJETO_INVALIDO"],
-    ["orden cambiado", con((m) => { const [a, b] = [m.get(k(3))!, m.get(k(4))!]; m.set(k(3), b); m.set(k(4), a) }), "OBJETO_INVALIDO"],
-    ["objeto ajeno", con((m) => m.set("registro/v1/local/decisiones/otro.json", m.get(k(2))!)), "OBJETO_INVALIDO"],
+    ["ilegible", con((m) => m.set(k(3), "x")), "FIRMA_INVALIDA"],
+    ["cuerpo ilegible, bien firmado", con((m) => ponerFirmado(m, k(3), "x")), "OBJETO_INVALIDO"],
+    ["sin firma", con((m) => m.set(k(3), cuerpoDe(m, k(3)))), "FIRMA_INVALIDA"],
+    ["contenido cambiado sin volver a firmar", con((m) => m.set(k(3), m.get(k(3))!.replace("prueba", "pruebx"))), "FIRMA_INVALIDA"],
+    ["firmada por una clave ajena", con((m) => ponerFirmado(m, k(3), cuerpoDe(m, k(3)), nuevaClave())), "CLAVE_DESCONOCIDA"],
+    ["firmada por una clave conocida que no regía", con((m) => ponerFirmado(m, k(3), cuerpoDe(m, k(3)), CLAVE_B)), "CLAVE_FUERA_DE_TURNO"],
+    ["orden cambiado", con((m) => { const [a, b] = [m.get(k(3))!, m.get(k(4))!]; m.set(k(3), b); m.set(k(4), a) }), "FIRMA_INVALIDA"],
+    ["objeto ajeno", con((m) => ponerFirmado(m, "registro/v2/local/decisiones/otro.json", cuerpoDe(m, k(2)))), "OBJETO_INVALIDO"],
   ]
-  for (const [nombre, almacen, esperado] of casos) expect([nombre, await motivos(db, almacen)]).toEqual([nombre, [esperado]])
+  for (const [nombre, almacen, esperado] of casos) expect([nombre, await motivos(db, almacen, { completa: true })]).toEqual([nombre, [esperado]])
   const caido = con(() => {})
   caido.caido = true
   expect(await motivos(db, caido)).toEqual(["REGISTRO_INACCESIBLE"])
-  expect(await motivos(db, s, { entorno: "testing" })).toEqual(["ENTORNO_DISTINTO"])
+  const ajeno = con(() => {})
+  ajeno.entorno = "testing"
+  expect(await motivos(db, ajeno)).toEqual(["ENTORNO_DISTINTO"])
   // La última señal es muy anterior a la falla: puede faltar el final y nadie lo sabría.
   expect(await motivos(db, s, { falla: { momento: new Date(Date.now() + 3 * 3_600_000), silencioMaximoMs: 3_600_000 } })).toEqual(["REGISTRO_SILENCIOSO"])
   // Y las señales de la propia recuperación no lo disimulan.
   const falloHace = new Date()
-  await registrarLatido(db)
+  await relleno(db)
   await sincronizarRegistro(db, s)
   expect(await motivos(db, s, { falla: { momento: new Date(falloHace.getTime() - DIA), silencioMaximoMs: 1_000 } })).toEqual(["REGISTRO_SILENCIOSO"])
 })
 
 test("S5 · una base restaurada que se abre sin recuperar no puede continuar el registro ni pisarlo", async () => {
   const viva = await nueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(viva.db, "local")
   await sincronizarRegistro(viva.db, s)
   const respaldo = await respaldar(viva)
@@ -276,10 +279,10 @@ test("S5 · una base restaurada que se abre sin recuperar no puede continuar el 
   const original = s.objetos.get(claveDecision("local", 2))
 
   const r = abrir(respaldo)
-  await registrarLatido(r)
+  await relleno(r)
   await expect(sincronizarRegistro(r, s)).rejects.toBeInstanceOf(RegistroConflictoError)
   expect(s.objetos.get(claveDecision("local", 2))).toBe(original!)
   expect(await motivos(r, s)).toEqual(["REGISTRO_DIVERGENTE"])
   // Ya numeró una historia propia: se vuelve a restaurar el respaldo, no se mezclan.
-  expect(await importarRegistro(r, s, "local").then(() => null, (e: unknown) => (e as RecuperacionRechazadaError).motivos)).toEqual(["REGISTRO_DIVERGENTE"])
+  expect(await importarRegistro(r, s).then(() => null, (e: unknown) => (e as RecuperacionRechazadaError).motivos)).toEqual(["REGISTRO_DIVERGENTE"])
 })

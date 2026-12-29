@@ -12,16 +12,13 @@ import type { PrismaClient } from "@prisma/client"
 import { verificarM80 } from "@/lib/adjuntos-chat/verificador-m80"
 import { verificarM82 } from "@/lib/adjuntos-chat/verificador-m82"
 import { NEUTRAL_NOTIFICATION_COPY } from "@/lib/notification-account-deletion"
-import { AlmacenRegistroSimulado } from "@/lib/registro-decisiones/almacen"
 import { claveDecision, hashCuerpo, prefijoDecisiones, verificarCadena } from "@/lib/registro-decisiones/formato"
 import {
   abrir, adjunto, borrarBasesDePrueba, buscarEnTodaLaBase, cambiosDeFase, COLUMNA, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA,
   ejecutarFase, encender, esperarBloqueadas, faseEn, marcar, negocio, pausa, pedidoInvitado, retencion, sql, TEXTOS, vincular, type Fase, type Tx,
+  cuerpoDe, iniciarRegistro, RegistroDePrueba, relleno, sincronizarRegistro,
 } from "../../tests/t7-f19-c7-apoyo"
-import {
-  anularIntencion, anunciarDecision, controlRegistro, exportarPendientes, iniciarRegistro, registrarLatido, RegistroConflictoError,
-  RegistroNoIniciadoError, sellarPendientes, sincronizarRegistro, usarIntencion,
-} from "@/lib/registro-decisiones/registro"
+import { anularIntencion, anunciarDecision, controlRegistro, exportarPendientes, RegistroConflictoError, RegistroNoIniciadoError, sellarPendientes, usarIntencion } from "@/lib/registro-decisiones/registro"
 import { verificarM85 } from "@/lib/registro-decisiones/verificador-m85"
 
 setDefaultTimeout(120_000)
@@ -30,7 +27,7 @@ const FASES: Fase[] = ["fase_a", "fase_b", "fase_c"]
 let plantilla: string
 let db: PrismaClient // C7 encendido, sólo en esta base
 let neg: string
-const almacen = new AlmacenRegistroSimulado()
+const almacen = new RegistroDePrueba()
 let numero = 0
 const baseNueva = async () => abrir(await copiarBase(plantilla, `b${++numero}`))
 
@@ -66,7 +63,7 @@ test("V1 · M85 completa, apagada y sin plazos; el verificador detecta un trigge
 test("V2 · apagada, ninguna fase se ejecuta aunque el pedido sea viejo y la intención esté exportada", async () => {
   const c = await baseNueva()
   const p = await pedidoInvitado(c, await negocio(c), { cerradoHaceMs: 900 * DIA })
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   expect(await codigo(ejecutarFase(c, s, p.id, "fase_a"))).toBe("REGISTRO_NO_INICIADO")
   await iniciarRegistro(c, "local")
   for (const f of FASES) expect(await codigo(ejecutarFase(c, s, p.id, f))).toBe(f === "fase_a" ? "DELIGO_C7_APAGADO" : "DELIGO_C3_AUTORIA_INMUTABLE")
@@ -234,7 +231,7 @@ test("F7 · nada se reabre: acceso, clave y reserva después de A; mensajes y da
 test("F8 · con enmascararNegocio, B también exige los mensajes del negocio (D-C7-6)", async () => {
   const c = await baseNueva()
   await encender(c, { acceso: 30, datos: 60, vinculos: 90, auditoria: 0, negocio: true })
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   const p = await pedidoInvitado(c, await negocio(c), { cerradoHaceMs: 100 * DIA })
   expect(await codigo(ejecutarFase(c, s, p.id, "fase_a"))).toBe("ok")
   expect(await codigo(conIntencion(c, s, "fase_b", p.id, (tx) => faseEn(tx, p.id, "fase_b", false)))).toBe("DELIGO_C7_INCOMPLETA")
@@ -293,7 +290,7 @@ test("F10 · la base no marca B mientras quede cualquiera de los datos de §5.6,
 test("F9 · el plazo de auditoría de C corre desde la última revocación, no desde el cierre", async () => {
   const c = await baseNueva()
   await encender(c, { acceso: 30, datos: 60, vinculos: 90, auditoria: 5 })
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   const p = await pedidoInvitado(c, await negocio(c), { cerradoHaceMs: 500 * DIA })
   expect(await codigo(ejecutarFase(c, s, p.id, "fase_a"))).toBe("ok")
   expect(await codigo(ejecutarFase(c, s, p.id, "fase_b"))).toBe("ok")
@@ -440,7 +437,7 @@ test("R1 · la base escribe la decisión aunque el código no la conozca: baja d
 
 test("R2 · con exigirIntencion, una baja o una retención sin anunciar se rechaza; anunciada, la cierra", async () => {
   const c = await baseNueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   const p = await pedidoInvitado(c, await negocio(c))
   expect(await codigo(c.registroControl.update({ where: { id: 1 }, data: { exigirIntencion: true } }))).toContain("registro_control_inicio_check")
   await iniciarRegistro(c, "local")
@@ -488,23 +485,23 @@ test("R3 · anular espera a la transacción que está usando la intención: nunc
 test("R4 · el registro no se borra, no se reescribe y sólo se numera en secuencia y con su hash", async () => {
   const c = await baseNueva()
   await sql(c, `INSERT INTO "registro_decisiones" ("tipo", "sujetoId") VALUES ('cuenta_eliminada', 'previa')`)
-  await expect(registrarLatido(c)).rejects.toBeInstanceOf(RegistroNoIniciadoError)
+  await expect(relleno(c)).rejects.toBeInstanceOf(RegistroNoIniciadoError)
   await iniciarRegistro(c, "local")
   expect(await codigo(iniciarRegistro(c, "testing"))).toBe("REGISTRO_YA_INICIADO")
-  await registrarLatido(c)
+  await relleno(c)
   expect(await sellarPendientes(c)).toBe(2)
   // Lo anterior al inicio entra después del inicio; el orden de las demás es el de la base.
-  expect((await c.registroDecision.findMany({ orderBy: { secuencia: "asc" } })).map((d) => d.tipo)).toEqual(["inicio_registro", "cuenta_eliminada", "latido"])
+  expect((await c.registroDecision.findMany({ orderBy: { secuencia: "asc" } })).map((d) => d.tipo)).toEqual(["inicio_registro", "cuenta_eliminada", "control"])
   const ultima = await c.registroDecision.findFirstOrThrow({ orderBy: { secuencia: "desc" } })
   for (const q of [`UPDATE "registro_decisiones" SET "sujetoId" = 'x'`, `UPDATE "registro_decisiones" SET "datos" = '{"a":1}'`, `UPDATE "registro_decisiones" SET "secuencia" = 9, "cuerpo" = 'x' WHERE "id" = ${ultima.id}`,
     `UPDATE "registro_control" SET "ultimoHash" = repeat('1', 64)`, `UPDATE "registro_control" SET "entorno" = 'production'`]) expect([q, await codigo(sql(c, q))]).toEqual([q, "DELIGO_RD_INMUTABLE"])
   for (const t of ["registro_decisiones", "intenciones_decision", "registro_control"]) {
-    for (const q of [`DELETE FROM "${t}"`, `TRUNCATE "${t}"`]) expect([q, await codigo(sql(c, q))]).toEqual([q, "DELIGO_RD_PERMANENTE"])
+    for (const q of [`DELETE FROM "${t}"`, `TRUNCATE "${t}" CASCADE`]) expect([q, await codigo(sql(c, q))]).toEqual([q, "DELIGO_RD_PERMANENTE"])
   }
   // Sellado manual: secuencia salteada, hash ajeno, cuerpo de otra decisión.
-  await registrarLatido(c)
+  await relleno(c)
   const d = await c.registroDecision.findFirstOrThrow({ where: { secuencia: null } })
-  const cuerpo = (secuencia: number, cambio: object = {}) => JSON.stringify({ v: 1, entorno: "local", secuencia, decisionId: d.decisionId, tipo: "latido", sujetoId: "registro", datos: {}, decididaEn: d.decididaEn.toISOString(), intencionId: null, hashAnterior: ultima.hash, ...cambio })
+  const cuerpo = (secuencia: number, cambio: object = {}) => JSON.stringify({ v: 1, entorno: "local", secuencia, decisionId: d.decisionId, tipo: "control", sujetoId: "registro", datos: { campo: "prueba" }, decididaEn: d.decididaEn.toISOString(), intencionId: null, hashAnterior: ultima.hash, ...cambio })
   const sellar = (n: number, b: string, h = hashCuerpo(b)) => codigo(sql(c, `UPDATE "registro_decisiones" SET "secuencia" = $2, "cuerpo" = $3, "hash" = $4, "selladaEn" = now() WHERE "id" = $1`, d.id, n, b, h))
   expect(await sellar(5, cuerpo(5))).toBe("DELIGO_RD_SECUENCIA")
   expect(await sellar(4, cuerpo(4, { hashAnterior: "1".repeat(64) }))).toBe("DELIGO_RD_SECUENCIA")
@@ -516,9 +513,9 @@ test("R4 · el registro no se borra, no se reescribe y sólo se numera en secuen
 
 test("R5 · exportación en secuencia: cortes antes y después de guardar, almacenamiento caído y dos selladores a la vez", async () => {
   const c = await baseNueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await iniciarRegistro(c, "local")
-  for (let i = 0; i < 6; i++) await registrarLatido(c)
+  for (let i = 0; i < 6; i++) await relleno(c)
   expect((await Promise.all([sellarPendientes(c), sellarPendientes(c)])).reduce((a, b) => a + b)).toBe(6)
   const externo = async () => (await s.listar(prefijoDecisiones("local"))).length
   s.fallaProxima = "antes_de_guardar"
@@ -530,14 +527,14 @@ test("R5 · exportación en secuencia: cortes antes y después de guardar, almac
   await Promise.all([exportarPendientes(c, s), exportarPendientes(c, s)]) // dos exportadores: sin duplicados ni conflicto
   expect([await externo(), await c.registroDecision.count({ where: { exportadaEn: null } })]).toEqual([7, 0])
   expect((await controlRegistro(c)).conflictoEn).toBeNull()
-  const objetos = [...s.objetos].map(([clave, cuerpo]) => ({ clave, cuerpo }))
-  expect(verificarCadena("local", objetos).ok).toBe(true)
-  expect(objetos.map((o) => o.cuerpo).sort()).toEqual((await c.registroDecision.findMany()).map((d) => d.cuerpo!).sort())
+  const objetos = [...s.objetos].map(([clave, contenido]) => ({ clave, contenido }))
+  expect(verificarCadena("local", objetos, s.llavero).ok).toBe(true)
+  expect(objetos.map((o) => cuerpoDe(s.objetos, o.clave)).sort()).toEqual((await c.registroDecision.findMany()).map((d) => d.cuerpo!).sort())
 })
 
 test("R6 · otra base escribió la misma secuencia: se detiene, queda marcado y C7 no se ejecuta", async () => {
   const c = await baseNueva()
-  const s = new AlmacenRegistroSimulado()
+  const s = new RegistroDePrueba()
   await encender(c, { acceso: 30, datos: 60, vinculos: 90, auditoria: 0 })
   const p = await pedidoInvitado(c, await negocio(c), { cerradoHaceMs: 100 * DIA })
   const i = await anunciarDecision(c, s, "fase_a", p.id)
