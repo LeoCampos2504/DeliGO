@@ -4,11 +4,12 @@
 
 ## T7-F19-C7 etapa 1 — M85 y registro de decisiones (2026-12-29, sólo rama funcional)
 
-- **CI:** cuatro pasos: formato (8), M85 (25), recuperación (5) e integridad (6: los cuatro casos de la revisión de `dd2b8dd7`). Cada
+- **CI:** cuatro pasos: formato (8), M85 (25), recuperación (5) e integridad (8: los casos de las revisiones de `dd2b8dd7` y `eda46b9b`). Cada
   archivo crea sus propias bases con todas las migraciones.
 - **F-C5-06:** la clave falsa de `t7-f19-c5-recuperacion` ya no depende del azar.
 - **Contrato actualizado:** B1 de `t7-f19-c6-vinculacion` admite una tabla más, `registro_decisiones`, y comprueba el contenido exacto de su fila.
 - **Sólo en local:** suites del piso `b98002b0` sobre M85, recuperación con `pg_dump` y `pg_restore` (`DELIGO_C7_PG_BIN`) y restauración física.
+- **E6.2 y E6.5** de `t7-f19-c6-autenticacion-reciente` necesitan la base en UTC. En un PostgreSQL local con otra zona fallan (H-C6-16).
 
 ## T7-F19-C3-A0+A1 — certificación en TESTING (2026-12-14)
 

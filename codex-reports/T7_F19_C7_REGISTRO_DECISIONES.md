@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 3 (2026-12-29), para una nueva revisión independiente. La base y un almacenamiento simulado están implementados y
-probados (etapa 1, §12), con la corrección complementaria de la revisión de `dd2b8dd7` (§13); nada está conectado a la aplicación.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 4 (2026-12-29), para una nueva revisión independiente. La base y un almacenamiento simulado están implementados y
+probados (etapa 1, §12), con las correcciones de las revisiones de `dd2b8dd7` (§13) y `eda46b9b` (§13.1); nada está conectado a la aplicación.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -130,6 +130,7 @@ el respaldo, vuelve con alcance **«pedido»**: protege de más, nunca de menos.
 | **Sin efecto** | La cuenta o el pedido no existen en el respaldo |
 | **Omitida** | No cambia datos: inicio, control, latido o anulación |
 | **Ya presente** | La base la tenía, sin numerar |
+| **Aplicada sin cuenta** | Baja de una cuenta que el respaldo no tiene, pero que había vinculado pedidos que sí tiene |
 | **Sin titular** | Vinculación cuya cuenta no estaba en el respaldo. Impide abrir hasta que alguien la revise |
 
 **La base comprueba cada resultado contra lo que quedó.** Si el código dice «sin efecto» y la cuenta existe, o «aplicada» y no hubo cambio,
@@ -138,6 +139,10 @@ se detiene. Repetir la recuperación no cambia nada.
 **Vinculaciones.** Se repiten enteras: titular, fecha, cierre de accesos y mensajes que se borran con la cuenta. Si la cuenta se creó
 después del respaldo, no se la puede reconstruir: el registro no guarda datos personales. El pedido queda **vinculado y sin titular**, el
 mismo estado que deja una cuenta borrada. Nunca vuelve a ser invitado, y `M84` impide reasignarlo.
+
+**Bajas.** Que la cuenta no esté en el respaldo **no significa que no quede nada por hacer**: pudo crearse después, vincular pedidos que sí
+están y borrarse. Esos pedidos se sanean con los mismos pasos del borrado de cuenta, sin recrearla (§13.1). «Sin efecto» queda sólo para una
+cuenta ausente que no había vinculado ningún pedido del respaldo; la base lo comprueba.
 
 **Fase B.** La decisión guarda si se enmascararon los mensajes del negocio (`enmascararNegocio`). Se repite con **esa** política, no con la
 del respaldo. La base rechaza enmascarar de menos y también de más.
@@ -158,7 +163,7 @@ respaldos actuales tienen esa limitación. Cuándo eliminarlos es parte de D-C7-
 Se puede abrir sólo si **todo** esto se cumple: el registro externo se leyó completo; está iniciado y es del mismo entorno; secuencia y
 hashes son válidos y cada decisión coincide con su intención; la base y el registro terminan en la misma decisión; no hay decisiones sin
 aplicar o exportar, intenciones de resultado incierto ni conflictos; no hay vinculaciones sin titular por revisar; **la base refleja cada decisión** (una cuenta eliminada
-no existe, una fase tiene su marca, un vínculo sigue); el último latido es reciente respecto de la falla, y los accesos anteriores se
+no existe **ni quedan sus datos en los pedidos que había vinculado**, una fase tiene su marca, un vínculo sigue); el último latido es reciente respecto de la falla, y los accesos anteriores se
 cerraron.
 **Si algo no puede comprobarse, la respuesta es no.** También cuando el almacenamiento no responde.
 
@@ -215,7 +220,7 @@ sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-
 | D-C7-18 | Firma digital de decisiones e intenciones, con identificación y rotación de claves | Aprobada como criterio de diseño (§15.2) |
 | D-C7-19 | Latido cada 5 minutos, alerta a los 15 y exportación sin esperar al latido | Aprobada como criterio de diseño (§15.3) |
 | D-C7-20 | Dos cuentas de Cloudflare | Aprobada como criterio de diseño (§15.4) |
-| D-C7-21 | Una baja que no pudo registrarse, ¿se reintenta sola o la repite la persona? | **Pendiente.** Recomiendo guardarla y reintentarla sola: un pedido de baja no debería depender de que la persona vuelva |
+| D-C7-21 | Una baja que no pudo registrarse se reintenta sola, con condiciones | Aprobada como criterio de diseño (§15.5). **Pendiente el plazo máximo**, que requiere validación legal |
 
 Ninguna autoriza a tocar Cloudflare ni a crear credenciales.
 
@@ -284,9 +289,51 @@ excepción: volver a vincular sin titular, sólo en `RESTAURACION` y con la deci
 - La base no puede recuperar una cuenta creada después del respaldo, ni avisarle a su titular.
 - Al restaurar **en la misma base, en marcha y sólo los datos**, sin recrear las tablas, el servidor parece el mismo. El procedimiento exige una
   base nueva (§6, paso 2).
-- El efecto se comprueba sobre la cuenta, el vínculo, la marca o la retención. Que la baja haya limpiado también chat y avisos depende de la
-  operación de siempre, que es la que se repite.
+- De una baja se comprueban la cuenta y los pedidos **que había vinculado**. Los pedidos hechos con la cuenta no constan en el registro: si la
+  cuenta está en el respaldo, los limpia el mismo borrado de siempre.
 - Una fase B con mensajes del negocio posteriores al respaldo se repite sobre los que el respaldo tiene.
+
+### 13.1 Residuo de H3 (revisión de `eda46b9b`)
+
+**Reproducido con `eda46b9b`.** Una cuenta se crea después del respaldo, vincula un pedido invitado y se elimina. Al recuperar, la baja daba
+«sin efecto» porque la cuenta no existía, y se podía abrir. Comparación con la base original:
+
+| Dato | Con `eda46b9b` | Ahora |
+|---|---|---|
+| Alias, teléfono, dirección, referencia, coordenadas y notas | **Seguían** | Retirados |
+| Mensajes que la vinculación asoció a la cuenta | **Legibles** | Enmascarados |
+| Adjuntos privados y heredados; trabajos de borrado físico | **Sin borrar y sin encolar** | En eliminación, con su trabajo |
+| Avisos al negocio con esos datos | **Seguían** | Texto neutro |
+| Contenido con retención vigente | Conservado, pero sin enmascarar | Conservado y enmascarado, como en la original |
+| Mensajes y adjuntos de otras sesiones invitadas y del negocio | Sin cambios | Sin cambios |
+| Autoría, estado, importes, ítems, stock y caja | Sin cambios | Sin cambios |
+
+**Cómo se resolvió**
+- El borrado de cuenta se dividió en pasos: pedidos, mensajes con sus retenciones y archivos, enmascarado y avisos. La recuperación llama a **los
+  mismos pasos**. El borrado normal conserva sus consultas, su orden y sus bloqueos.
+- El alcance sale de la decisión de vincular, que guarda los identificadores de los mensajes asociados. Lo que no está ahí no se toca.
+- Valen las mismas condiciones: si en el respaldo el pedido sigue **en curso**, la recuperación se detiene hasta que una persona lo cierre.
+- La base calcula qué falta (`fn_rd_baja_pendiente`: pedido, mensajes, adjuntos o avisos). Con algo pendiente no acepta el resultado, no sale de
+  `RESTAURACION` y la apertura informa `EFECTO_AUSENTE`.
+- Una baja **incierta** de una cuenta ausente también se puede completar, después de que una persona la confirme.
+
+**Pruebas permanentes.** I6 compara base original y recuperada en cuatro situaciones: sin retención, con una anterior al respaldo, con una sobre un
+solo archivo y con una posterior a la baja. También comprueba que no cambie ninguna otra tabla. I7 prueba bajas incompletas, un pedido en
+curso, una baja incierta y datos que vuelven después.
+
+**Límite:** los avisos se exigen al recuperar, pero no se vuelven a mirar en cada apertura.
+
+**Resultados locales de esta corrección**
+
+| Prueba | Resultado |
+|---|---|
+| M85 25, recuperación 5 e integridad 8, con `pg_dump` y `pg_restore` | Todas pasan |
+| Invitados, cuentas, chat, vinculación, M84 y adjuntos, con el código actual | 391 pasan, 0 fallan |
+| Las mismas con el código de `b98002b0` | 374 pasan. Falla B1, que espera una tabla menos |
+| Rutas reales con pedidos en A, B y C, con los dos códigos | Pasan |
+
+**E6.5 quedó explicada.** Fallaba sólo en esta PC porque el PostgreSQL local usa la hora argentina, y el límite de intentos guarda fechas sin zona.
+En una corrida también falló E6.2, por lo mismo. Con la base en UTC, como en el CI, esa suite pasa entera: 50/50, y 45/45 con el código del piso.
 
 ## 14. Conservación y compactación (diseño, sin implementar)
 
@@ -328,10 +375,11 @@ que reemplace el origen de la cadena por el punto de control, y que el verificad
 3. **Si no:** no cambia ningún dato y la cuenta sigue activa. La persona ve que la baja **todavía no se hizo**, y qué va a pasar. Nunca un «listo».
 4. Si la respuesta fue ambigua, el objeto puede haber quedado afuera. Se reintenta con el **mismo** identificador: crear dos veces lo mismo no
    tiene efecto.
-5. Reintento automático o manual: D-C7-21. La espera debe tener un máximo, a definir con el asesoramiento legal.
+5. La solicitud queda guardada y se reintenta sola (§15.5).
 6. **Alerta operativa** en la primera falla y otra si dura 15 minutos, con cantidades y sin identificar cuentas.
 
-Lo mismo vale para vincular y para crear o ampliar una retención. Comprar, chatear y vender no dependen del registro.
+Vincular y crear o ampliar una retención tampoco se ejecutan sin registro, pero **no se reintentan solas**: quien lo pidió ve que no se hizo y
+decide si lo repite. Comprar, chatear y vender no dependen del registro.
 
 ### 15.2 Firma (D-C7-18)
 
@@ -368,3 +416,42 @@ del almacenamiento.
 - El entorno está además en la ruta, en el contenido y en la firma: un error de configuración se detecta antes de escribir.
 - La cuenta de Production sólo la administra el operador, con segundo factor, y no se usa para nada más.
 - Orden: primero TESTING, con una recuperación completa ensayada; después, Production.
+
+### 15.5 Reintento automático de la baja (D-C7-21)
+
+**Solicitud.** La persona confirma como hoy, escribiendo ELIMINAR con su sesión abierta. En una misma transacción se guardan la solicitud y su
+intención. Guarda: cuenta, fecha, versión del texto que aceptó, identificador de la intención, estado, intentos, próximo intento y último motivo
+(de una lista cerrada). Una sola solicitud activa por cuenta: repetir el pedido devuelve la misma.
+
+| Estado | Qué ve la persona | Qué sigue |
+|---|---|---|
+| **Pendiente** | «Recibimos tu pedido. **Tu cuenta todavía no se eliminó.** Lo vamos a reintentar.» Puede cancelarlo | Reintentos |
+| **En espera** | «Tenés un pedido en curso. La eliminamos cuando termine.» | Se revisa al cerrar el pedido |
+| **A confirmar** | «Necesitamos que confirmes de nuevo.» | Sólo la persona |
+| **En revisión** | «Está demorando más de lo previsto. Lo estamos revisando.» | Alerta y resolución humana. **Nunca se descarta en silencio** |
+| **Cancelada** | «Cancelaste la eliminación.» | La intención se anula |
+| **Ejecutada** | La sesión se cierra. Aviso por correo, con la dirección leída antes de borrar y sin guardarla | Fin |
+
+**Cada intento**
+1. Tomar la solicitud con bloqueo. Dos procesos no trabajan la misma.
+2. Exportar la intención, **siempre con el mismo identificador y los mismos bytes**. Si ya estaba afuera, idéntica, vale como éxito.
+3. En la transacción del borrado, **volver a comprobar todo**: solicitud activa y no cancelada, cuenta existente, sin pedidos en curso, base en
+   modo `NORMAL`, intención exportada y abierta, guardada por este mismo servidor, y plazo sin vencer. Las retenciones las respeta el borrado de siempre.
+4. El borrado, el cierre de la intención, la decisión y el estado de la solicitud se confirman juntos o no se confirma ninguno. Repetir un intento
+   ya ejecutado no hace nada.
+
+**Reintentos limitados.** Espaciado creciente, provisional: 1, 5, 15 y 60 minutos, y después cada hora. Al llegar al máximo pasa a «en revisión». El
+máximo es un parámetro **sin valor** hasta la validación legal.
+
+**Alertas.** En la primera falla, a los 15 minutos y al pasar a revisión. Con cantidades y antigüedad, sin identificar cuentas.
+
+**Después de una restauración o de un reinicio de PostgreSQL**
+- Si la intención llegó a exportarse, su resultado es incierto: vale §5 y decide una persona. **El reintento nunca la resuelve.**
+- Si nunca se exportó y afuera no existe, no pudo haberse ejecutado. Aun así **no se retoma sola**, porque la persona pudo haberla cancelado después
+  del respaldo y esa cancelación no consta afuera. Pasa a «a confirmar»; al confirmar se anula la anterior y nace otra intención.
+
+**Cambio que esto exige en la base, para la etapa 2.** Hoy cualquier intención abierta guardada por otro servidor impide abrir. Con solicitudes que
+esperan horas, un reinicio de PostgreSQL cerraría todo el servicio. Hay que distinguir la que **nunca se exportó y tampoco está afuera**: ésa no
+debe impedir la apertura. Las demás, sí. Conviene resolverlo antes de desplegar M85.
+
+**Alcance:** sólo bajas de cuenta. No incluye vinculaciones, retenciones ni fases de C7.

@@ -34,7 +34,15 @@
 - **H-C7-13 a H-C7-16 — Recuperación de la etapa 1 (revisión independiente de `dd2b8dd7`; CORREGIDOS en la rama funcional, pendientes de
   revisión).** 13: abría con una intención de baja de resultado incierto. 14: no comparaba decisiones con sus intenciones. 15: una
   vinculación posterior al respaldo se perdía y el pedido volvía a ser invitado. 16: la fase B se repetía con la política del respaldo. Nunca
-  estuvieron desplegados. Reproducciones y correcciones: [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13.
+  estuvieron desplegados. Reproducciones y correcciones: [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13. **13, 14 y 16 aprobados** en la
+  revisión de `eda46b9b`.
+- **H-C7-17 — Residuo de H-C7-15: la baja de una cuenta ausente del respaldo no retiraba los datos de los pedidos que había vinculado
+  (CORREGIDO en la rama funcional, pendiente de revisión).** Nunca estuvo desplegado. [Contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §13.1.
+- **H-C7-18 — Una intención abierta de otro servidor impide abrir aunque nunca se haya exportado (ABIERTO, para la etapa 2).** Con el reintento
+  automático de bajas, un reinicio de PostgreSQL cerraría el servicio. Resolver antes de desplegar M85. Contrato §15.5.
+- **H-C6-16 — El límite de intentos de contraseña depende de que la base esté en UTC (menor, ABIERTO).** Guarda fechas sin zona y las compara con
+  `NOW()`. En UTC funciona; con otra zona, el bloqueo por cuenta no actúa. Visto sólo en el PostgreSQL local; el CI usa UTC. Falta confirmar la
+  zona de TESTING y Production, sin cambios.
 - **F-C5-06 — Prueba de C5 que fallaba al azar, 1 de cada 32 corridas (CORREGIDO en `6008df1d`, sólo de la prueba).** «claves inválidas…» arma
   una clave falsa cambiando un carácter, que a veces coincide con el verdadero; entonces la reserva responde 200, correctamente. No es
   una falla de la recuperación. Ahora excluye ese carácter y exige que ninguna clave falsa se acepte.
