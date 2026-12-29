@@ -25,11 +25,15 @@
 ## Análisis de C7 (2026-12-26)
 
 - **H-C7-11 — El borrado de una cuenta no deja rastro: restaurar un respaldo anterior la trae de vuelta sin aviso (CONFIRMADO en un
-  ensayo local, ABIERTO).** Afecta a cualquier restauración, también antes de C7. Propuesta: registro externo de decisiones
-  ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §7.2). Sin corregir.
-- **H-C7-01 a H-C7-10 y H-C7-12 — Retención de datos invitados (ABIERTOS, en diseño).** Entre ellos: las huellas sin clave permiten
+  ensayo local, ABIERTO).** Afecta a cualquier restauración, también antes de C7. **Independiente de activar C7.** Desde el
+  2026-12-29 existe en la rama funcional la parte de base (M85) y la recuperación, probadas con almacenamiento simulado
+  ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §12). Sigue abierto: falta conectarlo a la aplicación y un almacenamiento real (etapa 2).
+- **H-C7-01 a H-C7-10 y H-C7-12 — Retención de datos invitados (ABIERTOS; M85 implementada y apagada, sin ejecutor).** Entre ellos: las huellas sin clave permiten
   confirmar datos ya borrados, un mismo identificador une los pedidos de un navegador y los avisos no tienen plazo. Detalle
   y propuesta: [diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §4.
+- **F-C5-06 — Prueba de C5 que falla al azar, 1 de cada 32 corridas (ABIERTO, menor, sólo de la prueba).** «claves inválidas…» arma
+  una clave falsa cambiando un carácter, que a veces coincide con el verdadero; entonces la reserva responde 200, correctamente. No es
+  una falla de la recuperación. Visto en local el 2026-12-29; corrección sin hacer: excluir ese carácter.
 - **En TESTING no hay registro de ninguna ejecución de `/api/chat/cleanup` entre el 20 y el 26/12/2026.** Ahí no corre
   ninguna limpieza periódica; en Production sí (22 y 23/12).
 

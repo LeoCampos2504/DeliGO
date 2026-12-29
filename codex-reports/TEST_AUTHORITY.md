@@ -2,6 +2,12 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C7 etapa 1 — M85 y registro de decisiones (2026-12-29, sólo rama funcional)
+
+- **CI:** tres pasos nuevos: formato (7), M85 (24) y recuperación (5). Cada archivo crea sus propias bases con todas las migraciones.
+- **Contrato actualizado:** B1 de `t7-f19-c6-vinculacion` admite una tabla más, `registro_decisiones`, y comprueba el contenido exacto de su fila.
+- **Sólo en local:** suites del piso `b98002b0` sobre M85, y recuperación con `pg_dump` y `pg_restore` (`DELIGO_C7_PG_BIN`).
+
 ## T7-F19-C3-A0+A1 — certificación en TESTING (2026-12-14)
 
 - **Autoridad:** certificación manual del operador 7/7 sobre `d387ff75` (DeliGO Copy `9a3b34f7`), con evidencia del

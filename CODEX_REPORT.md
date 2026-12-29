@@ -17,7 +17,7 @@ HISTORICAL_NOT_AUTHORITY=codex-reports/DELIGO_FULL_CONTEXT_LATEST.md (P2-T23 era
 EVIDENCE_OUTSIDE_REPO=C:\Leo Campos\Trabajo\deligo-testing-backups · C:\Leo Campos\Trabajo\deligo-production-backups (originals never edited; no dumps or credentials are read)
 ROLES=operator approves and authorizes · ChatGPT designs and reviews independently · Claude is the technical executor again from 2026-12-09 (Codex executed 2026-12-03 → 2026-12-08; its handoffs below keep that attribution)
 
-=== LATEST HANDOFF — T7-F19-C6 CERTIFICADA · C7 EN DISEÑO · F19_C6_CERTIFIED_IN_TESTING_OFF (2026-12-26)
+=== LATEST HANDOFF — T7-F19-C7 ETAPA 1 IMPLEMENTADA, SIN DESPLEGAR · C6 CERTIFICADA (2026-12-29)
 
 TESTING=testing-codex c276e672 (código 04de21da) · DeliGO Copy 77e76e1a, chat en vivo 52833da5 y los dos crons SUCCESS · 84 migraciones (M84, 2026-12-25T19:22:11Z) · Postdeploy PASS · compras invitadas y cobertura OFF · G1-A apagada · main 35c3b2d8 (Production intacta)
 CI=testing-codex 51835574332 SUCCESS 202/202 (c276e672) · 51277282703 SUCCESS 202/202 (04de21da)
@@ -27,9 +27,11 @@ HALLAZGOS=push 400/403 diagnosticado, previo a C6: suscripciones con una clave V
 ROLLBACK_FLOOR=b98002b0c92af14c0b35a0be13195169f97ccef9 (rige en TESTING desde 2026-12-25; en Production, desde su promoción)
 DETALLE=codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md · evidencia: deligo-testing-backups/mc6-certificacion-20261226
 PUSH=prueba física con suscripciones renovadas a cargo del operador, pendiente; un 400 o 403 posterior NO prueba por sí solo un par VAPID incompatible (hace falta diagnóstico adicional); sin correcciones
-C7=diseño revisión 2 en codex-reports/T7_F19_C7_DISENO_TECNICO.md (responde las 8 observaciones de la revisión independiente, §11); D-C7-1/2/3/7/10/11 aprobadas conceptualmente; ensayado con un prototipo local descartable, fuera del repo (§9.1); NADA implementado; plazos PA/PB/PC/PR sin valor
+C7=etapa 1 en la rama funcional: M85 (20261229150000, APAGADO, plazos sin valor) + src/lib/registro-decisiones (almacenamiento SIMULADO, nada conectado a la aplicación) · diseño revisión 3 (§5.7) y contrato T7_F19_C7_REGISTRO_DECISIONES.md (§12) · R2 sólo candidato, sin bucket ni credenciales
+C7_PRUEBAS=formato 7/7 · M85 24/24 · recuperación 5/5 (también con pg_dump/pg_restore) · piso b98002b0 sobre M85: 320 pasan, E6.5 falla por el entorno local y B1 por la tabla nueva prevista
+C7_DECISIONES=D-C7-4/5/6/9/14 y D-C7-17 a D-C7-20
 CI_21547016=52017176684 SUCCESS 202/202
-PROXIMO=prueba de push renovado (operador) · revisión independiente de la revisión 2 de C7 y D-C7-16 (§8) · no implementar C7, no empezar F19-D, no activar G1-A, no tocar Production
+PROXIMO=revisión independiente de la etapa 1 de C7 · prueba de push renovado (operador) · no empezar la etapa 2 ni F19-D, no desplegar M85, no activar G1-A, no tocar Production
 
 === PRECEDING HANDOFF — T7-F19-C5 · F19_C5_CERTIFIED_IN_TESTING_OFF (2026-12-16; su PROXIMO quedó superado por C6)
 

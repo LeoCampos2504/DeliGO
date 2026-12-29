@@ -1,7 +1,7 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: DISEÑO, revisión 3 (2026-12-29). Revisión 2 aprobada por la revisión independiente; autorizada sólo la etapa 1 (§10), en
-desarrollo local y en la rama funcional.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7), en la rama funcional y sin desplegar; espera revisión
+independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
 candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
 [contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 
@@ -234,6 +234,8 @@ parte que más revisión necesita.
 
 ### 5.6 Alcance exacto de la fase B
 
+La tabla siguiente obliga al ejecutor de la etapa 2. Qué parte comprueba además la base: §5.7.
+
 | Campo | Tratamiento |
 |---|---|
 | Alias | «Invitado». Si la cuenta ya se borró, queda «Usuario eliminado» |
@@ -254,6 +256,27 @@ parte que más revisión necesita.
 
 **Límite:** el texto libre se borra entero porque no hay forma confiable de quitarle sólo lo personal. Un campo de texto que se
 agregue más adelante quedaría afuera; por eso la prueba 6 de §9 recorre toda la base y no una lista de columnas.
+
+### 5.7 M85 implementada (etapa 1)
+
+`20261229150000_t7_f19_c7_retencion_y_registro`. Agrega cuatro columnas nulas a `pedidos_invitado`, cuatro tablas, 23 triggers y las
+funciones que usan. No modifica ni borra ningún dato. Diferencias con lo previsto en §5.5:
+
+| Tema | Cómo quedó |
+|---|---|
+| Nombre de la tercera marca | `desvinculadoEn`. Se agregó `ultimaRevocacionEn`, porque C borra las filas de donde saldría esa fecha |
+| Plazos | `diasAcceso` (PA, mínimo 30), `diasDatos` (PB), `diasVinculos` (PC) y `diasAuditoria` (PR). **Sin valor**; sin ellos la base no acepta `ACTIVO` |
+| Encendido | Exige además el registro iniciado y sin conflicto. En `ACTIVO` los plazos no se pueden cambiar |
+| Autorización de una fase | Modo `ACTIVO` **e intención exportada para ese pedido y esa fase**; o, al recuperar, la decisión importada exacta |
+| Restricciones de F19-D | Una sola función, `fn_c7_impedimento`, que F19-D reemplaza. Hoy mira sólo retenciones |
+| Mensajes del negocio (D-C7-6) | `enmascararNegocio`, sin valor: hay que decidirlo para poder encender |
+
+**Lo que la base comprueba antes de marcar B:** datos del pedido, mensajes del comprador (y del negocio, según D-C7-6), adjuntos y sus
+nombres y huellas. **No comprueba** motivo de cancelación, notas de eventos, auditoría, avisos ni cobertura: dependen del ejecutor y de la
+prueba que busca en toda la base (§9.2, punto 6).
+
+**Corregido durante la etapa.** La primera versión bloqueaba el pedido al dar un acceso y podía frenar una vinculación. Lo detectó la suite
+de M84. Ahora usa el mismo bloqueo que ya toma la clave foránea.
 
 ## 6. Dependencias y concurrencia
 
@@ -334,10 +357,14 @@ Se ejecutó el código real de `b98002b0` sobre el esquema con el prototipo y co
 | La que falla: E6.5, cupo por fuerza bruta de la reautenticación | Falla igual **sin** el prototipo en esta PC, así que no la causa el esquema. En el CI pasa |
 | Pedidos procesados con A, B y C: lista y chat del negocio, lista y chat de la cuenta, rutas invitadas, cambio de estado, mantenimiento, reintento de una compra vieja, baja de cuenta y retención posterior | Mismas respuestas que sin procesar, sin errores |
 
-**Conclusión:** `b98002b0` es **candidato** a seguir como piso. No queda confirmado hasta repetir estas pruebas con la M85 definitiva en
-el CI. Además:
+**Repetido con la M85 definitiva (2026-12-29, en local):** 320 pruebas pasan y 2 fallan. E6.5 es la misma de arriba. La otra, B1 de
+vinculación, exige que sólo cambien siete tablas, y ahora cambia una más: `registro_decisiones`, que es lo buscado. Las rutas dieron las
+mismas respuestas con pedidos en A, B y C, y los verificadores de M80 y M82 pasan.
+
+**Conclusión:** `b98002b0` **sigue siendo compatible** mientras `exigirIntencion` esté apagado. Al encenderlo, el piso sube
+([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §9). El CI no ejecuta código anterior: esta comprobación es sólo local. Además:
 - **M85 no se revierte.** Volver a una versión anterior deja sus reglas activas y C7 sin ejecutarse, porque ese código no la conoce.
-- La suite de M84 de esa versión pasó con las funciones reemplazadas. Falta comprobar los verificadores de M80 y M82.
+- La suite de M84 de esa versión pasa con las funciones reemplazadas.
 - No se vieron los paneles en pantalla; se comprobaron las respuestas del servidor.
 
 ## 8. Decisiones pendientes
@@ -422,8 +449,8 @@ con una consulta de sólo lectura; corrida activa sobre la copia restaurada; rev
 | Etapa | Contenido | Condición |
 |---|---|---|
 | 0 | Revisión independiente de la revisión 2 y D-C7-16 | — |
-| 1 | M85 con sus verificadores y pruebas de base | Autorización |
-| 2 | Fases A, B y C, simulación, interruptor y registro externo | Etapa 1 revisada |
+| 1 | M85 con sus verificadores, registro con almacenamiento simulado y pruebas de base y de recuperación | **Implementada**, en revisión |
+| 2 | Ejecutor de las fases, simulación, interruptor, exportador, 503 al arrancar y adaptador de R2 | Etapa 1 revisada y D-C7-17 a D-C7-20 |
 | 3 | Panel de SuperAdmin y aviso al vincular, si se aprueba D-C7-3 | Etapa 2 revisada |
 | 4 | Promoción a TESTING en `APAGADO` y MC7 | Autorización |
 | 5 | Activación | F19-D certificada, plazos legales aprobados y F-LEGAL-02 lista |

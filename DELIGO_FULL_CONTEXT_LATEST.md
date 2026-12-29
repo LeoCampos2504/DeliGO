@@ -1,4 +1,4 @@
-## LATEST UPDATE — T7-F19-C6 certificada en TESTING OFF; C7 en diseño (2026-12-26)
+## LATEST UPDATE — T7-F19-C7 etapa 1 implementada y sin desplegar; C6 certificada (2026-12-29)
 
 - `testing-codex` = `c276e672` (código `04de21da`), CI 51835574332 SUCCESS 202/202, 84 migraciones (M84), compras
   invitadas y cobertura OFF, G1-A apagada. **Production** intacta (`35c3b2d8`).
@@ -7,8 +7,9 @@
 - Push 400/403: previo a C6, muy probablemente por suscripciones creadas con una clave VAPID anterior (F-T7-27). Prueba con
   una suscripción renovada autorizada y pendiente; corrección sin autorizar.
 - El operador aprobó el cierre de C6 tras la revisión independiente. F-C3-12 y F-C3-17, cerrados.
-- **C7 (retención de datos invitados):** diseño revisión 2, sin implementar y con plazos sin aprobar:
-  [T7_F19_C7_DISENO_TECNICO.md](codex-reports/T7_F19_C7_DISENO_TECNICO.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
+- **C7 (retención de datos invitados):** **etapa 1 en la rama funcional**, en revisión. M85 (apagada, plazos sin valor) y un registro de
+  decisiones irreversibles con almacenamiento simulado, para poder recuperar un respaldo sin revivir cuentas ni perder retenciones. Nada
+  está conectado a la aplicación. [Diseño](codex-reports/T7_F19_C7_DISENO_TECNICO.md) §5.7 y [contrato](codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
   Production; F-OPS-01 antes del 11/01/2027. El piso de rollback `b98002b0` rige en TESTING.
 - Detalle: [T7_F19_C6_CERTIFICACION_TESTING.md](codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md).
 

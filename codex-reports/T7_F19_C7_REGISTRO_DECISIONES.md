@@ -1,8 +1,8 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: CONTRATO, revisión 1 (2026-12-29), para revisión independiente.** Precisa lo pedido sobre D-C7-16 antes de M85. R2 está
-aprobado sólo como **proveedor candidato**: no se creó ningún bucket, credencial ni servicio. La parte de base de datos y un
-almacenamiento **simulado** se implementan en la etapa 1 ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
+**Estado: revisión 2 (2026-12-29), para revisión independiente. La base y un almacenamiento simulado están implementados y probados
+(etapa 1, §12); nada está conectado a la aplicación.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
 
@@ -178,3 +178,31 @@ sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-
 | D-C7-18 | Firmar cada objeto con una clave propia, además de encadenarlo | Sí, antes de Production, con copia de la clave fuera de Railway |
 | D-C7-19 | Frecuencia del latido y atraso máximo aceptado | Diario, junto con el mantenimiento |
 | D-C7-20 | ¿Una cuenta de Cloudflare o dos? | Dos |
+
+## 12. Etapa 1: qué existe y qué se probó
+
+| Parte | Dónde |
+|---|---|
+| Tablas, triggers y reglas | M85, `20261229150000_t7_f19_c7_retencion_y_registro` |
+| Formato y cadena; almacenamiento simulado; exportación; recuperación y apertura; verificador | `src/lib/registro-decisiones/` |
+| Pruebas | `formato.test.ts`, `t7-f19-c7-m85.integration.test.ts`, `t7-f19-c7-restauracion.integration.test.ts` |
+
+**Pruebas de recuperación**, con PostgreSQL real. El respaldo se hace copiando la base en el CI, y con `pg_dump` y `pg_restore` en local.
+
+| Prueba | Resultado comprobado |
+|---|---|
+| S1: respaldo, más de diez decisiones posteriores, pérdida de la base y recuperación | La recuperada queda igual que la perdida: cuentas borradas, fases, pedidos y retenciones con sus fechas. Un corte a mitad se retoma en la misma decisión |
+| S1: retención creada después de la fase B | Vuelve después de B, sin que reaparezcan los datos |
+| S2: caída antes del commit, y caída después del commit sin exportar | Afuera se ven igual. No se borra nada y no se abre hasta que una persona completa o anula cada una |
+| S3: respaldo anterior al registro; base que nunca lo inició | Rechazados, sin cambios en la base |
+| S4: falta uno en el medio, el primero, el último o todos; contenido u orden cambiado; objeto ajeno; otro entorno; caído; silencioso | Los doce casos quedan cerrados, cada uno con su motivo |
+| S5: base restaurada que sigue escribiendo sin recuperar | Conflicto. No pisa lo exportado |
+
+**Observación importante:** la base restaurada, mirada sola, **pasa todos los verificadores**. Sólo la comparación con el registro externo
+muestra que está atrasada.
+
+**Límites de la etapa 1**
+- La simulación reproduce las reglas que el diseño usa de R2; **no prueba R2**.
+- Nada llama a este módulo: ni las bajas de cuenta anuncian su intención, ni la aplicación responde 503 al arrancar. **H-C7-11 sigue
+  abierto** hasta la etapa 2.
+- Mientras no se inicie el registro, las decisiones se anotan en la base pero no se numeran ni se exportan.
