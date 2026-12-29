@@ -55,10 +55,13 @@ export interface CuerpoLatido {
   emitidoEn: string
   secuencia: number
   hash: string
-  intencionesAbiertas: number
+  /** Cuántas intenciones estaban afuera, y cuáles seguían abiertas: permite notar que después falta alguna. */
+  intenciones: number
+  abiertas: string[]
 }
 
 const raiz = (entorno: Entorno) => `registro/v${VERSION_REGISTRO}/${entorno}`
+export const raizRegistro = (entorno: Entorno) => `${raiz(entorno)}/`
 export const prefijoDecisiones = (entorno: Entorno) => `${raiz(entorno)}/decisiones/`
 export const prefijoIntenciones = (entorno: Entorno) => `${raiz(entorno)}/intenciones/`
 export const claveIntencion = (entorno: Entorno, id: string) => `${prefijoIntenciones(entorno)}${id}.json`
@@ -83,6 +86,9 @@ export type ProblemaRegistro =
   | "INTENCION_AUSENTE" // una decisión que se ejecutó con intención, y esa intención no está
   | "INTENCION_DISTINTA" // la intención es de otro sujeto o de otro tipo
   | "INTENCION_REPETIDA" // dos decisiones consumieron la misma intención
+  | "INTENCION_PERDIDA" // un latido la vio afuera, y ya no está
+  | "LATIDO_FUERA_DE_RANURA" // dice haberse emitido a una hora que no es la suya
+  | "LATIDO_RETROCEDE" // uno posterior cuenta menos que uno anterior, u otra cosa sobre la misma secuencia
 
 /** `contenido`: el sobre tal como está guardado afuera. */
 export interface ObjetoRegistro { clave: string; contenido: string }
@@ -194,18 +200,47 @@ export function conciliarIntenciones(
   return { ok: true, abiertas }
 }
 
-export function leerLatido(entorno: Entorno, objeto: ObjetoRegistro, llavero: Llavero): { ok: true; latido: CuerpoLatido } | { ok: false; problema: ProblemaRegistro } {
+export interface LatidoLeido extends CuerpoLatido { clave: string }
+
+export function leerLatido(entorno: Entorno, objeto: ObjetoRegistro, llavero: Llavero): { ok: true; latido: LatidoLeido } | { ok: false; problema: ProblemaRegistro } {
   const sobre = abrirSobre(objeto.clave, objeto.contenido, llavero)
   if (!sobre.ok) return sobre
   try {
     const c = JSON.parse(sobre.cuerpo) as CuerpoLatido
     if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || objeto.clave !== claveLatido(entorno, c.ranura) || canonico(c) !== sobre.cuerpo
-      || !Number.isSafeInteger(c.secuencia) || typeof c.hash !== "string" || Number.isNaN(Date.parse(c.emitidoEn))) return { ok: false, problema: "OBJETO_INVALIDO" }
+      || !Number.isSafeInteger(c.secuencia) || c.secuencia < 1 || typeof c.hash !== "string" || !Number.isSafeInteger(c.intenciones)
+      || !Array.isArray(c.abiertas) || Number.isNaN(Date.parse(c.emitidoEn))) return { ok: false, problema: "OBJETO_INVALIDO" }
+    if (ranuraDe(new Date(c.emitidoEn)) !== c.ranura) return { ok: false, problema: "LATIDO_FUERA_DE_RANURA" }
     if (sobre.clave.revocadaDesde !== undefined && c.secuencia >= sobre.clave.revocadaDesde) return { ok: false, problema: "CLAVE_REVOCADA" }
-    return { ok: true, latido: c }
+    return { ok: true, latido: { ...c, clave: sobre.clave.id } }
   } catch {
     return { ok: false, problema: "OBJETO_INVALIDO" }
   }
+}
+
+export interface Turnos { inicial: string; rotaciones: ReadonlyArray<{ secuencia: number; entra: string }> }
+
+/**
+ * Compara una serie de latidos entre sí y con lo que hay afuera ahora. `secuencia` y la cantidad de intenciones sólo pueden crecer: el
+ * registro nunca pierde nada. Un latido lo firma la clave que rige en la secuencia SIGUIENTE a la que informa.
+ */
+export function revisarLatidos(
+  latidos: readonly LatidoLeido[],
+  p: { ultimaExterna: number; hashDe: (secuencia: number) => string | undefined; intencionesPresentes: ReadonlySet<string>; turnos: Turnos; llavero: Llavero },
+): ProblemaRegistro | "REGISTRO_EXTERNO_INCOMPLETO" | "REGISTRO_DIVERGENTE" | null {
+  const enOrden = [...latidos].sort((a, b) => (a.ranura < b.ranura ? -1 : 1))
+  let previo: LatidoLeido | undefined
+  for (const l of enOrden) {
+    // Más allá del final conocido no se sabe qué rotaciones faltan: de eso habla la comprobación siguiente.
+    if (l.secuencia <= p.ultimaExterna && l.clave !== claveQueRige(l.secuencia + 1, p.turnos.inicial, p.turnos.rotaciones, p.llavero)) return "CLAVE_FUERA_DE_TURNO"
+    if (previo && (l.secuencia < previo.secuencia || l.intenciones < previo.intenciones || (l.secuencia === previo.secuencia && l.hash !== previo.hash))) return "LATIDO_RETROCEDE"
+    const hash = p.hashDe(l.secuencia)
+    if (hash !== undefined && hash !== l.hash) return "REGISTRO_DIVERGENTE"
+    previo = l
+  }
+  if (previo && previo.secuencia > p.ultimaExterna) return "REGISTRO_EXTERNO_INCOMPLETO"
+  if (enOrden.some((l) => l.intenciones > p.intencionesPresentes.size || l.abiertas.some((id) => !p.intencionesPresentes.has(id)))) return "INTENCION_PERDIDA"
+  return null
 }
 
 /** Clave que debe firmar una secuencia, según las rotaciones de la base y los relevos del llavero. */

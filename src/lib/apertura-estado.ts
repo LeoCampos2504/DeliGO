@@ -8,6 +8,8 @@ export interface EstadoApertura {
   abierto: boolean
   motivos: string[]
   desde: number
+  /** Reloj monótono. Pasado ese momento sin renovarla, la autorización no vale. null: no vence (registro sin exigir). */
+  vence: number | null
 }
 
 const CLAVE = Symbol.for("deligo.apertura")
@@ -15,10 +17,12 @@ const global = globalThis as unknown as Record<symbol, EstadoApertura | undefine
 
 export const CODIGO_SERVICIO_CERRADO = "SERVICIO_CERRADO"
 
-export function guardarEstadoApertura(abierto: boolean, motivos: string[]): void {
+/** `vigenciaMs`: cuánto vale una apertura si nadie la renueva. Así, una vigilancia trabada cierra en lugar de dejar abierto. */
+export function guardarEstadoApertura(abierto: boolean, motivos: string[], vigenciaMs: number | null = null): void {
+  const vence = abierto && vigenciaMs !== null ? performance.now() + vigenciaMs : null
   const previo = global[CLAVE]
-  if (previo && previo.abierto === abierto && previo.motivos.join() === motivos.join()) return
-  global[CLAVE] = { abierto, motivos, desde: Date.now() }
+  const igual = previo && previo.abierto === abierto && previo.motivos.join() === motivos.join()
+  global[CLAVE] = { abierto, motivos, desde: igual ? previo.desde : Date.now(), vence }
 }
 
 export const estadoApertura = (): EstadoApertura | null => global[CLAVE] ?? null
@@ -29,5 +33,5 @@ export const registroExigido = (valor = process.env.REGISTRO_DECISIONES) => ![""
 /** Sin una comprobación hecha sólo se atiende si el registro no se exige (comportamiento anterior a C7). */
 export function servicioCerrado(): boolean {
   const e = global[CLAVE]
-  return e ? !e.abierto : registroExigido()
+  return e ? !e.abierto || (e.vence !== null && performance.now() > e.vence) : registroExigido()
 }

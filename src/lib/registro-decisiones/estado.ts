@@ -17,7 +17,7 @@ export type Alerta =
   | "BAJAS_EN_REVISION"
   | "EVIDENCIA_VENCIDA" // contenido que una retención terminada ya no protege y nadie borró
   | "CONFLICTO"
-  | "REGISTRO_ALTERADO" // la verificación completa diaria no cierra
+  | "REGISTRO_ALTERADO" // alteración confirmada: lo irreversible queda suspendido hasta que lo resuelva una persona
 
 export interface SaludRegistro {
   ultimoLatidoHaceMs: number | null
@@ -31,7 +31,7 @@ export interface SaludRegistro {
 export async function saludRegistro(db: PrismaClient, reg: ContextoRegistro, ahora = new Date()): Promise<SaludRegistro> {
   const alertas: Alerta[] = []
   const [f] = await db.$queryRaw<Array<{
-    sinExportar: number; desde: Date | null; pendientes: number; bajaDesde: Date | null; aConfirmar: number; enRevision: number; vencida: number; conflicto: boolean; iniciadoEn: Date | null
+    sinExportar: number; desde: Date | null; pendientes: number; bajaDesde: Date | null; aConfirmar: number; enRevision: number; vencida: number; conflicto: boolean; alteracion: boolean; iniciadoEn: Date | null
   }>>(Prisma.sql`
     SELECT (SELECT count(*)::int FROM "registro_decisiones" WHERE "exportadaEn" IS NULL) AS "sinExportar",
       (SELECT min("decididaEn") FROM "registro_decisiones" WHERE "exportadaEn" IS NULL) AS "desde",
@@ -39,7 +39,8 @@ export async function saludRegistro(db: PrismaClient, reg: ContextoRegistro, aho
       (SELECT min("confirmadaEn") FROM "solicitudes_baja_cuenta" WHERE "estado" = 'PENDIENTE') AS "bajaDesde",
       (SELECT count(*)::int FROM "solicitudes_baja_cuenta" WHERE "estado" = 'A_CONFIRMAR') AS "aConfirmar",
       (SELECT count(*)::int FROM "solicitudes_baja_cuenta" WHERE "estado" = 'EN_REVISION') AS "enRevision",
-      "fn_rd_evidencia_vencida"(INTERVAL '48 hours')::int AS "vencida", "conflictoEn" IS NOT NULL AS "conflicto", "iniciadoEn"
+      "fn_rd_evidencia_vencida"(INTERVAL '48 hours')::int AS "vencida", "conflictoEn" IS NOT NULL AS "conflicto",
+      "alteracionEn" IS NOT NULL AS "alteracion", "iniciadoEn"
     FROM "registro_control" WHERE "id" = 1`)
   const hace = (d: Date | null) => (d ? Math.max(0, ahora.getTime() - d.getTime()) : null)
   let ultimoLatidoHaceMs: number | null = null
@@ -58,6 +59,7 @@ export async function saludRegistro(db: PrismaClient, reg: ContextoRegistro, aho
   if (f.enRevision > 0) alertas.push("BAJAS_EN_REVISION")
   if (f.vencida > 0) alertas.push("EVIDENCIA_VENCIDA")
   if (f.conflicto) alertas.push("CONFLICTO")
+  if (f.alteracion) alertas.push("REGISTRO_ALTERADO")
   return {
     ultimoLatidoHaceMs, sinExportar: f.sinExportar, sinExportarHaceMs: hace(f.desde),
     bajas: { pendientes: f.pendientes, haceMs: hace(f.bajaDesde), aConfirmar: f.aConfirmar, enRevision: f.enRevision }, evidenciaVencida: f.vencida, alertas,

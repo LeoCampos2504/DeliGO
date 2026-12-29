@@ -1,24 +1,45 @@
 // ============================================
 // T7-F19-C7 — Control de apertura del proceso
 // ============================================
-// Contrato: codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md §8 y §16. Decide si este proceso puede atender y lo deja en
+// Contrato: codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md §8, §16 y §17. Decide si este proceso puede atender y lo deja en
 // apertura-estado.ts. Con el registro sin exigir se comporta como antes, con dos excepciones que cierran siempre: una base en
 // recuperación, y una base con el registro iniciado en un servidor sin configurar (una variable perdida no abre el servicio).
 import { Prisma, type PrismaClient } from "@prisma/client"
 import { estadoApertura, guardarEstadoApertura } from "@/lib/apertura-estado"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { configuracionRegistro, type ConfiguracionRegistro } from "./configuracion"
-import { anularNuncaExportadas, evaluarApertura } from "./restauracion"
+import { confirmarAlteracion, esAlteracion } from "./integridad"
+import { conLimite } from "./limite"
+import { anularNuncaExportadas, evaluarApertura, type MotivoCierre } from "./restauracion"
 
-interface Senal { iniciado: boolean; estado: string; conflicto: boolean; instancia: string }
+/** Cuánto vale una apertura sin renovarse. Mayor que varias vigilancias; si la vigilancia se traba, el servicio cierra solo. */
+export const VIGENCIA_MS = 60_000
+const ESPERA_BASE_MS = 3_000
+const ESPERA_EVALUACION_MS = 45_000
+
+interface Senal { iniciado: boolean; completo: boolean; estado: string; conflicto: boolean; alteracion: boolean; instancia: string }
 
 /** null: la base no tiene M85 (versión anterior del esquema). Lanza si la base no responde. */
 async function leerSenal(db: PrismaClient): Promise<Senal | null> {
   const [t] = await db.$queryRaw<Array<{ existe: boolean }>>(Prisma.sql`SELECT to_regclass('registro_control') IS NOT NULL AS "existe"`)
   if (!t.existe) return null
+  // «completo»: la primera decisión ya está afuera y la base exige anunciar. Antes de eso, el inicio quedó a mitad de camino.
   const [f] = await db.$queryRaw<Senal[]>(Prisma.sql`
-    SELECT "iniciadoEn" IS NOT NULL AS "iniciado", "estado", "conflictoEn" IS NOT NULL AS "conflicto", "fn_rd_instancia"() AS "instancia" FROM "registro_control" WHERE "id" = 1`)
+    SELECT c."iniciadoEn" IS NOT NULL AS "iniciado", c."estado", c."conflictoEn" IS NOT NULL AS "conflicto", c."alteracionEn" IS NOT NULL AS "alteracion",
+      "fn_rd_instancia"() AS "instancia", c."exigirIntencion" AND EXISTS (
+        SELECT 1 FROM "registro_decisiones" WHERE "secuencia" = 1 AND "exportadaEn" IS NOT NULL) AS "completo"
+    FROM "registro_control" c WHERE c."id" = 1`)
   return f
+}
+
+/** Un corte de un instante no cuenta: se prueba dos veces, con tope de tiempo. */
+async function leerSenalInsistiendo(db: PrismaClient): Promise<Senal | null> {
+  try {
+    return await conLimite(ESPERA_BASE_MS, leerSenal(db), "BASE_TARDA")
+  } catch {
+    await new Promise((r) => setTimeout(r, 500))
+    return conLimite(ESPERA_BASE_MS, leerSenal(db), "BASE_TARDA")
+  }
 }
 
 export type Decision = { abrir: true; senal: Senal | null; verificado: boolean; nuncaExportadas: string[] } | { abrir: false; motivos: string[] }
@@ -27,7 +48,7 @@ export type Decision = { abrir: true; senal: Senal | null; verificado: boolean; 
 export async function decidirApertura(db: PrismaClient, config: ConfiguracionRegistro = configuracionRegistro()): Promise<Decision> {
   let senal: Senal | null
   try {
-    senal = await leerSenal(db)
+    senal = await leerSenalInsistiendo(db)
   } catch (error) {
     if (config.exigido) return { abrir: false, motivos: ["BASE_INACCESIBLE"] }
     console.error("[Apertura] La base no respondió; se vuelve a comprobar:", safeErrorForLog(error))
@@ -39,38 +60,69 @@ export async function decidirApertura(db: PrismaClient, config: ConfiguracionReg
   }
   if (!config.contexto) return { abrir: false, motivos: [config.problema] }
   if (!senal) return { abrir: false, motivos: ["REGISTRO_NO_INICIADO"] }
-  const r = await evaluarApertura(db, config.contexto)
-  return r.abrir ? { abrir: true, senal, verificado: true, nuncaExportadas: r.nuncaExportadas } : { abrir: false, motivos: r.motivos }
+  if (senal.alteracion) return { abrir: false, motivos: ["REGISTRO_BLOQUEADO"] }
+  if (senal.iniciado && !senal.completo) return { abrir: false, motivos: ["REGISTRO_INICIO_INCOMPLETO"] }
+  try {
+    const r = await conLimite(ESPERA_EVALUACION_MS, evaluarApertura(db, config.contexto))
+    return r.abrir ? { abrir: true, senal, verificado: true, nuncaExportadas: r.nuncaExportadas } : { abrir: false, motivos: r.motivos }
+  } catch {
+    return { abrir: false, motivos: ["REGISTRO_INACCESIBLE"] }
+  }
 }
 
-const INSTANCIA = Symbol.for("deligo.apertura.instancia")
+const VERIFICADA = Symbol.for("deligo.apertura.instancia")
+/** Servidor de la base sobre el que se hizo la última verificación entera. undefined: no hay ninguna que siga valiendo. */
 const global = globalThis as unknown as Record<symbol, string | null | undefined>
 
+/** ¿Sigue valiendo la última verificación? Sólo señales de la base: el almacenamiento externo caído no cierra el servicio. */
+function sigueValiendo(s: Senal | null, verificada: string | null, exigido: boolean): boolean {
+  if ((s?.instancia ?? null) !== verificada) return false
+  if (!exigido) return !s || (!s.iniciado && s.estado === "NORMAL")
+  // Una alteración confirmada en marcha suspende lo irreversible (integridad.ts), pero no invalida la base: no cierra acá. Al
+  // próximo arranque, sí.
+  return s !== null && s.iniciado && s.completo && s.estado === "NORMAL" && !s.conflicto
+}
+
+function cerrar(motivos: string[]): false {
+  const nuevo = estadoApertura()?.motivos.join() !== motivos.join() || estadoApertura()?.abierto
+  guardarEstadoApertura(false, motivos)
+  if (nuevo) console.error("[Apertura] Servicio cerrado al público:", motivos.join(", "))
+  return false
+}
+
 /**
- * Comprueba y publica el resultado. Con el servicio ya abierto sólo mira señales baratas: si cambió el servidor de la base
- * (reinicio o restauración), su estado, o apareció un conflicto, cierra PRIMERO y vuelve a evaluar todo.
+ * Comprueba y publica el resultado.
+ *
+ * Con una verificación previa mira sólo señales de la base. Si cambió el servidor, su estado, el inicio del registro o apareció
+ * un conflicto, cierra PRIMERO y vuelve a evaluar todo. Si la base no responde y el registro se exige, cierra: nada garantiza que
+ * al volver sea la misma. Vuelve a abrir sin más sólo si es el mismo servidor, sin interrupciones.
  */
 export async function revisarApertura(db: PrismaClient, config = configuracionRegistro()): Promise<boolean> {
-  const actual = estadoApertura()
-  if (actual?.abierto && global[INSTANCIA] !== undefined) {
+  const verificada = global[VERIFICADA]
+  const vigencia = config.exigido ? VIGENCIA_MS : null
+  if (verificada !== undefined) {
+    let s: Senal | null
     try {
-      const s = await leerSenal(db)
-      if ((s?.instancia ?? null) === global[INSTANCIA] && (!s || (s.estado === "NORMAL" && !(config.exigido && s.conflicto)))) return true
+      s = await leerSenalInsistiendo(db)
     } catch {
-      return true // la base no responde: nada se puede leer ni escribir; al volver, la instancia dirá si cambió
+      return config.exigido ? cerrar(["BASE_INACCESIBLE"]) : estadoApertura()?.abierto !== false
     }
-    if (config.exigido) guardarEstadoApertura(false, ["VERIFICANDO"])
+    if (sigueValiendo(s, verificada, config.exigido)) {
+      guardarEstadoApertura(true, [], vigencia)
+      return true
+    }
+    global[VERIFICADA] = undefined
+    cerrar(["VERIFICANDO"])
   }
   const d = await decidirApertura(db, config)
   if (!d.abrir) {
-    guardarEstadoApertura(false, d.motivos)
-    global[INSTANCIA] = undefined
-    if (estadoApertura()!.desde > Date.now() - 1_000) console.error("[Apertura] Servicio cerrado al público:", d.motivos.join(", "))
+    cerrar(d.motivos)
+    if (config.exigido && config.contexto && d.motivos.some((m) => esAlteracion(m as MotivoCierre))) await confirmarAlteracion(db, config.contexto)
     return false
   }
   if (d.nuncaExportadas.length > 0) await cerrarAjenasNuncaExportadas(db, d.nuncaExportadas)
-  global[INSTANCIA] = d.verificado ? (d.senal?.instancia ?? null) : undefined
-  guardarEstadoApertura(true, [])
+  global[VERIFICADA] = d.verificado ? (d.senal?.instancia ?? null) : undefined
+  guardarEstadoApertura(true, [], vigencia)
   return true
 }
 

@@ -10,13 +10,17 @@ import { safeErrorForLog } from "@/lib/log-safe-error"
 import { notifySuperadmins } from "@/lib/superadmin-notifications"
 import { revisarApertura } from "./apertura"
 import { configuracionRegistro } from "./configuracion"
+import { estadoApertura } from "@/lib/apertura-estado"
 import { saludRegistro, type Alerta } from "./estado"
 import { ranuraDe } from "./formato"
+import { comprobarIntegridad, type Integridad } from "./integridad"
 import { emitirLatido } from "./latidos"
-import { sincronizarRegistro, type ContextoRegistro } from "./registro"
-import { evaluarApertura } from "./restauracion"
+import { controlRegistro, sincronizarRegistro, type ContextoRegistro } from "./registro"
 
-export const VUELTA_MS = 15_000
+/** Cada cuánto se mira la base con el servicio abierto, y cada cuánto si se cerró por no poder llegar a ella. */
+export const VIGILANCIA_MS = 15_000
+const REINTENTO_MS = 3_000
+const TRABAJO_MS = 60_000
 const REPETIR_ALERTA_MS = 60 * 60_000
 const VERIFICACION_COMPLETA_MS = 24 * 60 * 60_000
 
@@ -28,7 +32,7 @@ const TEXTO: Record<Alerta, string> = {
   BAJAS_EN_REVISION: "Hay bajas de cuenta que necesitan revisión.",
   EVIDENCIA_VENCIDA: "Quedó contenido de una retención terminada sin borrar.",
   CONFLICTO: "Dos bases escribieron el mismo registro.",
-  REGISTRO_ALTERADO: "La verificación completa del registro externo encontró diferencias.",
+  REGISTRO_ALTERADO: "El registro externo fue alterado o perdió datos. Las bajas y vinculaciones quedaron suspendidas hasta que alguien lo resuelva.",
 }
 const avisadas = new Map<Alerta, number>()
 
@@ -58,60 +62,65 @@ async function paso(nombre: string, fn: () => Promise<unknown>) {
 }
 
 let ultimaRanura = ""
-let ultimaVuelta = 0
 let verificadoEn = -Infinity
-let alterado = false
 
-/** Una vuelta completa, con el servicio abierto y el registro configurado. Cada paso está aislado de los demás. */
-export async function trabajarRegistro(reg: ContextoRegistro, ahora = new Date()): Promise<void> {
-  await paso("la exportación", () => sincronizarRegistro(db, reg))
+/**
+ * Una vuelta completa, con el servicio abierto y el registro configurado. Primero se comprueba la integridad; lo que escribe viene
+ * después, y sólo si está íntegro. Cada paso está aislado de los demás.
+ */
+export async function trabajarRegistro(reg: ContextoRegistro, momento?: Date): Promise<void> {
+  const ahora = momento ?? new Date()
   const ranura = ranuraDe(ahora)
-  if (ranura !== ultimaRanura) {
-    await paso("el latido", async () => { await emitirLatido(db, reg, ahora); ultimaRanura = ranura })
-  }
-  await paso("las bajas", () => procesarSolicitudesDeBaja(db, reg))
-  // El arranque lee sólo lo nuevo: una vez por día se relee todo. Una diferencia avisa; no cierra un servicio que está sano.
-  if (ahora.getTime() - verificadoEn >= VERIFICACION_COMPLETA_MS) {
-    await paso("la verificación completa", async () => {
-      const r = await evaluarApertura(db, reg, { completa: true })
-      if (!r.abrir && r.motivos.includes("REGISTRO_INACCESIBLE")) return // se repite en la próxima vuelta
-      alterado = !r.abrir
-      if (!r.abrir) console.error("[Registro] Verificación completa:", r.motivos.join(", "))
-      verificadoEn = ahora.getTime()
-    })
+  let integridad = "sin_comprobar" as Integridad["estado"]
+  await paso("la comprobación", async () => {
+    const c = await controlRegistro(db)
+    if (c.alteracionEn || c.conflictoEn) { integridad = "alterado"; return }
+    // En cada ranura, lo nuevo; una vez por día, todo. Entre ranuras vale la anterior: cada baja lo comprueba por su cuenta.
+    const completa = ahora.getTime() - verificadoEn >= VERIFICACION_COMPLETA_MS
+    integridad = ranura !== ultimaRanura || completa ? (await comprobarIntegridad(db, reg, { completa })).estado : "integro"
+    if (completa && integridad !== "sin_comprobar") verificadoEn = ahora.getTime()
+  })
+  if (integridad === "integro") {
+    await paso("la exportación", () => sincronizarRegistro(db, reg))
+    if (ranura !== ultimaRanura) await paso("el latido", async () => { await emitirLatido(db, reg, momento); ultimaRanura = ranura })
+    await paso("las bajas", () => procesarSolicitudesDeBaja(db, reg))
   }
   await paso("las alertas", async () => {
     const { alertas, ...cantidades } = await saludRegistro(db, reg, ahora)
-    if (alterado) alertas.push("REGISTRO_ALTERADO")
     // Lo que venció se borra acá mismo: no depende de que alguien haya programado el mantenimiento en este entorno.
     if (cantidades.evidenciaVencida > 0) await finalizarMensajesDeCuentasEliminadas()
     await avisarAlertas(alertas, cantidades, ahora.getTime())
   })
 }
 
-let enCurso = false
-async function vuelta() {
-  if (enCurso) return
-  enCurso = true
-  try {
-    const abierto = await revisarApertura(db)
-    const config = configuracionRegistro()
-    if (abierto && config.exigido && config.contexto && Date.now() - ultimaVuelta >= 4 * VUELTA_MS) {
-      ultimaVuelta = Date.now()
-      await trabajarRegistro(config.contexto)
-    }
-  } catch (error) {
-    console.error("[Registro] Falló la vuelta:", safeErrorForLog(error))
-  } finally {
-    enCurso = false
+/** Repite sin superponerse: la próxima se programa cuando termina la anterior. */
+function repetir(nombre: string, fn: () => Promise<number>) {
+  const correr = async () => {
+    let espera = VIGILANCIA_MS
+    try { espera = await fn() } catch (error) { console.error(`[Registro] Falló ${nombre}:`, safeErrorForLog(error)) }
+    setTimeout(() => void correr(), espera).unref?.()
   }
+  return correr
 }
 
 const INICIADO = Symbol.for("deligo.registro.trabajador")
+
+/**
+ * Dos ciclos independientes: la vigilancia de la apertura nunca espera al trabajo del registro, que habla con el almacenamiento y
+ * puede demorarse. Si la propia vigilancia se trabara, la apertura vence sola (VIGENCIA_MS).
+ */
 export async function iniciarControlDeApertura(): Promise<void> {
   const global = globalThis as unknown as Record<symbol, boolean | undefined>
   if (global[INICIADO]) return
   global[INICIADO] = true
-  await vuelta()
-  setInterval(() => void vuelta(), VUELTA_MS).unref?.()
+  await repetir("la vigilancia", async () => {
+    await revisarApertura(db)
+    return estadoApertura()?.motivos.some((m) => m === "BASE_INACCESIBLE" || m === "VERIFICANDO") ? REINTENTO_MS : VIGILANCIA_MS
+  })()
+  void repetir("el trabajo", async () => {
+    const config = configuracionRegistro()
+    if (!config.exigido || !config.contexto || !estadoApertura()?.abierto) return VIGILANCIA_MS
+    await trabajarRegistro(config.contexto)
+    return TRABAJO_MS
+  })()
 }

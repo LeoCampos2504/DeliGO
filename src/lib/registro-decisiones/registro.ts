@@ -10,7 +10,7 @@ import type { AlmacenRegistro } from "./almacen"
 import { abrirSobre, cerrarSobre, datosDeRotacion, type Firmante, type Llavero } from "./firma"
 import {
   canonico, claveDecision, claveIntencion, claveQueRige, hashCuerpo, VERSION_REGISTRO,
-  type CuerpoDecision, type CuerpoIntencion, type Entorno, type TipoDecision, type TipoIntencion,
+  type CuerpoDecision, type CuerpoIntencion, type Entorno, type TipoDecision, type TipoIntencion, type Turnos,
 } from "./formato"
 
 type Tx = Prisma.TransactionClient
@@ -32,6 +32,10 @@ export class RegistroConflictoError extends Error {
   constructor(readonly clave: string) { super("REGISTRO_CONFLICTO") }
 }
 
+/** Alteración confirmada o conflicto: no se anuncia, no se exporta ni se late hasta que una persona lo resuelva. */
+export class RegistroSuspendidoError extends Error {
+  constructor() { super("REGISTRO_BLOQUEADO") }
+}
 /** Falta la clave privada que rige en esa secuencia: no se exporta con otra. */
 export class FirmaNoDisponibleError extends Error {
   constructor(readonly clave: string) { super("REGISTRO_FIRMA_NO_DISPONIBLE") }
@@ -45,17 +49,23 @@ async function exigirIniciado(db: PrismaClient, reg: ContextoRegistro) {
   const c = await controlRegistro(db)
   if (!c.entorno) throw new RegistroNoIniciadoError()
   if (c.entorno !== reg.entorno) throw new Error("REGISTRO_ENTORNO_DISTINTO")
+  if (c.alteracionEn || c.conflictoEn) throw new RegistroSuspendidoError()
   return c
 }
 
-/** Clave que rige en una secuencia, según el inicio y las rotaciones que guarda la base. */
-export async function claveVigente(db: PrismaClient, llavero: Llavero, secuencia: number): Promise<string> {
+/** Quién firmó desde cuándo, según el inicio y las rotaciones que guarda la base. */
+export async function turnosDeClave(db: PrismaClient): Promise<Turnos> {
   const filas = await db.registroDecision.findMany({
     where: { tipo: { in: ["inicio_registro", "rotacion_clave"] }, secuencia: { not: null } }, orderBy: { secuencia: "asc" }, select: { tipo: true, secuencia: true, datos: true },
   })
   const inicial = (filas.find((f) => f.tipo === "inicio_registro")?.datos as { clave?: string } | undefined)?.clave ?? ""
   const rotaciones = filas.filter((f) => f.tipo === "rotacion_clave").map((f) => ({ secuencia: Number(f.secuencia), entra: (f.datos as { entra: string }).entra }))
-  return claveQueRige(secuencia, inicial, rotaciones, llavero)
+  return { inicial, rotaciones }
+}
+
+export async function claveVigente(db: PrismaClient, llavero: Llavero, secuencia: number): Promise<string> {
+  const t = await turnosDeClave(db)
+  return claveQueRige(secuencia, t.inicial, t.rotaciones, llavero)
 }
 
 async function firmantePara(db: PrismaClient, reg: ContextoRegistro, secuencia: number): Promise<Firmante> {

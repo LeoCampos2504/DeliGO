@@ -10,10 +10,10 @@ import type { AlmacenRegistro } from "./almacen"
 import { abrirSobre } from "./firma"
 import {
   claveDecision, claveIntencion, conciliarIntenciones, prefijoDecisiones, prefijoIntenciones, verificarCadena,
-  type CuerpoDecision, type CuerpoIntencion, type CuerpoLatido, type DecisionExterna, type ObjetoRegistro, type ProblemaRegistro, type TipoDecision,
+  revisarLatidos, type CuerpoDecision, type CuerpoIntencion, type DecisionExterna, type LatidoLeido, type ObjetoRegistro, type ProblemaRegistro, type TipoDecision,
 } from "./formato"
-import { ultimoLatido } from "./latidos"
-import { claveVigente, controlRegistro, cuerpoIntencion, usarIntencion, type ContextoRegistro } from "./registro"
+import { leerLatidos } from "./latidos"
+import { claveVigente, controlRegistro, cuerpoIntencion, turnosDeClave, usarIntencion, type ContextoRegistro } from "./registro"
 
 type Tx = Prisma.TransactionClient
 
@@ -50,6 +50,8 @@ type Lectura =
       abiertas: CuerpoIntencion[]
       /** Hay intenciones afuera que la base no conoce. */
       desconocidas: number
+      /** Identificadores de todas las que hay afuera. */
+      presentes: ReadonlySet<string>
       /** Intenciones de la base, abiertas, que nunca se exportaron Y cuya ausencia afuera se acaba de comprobar. */
       nuncaExportadas: string[]
     }
@@ -93,7 +95,8 @@ async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: b
     secuencia: Number(base.secuencia), hashAnterior: (JSON.parse(base.cuerpo!) as CuerpoDecision).hashAnterior,
     claveVigente: await claveVigente(db, llavero, Number(base.secuencia)),
   } : undefined
-  // Las locales se leen ANTES que las externas: una que se exporta en este momento ya figura en las dos.
+  // Lo que la base da por exportado se lee ANTES que lo externo: así, otro proceso exportando ahora no parece un faltante.
+  const ultimaExportada = await db.registroDecision.aggregate({ where: { exportadaEn: { not: null } }, _max: { secuencia: true } })
   const locales = await db.intencionDecision.findMany({ select: { id: true, tipo: true, sujetoId: true, creadaEn: true, exportadaEn: true, cerradaEn: true } })
   let objetos: ObjetoRegistro[]
   let clavesIntencion: string[]
@@ -118,7 +121,6 @@ async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: b
   if (!intenciones.ok) return no(intenciones.problema)
 
   const ultimaExterna = cadena.decisiones.at(-1)?.secuencia ?? 0
-  const ultimaExportada = await db.registroDecision.aggregate({ where: { exportadaEn: { not: null } }, _max: { secuencia: true } })
   if (Number(ultimaExportada._max.secuencia ?? 0) > ultimaExterna) return no("REGISTRO_EXTERNO_INCOMPLETO")
   // La última decisión en común debe ser idéntica; por la cadena, eso prueba todo lo anterior.
   const comun = Math.min(Number(control.ultimaSecuencia), ultimaExterna)
@@ -140,12 +142,26 @@ async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: b
     const sobre = contenido === undefined ? null : abrirSobre(clave, contenido, llavero)
     if (sobre?.ok && sobre.cuerpo !== cuerpoIntencion(entorno, i)) return no("REGISTRO_DIVERGENTE")
   }
-  const conocidas = new Set(locales.map((i) => claveIntencion(entorno, i.id)))
+  // Y lo que la base conoce, DESPUÉS: una intención nueva puede haber salido mientras se leía.
+  const conocidas = new Set((await db.intencionDecision.findMany({ select: { id: true } })).map((i) => claveIntencion(entorno, i.id)))
   for (const d of await db.registroDecision.findMany({ where: { intencionId: { not: null } }, select: { intencionId: true } })) conocidas.add(claveIntencion(entorno, d.intencionId!))
   return {
     ok: true, decisiones: cadena.decisiones, ultimaExterna, abiertas: completa ? intenciones.abiertas : [],
     desconocidas: clavesIntencion.filter((k) => !conocidas.has(k)).length, nuncaExportadas,
+    presentes: new Set(clavesIntencion.map((k) => k.slice(prefijoIntenciones(entorno).length, -".json".length))),
   }
+}
+
+/** Lo que dicen los latidos, contra lo que se acaba de leer afuera y lo que sabe la base. */
+async function cotejarLatidos(db: PrismaClient, reg: ContextoRegistro, latidos: readonly LatidoLeido[], r: Extract<Lectura, { ok: true }>): Promise<MotivoCierre | null> {
+  if (latidos.length === 0) return null
+  // Las rotaciones posteriores al respaldo no están en la base, pero sí en lo que se acaba de leer y verificar afuera.
+  const t = await turnosDeClave(db)
+  const externas = r.decisiones.filter((d) => d.tipo === "rotacion_clave" && !t.rotaciones.some((x) => x.secuencia === d.secuencia))
+  const turnos = { inicial: t.inicial, rotaciones: [...t.rotaciones, ...externas.map((d) => ({ secuencia: d.secuencia, entra: d.datos.entra as string }))].sort((a, b) => a.secuencia - b.secuencia) }
+  const propias = await db.registroDecision.findMany({ where: { secuencia: { in: [...new Set(latidos.map((l) => l.secuencia))] } }, select: { secuencia: true, hash: true } })
+  const hashes = new Map([...r.decisiones.map((d) => [d.secuencia, d.hash] as const), ...propias.map((d) => [Number(d.secuencia), d.hash!] as const)])
+  return revisarLatidos(latidos, { ultimaExterna: r.ultimaExterna, hashDe: (n) => hashes.get(n), intencionesPresentes: r.presentes, turnos, llavero: reg.llavero })
 }
 
 /**
@@ -164,7 +180,17 @@ export async function anularNuncaExportadas(db: PrismaClient, ids: readonly stri
  * Una decisión que la base ya tenía confirmada, pero sin numerar al tomar el respaldo, sólo recibe su número.
  */
 export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro): Promise<{ importadas: number; inciertas: number }> {
+  // Antes de escribir nada: los latidos pueden mostrar que falta algo que ninguna decisión nombra.
+  let l: Awaited<ReturnType<typeof leerLatidos>>
+  try {
+    l = await leerLatidos(reg, new Date(), Infinity)
+  } catch {
+    throw new RecuperacionRechazadaError(["REGISTRO_INACCESIBLE"])
+  }
+  if (!l.ok) throw new RecuperacionRechazadaError([l.problema])
   const r = await leerRegistro(db, reg, true)
+  const problema = r.ok ? await cotejarLatidos(db, reg, l.latidos, r) : null
+  if (problema) throw new RecuperacionRechazadaError([problema])
   if (!r.ok) throw new RecuperacionRechazadaError(r.motivos)
   await db.registroControl.updateMany({ where: { id: 1, estado: "NORMAL" }, data: { estado: "RESTAURACION" } })
   await db.registroControl.updateMany({ where: { id: 1, conflictoEn: { not: null } }, data: { conflictoEn: null } })
@@ -199,6 +225,8 @@ export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro):
       data: { id: i.id, tipo: i.tipo, sujetoId: i.sujetoId, creadaEn: new Date(i.creadaEn), exportadaEn: ahora, importadaEn: ahora },
     })
   }
+  // El respaldo puede ser de antes de que se exigiera anunciar (inicio a medio hacer): una base en uso siempre lo exige.
+  await db.registroControl.updateMany({ where: { id: 1, exigirIntencion: false }, data: { exigirIntencion: true } })
   // Lo que nunca salió no se ejecutó, y consta. Una solicitud de baja en ese estado queda «a confirmar» (trigger de M86).
   await anularNuncaExportadas(db, r.nuncaExportadas)
   return { importadas, inciertas: await db.intencionDecision.count({ where: { cerradaEn: null } }) }
@@ -409,6 +437,8 @@ export async function cerrarAccesos(db: PrismaClient): Promise<void> {
   }, { timeout: 60_000 })
 }
 
+/** Dos horas de latidos alcanzan para ver un retroceso reciente; la lectura completa mira dos días. */
+const LATIDOS_AL_ARRANCAR = 24
 export type Falla = { momento: Date; silencioMaximoMs: number }
 export type ResultadoApertura = { abrir: true; nuncaExportadas: string[] } | { abrir: false; motivos: MotivoCierre[] }
 
@@ -418,25 +448,24 @@ export type ResultadoApertura = { abrir: true; nuncaExportadas: string[] } | { a
  */
 export async function evaluarApertura(db: PrismaClient, reg: ContextoRegistro, p: { falla?: Falla; completa?: boolean } = {}): Promise<ResultadoApertura> {
   let r: Lectura
-  let latido: CuerpoLatido | null
+  let latidos: LatidoLeido[]
+  const completa = p.completa === true || p.falla !== undefined
   let control: Awaited<ReturnType<typeof controlRegistro>>
   try {
     control = await controlRegistro(db)
-    // El latido se lee ANTES que la cadena: nunca promete más de lo que ya estaba exportado en ese momento.
-    const l = await ultimoLatido(reg, p.falla?.momento ?? new Date())
+    // Los latidos se leen ANTES que la cadena: nunca prometen más de lo que ya estaba exportado en ese momento.
+    const l = await leerLatidos(reg, p.falla?.momento ?? new Date(), completa || control.estado === "RESTAURACION" ? Infinity : LATIDOS_AL_ARRANCAR)
     if (!l.ok) return { abrir: false, motivos: [l.problema] }
-    latido = l.latido
-    r = await leerRegistro(db, reg, p.completa === true || p.falla !== undefined || control.estado === "RESTAURACION")
+    latidos = l.latidos
+    r = await leerRegistro(db, reg, completa || control.estado === "RESTAURACION")
+    control = await controlRegistro(db) // después de leer afuera: otra decisión pudo sellarse mientras tanto
   } catch {
     return { abrir: false, motivos: ["REGISTRO_INACCESIBLE"] }
   }
   if (!r.ok) return { abrir: false, motivos: r.motivos }
   const motivos: MotivoCierre[] = []
-  if (latido) {
-    if (latido.secuencia > r.ultimaExterna) motivos.push("REGISTRO_EXTERNO_INCOMPLETO") // falta el final
-    const local = await db.registroDecision.findUnique({ where: { secuencia: latido.secuencia }, select: { hash: true } })
-    if (local && local.hash !== latido.hash) motivos.push("REGISTRO_DIVERGENTE")
-  }
+  const problema = await cotejarLatidos(db, reg, latidos, r)
+  if (problema) motivos.push(problema)
   if (r.ultimaExterna > Number(control.ultimaSecuencia)) motivos.push("BASE_ATRASADA")
   if (await db.registroDecision.count({ where: { importadaEn: { not: null }, reaplicadaEn: null } })) motivos.push("DECISIONES_SIN_REAPLICAR")
   // En una base que nunca se restauró, tener algo por exportar o una intención en curso es normal. Pero una base restaurada
@@ -460,7 +489,7 @@ export async function evaluarApertura(db: PrismaClient, reg: ContextoRegistro, p
   if (control.conflictoEn) motivos.push("CONFLICTO")
   if (control.estado === "RESTAURACION" && !control.accesosCerradosEn) motivos.push("ACCESOS_SIN_CERRAR")
   // Sólo cuentan los latidos anteriores a la falla: los de la propia recuperación no prueban nada.
-  if (p.falla && (!latido || Date.parse(latido.emitidoEn) < p.falla.momento.getTime() - p.falla.silencioMaximoMs)) motivos.push("REGISTRO_SILENCIOSO")
+  if (p.falla && (latidos.length === 0 || Date.parse(latidos[0].emitidoEn) < p.falla.momento.getTime() - p.falla.silencioMaximoMs)) motivos.push("REGISTRO_SILENCIOSO")
   return motivos.length === 0 ? { abrir: true, nuncaExportadas: r.nuncaExportadas } : { abrir: false, motivos: [...new Set(motivos)] }
 }
 

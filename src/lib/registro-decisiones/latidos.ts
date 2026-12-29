@@ -2,18 +2,21 @@
 // T7-F19-C7 — Latido del registro: cada 5 minutos, fuera de la cadena
 // ============================================
 // Contrato: codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md §15.3. Dice hasta qué decisión estaba exportado el registro en ese
-// momento. Sirve para dos cosas: notar que falta el final de la cadena, y notar que el servidor dejó de escribir.
-import type { PrismaClient } from "@prisma/client"
+// momento, y qué intenciones. Sirve para notar que después falta algo, y que el servidor dejó de escribir. Quién compara los
+// latidos entre sí y con la cadena: revisarLatidos (formato.ts), desde evaluarApertura.
+import { Prisma, type PrismaClient } from "@prisma/client"
 import { abrirSobre, cerrarSobre } from "./firma"
-import { canonico, claveLatido, leerLatido, prefijoLatidos, ranuraDe, VERSION_REGISTRO, type CuerpoLatido, type ProblemaRegistro } from "./formato"
+import { canonico, claveLatido, leerLatido, prefijoLatidos, ranuraDe, VERSION_REGISTRO, type CuerpoLatido, type LatidoLeido, type ProblemaRegistro } from "./formato"
 import { claveVigente, controlRegistro, FirmaNoDisponibleError, type ContextoRegistro } from "./registro"
 
 const DIA_MS = 86_400_000
 
 /** «ya_habia»: otro proceso latió en la misma ranura. No late una base en recuperación, en conflicto o sin nada exportado. */
-export async function emitirLatido(db: PrismaClient, reg: ContextoRegistro, ahora = new Date()): Promise<"emitido" | "ya_habia" | "no_corresponde"> {
+export async function emitirLatido(db: PrismaClient, reg: ContextoRegistro, momento?: Date): Promise<"emitido" | "ya_habia" | "no_corresponde"> {
+  // La hora es la de la base: dos procesos con relojes distintos no deben parecer un retroceso.
+  const ahora = momento ?? (await db.$queryRaw<Array<{ ahora: Date }>>(Prisma.sql`SELECT "fn_c3_ahora_utc"() AS "ahora"`))[0].ahora
   const control = await controlRegistro(db)
-  if (control.estado !== "NORMAL" || control.conflictoEn || control.entorno !== reg.entorno) return "no_corresponde"
+  if (control.estado !== "NORMAL" || control.conflictoEn || control.alteracionEn || control.entorno !== reg.entorno) return "no_corresponde"
   const ultima = await db.registroDecision.findFirst({ where: { exportadaEn: { not: null } }, orderBy: { secuencia: "desc" }, select: { secuencia: true, hash: true } })
   if (!ultima) return "no_corresponde"
   const secuencia = Number(ultima.secuencia)
@@ -22,9 +25,16 @@ export async function emitirLatido(db: PrismaClient, reg: ContextoRegistro, ahor
   if (!firmante) throw new FirmaNoDisponibleError(id)
   const ranura = ranuraDe(ahora)
   const clave = claveLatido(reg.entorno, ranura)
+  // Las que pasaron por una recuperación y ya se habían cerrado no tienen fila propia: constan en su decisión.
+  const [intenciones] = await db.$queryRaw<Array<{ cantidad: number; abiertas: string[] }>>(Prisma.sql`
+    SELECT (SELECT count(*)::int FROM (
+        SELECT "id" FROM "intenciones_decision" WHERE "exportadaEn" IS NOT NULL
+        UNION SELECT "intencionId" FROM "registro_decisiones" WHERE "importadaEn" IS NOT NULL AND "intencionId" IS NOT NULL
+          AND NOT ("tipo" = 'intencion_anulada' AND "datos" ->> 'exportada' = 'false')) x) AS "cantidad",
+      ARRAY(SELECT "id" FROM "intenciones_decision" WHERE "exportadaEn" IS NOT NULL AND "cerradaEn" IS NULL ORDER BY "id") AS "abiertas"`)
   const cuerpo: CuerpoLatido = {
     v: VERSION_REGISTRO, entorno: reg.entorno, ranura, emitidoEn: ahora.toISOString(), secuencia, hash: ultima.hash!,
-    intencionesAbiertas: await db.intencionDecision.count({ where: { cerradaEn: null } }),
+    intenciones: intenciones.cantidad, abiertas: intenciones.abiertas,
   }
   if ((await reg.almacen.crear(clave, cerrarSobre(clave, canonico(cuerpo), firmante))) === "creado") return "emitido"
   // Que ya exista es normal con dos procesos sobre la MISMA base. Si cuenta otra historia, hay dos bases escribiendo.
@@ -36,17 +46,27 @@ export async function emitirLatido(db: PrismaClient, reg: ContextoRegistro, ahor
   return "ya_habia"
 }
 
-/** El más reciente emitido hasta \`hasta\`, mirando ese día y el anterior. Uno ilegible o mal firmado es un problema, no una ausencia. */
-export async function ultimoLatido(reg: ContextoRegistro, hasta: Date): Promise<{ ok: true; latido: CuerpoLatido | null } | { ok: false; problema: ProblemaRegistro }> {
+/** Los más recientes emitidos hasta `hasta` (del más nuevo al más viejo), mirando ese día y el anterior. Uno ilegible es un problema, no una ausencia. */
+export async function leerLatidos(reg: ContextoRegistro, hasta: Date, cantidad: number): Promise<{ ok: true; latidos: LatidoLeido[] } | { ok: false; problema: ProblemaRegistro }> {
+  const latidos: LatidoLeido[] = []
   for (const dia of [hasta, new Date(hasta.getTime() - DIA_MS)]) {
     const claves = (await reg.almacen.listar(prefijoLatidos(reg.entorno, dia.toISOString().slice(0, 10)))).reverse()
-    for (const clave of claves) {
-      const contenido = await reg.almacen.leer(clave)
-      if (contenido === null) throw new Error("REGISTRO_OBJETO_AUSENTE")
-      const r = leerLatido(reg.entorno, { clave, contenido }, reg.llavero)
-      if (!r.ok) return r
-      if (Date.parse(r.latido.emitidoEn) <= hasta.getTime()) return r
+    for (let i = 0; i < claves.length && latidos.length < cantidad; i += 20) {
+      const leidos = await Promise.all(claves.slice(i, i + 20).map(async (clave) => {
+        const contenido = await reg.almacen.leer(clave)
+        if (contenido === null) throw new Error("REGISTRO_OBJETO_AUSENTE")
+        return leerLatido(reg.entorno, { clave, contenido }, reg.llavero)
+      }))
+      for (const l of leidos) {
+        if (!l.ok) return l
+        if (Date.parse(l.latido.emitidoEn) <= hasta.getTime() && latidos.length < cantidad) latidos.push(l.latido)
+      }
     }
   }
-  return { ok: true, latido: null }
+  return { ok: true, latidos }
+}
+
+export async function ultimoLatido(reg: ContextoRegistro, hasta: Date): Promise<{ ok: true; latido: LatidoLeido | null } | { ok: false; problema: ProblemaRegistro }> {
+  const r = await leerLatidos(reg, hasta, 1)
+  return r.ok ? { ok: true, latido: r.latidos[0] ?? null } : r
 }

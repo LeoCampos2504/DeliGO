@@ -17,6 +17,8 @@ import { processPendingChatAttachmentDeletions } from "@/lib/chat-attachment-del
 import { sendAccountDeletedEmail } from "@/lib/email"
 import { safeErrorForLog } from "@/lib/log-safe-error"
 import { claveIntencion } from "./registro-decisiones/formato"
+import { comprobarIntegridad } from "./registro-decisiones/integridad"
+import { conLimite } from "./registro-decisiones/limite"
 import { exportarIntencion, sincronizarRegistro, usarIntencion, type ContextoRegistro } from "./registro-decisiones/registro"
 
 type Tx = Prisma.TransactionClient
@@ -30,6 +32,7 @@ export const ESPERAS_MIN = [1, 5, 15, 60] as const
 export const INTENTOS_ANTES_DE_REVISION = 30
 const LEASE_MS = 2 * 60_000
 const EXPORTACION_MS = 8_000
+const INTEGRIDAD_MS = 20_000
 const LOTE = 20
 
 export type EstadoBaja = (typeof ESTADOS_ACTIVOS)[number]
@@ -71,11 +74,6 @@ const bloquear = async (tx: Tx, id: string) =>
   (await tx.$queryRaw<Array<{ id: string; clienteId: string; intencionId: string; estado: string; leaseToken: string | null; confirmadaEn: Date }>>(Prisma.sql`
     SELECT "id", "clienteId", "intencionId", "estado", "leaseToken", "confirmadaEn" FROM "solicitudes_baja_cuenta" WHERE "id" = ${id} FOR UPDATE`))[0]
 
-const dentroDe = <T>(ms: number, p: Promise<T>): Promise<T> => {
-  let reloj: ReturnType<typeof setTimeout>
-  return Promise.race([p, new Promise<never>((_, no) => { reloj = setTimeout(() => no(new Error("REGISTRO_TARDA")), ms) })]).finally(() => clearTimeout(reloj))
-}
-
 const codigoBase = (error: unknown) => {
   const e = error as { message?: unknown; meta?: unknown }
   return `${String(e?.message ?? "")} ${JSON.stringify(e?.meta ?? {})}`.match(/DELIGO_(?:RD|SB)_[A-Z_]+/g)?.at(-1) ?? null
@@ -93,7 +91,7 @@ async function anularIntencionDe(tx: Tx, reg: ContextoRegistro | null, intencion
     // De antes de un reinicio o una restauración: sólo si nunca salió Y se comprueba que afuera no está.
     if (i.exportada || !reg) return false
     try {
-      if ((await dentroDe(EXPORTACION_MS, reg.almacen.leer(claveIntencion(reg.entorno, intencionId)))) !== null) return false
+      if ((await conLimite(EXPORTACION_MS, reg.almacen.leer(claveIntencion(reg.entorno, intencionId)))) !== null) return false
     } catch {
       return false
     }
@@ -202,8 +200,15 @@ const plazoVencido = async (cliente: PrismaClient | Tx, id: string) => (await cl
 const conPedidoEnCurso = async (cliente: PrismaClient | Tx, clienteId: string) =>
   (await cliente.pedido.count({ where: { clienteId, estado: { notIn: [...CLIENT_ACCOUNT_DELETION_TERMINAL_STATES] } } })) > 0
 
+/** Alteración confirmada, conflicto o recuperación: ninguna solicitud se toca, ni gasta intentos. */
+const suspendidas = async (db: PrismaClient) => {
+  const c = await db.registroControl.findUniqueOrThrow({ where: { id: 1 } })
+  return c.alteracionEn !== null || c.conflictoEn !== null || c.estado !== "NORMAL"
+}
+
 /** Un intento. Con `id`, el que hace la propia persona al pedirla; sin él, la siguiente que corresponda. */
 export async function intentarBaja(db: PrismaClient, reg: ContextoRegistro, id?: string): Promise<ResultadoIntento> {
+  if (await suspendidas(db)) return id ? "pendiente" : "nada"
   const s = await tomar(db, id)
   if (!s) return "nada"
   // El servidor de la base cambió desde la confirmación: la persona pudo haberla cancelado en lo que se perdió.
@@ -221,8 +226,14 @@ export async function intentarBaja(db: PrismaClient, reg: ContextoRegistro, id?:
     await soltar(db, s, { estado: "EN_ESPERA", ultimoMotivo: "pedido_en_curso", proximoIntentoEn: dentro(60) })
     return "en_espera"
   }
+  // Ninguna baja se ejecuta como si el registro estuviera íntegro sin haberlo mirado: una alteración queda bloqueada para todos.
+  let integro = false
   try {
-    await dentroDe(EXPORTACION_MS, exportarIntencion(db, reg, s.intencionId))
+    integro = (await conLimite(INTEGRIDAD_MS, comprobarIntegridad(db, reg))).estado === "integro"
+  } catch { /* sin comprobar */ }
+  if (!integro) return reprogramar(db, reg, s, "registro_inaccesible")
+  try {
+    await conLimite(EXPORTACION_MS, exportarIntencion(db, reg, s.intencionId))
   } catch (error) {
     console.warn("[Baja] No se pudo registrar; se reintenta:", safeErrorForLog(error))
     return reprogramar(db, reg, s, "registro_inaccesible")
@@ -234,7 +245,7 @@ export async function intentarBaja(db: PrismaClient, reg: ContextoRegistro, id?:
       const actual = await bloquear(tx, s.id)
       if (!actual || actual.leaseToken !== s.token || actual.intencionId !== s.intencionId || !["PENDIENTE", "EN_ESPERA"].includes(actual.estado)) throw new SolicitudInactivaError()
       const control = await tx.registroControl.findUniqueOrThrow({ where: { id: 1 } })
-      if (control.estado !== "NORMAL" || control.conflictoEn) throw new Error("REGISTRO_NO_NORMAL")
+      if (control.estado !== "NORMAL" || control.conflictoEn || control.alteracionEn) throw new Error("REGISTRO_NO_NORMAL")
       if (await plazoVencido(tx, s.id)) throw new PlazoVencidoError()
       email = (await tx.cliente.findUnique({ where: { id: s.clienteId }, select: { email: true } }))?.email ?? null
       await usarIntencion(tx, s.intencionId)
@@ -263,6 +274,7 @@ export async function intentarBaja(db: PrismaClient, reg: ContextoRegistro, id?:
 
 export async function procesarSolicitudesDeBaja(db: PrismaClient, reg: ContextoRegistro): Promise<Partial<Record<ResultadoIntento, number>>> {
   const resumen: Partial<Record<ResultadoIntento, number>> = {}
+  if (await suspendidas(db)) return resumen
   for (let n = 0; n < LOTE; n++) {
     const r = await intentarBaja(db, reg)
     if (r === "nada" && !(await quedanVencidas(db))) return resumen
