@@ -348,14 +348,17 @@ test("claves inválidas: 404 uniforme, cobran el presupuesto global y al agotars
   const mal = await reservar([], "DG1-AAAA")
   expect(await cuerpo(mal)).toEqual({ code: "CLAVE_NO_VERIFICABLE", error: expect.any(String) })
   expect(await db.presupuestoCanjeInvitado.count({ where: { ambito: { startsWith: "invalidas" } } })).toBe(0)
-  // Bien formadas pero inexistentes (se altera el cuerpo y se recalcula el control).
-  const { caracterControlClave } = await import("@/lib/recuperacion-invitado-formato")
-  const falsa = (i: number) => { const c = ajena.slice(0, 25) + "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[i % 32]; return c + caracterControlClave(c) }
+  // Bien formadas pero inexistentes: se cambia el último carácter del cuerpo por otro DISTINTO y se recalcula el control.
+  const { ALFABETO_CLAVE, caracterControlClave, LARGO_CUERPO_CLAVE } = await import("@/lib/recuperacion-invitado-formato")
+  const verdadero = ajena[LARGO_CUERPO_CLAVE - 1]
+  const otros = [...ALFABETO_CLAVE].filter((x) => x !== verdadero)
+  expect(otros).toHaveLength(ALFABETO_CLAVE.length - 1)
+  const falsa = (i: number) => { const c = ajena.slice(0, LARGO_CUERPO_CLAVE - 1) + otros[i % otros.length]; return c + caracterControlClave(c) }
+  for (const i of otros.keys()) expect([falsa(i) === ajena, normalizarClaveRecuperacion(falsa(i))]).toEqual([false, falsa(i)])
   let rechazos404 = 0
   for (let i = 0; i < LIMITES_CANJE.invalidas_min.limite; i++) {
-    const n = falsa(i)
-    if (n.slice(0, 26) === ajena.slice(0, 26)) continue
-    const r = await reservar([], n)
+    const r = await reservar([], falsa(i))
+    expect([404, 429]).toContain(r.status) // ninguna falsa se acepta nunca
     if (r.status === 404) rechazos404++
   }
   expect(rechazos404).toBeGreaterThan(0)
