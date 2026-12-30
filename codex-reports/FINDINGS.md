@@ -43,11 +43,17 @@
 - **H-C7-19 — Cualquier retención histórica daba por protegido para siempre el contenido de un pedido (CORREGIDO; aprobado en la revisión de
   `922f3959`).** Sólo afectaba a la comprobación de apertura; el mantenimiento ya borraba bien. Contrato §16.7.
 - **H-C7-20 — Un servicio cerrado responde 503 en todas las rutas; con una verificación de salud sobre la portada, Railway lo tomaría por roto y dejaría
-  la versión anterior (ABIERTO, diseñado).** Falta implementar una ruta de «vivo» y configurarla. Contrato §17.5.
+  la versión anterior (IMPLEMENTADO en la rama funcional, pendiente de revisión; ABIERTO hasta configurarlo en Railway).** `/api/internal/vivo`. Contrato §18.4.
 - **H-C7-21 a H-C7-25 — Control de apertura e integridad de la etapa 2 (CORREGIDOS en la rama funcional, pendientes de revisión).** 21: no notaba un
   registro iniciado después. 22: conservaba la autorización sin PostgreSQL. 23: abría con un inicio a medio hacer. 24: no controlaba clave, ranura ni
   retroceso de los latidos. 25: seguía ejecutando bajas con el registro alterado. Nunca estuvieron desplegados. Contrato §17.
-- **D-C7-22 — Qué hacer si un objeto del registro se pierde para siempre (PENDIENTE de decisión).** Contrato §17.3.
+- **H-C7-26 — Una base atrasada, o con un dato eliminado que reapareció, pasaba por íntegra: ejecutaba bajas y dejaba levantar un bloqueo (CORREGIDO en la
+  rama funcional, pendiente de revisión).** Nunca estuvo desplegado. Contrato §18.1.
+- **H-C7-27 — Una baja en curso podía confirmarse después del bloqueo del registro (CORREGIDO con M88, pendiente de revisión).** Contrato §18.2.
+- **H-C7-28 — Un latido ilegible, no verificable o ausente contaba como prueba de aislamiento (CORREGIDO, pendiente de revisión).** Contrato §18.3.
+- **H-C7-29 — El registro necesita `synchronous_commit` activo en PostgreSQL (POR CONFIRMAR en TESTING y Production, antes de iniciarlo).** Es el valor normal. Contrato §18.5.
+- **D-C7-22 — Reponer un objeto perdido del registro (criterio APROBADO; DISEÑADO, sin implementar, pendiente de revisión).** Exige guardar los sobres firmados
+  **antes de iniciar el registro** en cualquier entorno. [Diseño](T7_F19_C7_REPOSICION_OBJETOS.md).
 - **H-C6-16 — El límite de intentos de contraseña dependía de que la base estuviera en UTC (menor, CORREGIDO en `50ce21d7`, sin desplegar).** Comparaba
   fechas sin zona con `NOW()`. Probado en tres zonas. Hasta desplegarlo, vale consultar la zona de TESTING y Production con
   `scripts/qa/consulta-zona-horaria.sql`, de sólo lectura y sin ejecutar.

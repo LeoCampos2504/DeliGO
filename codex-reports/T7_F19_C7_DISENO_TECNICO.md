@@ -1,7 +1,7 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7) y aprobada. Etapa 2 (registro, apertura y bajas; M86 y M87) implementada en la
-rama funcional y corregida tras su primera revisión, apagada y sin desplegar; espera una nueva revisión independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7) y aprobada. Etapa 2 (registro, apertura y bajas; M86, M87 y M88) implementada en la
+rama funcional y corregida tras sus dos primeras revisiones, apagada y sin desplegar; espera una nueva revisión independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
 candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
 [contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 

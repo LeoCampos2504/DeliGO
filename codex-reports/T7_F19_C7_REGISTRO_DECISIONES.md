@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 6 (2026-12-30). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con la corrección
-complementaria de su revisión (§17), APAGADA y sin desplegar, para una nueva revisión independiente. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 7 (2026-12-29). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con las correcciones de sus
+dos revisiones (§17 y §18), APAGADA y sin desplegar, para una nueva revisión independiente. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -641,8 +641,8 @@ pierde el objeto nadie más sabe que existieron. Al arrancar se miran los últim
 **Cuándo se mira.** Antes de cada baja, en cada ranura de 5 minutos y, completo, una vez por día. Siempre **antes** de escribir.
 
 **Límite:** la comprobación previa a una baja lee sólo lo reciente. Una alteración en el medio de la cadena se descubre en la relectura diaria.
-**Pendiente de decidir (D-C7-22):** qué hacer si un objeto se perdió para siempre y el almacenamiento no puede devolverlo. La base conserva el contenido
-exacto de sus decisiones y podría reponerlo, pero no está implementado. Hoy el bloqueo no tendría salida.
+**Si un objeto se perdió para siempre (D-C7-22),** hoy el bloqueo no tiene salida. Cómo reponerlo está diseñado aparte, sin implementar:
+[T7_F19_C7_REPOSICION_OBJETOS.md](T7_F19_C7_REPOSICION_OBJETOS.md).
 
 ### 17.4 Aislamiento para recuperar
 
@@ -660,7 +660,7 @@ tramo**, y si falta algo no escribe:
 El servidor nuevo se arranca **después** de `terminar`, no antes. Para resolver una intención tras un simple reinicio de PostgreSQL hay que declarar
 `--sin-restauracion`: la herramienta no puede distinguir una cosa de la otra.
 
-### 17.5 Railway: vivo no es lo mismo que habilitado (H-C7-20, diseño)
+### 17.5 Railway: vivo no es lo mismo que habilitado (H-C7-20, diseño; implementación: §18.4)
 
 **Qué dice su documentación** ([verificación de salud](https://docs.railway.com/deployments/healthchecks)):
 - Sin una ruta configurada, una versión se considera sana apenas arranca.
@@ -674,7 +674,7 @@ justo la base que no se pudo verificar.
 
 | Señal | Ruta | Cerrado al público | Quién la usa |
 |---|---|---|---|
-| **Vivo**: el proceso responde | `/api/internal/vivo` (a crear) | 200 | Railway, y nadie más |
+| **Vivo**: el proceso responde | `/api/internal/vivo` | 200 | Railway, y nadie más |
 | **Habilitado**: puede atender | `/api/internal/apertura` (existe) | 503 | Chat y monitoreo |
 
 **Reglas para implementarla:**
@@ -701,3 +701,122 @@ de autenticación completas en las dos primeras: 114 de 114 en cada una. En una 
 | Servidor compilado, con PostgreSQL detenido y reiniciado, aislamiento y alteración | 35 comprobaciones, todas pasan |
 
 El piso no cambia: `b98002b0` mientras el registro no se inicie; después, la primera versión con esta corrección.
+
+## 18. Correcciones de la segunda revisión de la etapa 2 (sobre `b64a6e20`)
+
+Reproducido primero, con el código de `b64a6e20`:
+
+| Caso | Con `b64a6e20` | Ahora |
+|---|---|---|
+| Base restaurada y atrasada | Figuraba **íntegra** y **ejecutaba la baja** | No la ejecuta |
+| Una cuenta eliminada que reapareció | Figuraba **íntegra**, ejecutaba otras bajas y **dejaba levantar el bloqueo** | Nada de eso |
+| Baja en curso cuando se confirma el bloqueo | **Se confirmaba después del bloqueo** | El bloqueo espera a que termine |
+| Último latido ilegible, o de una clave desconocida | Contaba como **aislada** | `LATIDO_NO_VERIFICABLE` |
+| Ningún latido, con el registro iniciado | Contaba como **aislada** | `SIN_LATIDOS` |
+
+### 18.1 Qué permite una operación irreversible
+
+El error era preguntar sólo si el registro **externo** estaba alterado. Una base vieja frente a un registro sano pasaba por íntegra. Ahora cada motivo de
+cierre tiene una clase, y agregar uno sin clasificarlo no compila.
+
+| Estado | Cuándo | ¿Bajas y vinculaciones? | ¿Se puede levantar un bloqueo? | ¿Servicio ya abierto? |
+|---|---|---|---|---|
+| **Íntegro** | No hay **ningún** motivo de cierre | Sí | Sí | Sigue |
+| **En recuperación** | Registro sano, base en `RESTAURACION` con pasos por hacer | No | Sí. No abre el servicio | Ya está cerrado |
+| **Sin comprobar** | No se pudo leer, o falta configuración | No. Se reintenta | No | Sigue |
+| **Incompatible** | Registro sano, pero esta base no lo refleja: atrasada, un efecto que falta, un conflicto, una intención incierta | No | **No** | **Cierra** |
+| **Alterado** | Dos lecturas no cuentan la misma historia | No. Queda bloqueado | No | Sigue (§17.3) |
+
+- Los pasos normales de una recuperación —decisiones por reaplicar o exportar, intenciones por resolver, vinculaciones por revisar— sólo son normales con la
+  base en `RESTAURACION`. En una base en uso cuentan como incompatibles.
+- **Incompatible cierra, y alterado no.** En el primer caso la base puede mostrar datos que ya se habían eliminado; en el segundo, la base está sana. Se
+  detecta al pedir una baja, o a más tardar en la ranura siguiente de 5 minutos, que es cuando cierra.
+- **La vinculación ahora se comprueba igual que la baja.** Antes sólo exigía poder anunciarse.
+- Un bloqueo que venía en el respaldo no se levanta solo al importar. Lo levanta una persona, después de `recuperar`.
+
+### 18.2 Bloqueo contra operaciones en curso (M88)
+
+`20270101120000_t7_f19_c7_orden_del_bloqueo`: una función nueva y dos de M87 reemplazadas. M85, M86 y M87 no cambiaron. No modifica filas ni columnas.
+
+M87 miraba si había un bloqueo, pero nada impedía que se confirmara un instante después. Ahora hay un candado (`7185, 3`) que las operaciones
+irreversibles comparten hasta confirmar, y que quien bloquea pide en exclusiva:
+
+| Qué empezó primero | Resultado, con PostgreSQL real |
+|---|---|
+| La operación | El bloqueo espera. La operación se confirma, y **recién después** el bloqueo |
+| El bloqueo | La operación espera y se rechaza entera. Si el bloqueo se revierte, sigue |
+
+Vale igual para una alteración y para un conflicto.
+
+- **Orden global:** no cambia. El candado se suma después de las filas del pedido y de la cuenta. Quien bloquea sólo tiene la fila de control, que ninguna
+  operación irreversible espera; por eso no puede formar parte de un ciclo.
+- **Interbloqueos:** 24 cuentas que se borran y reciben un pedido a la vez, cruzadas con seis bloqueos y levantamientos. Ninguno, según el contador de
+  PostgreSQL. Y ninguna decisión irreversible quedó entre un bloqueo y su levantamiento.
+- **Sin M88, cinco de las seis pruebas fallan.** La sexta cubre la respuesta de la aplicación.
+- La base exige `READ COMMITTED` para estas operaciones, que es lo que ya usaban: con una lectura fija no podría ver un bloqueo nuevo.
+- **Costo:** confirmar un bloqueo espera a la operación irreversible más lenta. Las de la aplicación tienen un tope de 20 segundos.
+
+### 18.3 Qué prueba el aislamiento
+
+La regla era «no veo actividad, entonces no hay». Ahora hace falta una **prueba positiva**: un latido auténtico, anterior a la falla, de más de 6 minutos, y nada
+después.
+
+- Auténtico es que se lea, que lo firme la clave que regía y que su hash sea el de la cadena, releída entera. Lo demás es `LATIDO_NO_VERIFICABLE`.
+- **Cualquier** objeto en la carpeta de latidos posterior a la falla frena, aunque tenga fecha futura. No hace falta poder leerlo.
+- Sin ningún latido hay que averiguar por qué. No hay opción para saltearlo.
+
+**Límite.** Se buscan latidos en los dos días anteriores a la falla. Si el servidor estuvo más tiempo sin latir, la recuperación se detiene ahí. Es deliberado:
+con ese silencio tampoco se podría saber qué se perdió (`REGISTRO_SILENCIOSO`).
+
+### 18.4 «Vivo» (H-C7-20)
+
+`GET /api/internal/vivo` responde **200** y `{"vivo":true}`, siempre igual: abierto, cerrado, sin PostgreSQL, sin almacenamiento o bloqueado.
+
+- **La contesta el propio proxy.** No existe una ruta detrás, así que la excepción no deja pasar nada. No toca la base ni el almacenamiento.
+- Los mismos bytes y encabezados en todos los casos: no se puede deducir si el servicio está abierto.
+- Ruta exacta y sólo GET. Otros métodos, subrutas, mayúsculas, codificaciones y extensiones siguen dando 503 con el servicio cerrado. Next une las barras repetidas
+  antes del proxy: `//api/internal/vivo` responde lo mismo que `vivo`, y `//api/negocios` sigue cerrada.
+- El chat no la mira: sigue dependiendo de `/api/internal/apertura`, que no cambió.
+- **Arranque:** con el registro exigido, el servidor ya no espera a la primera verificación para responder. Nace cerrado y contesta «vivo» mientras verifica. Sin
+  esto, un almacenamiento lento habría parecido un proceso muerto. Con PostgreSQL detenido, contestó a los 3 segundos de arrancar.
+- **Qué no dice:** que se pueda usar DeliGO. Un monitoreo de disponibilidad tiene que mirar `apertura`.
+
+**Procedimiento futuro en Railway (sin ejecutar; requiere autorización)**
+
+1. Desplegar en TESTING la versión que ya la incluye, **sin** configurar nada. Comprobar 200 en `vivo` y que la portada responda como siempre.
+2. Anotar la configuración actual del servicio principal: ruta de verificación, tiempo de espera y política de reinicio.
+3. El operador configura `/api/internal/vivo` como ruta de verificación del **servicio principal** de TESTING. El del chat no cambia. Nunca usar la portada ni
+   `apertura`.
+4. Certificar en TESTING:
+
+| Ensayo | Resultado esperado |
+|---|---|
+| Publicación normal | Sana, y reemplaza a la anterior |
+| Publicación con el servicio cerrado | Sana, **reemplaza a la anterior**, y el público ve 503 |
+| Servicio cerrado durante 30 minutos | Railway no lo reinicia ni lo marca «Unresponsive» |
+| Versión que no arranca | Falla la publicación y sigue la anterior |
+| Monitoreo sobre `apertura` | Avisa en los dos primeros casos en que el público no puede entrar |
+
+5. Para volver atrás, quitar la ruta de verificación. No depende de ninguna migración.
+6. Production, con otra autorización y después de TESTING.
+
+**Ojo con el rollback:** una versión anterior a ésta no conoce `vivo`. Con la ruta configurada, abierta respondería 404 y no quedaría sana. Antes de volver a una de
+ésas hay que quitar la configuración.
+
+### 18.5 Pruebas y piso
+
+| Prueba | Resultado local |
+|---|---|
+| `t7-f19-c7-bloqueo` (11, nueva): clases, base atrasada, efecto ausente, ambos órdenes, interbloqueos y aislamiento | Todas pasan |
+| Todas las suites de C1 a C7, M84, cuentas, adjuntos, autenticación y recuperación, con `pg_dump` | 552 pasan, 0 fallan |
+| Código de `b98002b0` sobre M85 a M88 | 374 pasan. Falla B1, que espera una tabla menos |
+| Servidor compilado, con PostgreSQL detenido, restauración, alteración y «vivo» | 40 comprobaciones, todas pasan |
+
+El piso no cambia: `b98002b0` mientras el registro no se inicie; después, la primera versión con esta corrección.
+
+**Sobre el ensayo.** La primera corrida dio dos errores que no eran del código: el PostgreSQL local tenía `synchronous_commit` apagado, y al detenerlo de golpe perdió una
+solicitud ya confirmada. Se repitió entero con esa opción activa. **Es también un requisito para TESTING y Production** (es el valor normal de PostgreSQL): sin ella, un
+corte puede perder decisiones que ya se dieron por hechas. No se consultó cómo está en ninguno de los dos.
+
+**Sólo local:** el piso, `pg_dump` y `pg_restore`, y el ensayo con el servidor compilado.
+**No probado:** Railway, R2 y la reposición de objetos, que es sólo un diseño.
