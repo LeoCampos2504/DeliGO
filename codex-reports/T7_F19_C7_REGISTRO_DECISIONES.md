@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 7 (2026-12-29). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con las correcciones de sus
-dos revisiones (§17 y §18), APAGADA y sin desplegar, para una nueva revisión independiente. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 8 (2026-12-31). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con las correcciones de sus
+dos revisiones aprobadas (§17 y §18), y la reposición de objetos perdidos (§19), implementada y en revisión. Todo APAGADO y sin desplegar. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -64,8 +64,8 @@ una intención vive lo que dura la operación, pero la etapa 2 necesita una pant
 
 ## 4. Exportaciones incompletas, duplicadas o desordenadas
 
-**Formato (v2).** Un objeto por decisión, `registro/v2/<entorno>/decisiones/<secuencia de 12 dígitos>.json`, uno por intención y uno por
-latido. Cada objeto es un sobre firmado (§15.2). Adentro lleva versión, entorno, secuencia, identificador, tipo, sujeto, datos mínimos, fecha, intención y el hash del objeto anterior.
+**Formato (v3).** Un objeto por decisión, `registro/v3/<entorno>/decisiones/<secuencia de 12 dígitos>.json`, uno por intención y uno por
+latido. Una decisión lleva además la huella del sobre de su intención, y un latido, la de cada intención abierta (§19.1). Cada objeto es un sobre firmado (§15.2). Adentro lleva versión, entorno, secuencia, identificador, tipo, sujeto, datos mínimos, fecha, intención y el hash del objeto anterior.
 
 | Problema | Cómo se detecta | Resultado |
 |---|---|---|
@@ -221,6 +221,8 @@ sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-
 | D-C7-18 | Firma digital de decisiones e intenciones, con identificación y rotación de claves | Implementada con claves de prueba (§16) |
 | D-C7-19 | Latido cada 5 minutos, alerta a los 15 y exportación sin esperar al latido | Implementada, apagada (§16) |
 | D-C7-20 | Dos cuentas de Cloudflare | Aprobada como criterio de diseño (§15.4) |
+| D-C7-22 | Reponer un objeto perdido con su sobre original, con autorización de una persona | Implementada con almacenamiento simulado (§19), en revisión |
+| D-C7-23 | Qué hacer si se pierden a la vez la base y el registro externo (§19.7) | **Pendiente.** Hoy el servicio no abre |
 | D-C7-21 | Una baja que no pudo registrarse se reintenta sola, con condiciones | Implementada, apagada (§16.3). **Pendiente el plazo máximo**, sin valor hasta la validación legal |
 
 Ninguna autoriza a tocar Cloudflare ni a crear credenciales.
@@ -365,7 +367,9 @@ secuencia y su hash. Por eso:
 más, pero **no menos sin eliminar antes esos respaldos**. Los respaldos actuales sin fecha de baja impiden compactar.
 
 **En la base:** `registro_decisiones` guarda los identificadores de cuentas eliminadas mientras exista. Retirarlos hasta N necesita una migración
-que reemplace el origen de la cadena por el punto de control, y que el verificador lo acepte.
+que reemplace el origen de la cadena por el punto de control, y que el verificador lo acepte. Los sobres guardados (`registro_sobres`, §19.2) siguen la
+misma regla y se retiran juntos: no pueden irse antes que el objeto que respaldan. Las copias cifradas viejas contienen lo mismo, así que también tienen que
+vencer; su plazo depende de D-C7-9.
 
 ## 15. Criterios aprobados para la etapa 2 (implementación: §16)
 
@@ -641,8 +645,7 @@ pierde el objeto nadie más sabe que existieron. Al arrancar se miran los últim
 **Cuándo se mira.** Antes de cada baja, en cada ranura de 5 minutos y, completo, una vez por día. Siempre **antes** de escribir.
 
 **Límite:** la comprobación previa a una baja lee sólo lo reciente. Una alteración en el medio de la cadena se descubre en la relectura diaria.
-**Si un objeto se perdió para siempre (D-C7-22),** hoy el bloqueo no tiene salida. Cómo reponerlo está diseñado aparte, sin implementar:
-[T7_F19_C7_REPOSICION_OBJETOS.md](T7_F19_C7_REPOSICION_OBJETOS.md).
+**Si un objeto se perdió para siempre (D-C7-22),** se repone el original desde la copia guardada: §19 y [T7_F19_C7_REPOSICION_OBJETOS.md](T7_F19_C7_REPOSICION_OBJETOS.md).
 
 ### 17.4 Aislamiento para recuperar
 
@@ -819,4 +822,150 @@ solicitud ya confirmada. Se repitió entero con esa opción activa. **Es tambié
 corte puede perder decisiones que ya se dieron por hechas. No se consultó cómo está en ninguno de los dos.
 
 **Sólo local:** el piso, `pg_dump` y `pg_restore`, y el ensayo con el servidor compilado.
-**No probado:** Railway, R2 y la reposición de objetos, que es sólo un diseño.
+**No probado:** Railway y R2. La reposición de objetos llegó después: §19.
+
+## 19. Sobres originales, copia y reposición (D-C7-22, revisión de `fdeba88b`)
+
+La revisión aprobó M88, las clases de integridad, el aislamiento y «vivo», y autorizó implementar la
+[reposición de objetos perdidos](T7_F19_C7_REPOSICION_OBJETOS.md) con condiciones. Esta sección dice qué existe; aquel documento, el procedimiento.
+
+### 19.1 Nombrar una intención no prueba qué decía
+
+**Reproducido con `fdeba88b`.** Una intención abierta, cambiada afuera por otra con el mismo identificador, otra cuenta y una firma válida, no se notaba: el
+latido sólo nombraba el identificador, y servía igual de ancla para la original y para la cambiada.
+
+| Quién menciona | Antes | Ahora (v3) |
+|---|---|---|
+| Decisión que cierra una intención | Identificador, y se comparaban tipo y persona | Además, `intencionSobre`: el SHA-256 del sobre exacto, con su firma |
+| Latido, por cada intención abierta | Identificador | Identificador y SHA-256 del sobre |
+| Decisión siguiente | Hash del **contenido** de la anterior | Igual |
+
+**Por qué una decisión no necesita la huella de su sobre.** Su contenido ya está fijado por la cadena; la clave que le toca, por su posición; y Ed25519 da siempre
+la misma firma para el mismo contenido y la misma clave. No hay dos sobres válidos posibles. Además se sella antes de firmar, así que la huella todavía no existe.
+
+Si la intención nunca salió, `intencionSobre` es nulo y la anulación lo dice. El formato pasa a v3 sin conversión: no hay registros iniciados.
+
+### 19.2 Los sobres se guardan antes de salir (M89)
+
+`20270102120000_t7_f19_c7_sobres_y_reposicion`. Agrega cuatro tablas vacías y no modifica filas. **Se niega a aplicarse si el registro ya se inició.**
+
+1. Se arma y se firma el sobre, una sola vez.
+2. Se guarda en `registro_sobres`, con sus bytes exactos, y se confirma.
+3. Se sube **ese** contenido. Cualquier reintento vuelve a leerlo: no se firma de nuevo.
+4. Recién entonces se marca como exportado. La base rechaza la marca si no tiene el sobre (`DELIGO_RD_SIN_SOBRE`).
+
+La base comprueba que la ruta, el contenido y el hash correspondan a una decisión sellada o a una intención abierta propias. No admite cambios, borrados ni
+vaciado. La firma la verifica la aplicación: PostgreSQL no puede. Los latidos no se guardan.
+
+**Rotación y revocación.** Un sobre firmado antes de una rotación sigue valiendo si le tocaba esa clave. Si al subirlo su clave está revocada o fuera de turno, no
+sale (`REGISTRO_SOBRE_FUERA_DE_TURNO`) y nadie lo vuelve a firmar.
+
+### 19.3 Reponer
+
+Comando `reponer`. No firma, no sobrescribe y no tiene opción para forzar. Resumen; el detalle está en
+[su documento](T7_F19_C7_REPOSICION_OBJETOS.md):
+
+| Paso | Qué hace |
+|---|---|
+| Simulacro | No escribe nada. Lista qué falta, de dónde sale cada original y qué lo confirma, verifica el registro entero como quedaría y da la huella del plan |
+| Primera ejecución | Exige la misma huella, persona, causa, aislamiento y que no esté la clave privada. Vuelve a comprobar la ausencia y **sólo autoriza** |
+| Segunda, 10 minutos después | Comprueba todo otra vez y crea cada objeto sólo si no existe. La espera la impone también la base |
+| Levantar el bloqueo | Aparte, con el comando que ya existía. Relee todo |
+
+### 19.4 Que un corte no pierda la evidencia
+
+| Momento | Qué consta, y dónde |
+|---|---|
+| Al autorizar | En la base: persona, causa, huella, objetos. No se puede cambiar ni borrar |
+| Antes del primer objeto | Afuera: un **acta** con lo mismo, sin la persona |
+| Antes de cada objeto | En la base: que se va a intentar |
+| Después de cada uno | En la base: el resultado, leído de vuelta |
+| Al levantar el bloqueo | En la cadena: una decisión `objeto_repuesto` por objeto, **en la misma transacción** |
+
+- **Corte en cualquier punto:** se repite el mismo comando. Lo ya escrito se reconoce y no se duplica.
+- **Levantar a medias no se puede:** la base lo rechaza mientras haya una reposición con algo intentado y sin verificar (`DELIGO_RD_REPOSICION_INCOMPLETA`).
+- **Si después se pierde la base:** al recuperar, el acta vuelve a entrar y se asienta en la cadena al terminar, marcada como tomada de un acta.
+- **El acta no está firmada,** porque reponer exige que la clave privada no esté. Dice qué se intentó; no prueba nada ni habilita nada. Una mal formada se cuenta y no frena.
+- **Queda sin exportar** hasta que arranca el servidor, que tiene la clave. Mientras tanto consta en la base y en el acta.
+
+### 19.5 Copia externa cifrada
+
+Comando `copiar`, **una por día y otra antes de cada migración**. Lleva todos los sobres, los de afuera y los de la base, y las actas. No pisa un archivo anterior.
+
+- **Cifrado** con una clave pública (X25519, HKDF y AES-256-GCM). Quien hace la copia no puede leerla. La privada la guarda el operador, aparte, y sólo hace falta para reponer.
+- **No contiene claves privadas** ni nombres, correos o textos. Sí dice qué identificadores se dieron de baja: por eso va cifrada.
+- **No hace falta confiar en ella:** alterada, la firma no cierra.
+- Con el almacenamiento caído o alterado **se hace igual**, con lo que tiene la base, y termina en error para que se mire.
+- Alerta `COPIA_ATRASADA` a las 26 horas de la última.
+
+**Falta decidir** dónde corre y dónde se guarda. No se contrató ni configuró nada. La base no puede obligar a copiar antes de migrar: es un paso del procedimiento.
+
+### 19.6 Preflight obligatorio antes de iniciar (H-C7-29)
+
+En **cualquier** entorno, y en este orden:
+
+1. `bun scripts/registro/operador.ts preflight`. Funciona con el registro apagado. Tiene que decir `apta: true`. También se puede consultar antes con
+   `scripts/qa/consulta-durabilidad.sql`, de sólo lectura.
+2. Todas las migraciones aplicadas y su verificador en verde.
+3. Copia de respaldo de la base, y clave pública de la copia cifrada disponible.
+4. `iniciar`. **Vuelve a comprobar el punto 1 y se niega** (`REGISTRO_BASE_SIN_DURABILIDAD`), también al reanudar un inicio interrumpido.
+5. Primera copia cifrada.
+
+| Se exige | Por qué |
+|---|---|
+| `fsync` activo | Sin él, un corte puede dañar la base entera |
+| `synchronous_commit` distinto de `off`, también para otros usuarios de esa base | Con `off`, un corte pierde lo recién confirmado, sin aviso |
+| `full_page_writes` activo | Sin él, una página escrita a medias no se puede recuperar |
+| Ninguna tabla `UNLOGGED` | Se vacían después de un corte |
+
+Si cambia más tarde, el servidor avisa (`BASE_SIN_DURABILIDAD`) y no cierra. **No se consultó TESTING ni Production.**
+
+### 19.7 Si se pierde todo a la vez
+
+| Qué se perdió | Qué queda | Resultado |
+|---|---|---|
+| Un objeto | Base y copia | Se repone desde la base |
+| La base | Registro externo | Recuperación normal (§6) |
+| La base y algunos objetos | Copia cifrada y el resto del registro | Primero se repone desde la copia, después se recupera |
+| La base y objetos **posteriores a la última copia** | Lo que un objeto que sigue afuera delate | Si algo los nombra, se sabe que faltan y **no abre**. Si nada los nombra, no hay forma de saberlo |
+| **Todo el almacenamiento externo**, con la base sana | Base y copia | Las bajas se suspenden y no vuelve a abrir tras un reinicio: sin nada afuera no hay ancla, y `reponer` se niega |
+| **La base, el almacenamiento y lo posterior a la última copia** | Un respaldo de la base y la última copia | **No abre, y ninguna herramienta lo resuelve** |
+
+En el último caso, la copia permite **leer** qué se decidió hasta ese momento. Lo posterior no está en ningún lado:
+
+- hasta un día de bajas, o más si la copia venía atrasada, cuyos datos el respaldo trae de vuelta;
+- las vinculaciones y retenciones de ese lapso, que dejan de constar.
+
+**Volver a abrir así sería asumir que no hubo ninguna.** El sistema no lo asume por nadie. Hace falta una decisión aparte, **D-C7-23**: si se cierra ese registro y se
+empieza otro, cómo se vuelve a aplicar lo que dice la copia, y qué se hace con el lapso que no consta. Tiene una parte legal. Para achicar el riesgo sirven copias más
+seguidas, un segundo almacenamiento (descartado por ahora) o que cada baja deje constancia en un tercer lugar.
+
+**Otro límite:** el último objeto, perdido antes de que un latido lo viera, no tiene ancla y queda bloqueado, aunque la base lo tenga.
+
+### 19.8 Una vigilancia en curso no vuelve a abrir
+
+**Reproducido con `fdeba88b`.** Una comprobación de apertura que ya había leído la base terminaba después de que otra parte del servidor invalidara la apertura, y la
+volvía a habilitar. Pasaba en los dos caminos: el rápido y el completo.
+
+Ahora cada invalidación cuenta. Una comprobación recuerda en qué número empezó; si cambió antes de terminar, no abre ni toca los motivos, y la siguiente empieza de
+cero. Se probó demorando **cada una** de las consultas que hacen los dos caminos. Vale dentro de un proceso, que es donde vive esa habilitación.
+
+### 19.9 Pruebas y piso
+
+| Prueba | Resultado |
+|---|---|
+| `t7-f19-c7-reposicion` (14, nueva): sobres, qué se acepta y qué no, cortes en cada escritura, pérdida de la base, herramienta | Todas pasan |
+| `t7-f19-c7-apertura`: A8 (invalidar durante una vigilancia) y A9 (preflight), nuevas | Todas pasan |
+| Todas las suites de C1 a C7, M84, cuentas, adjuntos, autenticación y recuperación, con `pg_dump` y `pg_restore` reales, en local | 543 pasan, 0 fallan (seis repetidas con menos carga) |
+| Código de `b98002b0` sobre M85 a M89, en local | 374 pasan. Falla B1, que espera una tabla menos |
+| Servidor compilado, con PostgreSQL detenido, restauración, pérdida y reposición de un objeto, en local | 51 comprobaciones, todas pasan |
+| CI sobre el código | 53016688995 SUCCESS 217/217 (`a454bb55`) |
+
+El piso no cambia: `b98002b0` mientras el registro no se inicie; después, la primera versión con M89.
+
+**Corridas repetidas en local.** Con todas las suites a la vez y el disco ocupado, seis pruebas superaron su límite de tiempo o el de una transacción: cinco de C7, por
+`pg_restore`, y una de F19-A (P2028), ajena a este cambio. Se repitieron con menos carga y pasaron. En el CI pasaron en la primera corrida.
+
+**Simplificaciones.** La espera de diez minutos se adelanta cambiando la fecha en la base de prueba; aparte se comprueba que sin eso no deja seguir. El rechazo con
+`fsync` o `full_page_writes` apagados se comprobó a mano, en local, porque exige reconfigurar el servidor entero; el de `synchronous_commit` y las tablas sin WAL está en A9.
+**No probado:** Railway y R2.

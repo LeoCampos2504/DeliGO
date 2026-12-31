@@ -2,10 +2,18 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C7 etapa 2B — sobres, copia y reposición (2026-12-31, sólo rama funcional)
+
+- **Autoridad:** CI 53016688995 SUCCESS 217/217 (`a454bb55`).
+- **CI, paso nuevo:** `t7-f19-c7-reposicion` (14). `t7-f19-c7-apertura` pasó de 18 a 20 y `formato` a 13.
+- **Contratos actualizados:** 89 migraciones; I2 e I6 de `integridad` y L3 de `apertura` siguen el formato v3 y los sobres guardados.
+- **Requisito local:** estas suites inician el registro, así que necesitan un PostgreSQL con `fsync`, `synchronous_commit` y `full_page_writes` activos.
+- **Sólo en local:** piso `b98002b0` sobre M85 a M89 (374 pasan. Falla B1, que espera una tabla menos), `pg_dump` y `pg_restore`, y ensayo con el servidor compilado (51 comprobaciones, todas pasan).
+
 ## T7-F19-C7 etapa 2 — apertura, firma, latidos y bajas (2026-12-30, sólo rama funcional)
 
 - **Autoridad:** CI 52625367527 SUCCESS 213/213 sobre `922f3959`.
-- **Correcciones de la revisión de `b64a6e20`:** `t7-f19-c7-bloqueo` (11, paso nuevo del CI) y dos pruebas de «vivo» en `src/proxy.test.ts`. Contrato §18.5.
+- **Correcciones de la revisión de `b64a6e20`:** `t7-f19-c7-bloqueo` (11, paso nuevo del CI) y dos pruebas de «vivo» en `src/proxy.test.ts`. Contrato §18.5. CI 52644747368 SUCCESS 216/216 (`fdeba88b`).
 - **Corrección de la revisión de `922f3959`:** `t7-f19-c7-apertura` pasó de 11 a 18, y T3 de `t7-f19-c7-tiempo` exige ahora que H-C6-16 esté corregido. Se sumaron al CI las suites del límite
   de intentos (`auth-login-throttle`), que no corrían ahí.
 - **CI, pasos nuevos:** `t7-f19-c7-apertura` (11), `t7-f19-c7-bajas` (11), `t7-f19-c7-tiempo` (4), `baja-cuenta-pendiente` (3), y las tres suites de cuentas que

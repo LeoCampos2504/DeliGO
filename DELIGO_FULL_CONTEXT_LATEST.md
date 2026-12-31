@@ -1,4 +1,4 @@
-## LATEST UPDATE — T7-F19-C7: etapa 1 aprobada, etapa 2 implementada y apagada; C6 certificada (2026-12-30)
+## LATEST UPDATE — T7-F19-C7: etapas 1 y 2A aprobadas, 2B (reposición) en revisión, todo apagado; C6 certificada (2026-12-31)
 
 - `testing-codex` = `c276e672` (código `04de21da`), CI 51835574332 SUCCESS 202/202, 84 migraciones (M84), compras
   invitadas y cobertura OFF, G1-A apagada. **Production** intacta (`35c3b2d8`).
@@ -7,14 +7,16 @@
 - Push 400/403: previo a C6, muy probablemente por suscripciones creadas con una clave VAPID anterior (F-T7-27). Prueba con
   una suscripción renovada autorizada y pendiente; corrección sin autorizar.
 - El operador aprobó el cierre de C6 tras la revisión independiente. F-C3-12 y F-C3-17, cerrados.
-- **C7 (retención de datos invitados):** **etapa 1 aprobada y etapa 2 en la rama funcional, en revisión; nada desplegado.** M85 (apagada, plazos sin valor) y un registro de
+- **C7 (retención de datos invitados):** **etapas 1 y 2A aprobadas, 2B en revisión, todo en la rama funcional; nada desplegado.** M85 (apagada, plazos sin valor) y un registro de
   decisiones irreversibles con almacenamiento simulado, para poder recuperar un respaldo sin revivir cuentas ni perder retenciones. La revisión de `dd2b8dd7` pidió una corrección
   complementaria (contrato §13); la de `eda46b9b` la aprobó salvo un residuo sobre bajas de cuentas ausentes del respaldo, ya corregido y
   aprobado (§13.1). La etapa 2 suma M86, firma Ed25519, latidos, control de apertura (servidor, chat y procesos programados), herramienta del operador
   y reintento de bajas (§16). Está apagada: depende de `REGISTRO_DECISIONES`, que no existe en ningún entorno. No hay almacenamiento ni claves reales. CI
   52625367527 SUCCESS 213/213 (`922f3959`). Su revisión pidió una corrección complementaria, ya hecha y pendiente de otra revisión: contrato §17, M87 y
-  H-C6-16. La revisión de `b64a6e20` (CI 52635236502, 215/215) pidió otra, también hecha y pendiente de revisión: contrato §18, M88 y
-  `/api/internal/vivo` (H-C7-20), sin tocar Railway. D-C7-22 está sólo [diseñado](codex-reports/T7_F19_C7_REPOSICION_OBJETOS.md). [Diseño](codex-reports/T7_F19_C7_DISENO_TECNICO.md) §5.7 y [contrato](codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
+  H-C6-16. La revisión de `b64a6e20` (CI 52635236502, 215/215) pidió otra, aprobada en la de `fdeba88b` (CI 52644747368, 216/216):
+  contrato §18, M88 y `/api/internal/vivo` (H-C7-20), sin tocar Railway. **D-C7-22 implementada** (M89, contrato §19): sobres originales guardados antes de salir, copia
+  cifrada, preflight de durabilidad y comando para [reponer un objeto perdido](codex-reports/T7_F19_C7_REPOSICION_OBJETOS.md); CI 53016688995 SUCCESS 217/217 (`a454bb55`). **El ejecutor de las fases A, B y C
+  no existe todavía**: el orden de lo que falta y qué depende de lo legal están en el diseño §10. Sin decidir: D-C7-23 (pérdida total). [Diseño](codex-reports/T7_F19_C7_DISENO_TECNICO.md) §5.7 y [contrato](codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
   Production; F-OPS-01 antes del 11/01/2027. El piso de rollback `b98002b0` rige en TESTING.
 - Detalle: [T7_F19_C6_CERTIFICACION_TESTING.md](codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md).
 

@@ -1,7 +1,7 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: revisión 3 (2026-12-29). Etapa 1 implementada (M85, §5.7) y aprobada. Etapa 2 (registro, apertura y bajas; M86, M87 y M88) implementada en la
-rama funcional y corregida tras sus dos primeras revisiones, apagada y sin desplegar; espera una nueva revisión independiente. Las etapas siguientes no están autorizadas.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+**Estado: revisión 3 (2026-12-31). Etapa 1 (M85, §5.7) y etapa 2A (registro, apertura y bajas; M86 a M88) aprobadas en la rama funcional. Reposición de objetos
+(2B, M89) implementada, en revisión. Todo apagado y sin desplegar. Falta el ejecutor de las fases (2C) y todo lo que sigue: §10 dice en qué orden.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
 candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
 [contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 
@@ -234,7 +234,7 @@ parte que más revisión necesita.
 
 ### 5.6 Alcance exacto de la fase B
 
-La tabla siguiente obliga al ejecutor de la etapa 2, y la base la comprueba entera antes de marcar la fase (§5.7).
+La tabla siguiente obliga al ejecutor (etapa 2C), y la base la comprueba entera antes de marcar la fase (§5.7).
 
 | Campo | Tratamiento |
 |---|---|
@@ -380,7 +380,7 @@ mismas respuestas con pedidos en A, B y C, y los verificadores de M80 y M82 pasa
 | D-C7-2 | Romper el vínculo entre pedidos de un navegador | Aprobada conceptualmente |
 | D-C7-10 | Ejecutar el mantenimiento a mano en TESTING durante la certificación | Aprobada conceptualmente |
 | D-C7-11 | Reloj controlado en el CI, corrida activa sobre una copia restaurada y sólo simulación en TESTING | Aprobada conceptualmente |
-| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. D-C7-17 a D-C7-21 implementadas con almacenamiento simulado y apagadas; falta el plazo máximo de D-C7-21. Todo en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
+| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. D-C7-17 a D-C7-22 implementadas con almacenamiento simulado y apagadas; faltan el plazo máximo de D-C7-21 y D-C7-23. Todo en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
 
 ### 8.2 Comerciales (operador)
 
@@ -449,14 +449,37 @@ con una consulta de sólo lectura; corrida activa sobre la copia restaurada; rev
 
 ## 10. Etapas propuestas
 
-| Etapa | Contenido | Condición |
+**Conciliado el 2026-12-31.** La etapa 2 de este diseño incluía el ejecutor de las fases y el adaptador de R2, pero lo que se implementó con ese nombre fue sólo el
+registro, la apertura y las bajas. **El ejecutor de A, B y C no existe:** hoy ningún código de la aplicación corre esas fases. La etapa 2 queda dividida así:
+
+| Etapa | Contenido | Estado | Necesita antes |
+|---|---|---|---|
+| 0 | Revisión del diseño y D-C7-16 | Hecha | — |
+| 1 | M85, registro con almacenamiento simulado, recuperación | **Aprobada** | — |
+| 2A | Firma, latidos, control de apertura, reintento de bajas, herramienta del operador (M86 a M88) | **Aprobada** (`fdeba88b`) | — |
+| 2B | Sobres originales, copia cifrada y reposición de objetos (M89) | **Implementada, en revisión** | — |
+| 2C | **Ejecutor de las fases A, B y C**, con simulación, interruptor, límites por lote, auditoría de cada corrida y repetición de las fases al recuperar | **Sin empezar** | 2B revisada y autorización. **No** necesita los plazos: se construye con ellos sin valor |
+| 3 | Panel de SuperAdmin (plazos, simulación, resultados, incidencias) y aviso al vincular (D-C7-3) | Sin empezar | 2C revisada |
+| 4A | Adaptador de almacenamiento real, claves, dónde corren `vigia` y la copia diaria | Sin empezar | Autorización de Cloudflare y de credenciales. Independiente de 2C y 3 |
+| 4B | TESTING: M85 a M89, ruta «vivo» en Railway, preflight, iniciar el registro, MC7 con la retención en `APAGADO` y simulación | Sin empezar | 2C, 3 y 4A |
+| 4C | Production, igual que 4B | Sin empezar | 4B certificada, D-C7-9 y la regla general de F19 |
+| 5 | **Activar la retención** | Sin empezar | 4C, F19-D certificada, plazos legales y F-LEGAL-02 |
+
+**El registro puede iniciarse sin activar la retención.** Protege las bajas de cuenta desde el primer día (H-C7-11) y no borra nada por vencimiento. Si se quiere
+esa protección antes, 4A y 4B pueden adelantarse **sólo para el registro**, sin 2C ni 3. Lo decide el operador.
+
+**Qué frena cada decisión legal o comercial:**
+
+| Decisión | Frena | No frena |
 |---|---|---|
-| 0 | Revisión independiente de la revisión 2 y D-C7-16 | — |
-| 1 | M85 con sus verificadores, registro con almacenamiento simulado y pruebas de base y de recuperación | **Implementada**, en revisión |
-| 2 | Ejecutor de las fases, simulación, interruptor, exportador, 503 al arrancar y adaptador de R2 | Etapa 1 revisada y D-C7-17 a D-C7-20 |
-| 3 | Panel de SuperAdmin y aviso al vincular, si se aprueba D-C7-3 | Etapa 2 revisada |
-| 4 | Promoción a TESTING en `APAGADO` y MC7 | Autorización |
-| 5 | Activación | F19-D certificada, plazos legales aprobados y F-LEGAL-02 lista |
+| D-C7-4 y D-C7-5: plazos del alias, el destino, las notas y el chat | 5 | Construir y probar 2C y 3 |
+| D-C7-6: mensajes del negocio | 5 | 2C: las dos opciones se construyen y se prueban |
+| D-C7-8 y D-C7-15: retención con baja de cuenta, y alcance de una restricción | 5. Si se elige otra cosa que lo recomendado, cambia parte de 2C: conviene tenerlas antes | — |
+| D-C7-9: plazo de auditoría, registro, copias y respaldos | Fijar el bloqueo del almacenamiento de Production (4C) y compactar | 2C, 3 y TESTING |
+| D-C7-12 y D-C7-13: importes, y si puede llamarse «anónimo» | Textos legales | El código |
+| D-C7-14: conservar la sesión más de 180 días | 5 | 2C |
+| Plazo máximo de una baja en espera (D-C7-21) | Iniciar el registro en Production (4C) | TESTING |
+| D-C7-23: pérdida total | Conviene antes de 4C | El resto |
 
 ## 11. Respuesta a la revisión independiente
 

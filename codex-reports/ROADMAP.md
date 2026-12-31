@@ -22,11 +22,21 @@
      sobre `15acee70`, con M82; siguen C3-D y F19-D). **C3-D obligatorio:** el texto de la cuenta y de
      PyR adopta el núcleo compartido de mensajes, conservando sus contratos, antes de certificar F19 integralmente.
      **C3-D certificada en TESTING OFF el 2026-12-15** (`23a09780`, MD-1..MD-5; realtime de PyR y seis estados
-     canónicos de PyR; diseño C3 §17). **F19-C4 certificada en TESTING OFF el 2026-12-16** (`6e28257c`, MC4-1..MC4-7 y MC4-5b; diseño C4 §16). **F19-C5 certificada en TESTING OFF el 2026-12-16** (`e8be76a9`, M83, MC5-1..MC5-7 y F-C5-03; diseño C5 §12.8). **F19-C6 (vinculación a cuenta) certificada en TESTING OFF el 2026-12-26** (`c276e672`, M84, 11 pruebas MC6; [informe](T7_F19_C6_CERTIFICACION_TESTING.md)). Siguen C7 (retención; [diseño](T7_F19_C7_DISENO_TECNICO.md); etapa 1 —M85 y [registro de decisiones](T7_F19_C7_REGISTRO_DECISIONES.md) con almacenamiento simulado— aprobada; etapa 2 —control de apertura, firma, latidos y reintento de bajas, M86 a M88— implementada y corregida en la rama funcional, apagada, sin desplegar y en nueva revisión; reposición de objetos perdidos, sólo diseñada) y F19-D (protección; incluye **F-C5-04**, denuncia y bloqueo de compradores invitados, obligatoria antes de Production). **F-LEGAL-02** (las páginas legales deben describir las compras sin cuenta), obligatoria antes de Production de F19 junto con F-LEGAL-01. **F-LEGAL-01** (la baja de cuenta no borra las suscripciones push) también es obligatorio antes de Production de F19.
+     canónicos de PyR; diseño C3 §17). **F19-C4 certificada en TESTING OFF el 2026-12-16** (`6e28257c`, MC4-1..MC4-7 y MC4-5b; diseño C4 §16). **F19-C5 certificada en TESTING OFF el 2026-12-16** (`e8be76a9`, M83, MC5-1..MC5-7 y F-C5-03; diseño C5 §12.8). **F19-C6 (vinculación a cuenta) certificada en TESTING OFF el 2026-12-26** (`c276e672`, M84, 11 pruebas MC6; [informe](T7_F19_C6_CERTIFICACION_TESTING.md)). Siguen C7 (retención; [diseño](T7_F19_C7_DISENO_TECNICO.md); todo en la rama funcional, apagado y sin desplegar; etapas al pie de este punto) y F19-D (protección; incluye **F-C5-04**, denuncia y bloqueo de compradores invitados, obligatoria antes de Production). **F-LEGAL-02** (las páginas legales deben describir las compras sin cuenta), obligatoria antes de Production de F19 junto con F-LEGAL-01. **F-LEGAL-01** (la baja de cuenta no borra las suscripciones push) también es obligatorio antes de Production de F19.
      F-C3-12 y F-C3-17, cerrados con C6 (2026-12-26). **F-C3-14** (eventos de mensaje rechazados por el servicio de chat en
      vivo) corregido y certificado (`15acee70`). Pendientes menores: F-C3-15 (no leídos) y F-C3-16 (mensaje de compra
      invitada con cookie de cuenta). **F-C4-03** (paso del CI trabado 6 h, ahora con límite de tiempo; abierto). Antes de
      Production también: contar las réplicas del chat en vivo y revisar su memoria (diseño C4 §16.5).
+     **C7, etapas conciliadas el 2026-12-31** (la autoridad es el [diseño §10](T7_F19_C7_DISENO_TECNICO.md); la etapa 2 original incluía el ejecutor, que
+     **no está hecho**):
+     - **Hecho y aprobado:** 1 (M85, [registro de decisiones](T7_F19_C7_REGISTRO_DECISIONES.md) y recuperación) y 2A (apertura, firma, latidos y reintento de bajas; M86 a M88).
+     - **Hecho, en revisión:** 2B (sobres originales, copia cifrada y [reposición de objetos](T7_F19_C7_REPOSICION_OBJETOS.md); M89).
+     - **Falta, en este orden:** 2C, ejecutor de las fases A, B y C con simulación e interruptor → 3, panel de SuperAdmin y aviso al vincular → 4B, TESTING y MC7 →
+       4C, Production → 5, activar la retención. 4A, almacenamiento real y claves, va antes de 4B y puede hacerse en paralelo con 2C y 3.
+     - **Depende de lo legal:** sólo **activar** (D-C7-4, 5, 6, 8, 14 y 15, más F-LEGAL-02) y, para Production, el plazo del registro y de los respaldos (D-C7-9) y el
+       máximo de una baja en espera. Construir 2C y 3 y certificar en TESTING **no** depende.
+     - **Sin decidir:** D-C7-23, qué hacer si se pierden a la vez la base y el registro externo.
+     - Ninguna etapa pendiente está autorizada.
   2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
      - **Inmediatamente después: experimento EXP-IOS-ATAJOS (operador, 2026-12-14).** Compartir comprobantes desde
        iPhone mediante Atajos de iOS (Safari no admite Web Share Target, así que el compartir de C3-C sólo funciona en
