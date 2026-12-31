@@ -10,7 +10,7 @@ import type { PrismaClient } from "@prisma/client"
 import { estadoApertura, guardarEstadoApertura, registroExigido, servicioCerrado } from "@/lib/apertura-estado"
 import { cancelarBaja, confirmarBaja, intentarBaja, procesarSolicitudesDeBaja, solicitarBaja } from "@/lib/baja-cuenta"
 import { deleteClientAccountInTransaction } from "@/lib/client-account-deletion"
-import { decidirApertura, revisarApertura } from "@/lib/registro-decisiones/apertura"
+import { decidirApertura, invalidarApertura, revisarApertura } from "@/lib/registro-decisiones/apertura"
 import { configuracionRegistro, usarRegistroParaPruebas } from "@/lib/registro-decisiones/configuracion"
 import { canonico, claveDecision, claveIntencion, claveLatido, ranuraDe } from "@/lib/registro-decisiones/formato"
 import { completarInicio } from "@/lib/registro-decisiones/inicio"
@@ -487,6 +487,48 @@ test("A7 · inicio cortado en cada paso: no abre hasta terminar, y repetirlo con
   const sinClave = new RegistroDePrueba()
   sinClave.llavero = []
   expect(await codigo(completarInicio(abrir(await copiarBase(plantilla, `a${++numero}`)), sinClave))).toBe("REGISTRO_FIRMA_NO_DISPONIBLE")
+})
+
+test("A8 · invalidar la apertura mientras una vigilancia está en curso: esa vigilancia no la vuelve a abrir, se corte donde se corte", async () => {
+  const o = await nueva()
+  const cerrado = { abierto: false, motivos: ["EFECTO_AUSENTE"] }
+  /** La base responde, pero la respuesta de la n-ésima consulta llega recién cuando se suelta. */
+  const demorada = (n: number) => {
+    let veces = 0
+    let soltar!: () => void
+    let avisar!: () => void
+    const espera = new Promise<void>((r) => { soltar = r })
+    const llego = new Promise<string>((r) => { avisar = () => r("llegó") })
+    const tapar = (t: object): object => new Proxy(t, { get: (x, p) => {
+      const v = Reflect.get(x, p) as unknown
+      if (typeof v !== "function") return v !== null && typeof v === "object" && typeof p === "string" && /^(registro|intencion)/.test(p) ? tapar(v) : v
+      return (...a: unknown[]) => {
+        const r = (v as (...y: unknown[]) => unknown).apply(x, a)
+        if (typeof (r as Promise<unknown> | null)?.then !== "function") return r
+        const toca = ++veces === n
+        return (r as Promise<unknown>).then(async (y) => { if (toca) { avisar(); await espera } return y })
+      }
+    } })
+    return { db: tapar(o.db) as PrismaClient, soltar, llego }
+  }
+  // Cuántas consultas hace cada camino: abierta y sin cambios (sólo la señal), y con todo por verificar.
+  for (const yaVerificada of [true, false]) {
+    let cortes = 0
+    for (let n = 1; n < 80; n++) {
+      delete (globalThis as unknown as Record<symbol, unknown>)[Symbol.for("deligo.apertura.instancia")]
+      if (yaVerificada) expect(await revisarApertura(o.db, exigido(o.s))).toBe(true)
+      const d = demorada(n)
+      const vuelta = revisarApertura(d.db, exigido(o.s))
+      if ((await Promise.race([d.llego, vuelta.then(() => "terminó")])) === "terminó") break // no hay tantas
+      invalidarApertura(["EFECTO_AUSENTE"])
+      d.soltar()
+      expect([yaVerificada, n, await vuelta, estadoApertura()]).toMatchObject([yaVerificada, n, false, cerrado])
+      cortes++
+    }
+    expect(cortes).toBeGreaterThan(yaVerificada ? 0 : 5)
+  }
+  // La siguiente sí: vuelve a comprobar todo desde el principio.
+  expect([await revisarApertura(o.db, exigido(o.s)), estadoApertura()?.abierto]).toEqual([true, true])
 })
 
 test("L4 · cada latido: firmado por quien regía, en su ranura y sin retroceder; si no, no abre", async () => {

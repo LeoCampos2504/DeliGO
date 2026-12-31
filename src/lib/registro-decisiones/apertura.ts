@@ -71,8 +71,12 @@ export async function decidirApertura(db: PrismaClient, config: ConfiguracionReg
 }
 
 const VERIFICADA = Symbol.for("deligo.apertura.instancia")
+/** Cuántas veces se invalidó la apertura en este proceso. Una comprobación empezada antes no puede abrir después. */
+const INVALIDACIONES = Symbol.for("deligo.apertura.invalidaciones")
 /** Servidor de la base sobre el que se hizo la última verificación entera. undefined: no hay ninguna que siga valiendo. */
 const global = globalThis as unknown as Record<symbol, string | null | undefined>
+const cuenta = globalThis as unknown as Record<symbol, number | undefined>
+const invalidaciones = () => cuenta[INVALIDACIONES] ?? 0
 
 /** ¿Sigue valiendo la última verificación? Sólo señales de la base: el almacenamiento externo caído no cierra el servicio. */
 function sigueValiendo(s: Senal | null, verificada: string | null, exigido: boolean): boolean {
@@ -85,6 +89,7 @@ function sigueValiendo(s: Senal | null, verificada: string | null, exigido: bool
 
 /** Con el servicio abierto se descubrió que esta base no es la que debería: cierra ya, y la vigilancia vuelve a verificar todo. */
 export function invalidarApertura(motivos: string[]): void {
+  cuenta[INVALIDACIONES] = invalidaciones() + 1
   global[VERIFICADA] = undefined
   cerrar(motivos)
 }
@@ -102,8 +107,13 @@ function cerrar(motivos: string[]): false {
  * Con una verificación previa mira sólo señales de la base. Si cambió el servidor, su estado, el inicio del registro o apareció
  * un conflicto, cierra PRIMERO y vuelve a evaluar todo. Si la base no responde y el registro se exige, cierra: nada garantiza que
  * al volver sea la misma. Vuelve a abrir sin más sólo si es el mismo servidor, sin interrupciones.
+ *
+ * Si alguien invalida la apertura mientras esto corre, lo que se leyó es anterior: no abre ni cambia los motivos. La vuelta
+ * siguiente verifica todo de nuevo.
  */
 export async function revisarApertura(db: PrismaClient, config = configuracionRegistro()): Promise<boolean> {
+  const alEmpezar = invalidaciones()
+  const invalidada = () => invalidaciones() !== alEmpezar
   const verificada = global[VERIFICADA]
   const vigencia = config.exigido ? VIGENCIA_MS : null
   if (verificada !== undefined) {
@@ -111,8 +121,10 @@ export async function revisarApertura(db: PrismaClient, config = configuracionRe
     try {
       s = await leerSenalInsistiendo(db)
     } catch {
+      if (invalidada()) return false
       return config.exigido ? cerrar(["BASE_INACCESIBLE"]) : estadoApertura()?.abierto !== false
     }
+    if (invalidada()) return false
     if (sigueValiendo(s, verificada, config.exigido)) {
       guardarEstadoApertura(true, [], vigencia)
       return true
@@ -121,12 +133,14 @@ export async function revisarApertura(db: PrismaClient, config = configuracionRe
     cerrar(["VERIFICANDO"])
   }
   const d = await decidirApertura(db, config)
+  if (invalidada()) return false
   if (!d.abrir) {
     cerrar(d.motivos)
     if (config.exigido && config.contexto && d.motivos.some((m) => esAlteracion(m as MotivoCierre))) await confirmarAlteracion(db, config.contexto)
     return false
   }
   if (d.nuncaExportadas.length > 0) await cerrarAjenasNuncaExportadas(db, d.nuncaExportadas)
+  if (invalidada()) return false // desde acá hasta publicar no hay ninguna espera
   global[VERIFICADA] = d.verificado ? (d.senal?.instancia ?? null) : undefined
   guardarEstadoApertura(true, [], vigencia)
   return true
