@@ -31,6 +31,8 @@ const TEXTO: Record<Alerta, string> = {
   BAJAS_DEMORADAS: "Hay bajas de cuenta pendientes hace más de 15 minutos.",
   BAJAS_EN_REVISION: "Hay bajas de cuenta que necesitan revisión.",
   EVIDENCIA_VENCIDA: "Quedó contenido de una retención terminada sin borrar.",
+  COPIA_ATRASADA: "Falta la copia diaria del registro externo.",
+  BASE_SIN_DURABILIDAD: "La base está configurada de una forma que puede perder datos ya confirmados.",
   CONFLICTO: "Dos bases escribieron el mismo registro.",
   REGISTRO_ALTERADO: "El registro externo fue alterado o perdió datos. Las bajas y vinculaciones quedaron suspendidas hasta que alguien lo resuelva.",
 }

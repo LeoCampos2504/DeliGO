@@ -4,6 +4,7 @@
 // Contrato: codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md §17.1. Cada paso deja la base en un estado que el control de apertura
 // reconoce como incompleto (REGISTRO_INICIO_INCOMPLETO) hasta el último. Repetirlo continúa desde donde quedó.
 import type { PrismaClient } from "@prisma/client"
+import { exigirDurabilidad } from "./durabilidad"
 import { clavePublicaDe } from "./firma"
 import { raizRegistro } from "./formato"
 import { emitirLatido } from "./latidos"
@@ -13,6 +14,8 @@ import { evaluarApertura, RecuperacionRechazadaError } from "./restauracion"
 export async function completarInicio(db: PrismaClient, reg: ContextoRegistro): Promise<{ reanudado: boolean }> {
   const previo = await controlRegistro(db)
   if (previo.estado !== "NORMAL") throw new Error("REGISTRO_EN_RECUPERACION")
+  // También al reanudar: una base que puede perder lo que confirmó no sirve para esto (H-C7-29).
+  await exigirDurabilidad(db)
   const reanudado = previo.iniciadoEn !== null
   if (!reanudado) {
     // Antes de tocar la base: que se pueda firmar, que se pueda leer afuera y que no haya ya un registro. Si lo hay, esta base es
