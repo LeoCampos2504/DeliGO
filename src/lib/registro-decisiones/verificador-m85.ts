@@ -1,12 +1,13 @@
 // ============================================
-// T7-F19-C7 — Verificador de M85 y M86 (SOLO LECTURA)
+// T7-F19-C7 — Verificador de M85 a M89 (SOLO LECTURA)
 // ============================================
-// Comprueba, sin escribir nada, que M85 y M86 quedaron completas (tablas, columnas, restricciones validadas, triggers habilitados y
+// Comprueba, sin escribir nada, que M85 a M89 quedaron completas (tablas, columnas, restricciones validadas, triggers habilitados y
 // el cuerpo exacto de sus funciones, incluidas las tres que reemplaza de M80, M82 y M84), que nació apagada y que los
 // datos cumplen las invariantes de las fases y del registro. Cada invariante debe devolver 0 filas.
 import type { LectorSql } from "../adjuntos-chat/verificador-m80"
 
-export const TABLAS_M85 = ["registro_control", "intenciones_decision", "registro_decisiones", "retencion_invitados_control", "solicitudes_baja_cuenta"] as const
+export const TABLAS_M85 = ["registro_control", "intenciones_decision", "registro_decisiones", "retencion_invitados_control", "solicitudes_baja_cuenta",
+  "registro_sobres", "registro_copias", "registro_reposiciones", "registro_reposiciones_objetos"] as const
 export const COLUMNAS_M85 = ["accesoCerradoEn", "ultimaRevocacionEn", "sanitizadoEn", "desvinculadoEn"] as const
 
 export const TRIGGERS_M85 = [
@@ -27,6 +28,13 @@ export const TRIGGERS_M85 = [
   ["registro_control", "rd_control_permanente"],
   ["registro_decisiones", "rd_decision"],
   ["registro_decisiones", "rd_decision_permanente"],
+  ["registro_copias", "rd_copia_permanente"],
+  ["registro_reposiciones", "rd_reposicion"],
+  ["registro_reposiciones", "rd_reposicion_permanente"],
+  ["registro_reposiciones_objetos", "rd_reposicion_objeto"],
+  ["registro_reposiciones_objetos", "rd_reposicion_objeto_permanente"],
+  ["registro_sobres", "rd_sobre"],
+  ["registro_sobres", "rd_sobre_permanente"],
   ["reservas_canje_invitado", "c7_reserva_cerrada"],
   ["registro_control", "sb_restauracion"],
   ["solicitudes_baja_cuenta", "sb_solicitud"],
@@ -55,26 +63,32 @@ export const FUNCIONES_M85: Readonly<Record<string, string>> = {
   fn_c7_mensaje_sanitizado: "691eb0db9b98cdf6b223fb6ee761cee4",
   fn_c7_motivo_rechazo: "001cc5b444d395ed9dfc7170fb46377a",
   fn_c7_sin_repoblar: "f7cfefcc7984b05c4d53cbce7b6cedac",
+  fn_rd_asentar_reposiciones: "7233d277be965f4b83b6e8f4f046dc60",
   fn_rd_aviso_neutro: "21ead9e52b5be118e105f626e2a61d22",
   fn_rd_baja_pendiente: "22fb83d53f587f997fc12aa2bfa8f473",
   fn_rd_candado_irreversible: "8ffbd550da09ea7e04e3b41acecc8e6c",
-  fn_rd_control: "22f289115d31671c35827474c1b8cfca",
-  fn_rd_control_cambios: "93d42c5b8a02a3ccb4455138bb1d8a5f",
+  fn_rd_control: "021dc21552b67b91a5bb38eb260061d3",
+  fn_rd_control_cambios: "b3faf10537c6680c3a5994b461bfae05",
   fn_rd_cuenta_baja: "bb60401b55aceef752c18a29f888f5b8",
-  fn_rd_decision: "cbce53f6c431306e1bc4738d1cb9db58",
+  fn_rd_cuerpo_de: "23391591096e5a7d1de988d66d80d8d5",
+  fn_rd_decision: "c66421aaf9b083218a5f2fa53d8fd585",
   fn_rd_efecto: "f060fc50d58c9c2602accff8ba44a487",
   fn_rd_evidencia_vencida: "5132e6a3e7749fde5a5bf37a8afad530",
   fn_rd_instancia: "0ffc53ea6c4b82738e8d028e1fecd9e6",
-  fn_rd_intencion: "3a040351cc5c737b065018e06a1fe1e8",
+  fn_rd_intencion: "c55e0037dfd69e774e60f7a2f983ee23",
   fn_rd_intencion_anulada: "465ffcd00c6d37914aee690506c92d38",
   fn_rd_iso: "4342eb12cc72e8172386e3451c1d1373",
   fn_rd_pedido_invitado: "9cfbf789f3104b96d47d05e1046e0e6e",
   fn_rd_permanente: "15fc6a659f716d343e7afa489ed8aad2",
   fn_rd_registrar: "b37359cbf8ccd8e70c4ebcd7c6e3aa61",
+  fn_rd_reposicion: "423e46a7eb4c78f3c188e90bc401b5b2",
+  fn_rd_reposicion_objeto: "6000d7c191bcbd017a938ec6a2244bd5",
   fn_rd_retencion_alta: "133be14878eccef094c70264e8c58b6a",
   fn_rd_retencion_elemento: "a2e4f89c117326792ad7aa7a3fd4aea2",
   fn_rd_retencion_resuelta: "4bc7c0530115a5fcba036d63bc96a373",
+  fn_rd_ruta: "4ac99d34e9edec6914f6084e5aa6153e",
   fn_rd_sin_titular: "d5e5c60fae7153cf7eba534a9341f6c2",
+  fn_rd_sobre: "b4c036115eb89e61fffa33225bdd22ee",
   fn_rd_vinculacion: "875f27ae4704e789fcf83606801d2677",
   fn_rd_vinculos_de: "6524f3a5c1d735b604d2c8a8bfa3d831",
   fn_sb_restauracion: "ba28805aadfb4c2f88a21a0073d71e32",
@@ -152,6 +166,19 @@ export const INVARIANTES_M85: ReadonlyArray<{ nombre: string; sql: string }> = [
     nombre: "intencion_ejecutada_sin_decision",
     sql: `SELECT i."id" FROM "intenciones_decision" i WHERE i."cerradaEn" IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM "registro_decisiones" d WHERE d."intencionId" = i."id")`,
+  },
+  {
+    // M89: nada salió sin su original guardado, y el original es de lo que dice.
+    nombre: "exportada_sin_su_sobre",
+    sql: `SELECT d."decisionId" FROM "registro_decisiones" d CROSS JOIN "registro_control" c LEFT JOIN "registro_sobres" s ON s."ruta" = "fn_rd_ruta"(c."entorno", 'decisiones', d."secuencia"::text)
+          WHERE d."exportadaEn" IS NOT NULL AND (s."ruta" IS NULL OR "fn_rd_cuerpo_de"(s."contenido") <> d."cuerpo")
+          UNION ALL SELECT i."id" FROM "intenciones_decision" i CROSS JOIN "registro_control" c WHERE i."exportadaEn" IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM "registro_sobres" s WHERE s."ruta" = "fn_rd_ruta"(c."entorno", 'intenciones', i."id"))`,
+  },
+  {
+    nombre: "reposicion_sin_asentar",
+    sql: `SELECT o."ruta" FROM "registro_reposiciones_objetos" o CROSS JOIN "registro_control" c WHERE c."estado" = 'NORMAL' AND c."alteracionEn" IS NULL
+            AND o."intentadoEn" IS NOT NULL AND o."resultado" IN ('creado', 'ya_estaba') AND o."asentadoEn" IS NULL`,
   },
 ]
 

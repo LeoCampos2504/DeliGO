@@ -128,6 +128,8 @@ test("I2 · una decisión con su intención ausente, de otro sujeto, de otro tip
     ["falta", con((m) => m.delete(clave)), "INTENCION_AUSENTE"],
     ["otro sujeto", con(cambiar({ sujetoId: b })), "INTENCION_DISTINTA"],
     ["otro tipo", con(cambiar({ tipo: "retencion_creada" })), "INTENCION_DISTINTA"],
+    // Mismo identificador, sujeto y tipo, y bien firmada: sólo la huella que guarda la decisión muestra que es otra (contrato §19.1).
+    ["otro contenido con el mismo identificador", con(cambiar({ creadaEn: "2026-01-01T00:00:00.000Z" })), "INTENCION_DISTINTA"],
     ["usada dos veces", con(reencadenar((c) => (c.sujetoId === b ? { ...c, sujetoId: a, intencionId: ia } : c))), "INTENCION_REPETIDA"],
     ["anulación que dice haberse exportado", con(reencadenar((c) => (c.tipo === "intencion_anulada" ? { ...c, datos: { ...c.datos, exportada: true } } : c))), "INTENCION_AUSENTE"],
   ]
@@ -138,8 +140,8 @@ test("I2 · una decisión con su intención ausente, de otro sujeto, de otro tip
     expect((rechazo as RecuperacionRechazadaError).motivos).toEqual([esperado])
   }
   expect(await controlRegistro(r)).toMatchObject({ estado: "NORMAL", ultimaSecuencia: BigInt(1) }) // ningún rechazo tocó la base
-  // La base que guardó la intención detecta además que la externa no es la suya.
-  expect(await motivos(viva.db, con(cambiar({ creadaEn: "2026-01-01T00:00:00.000Z" })))).toEqual(["REGISTRO_DIVERGENTE"])
+  // La base que la guardó también lo nota, y también si la decisión externa se reescribió para que coincida.
+  expect(await motivos(viva.db, con(cambiar({ creadaEn: "2026-01-01T00:00:00.000Z" })))).toEqual(["INTENCION_DISTINTA"])
   // Con el registro sano, la misma base se recupera.
   expect(await recuperar(r, s)).toMatchObject({ "cuenta_eliminada:aplicada": 2, "intencion_anulada:omitida": 1 })
   await terminar(r, s)
@@ -363,7 +365,7 @@ test("I6 · cuenta creada después del respaldo que vincula y después se elimin
   const despues = await huellas(r)
   const cambiadas = [...antes.keys()].filter((t) => antes.get(t) !== despues.get(t)).sort()
   expect(cambiadas).toEqual(["accesos_pedido_invitado", "adjuntos_chat", "audit_logs", "chat_attachment_deletion_jobs", "chat_mensajes", "claves_recuperacion_invitado",
-    "notificaciones", "pedidos", "pedidos_invitado", "registro_control", "registro_decisiones", "retenciones_elementos", "retenciones_pedido", "sesiones_invitado"])
+    "notificaciones", "pedidos", "pedidos_invitado", "registro_control", "registro_decisiones", "registro_sobres", "retenciones_elementos", "retenciones_pedido", "sesiones_invitado"])
   await terminar(r, s)
   expect((await verificarM85(r)).ok).toBe(true)
 })

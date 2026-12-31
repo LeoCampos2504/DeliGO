@@ -26,12 +26,14 @@ export async function emitirLatido(db: PrismaClient, reg: ContextoRegistro, mome
   const ranura = ranuraDe(ahora)
   const clave = claveLatido(reg.entorno, ranura)
   // Las que pasaron por una recuperación y ya se habían cerrado no tienen fila propia: constan en su decisión.
-  const [intenciones] = await db.$queryRaw<Array<{ cantidad: number; abiertas: string[] }>>(Prisma.sql`
+  const [intenciones] = await db.$queryRaw<Array<{ cantidad: number; abiertas: CuerpoLatido["abiertas"] }>>(Prisma.sql`
     SELECT (SELECT count(*)::int FROM (
         SELECT "id" FROM "intenciones_decision" WHERE "exportadaEn" IS NOT NULL
         UNION SELECT "intencionId" FROM "registro_decisiones" WHERE "importadaEn" IS NOT NULL AND "intencionId" IS NOT NULL
           AND NOT ("tipo" = 'intencion_anulada' AND "datos" ->> 'exportada' = 'false')) x) AS "cantidad",
-      ARRAY(SELECT "id" FROM "intenciones_decision" WHERE "exportadaEn" IS NOT NULL AND "cerradaEn" IS NULL ORDER BY "id") AS "abiertas"`)
+      (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', i."id", 'sobre', s."hash") ORDER BY i."id"), '[]'::jsonb) FROM "intenciones_decision" i
+        JOIN "registro_sobres" s ON s."ruta" = "fn_rd_ruta"(${reg.entorno}, 'intenciones', i."id")
+        WHERE i."exportadaEn" IS NOT NULL AND i."cerradaEn" IS NULL) AS "abiertas"`)
   const cuerpo: CuerpoLatido = {
     v: VERSION_REGISTRO, entorno: reg.entorno, ranura, emitidoEn: ahora.toISOString(), secuencia, hash: ultima.hash!,
     intenciones: intenciones.cantidad, abiertas: intenciones.abiertas,

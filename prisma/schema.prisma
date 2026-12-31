@@ -2284,6 +2284,64 @@ model RegistroDecision {
   @@map("registro_decisiones")
 }
 
+/// T7-F19-C7 (M89): bytes exactos de cada objeto firmado del registro externo, guardados antes de exportarlo. Inmutable.
+model RegistroSobre {
+  ruta        String    @id
+  contenido   Bytes
+  hash        String    @db.Char(64)
+  guardadoEn  DateTime  @default(dbgenerated("fn_c3_ahora_utc()"))
+  importadoEn DateTime?
+
+  @@map("registro_sobres")
+}
+
+/// Constancia de cada copia cifrada fuera de línea. La copia no se guarda acá.
+model RegistroCopia {
+  id              String   @id @default(dbgenerated("(gen_random_uuid())::text"))
+  motivo          String // diaria | migracion
+  tomadaEn        DateTime @default(dbgenerated("fn_c3_ahora_utc()"))
+  ultimaSecuencia BigInt
+  objetos         Int
+  integro         Boolean
+  hashArchivo     String   @db.Char(64)
+
+  @@index([tomadaEn])
+  @@map("registro_copias")
+}
+
+/// Reposición de objetos perdidos (D-C7-22). A lo sumo una AUTORIZADA (índice parcial en la migración).
+model RegistroReposicion {
+  id           String    @id @default(dbgenerated("(gen_random_uuid())::text"))
+  plan         String    @db.Char(64)
+  persona      String? // no se exporta; nula si se la conoce sólo por su acta externa
+  causa        String // regla_mal_configurada | borrado_administrativo | falla_del_proveedor
+  estado       String    @default("AUTORIZADA") // AUTORIZADA | VERIFICADA | REEMPLAZADA
+  autorizadaEn DateTime  @default(dbgenerated("fn_c3_ahora_utc()"))
+  verificadaEn DateTime?
+  importadaEn  DateTime?
+
+  objetos RegistroReposicionObjeto[]
+
+  @@map("registro_reposiciones")
+}
+
+model RegistroReposicionObjeto {
+  reposicionId String
+  ruta         String
+  hash         String    @db.Char(64)
+  fuente       String // base | copia
+  ancla        String // objeto que sigue afuera y confirma cuál era
+  intentadoEn  DateTime?
+  resultado    String? // creado | ya_estaba | no_creado | distinto
+  resueltoEn   DateTime?
+  asentadoEn   DateTime? // su decisión «objeto_repuesto» ya se escribió
+
+  reposicion RegistroReposicion @relation(fields: [reposicionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([reposicionId, ruta])
+  @@map("registro_reposiciones_objetos")
+}
+
 /// T7-F19-C5 (M83): clave privada de recuperación. Nunca guarda la clave: sólo el derivado HMAC (`digest`) y la
 /// huella corta del secreto (`versionSecreto`). Coherencia de estado, motivo y formato por CHECK en la migración.
 model ClaveRecuperacionInvitado {

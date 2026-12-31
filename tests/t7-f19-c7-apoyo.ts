@@ -114,11 +114,14 @@ export async function copiarBase(origen: string, nombre: string): Promise<string
   return base
 }
 
-/** Limpieza con el mejor esfuerzo y tope de tiempo: cada DROP DATABASE fuerza un checkpoint y el servidor es efímero. */
+/**
+ * Limpieza con el mejor esfuerzo y tope de tiempo: cada DROP DATABASE fuerza un checkpoint y el servidor es efímero. Con
+ * DELIGO_C7_CONSERVAR (corrida local, con varios archivos en paralelo) se dejan: las borra quien descarta el servidor.
+ */
 export async function borrarBasesDePrueba() {
   const limite = Date.now() + 40_000
   await Promise.all(clientes.map((c) => c.$disconnect().catch(() => {})))
-  for (const b of bases) if (Date.now() < limite) await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${b}" WITH (FORCE)`)
+  if (process.env.DELIGO_C7_CONSERVAR !== "1") for (const b of bases) if (Date.now() < limite) await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${b}" WITH (FORCE)`)
   await admin.$disconnect()
 }
 

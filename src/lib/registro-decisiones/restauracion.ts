@@ -8,12 +8,14 @@ import { Prisma, type PrismaClient } from "@prisma/client"
 import { deleteClientAccountInTransaction, sanearVinculosDeCuentaInexistente } from "@/lib/client-account-deletion"
 import type { AlmacenRegistro } from "./almacen"
 import { abrirSobre } from "./firma"
+import { leerActas } from "./actas"
 import {
-  claveDecision, claveIntencion, conciliarIntenciones, prefijoDecisiones, prefijoIntenciones, verificarCadena,
+  claveDecision, claveIntencion, conciliarIntenciones, hashSobre, prefijoDecisiones, prefijoIntenciones, verificarCadena,
   revisarLatidos, type CuerpoDecision, type CuerpoIntencion, type DecisionExterna, type LatidoLeido, type ObjetoRegistro, type ProblemaRegistro, type TipoDecision,
 } from "./formato"
 import { leerLatidos } from "./latidos"
 import { claveVigente, controlRegistro, cuerpoIntencion, turnosDeClave, usarIntencion, type ContextoRegistro } from "./registro"
+import { hashesDeSobres, importarSobres } from "./sobres"
 
 type Tx = Prisma.TransactionClient
 
@@ -50,13 +52,15 @@ type Lectura =
       abiertas: CuerpoIntencion[]
       /** Hay intenciones afuera que la base no conoce. */
       desconocidas: number
-      /** Identificadores de todas las que hay afuera. */
-      presentes: ReadonlySet<string>
+      /** Todas las que hay afuera, con el hash de su sobre si se leyó. */
+      presentes: ReadonlyMap<string, string | undefined>
+      /** Los objetos leídos y verificados, tal cual están afuera. */
+      objetos: ObjetoRegistro[]
       /** Intenciones de la base, abiertas, que nunca se exportaron Y cuya ausencia afuera se acaba de comprobar. */
       nuncaExportadas: string[]
     }
 
-async function leerObjetos(almacen: AlmacenRegistro, claves: string[]): Promise<ObjetoRegistro[]> {
+export async function leerObjetos(almacen: AlmacenRegistro, claves: string[]): Promise<ObjetoRegistro[]> {
   const objetos: ObjetoRegistro[] = []
   for (let i = 0; i < claves.length; i += 20) {
     objetos.push(...await Promise.all(claves.slice(i, i + 20).map(async (clave) => {
@@ -73,8 +77,9 @@ async function leerObjetos(almacen: AlmacenRegistro, claves: string[]): Promise<
  *
  * Completa: todo desde la secuencia 1 (recuperación y mantenimiento). Si no, desde la última decisión que la base exportó:
  * el hash de ésa prueba todas las anteriores. En los dos casos se listan todas las intenciones.
+ * `nombradas`: intenciones que un latido dio por abiertas; se leen siempre, para comprobar que sean las mismas.
  */
-async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: boolean): Promise<Lectura> {
+async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: boolean, nombradas: readonly string[] = []): Promise<Lectura> {
   const no = (...motivos: MotivoCierre[]): Lectura => ({ ok: false, motivos })
   const { almacen, entorno, llavero } = reg
   const control = await controlRegistro(db)
@@ -105,7 +110,7 @@ async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: b
     const previa = desde && desde.secuencia > 1 ? claveDecision(entorno, desde.secuencia - 1) : undefined
     objetos = await leerObjetos(almacen, await almacen.listar(prefijoDecisiones(entorno), previa))
     clavesIntencion = await almacen.listar(prefijoIntenciones(entorno))
-    const interesan = new Set(locales.filter((i) => !i.cerradaEn).map((i) => claveIntencion(entorno, i.id)))
+    const interesan = new Set([...locales.filter((i) => !i.cerradaEn).map((i) => i.id), ...nombradas].map((id) => claveIntencion(entorno, id)))
     if (!completa) for (const o of objetos) {
       const sobre = abrirSobre(o.clave, o.contenido, llavero)
       const id = sobre.ok ? (JSON.parse(sobre.cuerpo) as CuerpoDecision).intencionId : null
@@ -128,6 +133,10 @@ async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: b
     const local = await db.registroDecision.findUnique({ where: { secuencia: comun }, select: { hash: true } })
     if (local?.hash !== cadena.decisiones.find((d) => d.secuencia === comun)?.hash) return no("REGISTRO_DIVERGENTE")
   }
+  // Y lo que la base guardó antes de exportar debe ser, byte por byte, lo que hay afuera.
+  const leidos = [...objetos, ...objetosIntencion]
+  const sobres = await hashesDeSobres(db, leidos.map((o) => o.clave))
+  if (leidos.some((o) => (sobres.get(o.clave) ?? hashSobre(o.contenido)) !== hashSobre(o.contenido))) return no("REGISTRO_DIVERGENTE")
   const presentes = new Set(clavesIntencion)
   const leidas = new Map(objetosIntencion.map((o) => [o.clave, o.contenido]))
   const nuncaExportadas: string[] = []
@@ -148,7 +157,8 @@ async function leerRegistro(db: PrismaClient, reg: ContextoRegistro, completa: b
   return {
     ok: true, decisiones: cadena.decisiones, ultimaExterna, abiertas: completa ? intenciones.abiertas : [],
     desconocidas: clavesIntencion.filter((k) => !conocidas.has(k)).length, nuncaExportadas,
-    presentes: new Set(clavesIntencion.map((k) => k.slice(prefijoIntenciones(entorno).length, -".json".length))),
+    presentes: new Map(clavesIntencion.map((k) => [k.slice(prefijoIntenciones(entorno).length, -".json".length), leidas.has(k) ? hashSobre(leidas.get(k)!) : undefined])),
+    objetos: leidos,
   }
 }
 
@@ -175,10 +185,6 @@ export async function anularNuncaExportadas(db: PrismaClient, ids: readonly stri
   return count
 }
 
-/**
- * Pasa la base a RESTAURACION e importa lo posterior al respaldo. No aplica nada. Se puede repetir tras un corte.
- * Una decisión que la base ya tenía confirmada, pero sin numerar al tomar el respaldo, sólo recibe su número.
- */
 /** ¿Ese latido es de este registro? Su clave debía regir en ese momento y su hash debe ser el de la cadena, leída entera. */
 export async function problemaDeLatido(db: PrismaClient, reg: ContextoRegistro, latido: LatidoLeido): Promise<MotivoCierre | null> {
   const r = await leerRegistro(db, reg, true)
@@ -187,7 +193,11 @@ export async function problemaDeLatido(db: PrismaClient, reg: ContextoRegistro, 
   return r.motivos[0]
 }
 
-export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro): Promise<{ importadas: number; inciertas: number }> {
+/**
+ * Pasa la base a RESTAURACION e importa lo posterior al respaldo. No aplica nada. Se puede repetir tras un corte.
+ * Una decisión que la base ya tenía confirmada, pero sin numerar al tomar el respaldo, sólo recibe su número.
+ */
+export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro): Promise<{ importadas: number; inciertas: number; reposicionesPorActa: number; actasSinUsar: number }> {
   // Antes de escribir nada: los latidos pueden mostrar que falta algo que ninguna decisión nombra.
   let l: Awaited<ReturnType<typeof leerLatidos>>
   try {
@@ -202,6 +212,8 @@ export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro):
   if (!r.ok) throw new RecuperacionRechazadaError(r.motivos)
   await db.registroControl.updateMany({ where: { id: 1, estado: "NORMAL" }, data: { estado: "RESTAURACION" } })
   await db.registroControl.updateMany({ where: { id: 1, conflictoEn: { not: null } }, data: { conflictoEn: null } })
+  // Primero los sobres: ninguna decisión ni intención consta como exportada sin el suyo.
+  await importarSobres(db, r.objetos)
 
   let importadas = 0
   for (const d of r.decisiones.slice(Number((await controlRegistro(db)).ultimaSecuencia))) {
@@ -237,7 +249,37 @@ export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro):
   await db.registroControl.updateMany({ where: { id: 1, exigirIntencion: false }, data: { exigirIntencion: true } })
   // Lo que nunca salió no se ejecutó, y consta. Una solicitud de baja en ese estado queda «a confirmar» (trigger de M86).
   await anularNuncaExportadas(db, r.nuncaExportadas)
-  return { importadas, inciertas: await db.intencionDecision.count({ where: { cerradaEn: null } }) }
+  const reposiciones = await importarActas(db, reg, r)
+  return { importadas, inciertas: await db.intencionDecision.count({ where: { cerradaEn: null } }), ...reposiciones }
+}
+
+/**
+ * Reposiciones hechas después del respaldo cuya constancia no llegó a la cadena: se conocen por su acta externa, y quedan asentadas al
+ * terminar la recuperación. El acta no está firmada: sólo se toman los objetos que hoy están afuera, verificados, con ese mismo hash.
+ */
+async function importarActas(db: PrismaClient, reg: ContextoRegistro, r: Extract<Lectura, { ok: true }>): Promise<{ reposicionesPorActa: number; actasSinUsar: number }> {
+  const { actas, ilegibles } = await leerActas(reg)
+  const afuera = new Map(r.objetos.map((o) => [o.clave, hashSobre(o.contenido)]))
+  const asentados = new Set(r.decisiones.filter((d) => d.tipo === "objeto_repuesto").map((d) => `${d.datos.reposicion} ${d.datos.ruta}`))
+  let porActa = 0
+  let sinUsar = ilegibles
+  for (const a of actas) {
+    if (await db.registroReposicion.findUnique({ where: { id: a.id }, select: { id: true } })) continue
+    const faltan = a.objetos.filter((o) => !asentados.has(`${a.id} ${o.ruta}`))
+    if (faltan.length === 0) continue
+    const objetos = faltan.filter((o) => afuera.get(o.ruta) === o.hash)
+    if (objetos.length === 0) { sinUsar++; continue }
+    const ahora = new Date()
+    const autorizadaEn = new Date(a.autorizadaEn)
+    await db.registroReposicion.create({
+      data: {
+        id: a.id, plan: a.plan, persona: null, causa: a.causa, estado: "VERIFICADA", autorizadaEn, verificadaEn: ahora, importadaEn: ahora,
+        objetos: { create: objetos.map((o) => ({ ...o, intentadoEn: autorizadaEn, resultado: "ya_estaba", resueltoEn: ahora })) },
+      },
+    })
+    porActa++
+  }
+  return { reposicionesPorActa: porActa, actasSinUsar: sinUsar }
 }
 
 /**
@@ -397,7 +439,7 @@ export async function revisarVinculacionSinTitular(db: PrismaClient, decisionId:
 }
 
 /** Tipos que no cambian datos de personas: consta que se leyeron. */
-const SIN_APLICAR: readonly TipoDecision[] = ["inicio_registro", "control", "rotacion_clave", "intencion_anulada"]
+const SIN_APLICAR: readonly TipoDecision[] = ["inicio_registro", "control", "rotacion_clave", "intencion_anulada", "objeto_repuesto"]
 
 /** Aplica lo importado en su orden histórico, una transacción por decisión. Se puede reanudar y repetir. */
 export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicadores): Promise<Record<string, number>> {
@@ -467,7 +509,7 @@ export async function evaluarApertura(db: PrismaClient, reg: ContextoRegistro, p
     const l = await leerLatidos(reg, p.falla?.momento ?? new Date(), completa || control.estado === "RESTAURACION" ? Infinity : LATIDOS_AL_ARRANCAR)
     if (!l.ok) return { abrir: false, motivos: [l.problema] }
     latidos = l.latidos
-    r = await leerRegistro(db, reg, completa || control.estado === "RESTAURACION")
+    r = await leerRegistro(db, reg, completa || control.estado === "RESTAURACION", latidos.flatMap((x) => x.abiertas.map((a) => a.id)))
     control = await controlRegistro(db) // después de leer afuera: otra decisión pudo sellarse mientras tanto
   } catch {
     return { abrir: false, motivos: ["REGISTRO_INACCESIBLE"] }

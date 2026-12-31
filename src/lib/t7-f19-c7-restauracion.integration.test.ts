@@ -190,7 +190,7 @@ test("S2 · intención sin decisión: no se borra ni se reabre nada hasta que al
 
   const r = abrir(respaldo)
   expect(await motivos(r, s)).toEqual(["INTENCIONES_ABIERTAS"])
-  expect(await importarRegistro(r, s)).toEqual({ importadas: 0, inciertas: 2 })
+  expect(await importarRegistro(r, s)).toEqual({ importadas: 0, inciertas: 2, reposicionesPorActa: 0, actasSinUsar: 0 })
   await reaplicarDecisiones(r, APLICADORES)
   await cerrarAccesos(r)
   await sincronizarRegistro(r, s)
@@ -249,7 +249,7 @@ test("S4 · registro inaccesible, incompleto, alterado, de otro entorno o silenc
     ["firmada por una clave ajena", con((m) => ponerFirmado(m, k(3), cuerpoDe(m, k(3)), nuevaClave())), "CLAVE_DESCONOCIDA"],
     ["firmada por una clave conocida que no regía", con((m) => ponerFirmado(m, k(3), cuerpoDe(m, k(3)), CLAVE_B)), "CLAVE_FUERA_DE_TURNO"],
     ["orden cambiado", con((m) => { const [a, b] = [m.get(k(3))!, m.get(k(4))!]; m.set(k(3), b); m.set(k(4), a) }), "FIRMA_INVALIDA"],
-    ["objeto ajeno", con((m) => ponerFirmado(m, "registro/v2/local/decisiones/otro.json", cuerpoDe(m, k(2)))), "OBJETO_INVALIDO"],
+    ["objeto ajeno", con((m) => ponerFirmado(m, "registro/v3/local/decisiones/otro.json", cuerpoDe(m, k(2)))), "OBJETO_INVALIDO"],
   ]
   for (const [nombre, almacen, esperado] of casos) expect([nombre, await motivos(db, almacen, { completa: true })]).toEqual([nombre, [esperado]])
   const caido = con(() => {})

@@ -261,7 +261,7 @@ test("S1 · sólo un latido válido, viejo y último prueba que el servidor ante
   const cli = clienteOperador(urlDe(o.base))
   await o.db.$disconnect()
   const ver = (s: RegistroDePrueba, falla = HACE(9)) => exigirAislamiento(cli, s, { falla, declarado: true }).then(() => "AISLADA", (e: { faltas?: string[] }) => e.faltas?.join() ?? String(e))
-  const prefijo = "registro/v2/local/latidos/"
+  const prefijo = "registro/v3/local/latidos/"
   for (const k of [...o.s.objetos.keys()]) if (k.startsWith(prefijo)) o.s.objetos.delete(k)
   expect(await ver(o.s)).toBe("SIN_LATIDOS")
   await emitirLatido(cli, o.s, HACE(10))

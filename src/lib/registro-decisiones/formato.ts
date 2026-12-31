@@ -9,13 +9,14 @@ import { abrirSobre, clavePublicaDe, rotacionValida, type Llavero, type Problema
 
 export { canonico, hashCuerpo }
 
-export const VERSION_REGISTRO = 2
+/** v3: la decisión y el latido fijan el sobre exacto de cada intención, no sólo su identificador (contrato §19.1). */
+export const VERSION_REGISTRO = 3
 export const HASH_INICIAL = "0".repeat(64)
 export const ENTORNOS = ["production", "testing", "local"] as const
 export type Entorno = (typeof ENTORNOS)[number]
 
 export const TIPOS_DECISION = [
-  "inicio_registro", "control", "rotacion_clave", "intencion_anulada", "cuenta_eliminada", "retencion_creada",
+  "inicio_registro", "control", "rotacion_clave", "intencion_anulada", "objeto_repuesto", "cuenta_eliminada", "retencion_creada",
   "retencion_ampliada", "retencion_resuelta", "vinculacion", "fase_a", "fase_b", "fase_c",
 ] as const
 export type TipoDecision = (typeof TIPOS_DECISION)[number]
@@ -35,6 +36,8 @@ export interface CuerpoDecision {
   datos: Record<string, unknown>
   decididaEn: string
   intencionId: string | null
+  /** SHA-256 del sobre original de esa intención (cuerpo y firma). null: no tiene, o nunca llegó a firmarse. */
+  intencionSobre: string | null
   hashAnterior: string
 }
 
@@ -55,9 +58,9 @@ export interface CuerpoLatido {
   emitidoEn: string
   secuencia: number
   hash: string
-  /** Cuántas intenciones estaban afuera, y cuáles seguían abiertas: permite notar que después falta alguna. */
+  /** Cuántas intenciones estaban afuera, y cuáles seguían abiertas, con el hash de su sobre: permite notar que falta una o que es otra. */
   intenciones: number
-  abiertas: string[]
+  abiertas: Array<{ id: string; sobre: string }>
 }
 
 const raiz = (entorno: Entorno) => `registro/v${VERSION_REGISTRO}/${entorno}`
@@ -65,6 +68,12 @@ export const raizRegistro = (entorno: Entorno) => `${raiz(entorno)}/`
 export const prefijoDecisiones = (entorno: Entorno) => `${raiz(entorno)}/decisiones/`
 export const prefijoIntenciones = (entorno: Entorno) => `${raiz(entorno)}/intenciones/`
 export const claveIntencion = (entorno: Entorno, id: string) => `${prefijoIntenciones(entorno)}${id}.json`
+/** Actas de reposición: sin firma, son constancia y nunca prueba (contrato §19.4). */
+export const prefijoActas = (entorno: Entorno) => `${raiz(entorno)}/reposiciones/`
+export const claveActa = (entorno: Entorno, id: string) => `${prefijoActas(entorno)}${id}.json`
+/** Identifica un sobre por sus bytes exactos: cuerpo, clave y firma. */
+export const hashSobre = (contenido: string) => hashCuerpo(contenido)
+const esHash = (x: unknown): x is string => typeof x === "string" && /^[0-9a-f]{64}$/.test(x)
 export const RANURA_LATIDO_MS = 5 * 60_000
 export const prefijoLatidos = (entorno: Entorno, dia: string) => `${raiz(entorno)}/latidos/${dia}`
 export const ranuraDe = (momento: Date) => new Date(Math.floor(momento.getTime() / RANURA_LATIDO_MS) * RANURA_LATIDO_MS).toISOString().slice(0, 16)
@@ -84,7 +93,7 @@ export type ProblemaRegistro =
   | "CADENA_ROTA" // un cuerpo no coincide con el hash que guarda el siguiente
   | "DECISION_REPETIDA" // el mismo identificador con dos secuencias
   | "INTENCION_AUSENTE" // una decisión que se ejecutó con intención, y esa intención no está
-  | "INTENCION_DISTINTA" // la intención es de otro sujeto o de otro tipo
+  | "INTENCION_DISTINTA" // la intención es de otro sujeto o tipo, o no es el sobre que se anunció
   | "INTENCION_REPETIDA" // dos decisiones consumieron la misma intención
   | "INTENCION_PERDIDA" // un latido la vio afuera, y ya no está
   | "LATIDO_FUERA_DE_RANURA" // dice haberse emitido a una hora que no es la suya
@@ -123,6 +132,9 @@ export function verificarCadena(
         || typeof c.decisionId !== "string" || typeof c.sujetoId !== "string" || c.datos === null || typeof c.datos !== "object"
         || Number.isNaN(Date.parse(c.decididaEn)) || objeto.clave !== claveDecision(entorno, c.secuencia)
         || canonico(c) !== sobre.cuerpo) return mal("OBJETO_INVALIDO")
+      // Lo que se ejecutó con intención nombra su sobre. Sólo una que se anuló sin haberse firmado puede no tenerlo.
+      const sinSobre = c.intencionId === null || (c.tipo === "intencion_anulada" && c.datos.exportada === false)
+      if (!(esHash(c.intencionSobre) ? c.intencionId !== null : c.intencionSobre === null && sinSobre)) return mal("OBJETO_INVALIDO")
       // Sin la política con que se ejecutó, una fase B no se puede reproducir.
       if (c.tipo === "fase_b" && typeof c.datos.enmascararNegocio !== "boolean") return mal("OBJETO_INVALIDO")
     } catch {
@@ -159,7 +171,7 @@ export function conciliarIntenciones(
   decisiones: readonly DecisionExterna[],
   llavero: Llavero,
 ): { ok: true; abiertas: CuerpoIntencion[] } | { ok: false; problema: ProblemaRegistro; clave: string } {
-  const intenciones = new Map<string, CuerpoIntencion>()
+  const intenciones = new Map<string, CuerpoIntencion & { sobre: string }>()
   const conClaveRevocada = new Set<string>()
   for (const objeto of objetos) {
     const sobre = abrirSobre(objeto.clave, objeto.contenido, llavero)
@@ -169,7 +181,7 @@ export function conciliarIntenciones(
       if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || !TIPOS_INTENCION.includes(c.tipo) || typeof c.sujetoId !== "string"
         || Number.isNaN(Date.parse(c.creadaEn)) || objeto.clave !== claveIntencion(entorno, c.id)
         || canonico(c) !== sobre.cuerpo) throw new Error("invalida")
-      intenciones.set(c.id, c)
+      intenciones.set(c.id, { ...c, sobre: hashSobre(objeto.contenido) })
       if (sobre.clave.revocadaDesde !== undefined) conClaveRevocada.add(c.id)
     } catch {
       return { ok: false, problema: "OBJETO_INVALIDO", clave: objeto.clave }
@@ -191,9 +203,9 @@ export function conciliarIntenciones(
       if (anulada && d.datos.exportada === false) continue
       return mal("INTENCION_AUSENTE")
     }
-    if (i.sujetoId !== d.sujetoId || i.tipo !== (anulada ? d.datos.tipoAnulado : d.tipo)) return mal("INTENCION_DISTINTA")
+    if (i.sujetoId !== d.sujetoId || i.tipo !== (anulada ? d.datos.tipoAnulado : d.tipo) || i.sobre !== d.intencionSobre) return mal("INTENCION_DISTINTA")
   }
-  const abiertas = [...intenciones.values()].filter((i) => !consumidas.has(i.id))
+  const abiertas: CuerpoIntencion[] = [...intenciones.values()].filter((i) => !consumidas.has(i.id))
   // Una intención no tiene secuencia: con una clave revocada sólo se acepta si una decisión válida la consumió.
   const dudosa = abiertas.find((i) => conClaveRevocada.has(i.id))
   if (dudosa) return { ok: false, problema: "CLAVE_REVOCADA", clave: claveIntencion(entorno, dudosa.id) }
@@ -209,7 +221,8 @@ export function leerLatido(entorno: Entorno, objeto: ObjetoRegistro, llavero: Ll
     const c = JSON.parse(sobre.cuerpo) as CuerpoLatido
     if (c.v !== VERSION_REGISTRO || c.entorno !== entorno || objeto.clave !== claveLatido(entorno, c.ranura) || canonico(c) !== sobre.cuerpo
       || !Number.isSafeInteger(c.secuencia) || c.secuencia < 1 || typeof c.hash !== "string" || !Number.isSafeInteger(c.intenciones)
-      || !Array.isArray(c.abiertas) || Number.isNaN(Date.parse(c.emitidoEn))) return { ok: false, problema: "OBJETO_INVALIDO" }
+      || !Array.isArray(c.abiertas) || c.abiertas.some((a) => typeof a?.id !== "string" || !esHash(a.sobre))
+      || Number.isNaN(Date.parse(c.emitidoEn))) return { ok: false, problema: "OBJETO_INVALIDO" }
     if (ranuraDe(new Date(c.emitidoEn)) !== c.ranura) return { ok: false, problema: "LATIDO_FUERA_DE_RANURA" }
     if (sobre.clave.revocadaDesde !== undefined && c.secuencia >= sobre.clave.revocadaDesde) return { ok: false, problema: "CLAVE_REVOCADA" }
     return { ok: true, latido: { ...c, clave: sobre.clave.id } }
@@ -223,10 +236,11 @@ export interface Turnos { inicial: string; rotaciones: ReadonlyArray<{ secuencia
 /**
  * Compara una serie de latidos entre sí y con lo que hay afuera ahora. `secuencia` y la cantidad de intenciones sólo pueden crecer: el
  * registro nunca pierde nada. Un latido lo firma la clave que rige en la secuencia SIGUIENTE a la que informa.
+ * `intencionesPresentes`: las que hay afuera, con el hash de su sobre si se leyó.
  */
 export function revisarLatidos(
   latidos: readonly LatidoLeido[],
-  p: { ultimaExterna: number; hashDe: (secuencia: number) => string | undefined; intencionesPresentes: ReadonlySet<string>; turnos: Turnos; llavero: Llavero },
+  p: { ultimaExterna: number; hashDe: (secuencia: number) => string | undefined; intencionesPresentes: ReadonlyMap<string, string | undefined>; turnos: Turnos; llavero: Llavero },
 ): ProblemaRegistro | "REGISTRO_EXTERNO_INCOMPLETO" | "REGISTRO_DIVERGENTE" | null {
   const enOrden = [...latidos].sort((a, b) => (a.ranura < b.ranura ? -1 : 1))
   let previo: LatidoLeido | undefined
@@ -239,7 +253,8 @@ export function revisarLatidos(
     previo = l
   }
   if (previo && previo.secuencia > p.ultimaExterna) return "REGISTRO_EXTERNO_INCOMPLETO"
-  if (enOrden.some((l) => l.intenciones > p.intencionesPresentes.size || l.abiertas.some((id) => !p.intencionesPresentes.has(id)))) return "INTENCION_PERDIDA"
+  if (enOrden.some((l) => l.intenciones > p.intencionesPresentes.size || l.abiertas.some((a) => !p.intencionesPresentes.has(a.id)))) return "INTENCION_PERDIDA"
+  if (enOrden.some((l) => l.abiertas.some((a) => (p.intencionesPresentes.get(a.id) ?? a.sobre) !== a.sobre))) return "INTENCION_DISTINTA"
   return null
 }
 

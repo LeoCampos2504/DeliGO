@@ -12,6 +12,7 @@ import {
   canonico, claveDecision, claveIntencion, claveQueRige, hashCuerpo, VERSION_REGISTRO,
   type CuerpoDecision, type CuerpoIntencion, type Entorno, type TipoDecision, type TipoIntencion, type Turnos,
 } from "./formato"
+import { guardarSobre, hashesDeSobres, sobreGuardado } from "./sobres"
 
 type Tx = Prisma.TransactionClient
 const LOTE = 200
@@ -76,14 +77,20 @@ async function firmantePara(db: PrismaClient, reg: ContextoRegistro, secuencia: 
 }
 
 /**
- * Crea el objeto firmado o comprueba que ya existía con el mismo cuerpo y una firma válida. Repetirlo es seguro, también
- * después de un corte ambiguo o de una rotación (la firma puede cambiar; el cuerpo, no).
+ * Firma UNA vez, guarda el sobre en la base y recién entonces lo sube. Repetirlo sube siempre los mismos bytes, también después
+ * de un corte ambiguo o de una rotación: la clave privada no vuelve a intervenir. Si afuera hay otra cosa, es un conflicto.
+ *
+ * `secuencia`: la de la decisión. null en una intención, que no tiene: sólo se rechaza si su clave se revocó después de firmarla.
  */
-async function exportarObjeto(db: PrismaClient, reg: ContextoRegistro, clave: string, cuerpo: string, firmante: Firmante): Promise<void> {
-  if ((await reg.almacen.crear(clave, cerrarSobre(clave, cuerpo, firmante))) === "creado") return
-  const existente = await reg.almacen.leer(clave)
-  const sobre = existente === null ? null : abrirSobre(clave, existente, reg.llavero)
-  if (sobre?.ok && sobre.cuerpo === cuerpo) return
+async function exportarObjeto(db: PrismaClient, reg: ContextoRegistro, clave: string, cuerpo: string, secuencia: number | null, firmante: () => Promise<Firmante>): Promise<void> {
+  const contenido = (await sobreGuardado(db, clave)) ?? (await guardarSobre(db, clave, cerrarSobre(clave, cuerpo, await firmante())))
+  const s = abrirSobre(clave, contenido, reg.llavero)
+  if (!s.ok || s.cuerpo !== cuerpo) throw new Error("REGISTRO_SOBRE_INVALIDO")
+  // No se vuelve a firmar con otra clave: un relevo por compromiso debe regir desde DESPUÉS del último sobre guardado (contrato §19.2).
+  const revocada = s.clave.revocadaDesde !== undefined && (secuencia === null || secuencia >= s.clave.revocadaDesde)
+  if (revocada || (secuencia !== null && s.clave.id !== await claveVigente(db, reg.llavero, secuencia))) throw new Error("REGISTRO_SOBRE_FUERA_DE_TURNO")
+  if ((await reg.almacen.crear(clave, contenido)) === "creado") return
+  if ((await reg.almacen.leer(clave)) === contenido) return
   await db.registroControl.updateMany({ where: { id: 1, conflictoEn: null }, data: { conflictoEn: new Date() } })
   throw new RegistroConflictoError(clave)
 }
@@ -142,8 +149,7 @@ export async function exportarIntencion(db: PrismaClient, reg: ContextoRegistro,
     SELECT "id", "tipo", "sujetoId", "creadaEn", "instancia" IS NOT DISTINCT FROM "fn_rd_instancia"() AS "propia", "cerradaEn" IS NOT NULL AS "cerrada"
     FROM "intenciones_decision" WHERE "id" = ${intencionId}`)
   if (!f || f.cerrada || !f.propia) throw new Error("REGISTRO_INTENCION_NO_EXPORTABLE")
-  const firmante = await firmantePara(db, reg, Number(control.ultimaSecuencia) + 1)
-  await exportarObjeto(db, reg, claveIntencion(reg.entorno, f.id), cuerpoIntencion(reg.entorno, f), firmante)
+  await exportarObjeto(db, reg, claveIntencion(reg.entorno, f.id), cuerpoIntencion(reg.entorno, f), null, () => firmantePara(db, reg, Number(control.ultimaSecuencia) + 1))
   await db.intencionDecision.updateMany({ where: { id: f.id, exportadaEn: null, cerradaEn: null }, data: { exportadaEn: new Date() } })
 }
 
@@ -184,12 +190,16 @@ async function sellarEn(tx: Tx, limite: number): Promise<number> {
   const filas = await tx.$queryRaw<Array<{ id: bigint; decisionId: string; tipo: TipoDecision; sujetoId: string; datos: Record<string, unknown>; decididaEn: Date; intencionId: string | null }>>(Prisma.sql`
     SELECT "id", "decisionId", "tipo", "sujetoId", "datos", "decididaEn", "intencionId" FROM "registro_decisiones"
     WHERE "secuencia" IS NULL ORDER BY ("tipo" = 'inicio_registro') DESC, "id" LIMIT ${limite}`)
+  // Una intención cerrada ya no puede guardar su sobre (M89): el que tenga ahora es el definitivo. La base lo vuelve a comprobar.
+  const { entorno } = control
+  const sobres = await hashesDeSobres(tx, filas.flatMap((f) => (f.intencionId ? [claveIntencion(entorno, f.intencionId)] : [])))
   let secuencia = Number(control.ultimaSecuencia)
   let hashAnterior = control.ultimoHash
   for (const f of filas) {
     const c: CuerpoDecision = {
       v: VERSION_REGISTRO, entorno: control.entorno, secuencia: ++secuencia, decisionId: f.decisionId, tipo: f.tipo,
-      sujetoId: f.sujetoId, datos: f.datos, decididaEn: f.decididaEn.toISOString(), intencionId: f.intencionId, hashAnterior,
+      sujetoId: f.sujetoId, datos: f.datos, decididaEn: f.decididaEn.toISOString(), intencionId: f.intencionId,
+      intencionSobre: (f.intencionId && sobres.get(claveIntencion(entorno, f.intencionId))) || null, hashAnterior,
     }
     const cuerpo = canonico(c)
     hashAnterior = hashCuerpo(cuerpo)
@@ -217,7 +227,7 @@ export async function exportarPendientes(db: PrismaClient, reg: ContextoRegistro
     })
     if (!f) return total
     const secuencia = Number(f.secuencia)
-    await exportarObjeto(db, reg, claveDecision(reg.entorno, secuencia), f.cuerpo!, await firmantePara(db, reg, secuencia))
+    await exportarObjeto(db, reg, claveDecision(reg.entorno, secuencia), f.cuerpo!, secuencia, () => firmantePara(db, reg, secuencia))
     await db.registroDecision.updateMany({ where: { id: f.id, exportadaEn: null }, data: { exportadaEn: new Date() } })
     total++
   }

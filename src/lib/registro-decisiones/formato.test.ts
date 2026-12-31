@@ -8,11 +8,12 @@ import { join } from "path"
 import { AlmacenRegistroCarpeta } from "./almacen-carpeta"
 import { AlmacenRegistroSimulado, RegistroBloqueadoError, RegistroInaccesibleError } from "./almacen"
 import {
-  canonico, claveDecision, claveIntencion, HASH_INICIAL, hashCuerpo, claveQueRige, conciliarIntenciones, type DecisionExterna, verificarCadena,
-  type CuerpoDecision, type ObjetoRegistro, type TipoDecision,
+  canonico, claveDecision, claveIntencion, HASH_INICIAL, hashCuerpo, hashSobre, claveQueRige, conciliarIntenciones, revisarLatidos, type DecisionExterna, verificarCadena,
+  type CuerpoDecision, type LatidoLeido, type ObjetoRegistro, type TipoDecision,
 } from "./formato"
 import { abrirSobre, cerrarSobre, crearFirmante, datosDeRotacion, type Llavero } from "./firma"
 import { CLAVES_PUBLICAS } from "./claves"
+import { cifrarCopia, descifrarCopia } from "./copia"
 import { generateKeyPairSync } from "crypto"
 
 const nueva = () => crearFirmante(generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"))
@@ -21,11 +22,16 @@ const publica = (f: typeof A) => ({ id: f.id, publica: f.publica })
 const LLAVERO = [publica(A), publica(B)]
 const firmado = (clave: string, cuerpo: string, f = A): ObjetoRegistro => ({ clave, contenido: cerrarSobre(clave, cuerpo, f) })
 
+const intencion = (id: string, sujetoId = "x", tipo = "cuenta_eliminada", entorno = "testing") =>
+  firmado(claveIntencion("testing", id), canonico({ v: 3, entorno, id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }))
+const sobreDe = (o: ObjetoRegistro) => hashSobre(o.contenido)
+
 function cadena(tipos: TipoDecision[]): ObjetoRegistro[] {
   let hashAnterior = HASH_INICIAL
   return tipos.map((tipo, i) => {
-    const c: CuerpoDecision = { v: 2, entorno: "testing", secuencia: i + 1, decisionId: `d${i + 1}`, tipo, sujetoId: `s${i + 1}`, datos: tipo === "fase_b" ? { enmascararNegocio: false } : tipo === "inicio_registro" ? { clave: A.id } : { b: 1, a: [2, null] },
-      decididaEn: "2026-12-29T00:00:00.000Z", intencionId: i === 2 ? "i3" : tipo === "fase_b" ? "i4" : null, hashAnterior }
+    const c: CuerpoDecision = { v: 3, entorno: "testing", secuencia: i + 1, decisionId: `d${i + 1}`, tipo, sujetoId: `s${i + 1}`, datos: tipo === "fase_b" ? { enmascararNegocio: false } : tipo === "inicio_registro" ? { clave: A.id } : { b: 1, a: [2, null] },
+      decididaEn: "2026-12-29T00:00:00.000Z", intencionId: i === 2 ? "i3" : tipo === "fase_b" ? "i4" : null,
+      intencionSobre: i === 2 ? sobreDe(intencion("i3", "s3")) : tipo === "fase_b" ? sobreDe(intencion("i4", "s4", "fase_b")) : null, hashAnterior }
     const cuerpo = canonico(c)
     hashAnterior = hashCuerpo(cuerpo)
     return firmado(claveDecision("testing", i + 1), cuerpo)
@@ -43,7 +49,7 @@ test("el cuerpo canónico no depende del orden de las claves y rechaza valores i
 
 test("las claves ordenan igual que la secuencia y separan los entornos", () => {
   expect(claveDecision("testing", 10) > claveDecision("testing", 9)).toBe(true)
-  expect(claveDecision("production", 1)).toBe("registro/v2/production/decisiones/000000000001.json")
+  expect(claveDecision("production", 1)).toBe("registro/v3/production/decisiones/000000000001.json")
   expect(() => claveDecision("testing", 0)).toThrow("REGISTRO_SECUENCIA_INVALIDA")
 })
 
@@ -60,13 +66,16 @@ test("faltantes, alteraciones, repeticiones y objetos ajenos se rechazan sin dev
   expect(problema(cadena(["control", "control"]))).toBe("SECUENCIA_INCOMPLETA") // sin inicio
   // Una fase B que no dice con qué política se ejecutó no se puede reproducir.
   expect(problema(cinco().with(3, editar(cinco()[3], (x) => { x.datos = {} })))).toBe("OBJETO_INVALIDO")
+  // Lo ejecutado con intención dice con cuál, por su sobre; lo que no la tuvo, no.
+  for (const x of [null, "abc"]) expect(problema(cinco().with(2, editar(cinco()[2], (d) => { d.intencionSobre = x })))).toBe("OBJETO_INVALIDO")
+  expect(problema(cinco().with(1, editar(cinco()[1], (d) => { d.intencionSobre = "0".repeat(64) })))).toBe("OBJETO_INVALIDO")
   const c = cinco()
   expect(problema(c.with(1, editar(c[1], (x) => { x.sujetoId = "otro" })))).toBe("CADENA_ROTA")
   expect(problema(c.with(2, { ...c[2], contenido: c[2].contenido + " " }))).toBe("FIRMA_INVALIDA")
   expect(problema(c.with(2, firmado(c[2].clave, JSON.parse(c[2].contenido).cuerpo + " ")))).toBe("OBJETO_INVALIDO") // firmado, pero no canónico
   expect(problema(c.with(2, { ...c[2], contenido: "{" }))).toBe("FIRMA_INVALIDA")
   expect(problema(c.with(2, editar(c[2], (x) => { x.entorno = "production" })))).toBe("OBJETO_INVALIDO")
-  expect(problema([...c, firmado("registro/v2/testing/decisiones/copia.json", JSON.parse(c[4].contenido).cuerpo)])).toBe("OBJETO_INVALIDO")
+  expect(problema([...c, firmado("registro/v3/testing/decisiones/copia.json", JSON.parse(c[4].contenido).cuerpo)])).toBe("OBJETO_INVALIDO")
   const cuatro = c.slice(0, 4)
   const repetida = editar(c[4], (x) => { x.decisionId = "d2" })
   expect(problema([...cuatro, repetida])).toBe("DECISION_REPETIDA")
@@ -75,7 +84,7 @@ test("faltantes, alteraciones, repeticiones y objetos ajenos se rechazan sin dev
 })
 
 test("una intención sin decisión queda abierta; una ajena o alterada invalida la lectura", () => {
-  const i = (id: string, sujetoId = "x", tipo = "cuenta_eliminada", entorno = "testing") => firmado(claveIntencion("testing", id), canonico({ v: 2, entorno, id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }))
+  const i = intencion
   const r = verificarCadena("testing", cinco(), LLAVERO)
   if (!r.ok) throw new Error("cadena")
   const a = conciliarIntenciones("testing", [i("i3", "s3"), i("i4", "s4", "fase_b"), i("i9")], r.decisiones, LLAVERO)
@@ -84,8 +93,8 @@ test("una intención sin decisión queda abierta; una ajena o alterada invalida 
 })
 
 test("cada decisión debe coincidir con su intención: presente, del mismo sujeto y tipo, y usada una sola vez", () => {
-  const i = (id: string, tipo = "cuenta_eliminada", sujetoId = "c1") => firmado(claveIntencion("testing", id), canonico({ v: 2, entorno: "testing", id, tipo, sujetoId, creadaEn: "2026-12-29T00:00:00.000Z" }))
-  const d = (secuencia: number, tipo: string, intencionId: string | null, datos: object = {}, sujetoId = "c1") => ({ secuencia, tipo, intencionId, datos, sujetoId }) as unknown as DecisionExterna
+  const i = (id: string, tipo = "cuenta_eliminada", sujetoId = "c1") => intencion(id, sujetoId, tipo)
+  const d = (secuencia: number, tipo: string, intencionId: string | null, datos: object = {}, sujetoId = "c1") => ({ secuencia, tipo, intencionId, datos, sujetoId, intencionSobre: intencionId && sobreDe(i("a")) }) as unknown as DecisionExterna
   const ver = (objetos: ReturnType<typeof i>[], decisiones: DecisionExterna[]) => { const r = conciliarIntenciones("testing", objetos, decisiones, LLAVERO); return r.ok ? r.abiertas.length : r.problema }
   const anulada = (exportada: unknown, tipoAnulado = "cuenta_eliminada") => d(2, "intencion_anulada", "a", { tipoAnulado, exportada })
   const casos: Array<[string, ReturnType<typeof i>[], DecisionExterna[], number | string]> = [
@@ -93,6 +102,8 @@ test("cada decisión debe coincidir con su intención: presente, del mismo sujet
     ["ejecutada y su intención no está", [], [d(2, "cuenta_eliminada", "a")], "INTENCION_AUSENTE"],
     ["de otro sujeto", [i("a", "cuenta_eliminada", "c2")], [d(2, "cuenta_eliminada", "a")], "INTENCION_DISTINTA"],
     ["de otro tipo", [i("a", "fase_b")], [d(2, "cuenta_eliminada", "a")], "INTENCION_DISTINTA"],
+    ["mismo identificador, sujeto y tipo, pero no es el sobre que se anunció", [i("a")], [{ ...d(2, "cuenta_eliminada", "a"), intencionSobre: "0".repeat(64) }], "INTENCION_DISTINTA"],
+    ["la misma, vuelta a firmar con otra clave", [firmado(i("a").clave, JSON.parse(i("a").contenido).cuerpo, B)], [d(2, "cuenta_eliminada", "a")], "INTENCION_DISTINTA"],
     ["usada dos veces", [i("a")], [d(2, "cuenta_eliminada", "a"), d(3, "cuenta_eliminada", "a")], "INTENCION_REPETIDA"],
     ["ejecutada y anulada", [i("a")], [d(2, "cuenta_eliminada", "a"), d(3, "intencion_anulada", "a", { tipoAnulado: "cuenta_eliminada", exportada: true })], "INTENCION_REPETIDA"],
     ["fase sin intención", [], [d(2, "fase_a", null)], "INTENCION_AUSENTE"],
@@ -165,8 +176,8 @@ test("rotación de claves: la firman las dos, rige desde la secuencia siguiente,
   const armar = (quien = B, datos: object = datosDeRotacion("testing", A.id, B), firmaRotacion = A) => {
     let hashAnterior = HASH_INICIAL
     return (["inicio_registro", "control", "rotacion_clave", "control", "control"] as TipoDecision[]).map((tipo, i) => {
-      const c = { v: 2, entorno: "testing", secuencia: i + 1, decisionId: `d${i}`, tipo, sujetoId: "registro", datos: tipo === "inicio_registro" ? { clave: A.id } : tipo === "rotacion_clave" ? datos : {},
-        decididaEn: "2026-12-29T00:00:00.000Z", intencionId: null, hashAnterior }
+      const c = { v: 3, entorno: "testing", secuencia: i + 1, decisionId: `d${i}`, tipo, sujetoId: "registro", datos: tipo === "inicio_registro" ? { clave: A.id } : tipo === "rotacion_clave" ? datos : {},
+        decididaEn: "2026-12-29T00:00:00.000Z", intencionId: null, intencionSobre: null, hashAnterior }
       const cuerpo = canonico(c)
       hashAnterior = hashCuerpo(cuerpo)
       return firmado(claveDecision("testing", i + 1), cuerpo, i < 2 ? A : i === 2 ? firmaRotacion : quien)
@@ -199,9 +210,9 @@ test("rotación de claves: la firman las dos, rige desde la secuencia siguiente,
 })
 
 test("una intención firmada con una clave revocada sólo vale si una decisión la consumió", () => {
-  const i = firmado(claveIntencion("testing", "a"), canonico({ v: 2, entorno: "testing", id: "a", tipo: "cuenta_eliminada", sujetoId: "c", creadaEn: "2026-12-29T00:00:00.000Z" }))
+  const i = intencion("a", "c")
   const revocada: Llavero = [{ ...publica(A), revocadaDesde: 3 }]
-  const d = { secuencia: 2, tipo: "cuenta_eliminada", intencionId: "a", datos: {}, sujetoId: "c" } as unknown as DecisionExterna
+  const d = { secuencia: 2, tipo: "cuenta_eliminada", intencionId: "a", intencionSobre: sobreDe(i), datos: {}, sujetoId: "c" } as unknown as DecisionExterna
   expect(conciliarIntenciones("testing", [i], [d], revocada)).toEqual({ ok: true, abiertas: [] })
   expect(conciliarIntenciones("testing", [i], [], revocada)).toMatchObject({ ok: false, problema: "CLAVE_REVOCADA" })
 })
@@ -215,8 +226,8 @@ test("la carpeta simulada se comporta como la de memoria: crea una sola vez, lis
     expect(["a", "b"]).toContain((await s.leer(k(1)))!)
     await s.crear(k(3), "c")
     await s.crear(k(2), "d")
-    expect(await s.listar("registro/v2/local/decisiones/")).toEqual([k(1), k(2), k(3)])
-    expect(await s.listar("registro/v2/local/decisiones/", k(1))).toEqual([k(2), k(3)])
+    expect(await s.listar("registro/v3/local/decisiones/")).toEqual([k(1), k(2), k(3)])
+    expect(await s.listar("registro/v3/local/decisiones/", k(1))).toEqual([k(2), k(3)])
     expect(await s.leer(k(9))).toBeNull()
     await expect(s.leer("../afuera")).rejects.toThrow("REGISTRO_CLAVE_INVALIDA")
     writeFileSync(join(dir, "CAIDO"), "")
@@ -224,4 +235,32 @@ test("la carpeta simulada se comporta como la de memoria: crea una sola vez, lis
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("un latido fija el sobre de cada intención abierta: otra con el mismo identificador se nota", () => {
+  const latido = { v: 3, entorno: "testing", ranura: "2026-12-29T00:00", emitidoEn: "2026-12-29T00:00:01.000Z", secuencia: 1, hash: "a".repeat(64), intenciones: 1, clave: A.id,
+    abiertas: [{ id: "a", sobre: sobreDe(intencion("a", "c1")) }] } as LatidoLeido
+  const ver = (presentes: Array<[string, string | undefined]>) => revisarLatidos([latido], {
+    ultimaExterna: 1, hashDe: () => latido.hash, intencionesPresentes: new Map(presentes), turnos: { inicial: A.id, rotaciones: [] }, llavero: LLAVERO })
+  expect(ver([["a", sobreDe(intencion("a", "c1"))]])).toBeNull()
+  expect(ver([["a", undefined]])).toBeNull() // no se leyó: no se afirma nada
+  expect(ver([["a", sobreDe(intencion("a", "c2"))]])).toBe("INTENCION_DISTINTA")
+  expect(ver([["b", undefined]])).toBe("INTENCION_PERDIDA")
+})
+
+test("la copia se cifra con una clave pública: sólo su privada la abre, y cualquier cambio la invalida", () => {
+  const par = () => { const k = generateKeyPairSync("x25519"); return { publica: k.publicKey.export({ format: "der", type: "spki" }).toString("base64"), privada: k.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64") } }
+  const [mia, otra] = [par(), par()]
+  const c = { entorno: "testing" as const, tomadaEn: "2026-12-29T00:00:00.000Z", ultimaSecuencia: 5, integro: true, objetos: cinco() }
+  const archivo = cifrarCopia(c, mia.publica)
+  expect(descifrarCopia(archivo, mia.privada)).toEqual(c)
+  expect(archivo).not.toContain("decisiones")
+  expect(cifrarCopia(c, mia.publica)).not.toBe(archivo) // clave efímera nueva cada vez
+  expect(() => descifrarCopia(archivo, otra.privada)).toThrow("REGISTRO_COPIA_ILEGIBLE")
+  const x = JSON.parse(archivo) as Record<string, string>
+  const voltear = (b64: string) => { const b = Buffer.from(b64, "base64"); b[b.length - 1] ^= 1; return b.toString("base64") }
+  for (const campo of ["datos", "sello", "iv", "efimera"]) expect(() => descifrarCopia(JSON.stringify({ ...x, [campo]: voltear(x[campo]) }), mia.privada)).toThrow("REGISTRO_COPIA_ILEGIBLE")
+  expect(() => descifrarCopia(JSON.stringify({ ...x, sello: Buffer.from(x.sello, "base64").subarray(0, 4).toString("base64") }), mia.privada)).toThrow("REGISTRO_COPIA_ILEGIBLE")
+  expect(() => descifrarCopia(archivo.slice(0, -10), mia.privada)).toThrow("REGISTRO_COPIA_ILEGIBLE")
+  expect(() => cifrarCopia(c, A.publica)).toThrow("REGISTRO_CLAVE_DE_COPIA_INVALIDA") // una clave de firma no sirve para cifrar
 })
