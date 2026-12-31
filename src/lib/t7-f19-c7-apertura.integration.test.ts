@@ -11,6 +11,7 @@ import { estadoApertura, guardarEstadoApertura, registroExigido, servicioCerrado
 import { cancelarBaja, confirmarBaja, intentarBaja, procesarSolicitudesDeBaja, solicitarBaja } from "@/lib/baja-cuenta"
 import { deleteClientAccountInTransaction } from "@/lib/client-account-deletion"
 import { decidirApertura, invalidarApertura, revisarApertura } from "@/lib/registro-decisiones/apertura"
+import { faltasDeDurabilidad } from "@/lib/registro-decisiones/durabilidad"
 import { configuracionRegistro, usarRegistroParaPruebas } from "@/lib/registro-decisiones/configuracion"
 import { canonico, claveDecision, claveIntencion, claveLatido, ranuraDe } from "@/lib/registro-decisiones/formato"
 import { completarInicio } from "@/lib/registro-decisiones/inicio"
@@ -261,12 +262,22 @@ test("L3 · rotación de claves sobre la base real: sin la privada que rige no s
   await sincronizarRegistro(o.db, o.s)
   expect([await motivos(o.db, o.s), await motivos(o.db, o.s, true)]).toEqual([[], []])
   expect(await codigo(rotarClave(o.db, o.s, CLAVE_B))).toBe("REGISTRO_CLAVE_YA_VIGENTE")
-  // Una intención anunciada con la clave anterior y reintentada con la nueva es la misma: no es un conflicto.
+  // Una intención firmada antes de rotar y reintentada después sale con su sobre ORIGINAL: no se vuelve a firmar con la nueva.
   const id = await cuenta(o.db)
-  await solicitarBaja(o.db, id)
-  const i = await solicitud(o.db, id)
-  ponerFirmado(o.s.objetos, claveIntencion("local", i.intencionId), JSON.stringify({ creadaEn: i.intencion.creadaEn.toISOString(), entorno: "local", id: i.intencionId, sujetoId: id, tipo: "cuenta_eliminada", v: 2 }), CLAVE_A)
-  expect(await intentarBaja(o.db, o.s)).toBe("ejecutada")
+  const { id: pedida } = await solicitarBaja(o.db, id)
+  const clave = claveIntencion("local", (await solicitud(o.db, id)).intencionId)
+  o.s.fallaProxima = "antes_de_guardar"
+  expect(await intentarBaja(o.db, o.s, pedida)).toBe("pendiente")
+  expect(await o.s.leer(clave)).toBeNull()
+  const original = Buffer.from((await o.db.registroSobre.findUniqueOrThrow({ where: { ruta: clave } })).contenido).toString("utf8")
+  o.s.firmantes = [CLAVE_B, CLAVE_A]
+  await rotarClave(o.db, o.s, CLAVE_A)
+  await sincronizarRegistro(o.db, o.s)
+  o.s.firmantes = [CLAVE_A]
+  await o.db.solicitudBajaCuenta.update({ where: { id: pedida }, data: { proximoIntentoEn: new Date() } })
+  expect(await intentarBaja(o.db, o.s, pedida)).toBe("ejecutada")
+  expect([await o.s.leer(clave), JSON.parse(original).firma.clave]).toEqual([original, CLAVE_B.id])
+  expect(await motivos(o.db, o.s, true)).toEqual([])
 })
 
 // ------------------------------------------------------------------------------------------------ O
@@ -531,6 +542,38 @@ test("A8 · invalidar la apertura mientras una vigilancia está en curso: esa vi
   expect([await revisarApertura(o.db, exigido(o.s)), estadoApertura()?.abierto]).toEqual([true, true])
 })
 
+test("A9 · preflight: con una base que puede perder lo confirmado, el registro no se inicia ni se reanuda; si pasa después, avisa", async () => {
+  const base = await copiarBase(plantilla, `a${++numero}`)
+  const db = abrir(base)
+  const s = new RegistroDePrueba()
+  expect(await faltasDeDurabilidad(db)).toEqual([])
+  usarRegistroParaPruebas({ exigido: false })
+  expect(await correr(["preflight"], db)).toEqual({ codigo: 0, datos: { apta: true, faltas: [], registroIniciado: false } }) // sirve con el registro apagado
+  await sql(db, `CREATE ROLE "${base}"`)
+  const conAjuste = async (orden: string, deshacer: string, fn: (c: PrismaClient) => Promise<void>) => {
+    await sql(db, orden)
+    const c = abrir(base) // el ajuste rige para las conexiones nuevas
+    try { await fn(c) } finally { await c.$disconnect(); await sql(db, deshacer) }
+  }
+  for (const [orden, deshacer, falta] of [
+    [`ALTER DATABASE "${base}" SET synchronous_commit = off`, `ALTER DATABASE "${base}" RESET synchronous_commit`, "SYNCHRONOUS_COMMIT"],
+    // Fijado para un usuario que no es quien pregunta: el servidor puede entrar con ése.
+    [`ALTER ROLE "${base}" IN DATABASE "${base}" SET synchronous_commit = off`, `ALTER ROLE "${base}" IN DATABASE "${base}" RESET synchronous_commit`, "SYNCHRONOUS_COMMIT"],
+    [`ALTER TABLE "registro_copias" SET UNLOGGED`, `ALTER TABLE "registro_copias" SET LOGGED`, "TABLAS_SIN_WAL"],
+  ]) await conAjuste(orden, deshacer, async (c) => {
+    expect(await correr(["preflight"], c)).toMatchObject({ codigo: 1, datos: { apta: false, faltas: [falta] } })
+    expect(await codigo(completarInicio(c, s))).toContain(`REGISTRO_BASE_SIN_DURABILIDAD: ${falta}`)
+    expect([(await registro.controlRegistro(c)).iniciadoEn, s.objetos.size]).toEqual([null, 0]) // no tocó nada
+  })
+  await completarInicio(db, s)
+  expect((await saludRegistro(db, s)).alertas).toEqual([])
+  await conAjuste(`ALTER DATABASE "${base}" SET synchronous_commit = off`, `ALTER DATABASE "${base}" RESET synchronous_commit`, async (c) => {
+    expect((await saludRegistro(c, s)).alertas).toEqual(["BASE_SIN_DURABILIDAD"])
+    expect(await codigo(completarInicio(c, s))).toContain("REGISTRO_BASE_SIN_DURABILIDAD")
+  })
+  usarRegistroParaPruebas(null)
+})
+
 test("L4 · cada latido: firmado por quien regía, en su ranura y sin retroceder; si no, no abre", async () => {
   const o = await nueva()
   sinLatidos(o.s)
@@ -621,7 +664,7 @@ test("I1 · sin conexión no es alteración: no se bloquea nada. Alteración con
   expect([await intentarBaja(o.db, o.s, pedida), await procesarSolicitudesDeBaja(o.db, o.s)]).toEqual(["pendiente", {}])
   expect((await solicitud(o.db, id)).intentos).toBe(1) // la espera no gasta intentos
   expect(await codigo(registro.anunciarDecision(o.db, o.s, "vinculacion", "p"))).toBe("REGISTRO_BLOQUEADO")
-  const latidos = async () => (await o.s.listar("registro/v2/local/latidos/")).length
+  const latidos = async () => (await o.s.listar("registro/v3/local/latidos/")).length
   const antes = [o.s.objetos.size, await latidos()]
   await trabajarRegistro(o.s, new Date(Date.now() + 10 * 60_000))
   expect([o.s.objetos.size, await latidos()]).toEqual(antes) // no escribe encima de lo alterado; el vigía externo lo notará

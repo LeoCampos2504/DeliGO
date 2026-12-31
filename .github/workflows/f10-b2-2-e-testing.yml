@@ -443,6 +443,9 @@ jobs:
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-tiempo.integration.test.ts
       # C7, M88: qué impide una operación irreversible, orden del bloqueo y evidencia de aislamiento.
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-bloqueo.integration.test.ts
+      # C7, M89 (D-C7-22): sobres originales guardados antes de salir, copia cifrada, reposición de objetos perdidos, y cortes en
+      # cada escritura con la constancia a salvo.
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-reposicion.integration.test.ts
       # H-C6-16: el límite de intentos de contraseña no depende de la zona de la base.
       - run: bun --no-env-file test src/lib/auth-login-throttle.test.ts src/lib/auth-login-throttle-wiring-static-contract.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/auth-login-throttle.integration.test.ts
