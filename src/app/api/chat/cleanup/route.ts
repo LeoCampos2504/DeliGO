@@ -8,6 +8,7 @@ import { purgarEvaluacionesVencidas } from "@/lib/cobertura-servicio"
 import { purgarSesionesInvitadoVacias } from "@/lib/sesion-invitado"
 import { purgarIntentosCompraInvitado } from "@/lib/intento-compra-invitado"
 import { purgarAutenticacionesRecientes } from "@/lib/autenticacion-reciente"
+import { correrRetencionInvitados, type Corrida } from "@/lib/retencion-invitados/ejecutor"
 
 // ============================================
 // GET/POST /api/chat/cleanup
@@ -127,8 +128,18 @@ async function runCleanup(req: NextRequest) {
       console.error("[Reautenticacion] Purga de evidencias falló:", safeErrorForLog(error))
     }
 
+    // T7-F19-C7 (diseño §5.4): retención de pedidos invitados. APAGADO por defecto: sólo lee su interruptor. Va al final, después del
+    // borrado de adjuntos del que depende, y aislado. La respuesta sólo lleva cantidades.
+    let retencionInvitados: Corrida | null = null
+    try {
+      retencionInvitados = await correrRetencionInvitados(db)
+    } catch (error) {
+      console.error("[Retención] La corrida falló:", safeErrorForLog(error))
+    }
+
     return NextResponse.json({
       coberturaEvaluacionesPurgadas,
+      retencionInvitados,
       success: true,
       outbox: outboxResult,
       cutoff: cutoff.toISOString(),
