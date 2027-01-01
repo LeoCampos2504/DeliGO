@@ -81,7 +81,9 @@ test("V3 · encender exige registro, plazos y una simulación reciente; en ACTIV
   await iniciarRegistro(c, "local")
   expect(await poner({ modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toContain("retencion_invitados_control_activo_check")
   expect(await poner({ ...plazos, diasAcceso: 29 })).toContain("retencion_invitados_control_plazos_check")
-  expect(await poner({ ...plazos, modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toBe("ok")
+  expect(await poner({ ...plazos, modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toBe("DELIGO_C7_SIN_SIMULACION") // M90: la simulación no es de esos plazos
+  expect([await poner(plazos), await poner({ modo: "ACTIVO" })]).toEqual(["ok", "DELIGO_C7_SIN_SIMULACION"])
+  expect(await poner({ modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toBe("ok")
   expect(await poner({ diasDatos: 1 })).toBe("DELIGO_C7_PLAZOS_EN_ACTIVO")
   expect(await poner({ modo: "APAGADO" })).toBe("ok")
   expect((await decisiones(c, "retencion_invitados")).map((d) => (d.datos as { valor: string }).valor)).toEqual(["SIMULACION", "ACTIVO", "APAGADO"])
