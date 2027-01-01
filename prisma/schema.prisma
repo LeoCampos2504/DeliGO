@@ -2171,8 +2171,8 @@ model PedidoInvitado {
   vinculadoCliente   Cliente?  @relation("PedidoInvitadoVinculado", fields: [vinculadoClienteId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   /// T7-F19-C5 (M83): claves de recuperación (a lo sumo una ACTIVA, índice único parcial en SQL).
   claves         ClaveRecuperacionInvitado[]
-  /// T7-F19-C7 (M85): marcas de las fases A → B → C. Una sola escritura, en orden, comprobadas por triggers. Nada las
-  /// escribe todavía (modo APAGADO).
+  /// T7-F19-C7 (M85): marcas de las fases A → B → C. Una sola escritura, en orden, comprobadas por triggers. Las
+  /// escribe src/lib/retencion-invitados, y sólo en modo ACTIVO (nace APAGADO).
   accesoCerradoEn    DateTime?
   ultimaRevocacionEn DateTime?
   sanitizadoEn       DateTime?
@@ -3431,6 +3431,7 @@ model Denuncia {
 
   @@index([clienteId])
   @@index([negocioId])
+  @@index([pedidoId]) // T7-F19-C7 (M90): la retención de invitados la consulta por pedido
   @@map("denuncias")
 }
 
