@@ -132,7 +132,7 @@ test("la simulación crea sólo si no existe, bloquea sobrescribir y borrar, y r
   expect(await s.leer("m")).toBe("1")
 })
 
-test("etapa 2: apagado por defecto, sin almacenamiento ni claves reales, y nadie enciende las fases de C7", () => {
+test("etapa 2: apagado por defecto, sin almacenamiento ni claves reales, y las fases de C7 sólo las enciende una persona desde el panel", () => {
   const usos: string[] = []
   const recorrer = (dir: string) => {
     for (const n of readdirSync(dir)) {
@@ -140,12 +140,17 @@ test("etapa 2: apagado por defecto, sin almacenamiento ni claves reales, y nadie
       if (statSync(ruta).isDirectory()) { recorrer(ruta); continue }
       if (!/\.tsx?$/.test(n) || /\.test\.tsx?$/.test(n) || ruta.includes("registro-decisiones")) continue
       const texto = readFileSync(ruta, "utf8")
-      // Etapa 2C: el interruptor y las fases viven en un solo módulo. Afuera, sólo el mantenimiento puede correrlo, y nadie lo enciende
-      // ni le pone plazos: eso llega con la pantalla de la etapa 3.
-      const modulo = ruta.includes("retencion-invitados")
+      // El interruptor y las fases viven en un solo módulo. Afuera, el mantenimiento lo corre (etapa 2C) y las tres rutas del panel lo usan (etapa 3);
+      // la pantalla sólo importa tipos. Cambiar el modo o los plazos sale de una única ruta, autenticada como SuperAdmin.
+      const camino = ruta.replaceAll("\\", "/")
+      const modulo = camino.startsWith("src/lib/retencion-invitados/")
+      const panel = /^src\/app\/api\/superadmin\/retencion-invitados\/((simulacion|conteo)\/)?route\.ts$/.test(camino)
+      if (panel && !/await autorizarRetencion\(req\)/.test(texto)) usos.push(`sin autorizar: ${ruta}`)
       if (!modulo && /retencionInvitadosControl|retencion_invitados_control/.test(texto)) usos.push(`fases: ${ruta}`)
-      if ((modulo || /retencion-invitados\//.test(texto)) && /\b(configurarPlazos|cambiarModo)\b/.test(texto) && !/retencion-invitados.control\.ts$/.test(ruta)) usos.push(`interruptor: ${ruta}`)
-      if (!modulo && /retencion-invitados\//.test(texto) && !/chat.cleanup.route\.ts$/.test(ruta)) usos.push(`ejecutor: ${ruta}`)
+      if ((modulo || /retencion-invitados\//.test(texto)) && /\b(configurarPlazos|cambiarModo)\b/.test(texto) && camino !== "src/lib/retencion-invitados/control.ts"
+        && camino !== "src/app/api/superadmin/retencion-invitados/route.ts") usos.push(`interruptor: ${ruta}`)
+      const sinTipos = texto.replace(/^import type .*$/gm, "")
+      if (!modulo && !panel && /lib\/retencion-invitados\//.test(sinTipos) && camino !== "src/app/api/chat/cleanup/route.ts") usos.push(`ejecutor: ${ruta}`)
       if (/env\??\.REGISTRO_/.test(texto) && !ruta.endsWith("apertura-estado.ts")) usos.push(`variables: ${ruta}`)
       if (/AlmacenRegistro(Simulado|Carpeta)/.test(texto)) usos.push(`almacenamiento simulado: ${ruta}`)
     }
