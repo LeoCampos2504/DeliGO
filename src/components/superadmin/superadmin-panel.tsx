@@ -19,6 +19,7 @@ import {
   FileCheck,
   MessageSquareWarning,
   Settings,
+  Archive,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Logo } from "@/components/shared/logo"
@@ -34,6 +35,7 @@ import { DenunciasTab } from "./denuncias-tab"
 import { SolicitudesDestacadoTab } from "./solicitudes-destacado-tab"
 import { ReviewModerationTab } from "./review-moderation-tab"
 import { ConfiguracionTab } from "./configuracion-tab"
+import { RetencionInvitadosTab } from "./retencion-invitados-tab"
 import { SuperadminNotificationBell } from "./superadmin-notification-bell"
 
 // ============================================
@@ -50,6 +52,7 @@ const tabItems: { id: SuperAdminTab; label: string; icon: typeof Shield }[] = [
   { id: "deudas", label: "Deudas", icon: DollarSign },
   { id: "configuracion", label: "Configuración", icon: Settings },
   { id: "denuncias", label: "Denuncias", icon: ShieldAlert },
+  { id: "retencion", label: "Datos de invitados", icon: Archive },
 ]
 
 // ============================================
@@ -197,6 +200,7 @@ export function SuperAdminPanel() {
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                   )}
                   aria-current={isActive ? "page" : undefined}
+                  aria-label={tab.label}
                 >
                   <Icon className="h-4 w-4" />
                   <span className="hidden sm:inline">{tab.label}</span>
@@ -284,6 +288,7 @@ export function SuperAdminPanel() {
             )}
             {activeTab === "moderacion-resenas" && <ReviewModerationTab />}
             {activeTab === "configuracion" && <ConfiguracionTab />}
+            {activeTab === "retencion" && <RetencionInvitadosTab />}
           </motion.div>
         </AnimatePresence>
       </main>

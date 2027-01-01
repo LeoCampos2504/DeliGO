@@ -450,6 +450,9 @@ jobs:
       # repetición de las fases al recuperar un respaldo, con la herramienta del operador.
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-ejecutor.integration.test.ts
       - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-ejecutor-recuperacion.integration.test.ts
+      # C7 etapa 3: panel de SuperAdmin. Rutas reales (autorización, auditoría, concurrencia, Production, sin datos personales) y pantalla.
+      - run: bun --no-env-file test --timeout 120000 src/lib/t7-f19-c7-panel.integration.test.ts
+      - run: bun --no-env-file test --timeout 20000 src/components/superadmin/t7-f19-c7-retencion-tab.test.tsx
       # H-C6-16: el límite de intentos de contraseña no depende de la zona de la base.
       - run: bun --no-env-file test src/lib/auth-login-throttle.test.ts src/lib/auth-login-throttle-wiring-static-contract.test.ts
       - run: bun --no-env-file test --timeout 60000 src/lib/auth-login-throttle.integration.test.ts

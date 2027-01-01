@@ -6,7 +6,7 @@ import { create } from "zustand"
 // SuperAdmin store types
 // ============================================
 
-export type SuperAdminTab = "overview" | "pendientes" | "activos" | "promocionados" | "alertas" | "deudas" | "denuncias" | "solicitudes-destacado" | "moderacion-resenas" | "configuracion"
+export type SuperAdminTab = "overview" | "pendientes" | "activos" | "promocionados" | "alertas" | "deudas" | "denuncias" | "solicitudes-destacado" | "moderacion-resenas" | "configuracion" | "retencion"
 
 interface SuperAdminState {
   activeTab: SuperAdminTab
