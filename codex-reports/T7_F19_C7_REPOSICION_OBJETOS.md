@@ -1,6 +1,6 @@
 # T7-F19-C7 — Reponer objetos perdidos del registro externo (D-C7-22)
 
-**Estado: IMPLEMENTADO en la rama funcional (2026-12-31), apagado, con almacenamiento simulado y claves de prueba; espera revisión.** El diseño se aprobó en la
+**Estado: IMPLEMENTADO en la rama funcional (2026-12-31), apagado, con almacenamiento simulado y claves de prueba y aprobado en la revisión de `395d74ed`. Dos casos más, corregidos y en revisión: contrato §20.1 y §20.2.** El diseño se aprobó en la
 revisión de `fdeba88b`, con condiciones. Qué existe, la migración M89, la copia y el preflight: [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §19. Acá está el
 procedimiento y sus razones.
 
@@ -70,7 +70,7 @@ borrado con permisos de administrador. Reponer sin resolverla invita a que se re
 | Varias seguidas | La primera que quede después, o un latido. Se prueban hacia atrás, una por una |
 | Intención | La decisión que la cerró o un latido que la vio abierta, **si llevan la huella de ese mismo sobre**. Que nombren el identificador no alcanza |
 | Rotación de clave | Como cualquier decisión, y además la firma de la clave entrante |
-| Lo que repuso esta misma herramienta | **No sirve de ancla** para otro objeto |
+| Lo que repuso esta misma herramienta | **No sirve de ancla** para otro objeto. Consta en la base, en la cadena y en las actas: se miran las tres. Con un acta ilegible, sólo valen los latidos |
 | Latido | **No se repone.** No forma parte de la cadena; su falta cuenta como falta de evidencia |
 
 Sin ancla no se repone, aunque todo lo demás cierre.
@@ -115,7 +115,7 @@ Este comando la evalúa contra la cadena reconstruida del simulacro. El resto no
 
 **Auditoría**
 - **En la base, antes de escribir afuera:** persona, causa, huella del plan, objetos y resultado de cada uno. Sin modificaciones ni borrados.
-- **Afuera, antes del primer objeto:** un acta con lo mismo, sin la persona y sin firma. Sobrevive si después se pierde la base (contrato §19.4).
+- **Afuera, antes del primer objeto:** un acta con lo mismo, sin la persona y sin firma. Sobrevive si después se pierde la base (contrato §19.4), y completa los resultados si el respaldo ya traía la autorización (§20.1).
 - **En la cadena, al levantarse el bloqueo y en la misma transacción:** una decisión `objeto_repuesto` por objeto, con ruta, hash, causa y huella del plan, y sin el nombre de la persona. La firma
   la clave vigente. Es un hecho nuevo y no cambia nada de lo anterior.
 
@@ -129,8 +129,7 @@ Así, quien relea el registro dentro de un año puede ver que ese objeto se repu
 - La causa no se conoce.
 - Se perdió todo lo de afuera, o la base y lo posterior a la última copia: contrato §19.7.
 
-**No hay una opción para forzarlo.** Si alguna vez pasa, hace falta otra decisión: si se cierra ese registro y se inicia otro, y qué respaldos dejan de poder
-restaurarse. Esa decisión es D-C7-23 y está pendiente.
+**No hay una opción para forzarlo.** Si se pierde todo y no puede demostrarse una recuperación íntegra, el servicio sigue cerrado (D-C7-23, decidida).
 
 ## 9. Qué protege y qué no
 
@@ -161,4 +160,4 @@ restaurarse. Esa decisión es D-C7-23 y está pendiente.
 | Frecuencia de la copia | Diaria, y además antes de cada migración |
 | Entre las dos comprobaciones de ausencia | 10 minutos, provisorio: sin medición con R2 real |
 
-**Falta decidir** dónde corre la copia diaria, dónde se guarda y quién tiene su clave privada.
+La clave privada de la copia la guarda el operador. **Falta decidir** dónde corre la copia diaria y dónde se guarda: [diseño](T7_F19_C7_COPIA_DIARIA.md).

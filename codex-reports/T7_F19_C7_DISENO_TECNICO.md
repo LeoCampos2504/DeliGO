@@ -1,7 +1,7 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
-**Estado: revisión 3 (2026-12-31). Etapa 1 (M85, §5.7) y etapa 2A (registro, apertura y bajas; M86 a M88) aprobadas en la rama funcional. Reposición de objetos
-(2B, M89) implementada, en revisión. Todo apagado y sin desplegar. Falta el ejecutor de las fases (2C) y todo lo que sigue: §10 dice en qué orden.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+**Estado: revisión 3, actualizada el 2026-12-31. Etapas 1 (M85, §5.7), 2A (registro, apertura y bajas; M86 a M88) y 2B (reposición de objetos, M89) aprobadas en la rama
+funcional. Ejecutor de las fases (2C, M90, §5.8) implementado, en revisión. Todo apagado y sin desplegar. §10 dice qué falta y en qué orden.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
 candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
 [contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 
@@ -280,6 +280,19 @@ conserva no puede cambiar en la misma transacción. La decisión guarda esa pol�
 **Corregido durante la etapa.** La primera versión bloqueaba el pedido al dar un acceso y podía frenar una vinculación. Lo detectó la suite
 de M84. Ahora usa el mismo bloqueo que ya toma la clave foránea.
 
+### 5.8 Ejecutor implementado (etapa 2C)
+
+Sigue §5.1 a §5.6. Qué hace cada modo, los límites y qué frena a un pedido: [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §20.3. Diferencias con lo previsto:
+
+| Tema | Cómo quedó |
+|---|---|
+| Registro externo | Se relee entero antes de cada corrida, y cada fase se anuncia antes de ejecutarse |
+| Interruptor | Lo cambia una función con auditoría. Todavía nadie la llama: la pantalla es la etapa 3 |
+| Simulación | Vale sólo para los plazos y la política con los que se hizo (M90) |
+| Production | La base no deja encender (M90) |
+| Denuncias | Un pedido denunciado que nunca tuvo retención no se toca. Con F19-D manda la retención |
+| Archivos al recuperar | Se vuelven a borrar antes de repetir la fase B; sin almacén configurado, la recuperación se detiene |
+
 ## 6. Dependencias y concurrencia
 
 ### 6.1 Contrato con F19-D
@@ -380,7 +393,7 @@ mismas respuestas con pedidos en A, B y C, y los verificadores de M80 y M82 pasa
 | D-C7-2 | Romper el vínculo entre pedidos de un navegador | Aprobada conceptualmente |
 | D-C7-10 | Ejecutar el mantenimiento a mano en TESTING durante la certificación | Aprobada conceptualmente |
 | D-C7-11 | Reloj controlado en el CI, corrida activa sobre una copia restaurada y sólo simulación en TESTING | Aprobada conceptualmente |
-| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. D-C7-17 a D-C7-22 implementadas con almacenamiento simulado y apagadas; faltan el plazo máximo de D-C7-21 y D-C7-23. Todo en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
+| D-C7-16 | Registro externo de decisiones: dónde se guarda y quién accede | R2 aprobado como candidato. D-C7-17 a D-C7-22 implementadas con almacenamiento simulado y apagadas; falta el plazo máximo de D-C7-21. D-C7-23, decidida: sigue cerrado. Todo en el [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) |
 
 ### 8.2 Comerciales (operador)
 
@@ -450,20 +463,20 @@ con una consulta de sólo lectura; corrida activa sobre la copia restaurada; rev
 ## 10. Etapas propuestas
 
 **Conciliado el 2026-12-31.** La etapa 2 de este diseño incluía el ejecutor de las fases y el adaptador de R2, pero lo que se implementó con ese nombre fue sólo el
-registro, la apertura y las bajas. **El ejecutor de A, B y C no existe:** hoy ningún código de la aplicación corre esas fases. La etapa 2 queda dividida así:
+registro, la apertura y las bajas. El ejecutor de A, B y C se hizo después, como etapa 2C. La etapa 2 queda dividida así:
 
 | Etapa | Contenido | Estado | Necesita antes |
 |---|---|---|---|
 | 0 | Revisión del diseño y D-C7-16 | Hecha | — |
 | 1 | M85, registro con almacenamiento simulado, recuperación | **Aprobada** | — |
 | 2A | Firma, latidos, control de apertura, reintento de bajas, herramienta del operador (M86 a M88) | **Aprobada** (`fdeba88b`) | — |
-| 2B | Sobres originales, copia cifrada y reposición de objetos (M89) | **Implementada, en revisión** | — |
-| 2C | **Ejecutor de las fases A, B y C**, con simulación, interruptor, límites por lote, auditoría de cada corrida y repetición de las fases al recuperar | **Sin empezar** | 2B revisada y autorización. **No** necesita los plazos: se construye con ellos sin valor |
+| 2B | Sobres originales, copia cifrada y reposición de objetos (M89) | **Aprobada** (`395d74ed`). Dos casos más, corregidos y en revisión con 2C | — |
+| 2C | **Ejecutor de las fases A, B y C**, con simulación, interruptor, límites por lote, auditoría de cada corrida y repetición de las fases al recuperar (M90) | **Implementada, en revisión** ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §20). Apagada y sin plazos | — |
 | 3 | Panel de SuperAdmin (plazos, simulación, resultados, incidencias) y aviso al vincular (D-C7-3) | Sin empezar | 2C revisada |
-| 4A | Adaptador de almacenamiento real, claves, dónde corren `vigia` y la copia diaria | Sin empezar | Autorización de Cloudflare y de credenciales. Independiente de 2C y 3 |
-| 4B | TESTING: M85 a M89, ruta «vivo» en Railway, preflight, iniciar el registro, MC7 con la retención en `APAGADO` y simulación | Sin empezar | 2C, 3 y 4A |
+| 4A | Adaptador de almacenamiento real, claves, dónde corren `vigia` y la copia diaria ([diseño](T7_F19_C7_COPIA_DIARIA.md)) | Sin empezar | Autorización de Cloudflare y de credenciales. Independiente de 2C y 3 |
+| 4B | TESTING: M85 a M90, ruta «vivo» en Railway, preflight, iniciar el registro, MC7 con la retención en `APAGADO` y simulación | Sin empezar | 2C, 3 y 4A |
 | 4C | Production, igual que 4B | Sin empezar | 4B certificada, D-C7-9 y la regla general de F19 |
-| 5 | **Activar la retención** | Sin empezar | 4C, F19-D certificada, plazos legales y F-LEGAL-02 |
+| 5 | **Activar la retención** | Sin empezar. En Production la base lo impide hasta otra migración (M90) | 4C, F19-D certificada, plazos legales y F-LEGAL-02 |
 
 **El registro puede iniciarse sin activar la retención.** Protege las bajas de cuenta desde el primer día (H-C7-11) y no borra nada por vencimiento. Si se quiere
 esa protección antes, 4A y 4B pueden adelantarse **sólo para el registro**, sin 2C ni 3. Lo decide el operador.
@@ -474,12 +487,12 @@ esa protección antes, 4A y 4B pueden adelantarse **sólo para el registro**, si
 |---|---|---|
 | D-C7-4 y D-C7-5: plazos del alias, el destino, las notas y el chat | 5 | Construir y probar 2C y 3 |
 | D-C7-6: mensajes del negocio | 5 | 2C: las dos opciones se construyen y se prueban |
-| D-C7-8 y D-C7-15: retención con baja de cuenta, y alcance de una restricción | 5. Si se elige otra cosa que lo recomendado, cambia parte de 2C: conviene tenerlas antes | — |
+| D-C7-8 y D-C7-15: retención con baja de cuenta, y alcance de una restricción | 5. 2C usa lo recomendado como criterio **provisorio**; si se elige otra cosa, cambia esa parte | 3 y TESTING |
 | D-C7-9: plazo de auditoría, registro, copias y respaldos | Fijar el bloqueo del almacenamiento de Production (4C) y compactar | 2C, 3 y TESTING |
 | D-C7-12 y D-C7-13: importes, y si puede llamarse «anónimo» | Textos legales | El código |
 | D-C7-14: conservar la sesión más de 180 días | 5 | 2C |
 | Plazo máximo de una baja en espera (D-C7-21) | Iniciar el registro en Production (4C) | TESTING |
-| D-C7-23: pérdida total | Conviene antes de 4C | El resto |
+| D-C7-23: pérdida total | Nada: **decidida**, el servicio sigue cerrado | — |
 
 ## 11. Respuesta a la revisión independiente
 

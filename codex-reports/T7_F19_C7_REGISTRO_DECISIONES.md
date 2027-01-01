@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 8 (2026-12-31). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con las correcciones de sus
-dos revisiones aprobadas (§17 y §18), y la reposición de objetos perdidos (§19), implementada y en revisión. Todo APAGADO y sin desplegar. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 9 (2026-12-31). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con las correcciones de sus
+dos revisiones aprobadas (§17 y §18) y la reposición de objetos perdidos, aprobada (§19). Ejecutor de las fases A, B y C (§20), implementado y en revisión. Todo APAGADO y sin desplegar. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -221,8 +221,8 @@ sigue siendo un dato seudónimo: su conservación necesita aprobación legal (D-
 | D-C7-18 | Firma digital de decisiones e intenciones, con identificación y rotación de claves | Implementada con claves de prueba (§16) |
 | D-C7-19 | Latido cada 5 minutos, alerta a los 15 y exportación sin esperar al latido | Implementada, apagada (§16) |
 | D-C7-20 | Dos cuentas de Cloudflare | Aprobada como criterio de diseño (§15.4) |
-| D-C7-22 | Reponer un objeto perdido con su sobre original, con autorización de una persona | Implementada con almacenamiento simulado (§19), en revisión |
-| D-C7-23 | Qué hacer si se pierden a la vez la base y el registro externo (§19.7) | **Pendiente.** Hoy el servicio no abre |
+| D-C7-22 | Reponer un objeto perdido con su sobre original, con autorización de una persona | Implementada con almacenamiento simulado (§19) y aprobada; dos casos más corregidos en §20.1 y §20.2, en revisión |
+| D-C7-23 | Qué hacer si se pierden a la vez la base y el registro externo (§19.7) | **Decidida:** el servicio sigue cerrado si no se demuestra una recuperación íntegra. Sin apertura forzada (§20.6) |
 | D-C7-21 | Una baja que no pudo registrarse se reintenta sola, con condiciones | Implementada, apagada (§16.3). **Pendiente el plazo máximo**, sin valor hasta la validación legal |
 
 Ninguna autoriza a tocar Cloudflare ni a crear credenciales.
@@ -523,7 +523,7 @@ cerrado mientras se usa. Quien la corre necesita acceso directo a la base. Sin `
 
 En una base restaurada, todos exigen además las condiciones de aislamiento de §17.4.
 
-**Límite:** C7 todavía no tiene ejecutor de fases en la aplicación. Si el registro trae una fase A, B o C, la recuperación se detiene ahí. Hoy no puede
+**Límite de esa etapa, resuelto en §20.5:** C7 no tenía ejecutor de fases en la aplicación. Si el registro traía una fase A, B o C, la recuperación se detenía ahí. Hoy no puede
 haber ninguna, porque C7 está apagada.
 
 ### 16.6 Migración M86 y piso de rollback
@@ -577,7 +577,7 @@ CI 52625367527 SUCCESS 213/213 sobre `922f3959`.
 - Cerrado, responde 503 también en la portada. Cómo convive eso con la verificación de salud de Railway: §17.5.
 - El ensayo con el servidor compilado es sólo local, con otra herramienta de compilación que la del CI, porque la carpeta de módulos de esta copia es un
   enlace. El CI compila con la de siempre.
-- Falta el ejecutor de fases de C7, que esta etapa no incluía.
+- El ejecutor de fases de C7, que esta etapa no incluía, está en §20.
 
 ## 17. Corrección complementaria de la etapa 2 (revisión de `922f3959`)
 
@@ -936,7 +936,7 @@ En el último caso, la copia permite **leer** qué se decidió hasta ese momento
 - hasta un día de bajas, o más si la copia venía atrasada, cuyos datos el respaldo trae de vuelta;
 - las vinculaciones y retenciones de ese lapso, que dejan de constar.
 
-**Volver a abrir así sería asumir que no hubo ninguna.** El sistema no lo asume por nadie. Hace falta una decisión aparte, **D-C7-23**: si se cierra ese registro y se
+**Volver a abrir así sería asumir que no hubo ninguna.** El sistema no lo asume por nadie. Hace falta una decisión aparte, **D-C7-23** (decidida después: sigue cerrado, §20.6): si se cierra ese registro y se
 empieza otro, cómo se vuelve a aplicar lo que dice la copia, y qué se hace con el lapso que no consta. Tiene una parte legal. Para achicar el riesgo sirven copias más
 seguidas, un segundo almacenamiento (descartado por ahora) o que cada baja deje constancia en un tercer lugar.
 
@@ -969,3 +969,137 @@ El piso no cambia: `b98002b0` mientras el registro no se inicie; después, la pr
 **Simplificaciones.** La espera de diez minutos se adelanta cambiando la fecha en la base de prueba; aparte se comprueba que sin eso no deja seguir. El rechazo con
 `fsync` o `full_page_writes` apagados se comprobó a mano, en local, porque exige reconfigurar el servidor entero; el de `synchronous_commit` y las tablas sin WAL está en A9.
 **No probado:** Railway y R2.
+
+## 20. Conciliación de reposiciones y ejecutor de las fases (etapa 2C, revisión de `395d74ed`)
+
+La revisión aprobó M89, el formato v3, las copias, la corrección de apertura y el control de durabilidad. Pidió cerrar dos casos de la reposición y autorizó el ejecutor.
+
+### 20.1 Un respaldo tomado entre la autorización y la reposición
+
+**Reproducido con `395d74ed`.** Se autoriza una reposición, se toma un respaldo, se repone y se pierde la base. El respaldo ya tiene la autorización, sin resultados.
+
+| Caso | Antes | Ahora |
+|---|---|---|
+| El acta externa dice que se repuso y la base restaurada no lo sabe | `importarActas` veía el mismo identificador y la salteaba. Al terminar no quedaba ninguna decisión `objeto_repuesto`: **se perdía la auditoría** | Se completan los resultados desde el acta y quedan asentados en la cadena |
+| La cadena ya tenía la decisión `objeto_repuesto` | La base local seguía creyendo que faltaba hacerla | Se marca como asentada, sin repetirla |
+| El plan del acta no coincide con el de la base | No se miraba | Manda la base, y el acta se cuenta como no usada |
+
+Se concilia al recuperar, antes de levantar un bloqueo y al reponer. Sólo se acepta un objeto que hoy **está** afuera con el mismo hash.
+
+### 20.2 Lo repuesto no sirve de ancla, aunque la base no lo recuerde
+
+**Reproducido con `395d74ed`.** Lo que repuso esta herramienta no puede confirmar a otro objeto. Esa exclusión se leía sólo de la base: restaurada una anterior a la reposición,
+el objeto repuesto volvía a contar como testigo independiente.
+
+Ahora se juntan tres fuentes: la base, las decisiones `objeto_repuesto` de la cadena y las actas externas. **Con un acta ilegible no se sabe qué se repuso**, así que sólo
+valen como ancla los latidos.
+
+**Límites.** Un objeto conciliado por el acta figura como «ya estaba»: puede atribuirse de más a una reposición, nunca de menos. Si se pierden a la vez el acta y la base antes de
+asentarlo, no queda constancia.
+
+### 20.3 Ejecutor
+
+`src/lib/retencion-invitados`. Último paso del mantenimiento (`/api/chat/cleanup`), aislado: un error ahí no afecta a los demás.
+
+| Modo | Qué hace |
+|---|---|
+| `APAGADO` (como nace) | Lee el interruptor y termina |
+| `SIMULACION` | Cuenta pedidos por fase y motivo en una transacción de sólo lectura. Escribe sólo la constancia de la corrida y, con los plazos completos, su fecha |
+| `ACTIVO` | Ejecuta |
+
+**Cada fase, en orden:**
+1. Con el pedido bloqueado, se comprueba que corresponde. Si otra operación lo tiene, se saltea sin esperar.
+2. Se anuncia la intención en el registro externo. Sin confirmación, no se sigue.
+3. En una sola transacción de hasta 10 segundos: se vuelve a bloquear y comprobar, se escriben los cambios y la marca, y la base verifica que esté completa.
+4. La decisión queda escrita en esa misma transacción.
+
+**Antes de empezar se relee el registro entero.** La lectura rápida, que usan las bajas, no ve una alteración al principio de la cadena; se comprobó en una prueba. El ejecutor corre una vez por día y
+puede pagar la lectura completa.
+
+| Límite | Valor | Al llegar |
+|---|---|---|
+| Fases por corrida | 256 | Sigue en la próxima |
+| Tiempo por corrida | 25 s, más la lectura del registro (hasta 60 s) | Ídem |
+| Transacción | 10 s | Se revierte ese pedido |
+
+**Qué frena a un pedido.** Cada uno se informa, sin identificadores: abierto, sin fecha de cierre, sin plazo, en plazo, retenido o en gracia, denunciado, con archivos sin borrar.
+
+- **Un pedido abierto nunca se cierra solo:** se cuenta y nada más.
+- **Con una retención en efecto no se toca ninguna parte** de B ni de C. Terminada la gracia, sigue solo.
+- **Denuncias.** Hoy denunciar no crea una retención; lo hará F19-D. Hasta entonces, un pedido denunciado que nunca tuvo retención no se toca (M90). Cuando la tenga,
+  manda la retención, que vence: no queda una excepción permanente.
+- **Restricciones de sesión.** Todavía no existen. Entran en `fn_c7_impedimento` con F19-D. Criterio provisorio de D-C7-15: frenan sólo C.
+- **D-C7-8, criterio provisorio:** la baja de cuenta con una retención vigente sigue como hoy.
+- **Mensajes del negocio (D-C7-6):** las dos opciones están hechas y probadas. Sin elegir una, no se puede encender.
+
+**Un corte** deja el pedido entero o terminado. La intención que queda abierta de un proceso interrumpido la cierra la corrida siguiente, a los 10 minutos y sólo si es el mismo PostgreSQL sin interrupciones.
+Si no, su resultado es incierto y lo decide una persona.
+
+**Apagar** espera a la fase en curso y ninguna otra empieza. Lo ya hecho no se deshace.
+
+### 20.4 Cuándo no se puede encender (M90)
+
+`20270103120000_t7_f19_c7_guarda_de_activacion`. Agrega una función, un trigger y un índice, y reemplaza `fn_c7_impedimento` para sumar las denuncias. No modifica filas.
+
+| Regla, impuesta por la base | Código |
+|---|---|
+| **En Production no se enciende.** Lo habilitará otra migración, después de certificar F19-D y aprobar los plazos. No hay variable ni permiso que lo evite | `DELIGO_C7_PRODUCTION_SIN_HABILITAR` |
+| Hace falta una simulación con **los mismos** plazos y la misma política. Cambiar cualquiera la descarta | `DELIGO_C7_SIN_SIMULACION` |
+| Las de M85 siguen: plazos completos, simulación de menos de 24 horas, registro iniciado y sin conflicto | Los de M85 |
+
+El entorno se guarda una sola vez, al iniciar el registro, y no se puede cambiar. Nadie en la aplicación cambia todavía el modo ni los plazos: la pantalla es la etapa 3.
+
+### 20.5 Repetir las fases al recuperar
+
+Un respaldo trae de vuelta accesos, datos y vínculos ya retirados. `recuperar` repite cada fase en su orden histórico, **con las mismas escrituras del ejecutor** y con la política
+de mensajes de aquel momento, no con la del respaldo. No dependen del modo ni de los plazos: la decisión ya estaba tomada.
+
+- **Archivos.** El respaldo los trae como existentes. Antes de repetir B se borran otra vez por el camino normal, con comprobación en el almacén. Sirve también si el almacén se restauró de una copia vieja.
+- **Sin almacén de archivos configurado, o si el borrado falla, la recuperación se detiene,** con el servicio cerrado y los datos de ese pedido enteros. Al repetir, sigue desde ahí.
+- **Una retención que la historia no explica** también la detiene: lo mira una persona.
+- **La marca** de cada fase lleva la hora en que se repitió. La fecha original queda en la decisión, que es la misma.
+- **Una fase anunciada sin resultado conocido** mantiene cerrado el servicio. Una persona la anula; nadie la ejecuta sola.
+- La retención queda en `APAGADO` después de recuperar, aunque la base perdida la tuviera activa.
+
+### 20.6 Pérdida total (D-C7-23, decidida)
+
+**Si se pierden la base y el registro, y no puede demostrarse una recuperación íntegra, el servicio sigue cerrado.** No hay ni habrá una opción para forzar la apertura. §19.7 dice qué
+queda en cada caso. La copia diaria, que achica ese riesgo, se automatiza según [su diseño](T7_F19_C7_COPIA_DIARIA.md), sin implementar.
+
+### 20.7 Pruebas y piso
+
+Suites nuevas en el CI: `t7-f19-c7-ejecutor` (12) y `t7-f19-c7-ejecutor-recuperacion` (4). `t7-f19-c7-reposicion` suma siete casos (21).
+
+| Qué se comprobó, con PostgreSQL real | Resultado |
+|---|---|
+| Apagado: el mantenimiento real no cambia una sola fila de ninguna tabla | J1 |
+| Simulación: cuenta y no toca ningún pedido; sólo vale con los plazos con los que se hizo | J2 |
+| Encender sin plazos, sin simulación, sin registro o en Production | Lo rechaza la base (J3) |
+| Recorrido completo, con cada política. Comparación de **todas** las tablas antes y después | Cambia sólo lo previsto; ítems, stock, caja, ventas y movimientos, iguales (J4) |
+| Abiertos, en plazo, retenidos, en gracia, denunciados y con archivos sin borrar | No se tocan (J5) |
+| Dos corridas a la vez, y contra retener, escribir, vincular y borrar la cuenta, en los dos órdenes | Cada fase una vez, sin interbloqueos (J6) |
+| Corte en cada fase: error, conexión perdida, proceso muerto | El pedido queda entero y la corrida siguiente termina (J7) |
+| Apagar con una fase en curso; límites de lote y de tiempo | J8 y J9 |
+| Registro caído, alterado o bloqueado a mitad de la corrida | No se ejecuta nada más (J10) |
+| Pantallas del negocio, el repartidor y la cuenta con el pedido ya procesado | Responden, sin los datos retirados (J11) |
+| **Restaurar un respaldo anterior** | No reaparecen accesos, datos, archivos ni vínculos en ninguna tabla; lo comercial queda igual que en la base perdida (Y1) |
+| Recuperar sin almacén de archivos, con un corte en cada fase o con una fase incierta | Cerrado hasta terminar o decidir (Y2 a Y4) |
+
+**CI:** 53070991943 SUCCESS 219/219 (`7c7da0df`).
+
+| Sólo en local | Resultado |
+|---|---|
+| Suites de C1 a C7, M84, cuentas, adjuntos, mantenimiento y contratos, con `pg_dump` y `pg_restore` en las de recuperación | 862 pasan, varias al repetirlas |
+| Piso `b98002b0` sobre M85 a M90 | 374 pasan. Falla B1, que espera una tabla menos, como antes |
+| Servidor compilado: fases desde el mantenimiento real, respaldo, pérdida y recuperación con la herramienta del operador | 56 comprobaciones, todas pasan |
+
+**Contratos ajustados.** `formato` prohibía cualquier uso del interruptor de C7: ahora lo admite sólo en `src/lib/retencion-invitados`, y sigue fallando si alguien lo enciende. V3 de `m85` encendía
+y cambiaba los plazos en la misma escritura: M90 lo rechaza, y la prueba lo exige.
+
+**Repeticiones.** Con muchas bases en el disco de esa PC, algunas pruebas pasaron el límite de 2 minutos; se repitieron con menos carga. El primer ensayo también se repitió: PostgreSQL tardó varios
+minutos en volver de un corte forzado, porque sincroniza todos sus archivos antes de aceptar conexiones. En un entorno real, ese tiempo también es tiempo cerrado.
+
+**Piso de rollback.** Sin cambios: `b98002b0` mientras el registro no se inicie. **Una vez que corrió una fase, no se puede volver a una versión sin el ejecutor**, porque su herramienta no sabe repetirla al
+recuperar.
+
+**No probado:** Railway, R2 y volúmenes grandes de pedidos.

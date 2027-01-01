@@ -28,14 +28,16 @@
      invitada con cookie de cuenta). **F-C4-03** (paso del CI trabado 6 h, ahora con límite de tiempo; abierto). Antes de
      Production también: contar las réplicas del chat en vivo y revisar su memoria (diseño C4 §16.5).
      **C7, etapas conciliadas el 2026-12-31** (la autoridad es el [diseño §10](T7_F19_C7_DISENO_TECNICO.md); la etapa 2 original incluía el ejecutor, que
-     **no está hecho**):
-     - **Hecho y aprobado:** 1 (M85, [registro de decisiones](T7_F19_C7_REGISTRO_DECISIONES.md) y recuperación) y 2A (apertura, firma, latidos y reintento de bajas; M86 a M88).
-     - **Hecho, en revisión:** 2B (sobres originales, copia cifrada y [reposición de objetos](T7_F19_C7_REPOSICION_OBJETOS.md); M89).
-     - **Falta, en este orden:** 2C, ejecutor de las fases A, B y C con simulación e interruptor → 3, panel de SuperAdmin y aviso al vincular → 4B, TESTING y MC7 →
-       4C, Production → 5, activar la retención. 4A, almacenamiento real y claves, va antes de 4B y puede hacerse en paralelo con 2C y 3.
+     se hizo después, como 2C):
+     - **Hecho y aprobado:** 1 (M85, [registro de decisiones](T7_F19_C7_REGISTRO_DECISIONES.md) y recuperación) , 2A (apertura, firma, latidos y reintento de bajas; M86 a M88) y
+       2B (sobres originales, copia cifrada y [reposición de objetos](T7_F19_C7_REPOSICION_OBJETOS.md); M89).
+     - **Hecho, en revisión:** 2C, ejecutor de las fases A, B y C con simulación e interruptor (M90; apagado y sin plazos), y dos correcciones de 2B.
+     - **Falta, en este orden:** 3, panel de SuperAdmin y aviso al vincular → 4B, TESTING y MC7 →
+       4C, Production → 5, activar la retención. 4A, almacenamiento real y claves, va antes de 4B y puede hacerse en paralelo con 3; incluye automatizar la [copia diaria](T7_F19_C7_COPIA_DIARIA.md), sólo diseñada.
      - **Depende de lo legal:** sólo **activar** (D-C7-4, 5, 6, 8, 14 y 15, más F-LEGAL-02) y, para Production, el plazo del registro y de los respaldos (D-C7-9) y el
-       máximo de una baja en espera. Construir 2C y 3 y certificar en TESTING **no** depende.
-     - **Sin decidir:** D-C7-23, qué hacer si se pierden a la vez la base y el registro externo.
+       máximo de una baja en espera. Construir 3 y certificar en TESTING **no** depende. En Production la base impide activar hasta
+       otra migración, posterior a F19-D y a los plazos.
+     - **D-C7-23, decidida:** si se pierden la base y el registro y no se demuestra una recuperación íntegra, el servicio sigue cerrado. Sin apertura forzada.
      - Ninguna etapa pendiente está autorizada.
   2. **T7-F17** delivery propio simplificado desde la aplicación del negocio, sin cuenta de repartidor independiente.
      - **Inmediatamente después: experimento EXP-IOS-ATAJOS (operador, 2026-12-14).** Compartir comprobantes desde

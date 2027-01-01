@@ -2,6 +2,14 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C7 etapa 2C — ejecutor de las fases (2026-12-31, sólo rama funcional)
+
+- **Autoridad:** CI 53070991943 SUCCESS 219/219 (`7c7da0df`).
+- **CI, pasos nuevos:** `t7-f19-c7-ejecutor` (12) y `t7-f19-c7-ejecutor-recuperacion` (4). `t7-f19-c7-reposicion` pasó de 14 a 21.
+- **Contratos actualizados:** 90 migraciones. `formato` admite el interruptor sólo dentro de `src/lib/retencion-invitados`, y sigue fallando si alguien lo enciende. V3 de `m85` exige la regla nueva de M90: no se enciende y cambia de plazos en la misma escritura.
+- **Requisito local:** el mismo de 2B. En un disco lento conviene partir las suites por nombre de prueba.
+- **Sólo en local:** suites con `pg_dump` y `pg_restore` (862 pasan, varias al repetirlas), piso `b98002b0` sobre M85 a M90 (374 pasan; falla B1, que espera una tabla menos) y ensayo con el servidor compilado (56 comprobaciones, todas pasan). `chat-historical-cleanup` necesita `CLEANUP_SECRET` o `NODE_ENV=development`.
+
 ## T7-F19-C7 etapa 2B — sobres, copia y reposición (2026-12-31, sólo rama funcional)
 
 - **Autoridad:** CI 53016688995 SUCCESS 217/217 (`a454bb55`).

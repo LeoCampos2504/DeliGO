@@ -51,16 +51,24 @@
   aprobado en la revisión de `fdeba88b`).** Nunca estuvo desplegado. Contrato §18.1.
 - **H-C7-27 — Una baja en curso podía confirmarse después del bloqueo del registro (CORREGIDO con M88; aprobado en la revisión de `fdeba88b`).** Contrato §18.2.
 - **H-C7-28 — Un latido ilegible, no verificable o ausente contaba como prueba de aislamiento (CORREGIDO; aprobado en la revisión de `fdeba88b`).** Contrato §18.3.
-- **H-C7-29 — El registro necesita que PostgreSQL no pierda lo confirmado (EXIGIDO en el código, pendiente de revisión; POR CONFIRMAR en TESTING y Production).**
+- **H-C7-29 — El registro necesita que PostgreSQL no pierda lo confirmado (EXIGIDO en el código, aprobado en la revisión de `395d74ed`; POR CONFIRMAR en TESTING y Production).**
   `iniciar` se niega sin `fsync`, `synchronous_commit` y `full_page_writes`; comando `preflight` y `scripts/qa/consulta-durabilidad.sql`, de sólo lectura y sin
   ejecutar en esos entornos. Contrato §19.6.
-- **H-C7-30 — Nombrar una intención no probaba qué decía: cambiada afuera por otra bien firmada, con el mismo identificador, no se notaba (CORREGIDO en la rama
-  funcional con el formato v3, pendiente de revisión).** Contrato §19.1.
-- **H-C7-31 — Una vigilancia en curso volvía a abrir el servicio después de invalidarse la apertura (CORREGIDO en la rama funcional, pendiente de revisión).**
+- **H-C7-30 — Nombrar una intención no probaba qué decía: cambiada afuera por otra bien firmada, con el mismo identificador, no se notaba (CORREGIDO con el
+  formato v3; aprobado en la revisión de `395d74ed`).** Contrato §19.1.
+- **H-C7-31 — Una vigilancia en curso volvía a abrir el servicio después de invalidarse la apertura (CORREGIDO; aprobado en la revisión de `395d74ed`).**
   Contrato §19.8.
-- **D-C7-23 — Pérdida simultánea de la base, el registro externo y lo posterior a la última copia (SIN DECIDIR).** Hoy el servicio no abre y no hay herramienta que lo
-  resuelva. Puede haber hasta un día de bajas que nadie recuerde. Contrato §19.7.
-- **D-C7-22 — Reponer un objeto perdido del registro (IMPLEMENTADO en la rama funcional con M89, pendiente de revisión).** Sobres originales guardados antes de salir, copia cifrada y comando
+- **H-C7-32 — Un respaldo tomado entre la autorización y la reposición de un objeto perdía la constancia de lo repuesto (CORREGIDO en la rama funcional, pendiente
+  de revisión).** `importarActas` salteaba una autorización que la base ya tenía. Contrato §20.1.
+- **H-C7-33 — Restaurada una base anterior a una reposición, el objeto repuesto volvía a servir de testigo independiente (CORREGIDO en la rama funcional, pendiente de
+  revisión).** Contrato §20.2.
+- **H-C7-34 — La comprobación rápida del registro no ve una alteración al principio de la cadena (CONOCIDO; el ejecutor no la usa).** Ya constaba para las bajas, que la
+  descubren en la relectura diaria. El ejecutor relee todo antes de cada corrida. Contrato §20.3.
+- **H-C7-35 — Una denuncia no protege los datos de su pedido (MITIGADO en C7 con M90; falta F19-D).** Denunciar no crea una retención. C7 no toca un pedido denunciado
+  que nunca tuvo una. El borrado de adjuntos y el de cuenta siguen sin mirar denuncias. Contrato §20.3.
+- **D-C7-23 — Pérdida simultánea de la base, el registro externo y lo posterior a la última copia (DECIDIDA).** El servicio sigue cerrado, sin apertura
+  forzada. Puede haber hasta un día de bajas que nadie recuerde. Contrato §19.7.
+- **D-C7-22 — Reponer un objeto perdido del registro (IMPLEMENTADO con M89; aprobado en la revisión de `395d74ed`).** Sobres originales guardados antes de salir, copia cifrada y comando
   `reponer`. [Procedimiento](T7_F19_C7_REPOSICION_OBJETOS.md) y contrato §19.
 - **H-C6-16 — El límite de intentos de contraseña dependía de que la base estuviera en UTC (menor, CORREGIDO en `50ce21d7`, sin desplegar).** Comparaba
   fechas sin zona con `NOW()`. Probado en tres zonas. Hasta desplegarlo, vale consultar la zona de TESTING y Production con
