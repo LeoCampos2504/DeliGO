@@ -15,7 +15,7 @@ import { NEUTRAL_NOTIFICATION_COPY } from "@/lib/notification-account-deletion"
 import { claveDecision, hashCuerpo, prefijoDecisiones, verificarCadena } from "@/lib/registro-decisiones/formato"
 import {
   abrir, adjunto, borrarBasesDePrueba, buscarEnTodaLaBase, cambiosDeFase, COLUMNA, codigo, conIntencion, copiarBase, crearPlantilla, cuenta, DIA,
-  ejecutarFase, encender, esperarBloqueadas, faseEn, marcar, negocio, pausa, pedidoInvitado, retencion, sql, TEXTOS, vincular, type Fase, type Tx,
+  ejecutarFase, encender, esperarBloqueadas, faseEn, marcar, negocio, pausa, pedidoInvitado, retencion, simulada, sql, TEXTOS, vincular, type Fase, type Tx,
   cuerpoDe, iniciarRegistro, RegistroDePrueba, relleno, sincronizarRegistro,
 } from "../../tests/t7-f19-c7-apoyo"
 import { anularIntencion, anunciarDecision, controlRegistro, exportarPendientes, RegistroConflictoError, RegistroNoIniciadoError, sellarPendientes, usarIntencion } from "@/lib/registro-decisiones/registro"
@@ -76,14 +76,18 @@ test("V3 · encender exige registro, plazos y una simulación reciente; en ACTIV
   const plazos = { diasAcceso: 30, diasDatos: 60, diasVinculos: 90, diasAuditoria: 30, enmascararNegocio: false }
   expect(await poner({ modo: "ACTIVO" })).toBe("DELIGO_C7_SIN_SIMULACION")
   expect(await poner({ modo: "SIMULACION" })).toBe("ok")
-  expect(await poner({ modo: "ACTIVO", ultimaSimulacionEn: new Date(Date.now() - 25 * 3_600_000) })).toBe("DELIGO_C7_SIN_SIMULACION")
-  expect(await poner({ modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toBe("DELIGO_C7_SIN_REGISTRO")
+  await simulada(c, 25)
+  expect(await poner({ modo: "ACTIVO" })).toBe("DELIGO_C7_SIN_SIMULACION")
+  await simulada(c)
+  expect(await poner({ modo: "ACTIVO" })).toBe("DELIGO_C7_SIN_REGISTRO")
   await iniciarRegistro(c, "local")
-  expect(await poner({ modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toContain("retencion_invitados_control_activo_check")
+  expect(await poner({ modo: "ACTIVO" })).toContain("retencion_invitados_control_activo_check")
   expect(await poner({ ...plazos, diasAcceso: 29 })).toContain("retencion_invitados_control_plazos_check")
   expect(await poner({ ...plazos, modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toBe("DELIGO_C7_SIN_SIMULACION") // M90: la simulación no es de esos plazos
   expect([await poner(plazos), await poner({ modo: "ACTIVO" })]).toEqual(["ok", "DELIGO_C7_SIN_SIMULACION"])
-  expect(await poner({ modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toBe("ok")
+  expect(await poner({ modo: "ACTIVO", ultimaSimulacionEn: new Date() })).toBe("DELIGO_C7_SIMULACION_INVALIDA") // M91: no se puede declarar a mano
+  await simulada(c)
+  expect(await poner({ modo: "ACTIVO" })).toBe("ok")
   expect(await poner({ diasDatos: 1 })).toBe("DELIGO_C7_PLAZOS_EN_ACTIVO")
   expect(await poner({ modo: "APAGADO" })).toBe("ok")
   expect((await decisiones(c, "retencion_invitados")).map((d) => (d.datos as { valor: string }).valor)).toEqual(["SIMULACION", "ACTIVO", "APAGADO"])

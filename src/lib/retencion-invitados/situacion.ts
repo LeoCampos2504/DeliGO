@@ -4,6 +4,7 @@
 // Una sola consulta para la simulación, la selección y la comprobación bajo bloqueo: las tres responden lo mismo. Sólo lee.
 // La hora es la de la base y el cálculo es el mismo que vuelve a hacer el trigger de M85 antes de aceptar la marca.
 import { Prisma, type PrismaClient } from "@prisma/client"
+import { leerControl, type Control } from "./control"
 import type { Fase, Tx } from "./fases"
 
 export type Motivo =
@@ -13,7 +14,7 @@ export type Motivo =
   | "sin_plazo" // faltan los plazos o la política sobre los mensajes del negocio
   | "en_plazo"
   | "retenido" // una retención vigente o en gracia; con F19-D, también una restricción (fn_c7_impedimento)
-  | "denunciado" // tiene una denuncia y nunca tuvo una retención: nadie decidió todavía qué evidencia conservar
+  | "denunciado" // tiene una denuncia posterior a su última retención, o nunca tuvo una: nadie decidió todavía qué evidencia conservar
   | "adjunto_pendiente" // queda un archivo sin borrar: la fase B no se adelanta al almacén
 
 export interface Situacion { pedidoId: string; fase: Fase; motivo: Motivo; modo: string; enmascararNegocio: boolean | null }
@@ -63,14 +64,19 @@ export async function pedidosListos(db: PrismaClient, limite: number, menos: rea
 
 export type Conteo = Partial<Record<Fase, Partial<Record<Motivo, number>>>>
 
-/** Cuántos pedidos hay en cada fase y motivo. En una transacción de sólo lectura: la base rechazaría cualquier escritura. */
-export async function contarSituaciones(db: PrismaClient): Promise<Conteo> {
-  const filas = await db.$transaction(async (tx) => {
+/**
+ * Cuántos pedidos hay en cada fase y motivo, y con qué configuración se contaron: las dos lecturas ven la misma foto de la base. En una
+ * transacción de sólo lectura: la base rechazaría cualquier escritura.
+ */
+export async function contarSituaciones(db: PrismaClient): Promise<{ control: Control; conteo: Conteo }> {
+  const { control, filas } = await db.$transaction(async (tx) => {
     await tx.$executeRaw(Prisma.sql`SET TRANSACTION READ ONLY`)
-    return tx.$queryRaw<Array<{ fase: Fase; motivo: Motivo; n: number }>>(Prisma.sql`
+    const control = await leerControl(tx)
+    const filas = await tx.$queryRaw<Array<{ fase: Fase; motivo: Motivo; n: number }>>(Prisma.sql`
       SELECT x."fase", x."motivo", count(*)::int AS "n" FROM (${consulta(Prisma.sql`true`)}) x GROUP BY 1, 2 ORDER BY 1, 2`)
-  }, { timeout: 30_000 })
-  const r: Conteo = {}
-  for (const f of filas) (r[f.fase] ??= {})[f.motivo] = f.n
-  return r
+    return { control, filas }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 })
+  const conteo: Conteo = {}
+  for (const f of filas) (conteo[f.fase] ??= {})[f.motivo] = f.n
+  return { control, conteo }
 }

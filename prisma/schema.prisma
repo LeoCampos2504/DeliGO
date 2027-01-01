@@ -2191,6 +2191,12 @@ model RetencionInvitadosControl {
   diasAuditoria      Int?
   enmascararNegocio  Boolean?
   ultimaSimulacionEn DateTime?
+
+  // M91: la versión sólo la aumenta la base, con cada cambio de plazos o de política. Una simulación vale para una sola versión.
+  version               Int     @default(1)
+  simulacionVersion     Int?
+  simulacionAuditoriaId String? // su constancia en audit_logs
+
   actualizadoEn      DateTime?
   actualizadoPor     String?
 

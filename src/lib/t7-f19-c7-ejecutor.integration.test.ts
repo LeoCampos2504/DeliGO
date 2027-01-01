@@ -2,7 +2,8 @@
 // T7-F19-C7 etapa 2C: ejecutor de las fases A, B y C (src/lib/retencion-invitados), sobre PostgreSQL real y registro SIMULADO.
 //   J1 apagado · J2 simulación · J3 encendido y Production · J4 recorrido completo y lo que no cambia · J5 a quién no le toca todavía
 //   J6 dos corridas y carreras en los dos órdenes · J7 cortes en cada fase · J8 apagar con una fase en curso · J9 límites
-//   J10 registro caído, ambiguo o alterado · J11 pantallas de un pedido ya procesado
+//   J10 registro caído, ambiguo o alterado · J11 pantallas de un pedido ya procesado · J12 a qué versión pertenece una simulación y su constancia
+//   J13 denunciar durante una fase
 // Repetir las fases al recuperar un respaldo: t7-f19-c7-ejecutor-recuperacion.integration.test.ts.
 import { usarBase } from "../../tests/t7-f19-c7-base-propia"
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test"
@@ -13,6 +14,7 @@ import { GET as conversaciones } from "@/app/api/chat/conversaciones/route"
 import { GET as chat } from "@/app/api/chat/mensajes/[pedidoId]/route"
 import { GET as pedidosDeCuenta } from "@/app/api/cliente/pedidos/route"
 import { GET as pedidosDeNegocio } from "@/app/api/negocio/pedidos/route"
+import { POST as denuncias } from "@/app/api/denuncias/route"
 import { GET as entregados } from "@/app/api/repartidor/pedidos-entregados/route"
 import { deleteClientAccountInTransaction } from "@/lib/client-account-deletion"
 import { usarRegistroParaPruebas } from "@/lib/registro-decisiones/configuracion"
@@ -107,18 +109,19 @@ test("J2 · simulación: cuenta por fase y motivo sin tocar ningún pedido, y s�
   await sql(db, `UPDATE "pedidos" SET "entregadoFecha" = NULL WHERE "id" = $1`, sinFecha.id)
   await cambiarModo(db, "SIMULACION", "ana")
   const control = () => db.retencionInvitadosControl.findUniqueOrThrow({ where: { id: 1 } })
-  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { sin_plazo: 3, pedido_abierto: 1, sin_fecha_de_cierre: 1 } } })
+  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { sin_plazo: 3, pedido_abierto: 1, sin_fecha_de_cierre: 1 } }, invalida: "plazos_incompletos" })
   expect((await control()).ultimaSimulacionEn).toBeNull() // sin plazos no hay nada que validar
 
   await configurarPlazos(db, PLAZOS, "ana")
   const antes = await foto(db)
   const situacion = { fase_a: { lista: 2, en_plazo: 1, pedido_abierto: 1, sin_fecha_de_cierre: 1 } }
-  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion })
+  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion, invalida: null })
   const despues = await foto(db)
   expect(Object.keys(antes).filter((t) => antes[t] !== despues[t])).toEqual(["audit_logs", "retencion_invitados_control"]) // la constancia de la corrida
   expect((await control()).ultimaSimulacionEn).not.toBeNull()
   const constancia = await db.auditLog.findFirstOrThrow({ where: { accion: "retencion_invitados.simulacion" }, orderBy: { fecha: "desc" } })
-  expect(JSON.parse(constancia.detalle)).toEqual({ plazos: PLAZOS, situacion })
+  expect(JSON.parse(constancia.detalle)).toEqual({ valida: true, invalida: null, version: 2, plazos: PLAZOS, situacion })
+  expect([(await control()).simulacionVersion, (await control()).simulacionAuditoriaId]).toEqual([2, constancia.id])
 
   // Cambiar cualquier valor la descarta, también por SQL directo.
   await configurarPlazos(db, { ...PLAZOS, enmascararNegocio: true }, "ana")
@@ -143,7 +146,7 @@ test("J3 · encender exige plazos, simulación, registro y una persona; en Produ
   const p = await viejo()
   await configurarPlazos(db, PLAZOS, "ana")
   await cambiarModo(db, "SIMULACION", "ana")
-  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { lista: 1 } } }) // contar sí
+  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { lista: 1 } }, invalida: null }) // contar sí
   expect(await codigo(cambiarModo(db, "ACTIVO", "ana"))).toBe("DELIGO_C7_PRODUCTION_SIN_HABILITAR")
   expect(await codigo(sql(db, `UPDATE "retencion_invitados_control" SET "modo" = 'ACTIVO'`))).toBe("DELIGO_C7_PRODUCTION_SIN_HABILITAR")
   expect(await codigo(sql(db, `UPDATE "registro_control" SET "entorno" = 'testing'`))).toBe("DELIGO_RD_INMUTABLE")
@@ -241,7 +244,7 @@ test("J5 · a quién no le toca: abierto, en plazo hasta el último instante, re
   const casos = {
     abierto: await pedidoInvitado(db, neg),
     retenido: await viejo(), porMensaje: await viejo(), enGracia: await viejo(), liberado: await viejo(),
-    denunciado: await viejo(), denunciaVencida: await viejo(), conAdjunto: await viejo(), conUrl: await viejo(), urlDelNegocio: await viejo(),
+    denunciado: await viejo(), denunciaVencida: await viejo(), denunciaNueva: await viejo(), denunciaCubierta: await viejo(), conAdjunto: await viejo(), conUrl: await viejo(), urlDelNegocio: await viejo(),
   }
   const cancelado = await viejo()
   await sql(db, `UPDATE "pedidos" SET "estado" = 'cancelado', "entregadoFecha" = NULL, "canceladoFecha" = now() - interval '100 days' WHERE "id" = $1`, cancelado.id)
@@ -249,9 +252,14 @@ test("J5 · a quién no le toca: abierto, en plazo hasta el último instante, re
   await retener(casos.porMensaje.id, { desde: -1, hasta: 30, alcance: "seleccion" })
   await retener(casos.enGracia.id, { desde: -60, hasta: -29 })
   await retener(casos.liberado.id, { desde: -80, hasta: -31 })
-  // Denunciar no crea una retención todavía (F19-D): sin ella no se toca; con una ya terminada, no queda frenado para siempre.
-  for (const k of ["denunciado", "denunciaVencida"] as const) await db.denuncia.create({ data: { negocioId: neg, pedidoId: casos[k].id, negocioNombre: "n", clienteNombre: "c", motivo: "otro" } })
+  // Denunciar no crea una retención todavía (F19-D): sin ella no se toca; con una posterior ya terminada, no queda frenado para siempre.
+  const denunciar = (id: string, hace: number) => db.denuncia.create({ data: { negocioId: neg, pedidoId: id, negocioNombre: "n", clienteNombre: "c", motivo: "otro", fecha: new Date(Date.now() - hace * DIA) } })
+  await denunciar(casos.denunciado.id, 0)
+  await denunciar(casos.denunciaVencida.id, 81)
   await retener(casos.denunciaVencida.id, { desde: -80, hasta: -31 })
+  // Una retención terminada no cubre una denuncia que llegó después; otra retención posterior sí la cubre.
+  for (const k of ["denunciaNueva", "denunciaCubierta"] as const) { await retener(casos[k].id, { desde: -90, hasta: -61 }); await denunciar(casos[k].id, 85); await denunciar(casos[k].id, 50) }
+  await retener(casos.denunciaCubierta.id, { desde: -49, hasta: -31 })
   await adjunto(db, casos.conAdjunto, "vinculado")
   await sql(db, `UPDATE "chat_mensajes" SET "imagenUrl" = 'https://ejemplo.test/a.jpg' WHERE "pedidoId" = $1 AND "remitente" = 'cliente'`, casos.conUrl.id)
   await sql(db, `UPDATE "chat_mensajes" SET "imagenUrl" = 'https://ejemplo.test/b.jpg' WHERE "pedidoId" = $1 AND "remitente" <> 'cliente'`, casos.urlDelNegocio.id)
@@ -261,11 +269,11 @@ test("J5 · a quién no le toca: abierto, en plazo hasta el último instante, re
   expect(Object.fromEntries(await Promise.all(Object.entries(casos).map(async ([k, p]) => [k, await de(p.id)])))).toEqual({
     abierto: [0, "pedido_abierto"],
     retenido: [1, "retenido"], porMensaje: [1, "retenido"], enGracia: [1, "retenido"], liberado: [3, "terminado"],
-    denunciado: [1, "denunciado"], denunciaVencida: [3, "terminado"],
+    denunciado: [1, "denunciado"], denunciaVencida: [3, "terminado"], denunciaNueva: [1, "denunciado"], denunciaCubierta: [3, "terminado"],
     conAdjunto: [1, "adjunto_pendiente"], conUrl: [1, "adjunto_pendiente"], urlDelNegocio: [3, "terminado"], // la política conserva lo del negocio
   })
   expect(await de(cancelado.id)).toEqual([3, "terminado"])
-  for (const k of ["retenido", "porMensaje", "enGracia", "denunciado", "conAdjunto", "conUrl"] as const) {
+  for (const k of ["retenido", "porMensaje", "enGracia", "denunciado", "denunciaNueva", "conAdjunto", "conUrl"] as const) {
     expect((await db.pedido.findUniqueOrThrow({ where: { id: casos[k].id } })).direccion).toBe(TEXTOS.direccion) // ni una parte
   }
   expect((await db.pedido.findUniqueOrThrow({ where: { id: casos.abierto.id } })).estado).toBe("recibido") // nadie lo cierra
@@ -278,7 +286,7 @@ test("J5 · a quién no le toca: abierto, en plazo hasta el último instante, re
   expect([await limite("5 seconds"), await limite("0")]).toEqual(["DELIGO_X_EN_PLAZO", "DELIGO_X_LISTA"])
   await sql(db, `UPDATE "pedidos" SET "entregadoFecha" = "entregadoFecha" - interval '11 minutes' WHERE "id" = $1`, justo.id)
   expect((await correrRetencionInvitados(db)).ejecutadas).toEqual({ fase_a: 1 })
-  expect(await contarSituaciones(db)).toEqual({ fase_a: { pedido_abierto: 1 }, fase_b: { en_plazo: 1, retenido: 3, denunciado: 1, adjunto_pendiente: 2 } })
+  expect((await contarSituaciones(db)).conteo).toEqual({ fase_a: { pedido_abierto: 1 }, fase_b: { en_plazo: 1, retenido: 3, denunciado: 2, adjunto_pendiente: 2 } })
 })
 
 test("J6 · dos corridas a la vez se reparten los pedidos: cada fase una sola vez, sin interbloqueos y sin esperar a un pedido ocupado", async () => {
@@ -359,6 +367,127 @@ test("J6 · carreras con retener, escribir, vincular y borrar la cuenta: gana el
   expect(await enCurso.soltar()).toBe("ok")
   await correrRetencionInvitados(db)
   expect([await marcas(w.id), (await db.pedido.findUniqueOrThrow({ where: { id: w.id } })).clienteNombre]).toEqual([HECHO, "Usuario eliminado"])
+  expect((await verificarM85(db)).ok).toBe(true)
+})
+
+/** Mientras la simulación cuenta, otra persona hace algo antes y después de esa lectura. */
+function mientrasCuenta(antes: () => Promise<unknown>, despues: () => Promise<unknown>): PrismaClient {
+  let contada = false
+  return new Proxy(db, {
+    get: (c, k) => {
+      const v = Reflect.get(c, k, c)
+      if (k !== "$transaction" || contada) return typeof v === "function" ? v.bind(c) : v
+      return async (...a: unknown[]) => { contada = true; await antes(); const r = await (v as (...x: unknown[]) => Promise<unknown>).apply(c, a); await despues(); return r }
+    },
+  })
+}
+
+test("J12 · una simulación vale para una sola versión de la configuración: cambiar los plazos y volver a los mismos la descarta", async () => {
+  await viejo({ dias: 40 })
+  const A = { ...PLAZOS, diasAcceso: 50 }
+  await configurarPlazos(db, A, "ana")
+  await cambiarModo(db, "SIMULACION", "ana")
+  const control = () => db.retencionInvitadosControl.findUniqueOrThrow({ where: { id: 1 } })
+  const nada = async () => {}
+  // A → B antes de contar y B → A después: lo contado es de B, aunque al terminar los valores sean otra vez los de A.
+  const r = await correrRetencionInvitados(mientrasCuenta(() => configurarPlazos(otra, PLAZOS, "eva"), () => configurarPlazos(otra, A, "eva")))
+  expect(r).toEqual({ modo: "SIMULACION", situacion: { fase_a: { lista: 1 } }, invalida: "configuracion_cambiada" })
+  // A → B → A entero después de contar: los valores coinciden, la versión no.
+  const r2 = await correrRetencionInvitados(mientrasCuenta(nada, async () => { await configurarPlazos(otra, PLAZOS, "eva"); await configurarPlazos(otra, A, "eva") }))
+  expect(r2).toEqual({ modo: "SIMULACION", situacion: { fase_a: { en_plazo: 1 } }, invalida: "configuracion_cambiada" })
+  expect([(await control()).diasAcceso, (await control()).ultimaSimulacionEn, await codigo(cambiarModo(db, "ACTIVO", "ana"))]).toEqual([50, null, "DELIGO_C7_SIN_SIMULACION"])
+  // Apagada en el medio tampoco vale. Las tres dejaron constancia de que no sirven.
+  expect((await correrRetencionInvitados(mientrasCuenta(nada, () => cambiarModo(otra, "APAGADO", "eva")))).invalida).toBe("fuera_de_simulacion")
+  const constancias = (await db.auditLog.findMany({ where: { accion: "retencion_invitados.simulacion" }, orderBy: { fecha: "asc" } })).map((a) => JSON.parse(a.detalle) as { valida: boolean; version: number })
+  expect(constancias.map((c) => [c.valida, c.version])).toEqual([[false, 3], [false, 4], [false, 6]])
+  // Sin nadie en el medio vale, y queda atada a su versión y a su constancia.
+  await cambiarModo(db, "SIMULACION", "ana")
+  expect((await correrRetencionInvitados(db)).invalida).toBeNull()
+  const c = await control()
+  expect([c.version, c.simulacionVersion]).toEqual([6, 6])
+  // La base no acepta una marca sin constancia, con la de otra versión, repetida, ni puesta al encender; ni una versión elegida a mano.
+  const marcar = (id: string, version = 6) => codigo(sql(db, `UPDATE "retencion_invitados_control" SET "ultimaSimulacionEn" = now(), "simulacionVersion" = $2, "simulacionAuditoriaId" = $1`, id, version))
+  const falsa = (detalle: object) => db.auditLog.create({ data: { userId: "x", userType: "sistema", accion: "retencion_invitados.simulacion", recurso: "retencion_invitados", detalle: JSON.stringify(detalle) } }).then((a) => a.id)
+  for (const id of ["no-existe", c.simulacionAuditoriaId!, await falsa({ valida: true, version: 5 }), await falsa({ valida: false, version: 6 })]) expect(await marcar(id)).toBe("DELIGO_C7_SIMULACION_INVALIDA")
+  expect(await marcar(await falsa({ valida: true, version: 7 }), 7)).toBe("DELIGO_C7_SIMULACION_INVALIDA")
+  await sql(db, `UPDATE "retencion_invitados_control" SET "version" = 99`)
+  expect(await control()).toMatchObject({ version: 6, simulacionVersion: 6 })
+  expect(await codigo(cambiarModo(db, "ACTIVO", "ana"))).toBe("ok")
+})
+
+test("J12 · un corte nunca deja una simulación válida sin su auditoría, ni una constancia válida sin la marca", async () => {
+  await configurarPlazos(db, PLAZOS, "ana")
+  await cambiarModo(db, "SIMULACION", "ana")
+  await sql(db, `CREATE FUNCTION "corte"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'DELIGO_X_CORTE'; END $$`)
+  const estado = async () => [(await db.retencionInvitadosControl.findUniqueOrThrow({ where: { id: 1 } })).ultimaSimulacionEn !== null, await db.auditLog.count({ where: { accion: "retencion_invitados.simulacion" } })]
+  // El nombre hace que corra después de los triggers de C7: la marca ya estaba aceptada.
+  for (const donde of [`BEFORE INSERT ON "audit_logs" FOR EACH ROW WHEN (NEW."accion" = 'retencion_invitados.simulacion')`, `AFTER UPDATE OF "ultimaSimulacionEn" ON "retencion_invitados_control" FOR EACH ROW`]) {
+    await sql(db, `CREATE TRIGGER "zz_corte" ${donde} EXECUTE FUNCTION "corte"()`)
+    expect(await codigo(correrRetencionInvitados(db))).toBe("DELIGO_X_CORTE")
+    expect([await estado(), await codigo(cambiarModo(db, "ACTIVO", "ana"))]).toEqual([[false, 0], "DELIGO_C7_SIN_SIMULACION"])
+    await sql(db, `DROP TRIGGER "zz_corte" ON "${donde.includes("audit_logs") ? "audit_logs" : "retencion_invitados_control"}"`)
+  }
+  expect([(await correrRetencionInvitados(db)).invalida, await estado()]).toEqual([null, [true, 1]])
+})
+
+test("J13 · denunciar durante una fase, en los dos órdenes: la denuncia espera a la fase en curso, y una fase no avanza sobre una denuncia en curso", async () => {
+  const titular = await cuenta(db)
+  const token = crypto.randomUUID()
+  await db.sesion.create({ data: { userId: neg, userType: "negocio", token, expiresAt: new Date(Date.now() + DIA) } })
+  const cookie = ["deligo_session", "deligo_session_negocio"].map((c) => `${c}=${token}`).join("; ")
+  let ip = 0
+  // La ruta real, con su transacción serializable y su reintento, sobre la misma base.
+  const denunciar = async (pedidoId: string) => (await denuncias(new NextRequest("http://localhost/api/denuncias", { method: "POST", headers: { cookie, "content-type": "application/json", "x-forwarded-for": `10.0.0.${++ip}` }, // el límite es por IP
+    body: JSON.stringify({ clienteId: titular, pedidoId, motivoTipo: "otro", motivo: "no retiró" }) }))).status
+  const nuevo = async () => { const p = await viejo(); await conIntencion(db, s, "vinculacion", p.id, (tx) => vincular(tx, p, titular)); return p }
+  const estado = async (id: string) => [await marcas(id), (await situacionDe(db, id))?.motivo ?? "terminado", await db.denuncia.count({ where: { pedidoId: id } })]
+  await activar()
+
+  for (const [fase, quedan, motivo] of [["fase_b", [true, true, false], "denunciado"], ["fase_c", HECHO, "terminado"]] as const) {
+    // La fase va primero: la denuncia espera y se registra después. En B, la fase C queda frenada.
+    const p = await nuevo()
+    let respuesta: Promise<number> | undefined
+    let antes = false
+    await correrRetencionInvitados(db, { ganchos: { antesDeConfirmar: async (_tx, id, f) => {
+      if (id !== p.id || f !== fase) return
+      respuesta = denunciar(p.id).then((x) => { antes = true; return x })
+      await esperarBloqueadas(otra, 1)
+      expect(antes).toBe(false)
+    } } })
+    expect([await respuesta, await estado(p.id)]).toEqual([201, [[...quedan], motivo, 1]])
+
+    // La denuncia va primero, todavía sin confirmar: la corrida saltea el pedido y, ya confirmada, lo respeta.
+    const q = await nuevo()
+    const faltan = fase === "fase_b" ? 1 : 2
+    await correrRetencionInvitados(db, { lote: faltan })
+    const t = abierta(otra, (tx) => tx.denuncia.create({ data: { clienteId: titular, negocioId: neg, pedidoId: q.id, negocioNombre: "n", clienteNombre: "c", motivo: "otro" } }))
+    await t.hecho
+    expect((await correrRetencionInvitados(db)).omitidas).toEqual({ ocupado: 1 })
+    expect(await t.soltar()).toBe("ok")
+    await correrRetencionInvitados(db)
+    expect(await estado(q.id)).toEqual([[true, fase === "fase_c", false], "denunciado", 1])
+    expect((await db.pedido.findUniqueOrThrow({ where: { id: q.id } })).direccion).toBe(fase === "fase_b" ? TEXTOS.direccion : null)
+    // Una denuncia que se revierte no deja nada frenado.
+    const r = await nuevo()
+    const u = abierta(otra, async (tx) => { await tx.denuncia.create({ data: { clienteId: titular, negocioId: neg, pedidoId: r.id, negocioNombre: "n", clienteNombre: "c", motivo: "otro" } }) })
+    await u.hecho
+    await otra.$queryRaw`SELECT pg_terminate_backend(pid)::text FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'`
+    expect(await u.soltar()).not.toBe("ok")
+    await correrRetencionInvitados(db)
+    expect(await estado(r.id)).toEqual([HECHO, "terminado", 0])
+  }
+
+  // Denuncia, baja de la cuenta y ejecutor a la vez sobre los mismos pedidos: nadie se traba y cada pedido queda en un estado permitido.
+  const varios = await Promise.all(Array.from({ length: 4 }, nuevo))
+  const baja = await anunciar("cuenta_eliminada", titular)
+  const [corrida, borrado, ...respuestas] = await Promise.all([correrRetencionInvitados(db),
+    codigo(otra.$transaction(async (tx) => { await usar(tx, baja); await deleteClientAccountInTransaction(tx, titular) }, { timeout: 30_000 })), ...varios.map((p) => denunciar(p.id))])
+  expect([corrida.fallidas, borrado, respuestas.filter((x) => ![201, 404, 409].includes(x))]).toEqual([0, "ok", []])
+  await correrRetencionInvitados(db)
+  for (const [i, p] of varios.entries()) {
+    const [m, motivo, n] = await estado(p.id)
+    expect([n, motivo]).toEqual(respuestas[i] === 201 ? [1, (m as boolean[])[2] ? "terminado" : "denunciado"] : [0, "terminado"])
+  }
   expect((await verificarM85(db)).ok).toBe(true)
 })
 

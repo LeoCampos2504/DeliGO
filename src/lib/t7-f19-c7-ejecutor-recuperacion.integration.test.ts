@@ -3,7 +3,7 @@
 // con DELIGO_C7_PG_BIN, el respaldo es de pg_dump y pg_restore.
 //   Y1 · recorrido con la herramienta del operador: respaldo anterior a todo, ejecutor real, base perdida, recuperar y abrir.
 //   Y2 · sin almacén de adjuntos, o si el archivo no se puede borrar, se detiene sin perder nada y después sigue.
-//   Y3 · cortes al repetir cada fase.   Y4 · una fase de resultado incierto la resuelve una persona.
+//   Y3 · cortes al repetir cada fase.   Y4 · una fase de resultado incierto la resuelve una persona.   Y5 · una denuncia del respaldo ya borrada.
 import { usarBase } from "../../tests/t7-f19-c7-base-propia"
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test"
 import type { PrismaClient } from "@prisma/client"
@@ -227,5 +227,25 @@ test("Y4 · una fase anunciada cuyo resultado se perdió deja el servicio cerrad
   usarBase(r)
   expect(await correrRetencionInvitados(r)).toEqual({ modo: "APAGADO" })
   expect(await marcas(r, p.id)).toEqual([null, null, null])
+  await cli.$disconnect()
+})
+
+test("Y5 · una denuncia que trae el respaldo, y que SuperAdmin borró antes de la fase, no traba la recuperación ni devuelve los datos", async () => {
+  const o = await original()
+  const p = await viejo(o)
+  const d = await o.db.denuncia.create({ data: { negocioId: o.neg, pedidoId: p.id, negocioNombre: "n", clienteNombre: "c", motivo: "otro" } })
+  const respaldo = await respaldar(o)
+  await activar(o.db, false)
+  await correrRetencionInvitados(o.db)
+  expect((await marcas(o.db, p.id)).filter(Boolean).length).toBe(1) // con la denuncia, los datos se conservan
+  await o.db.denuncia.delete({ where: { id: d.id } })
+  await correrRetencionInvitados(o.db)
+  await perder(o)
+  const r = abrir(respaldo)
+  const { cli, op } = operador(respaldo, r)
+  expect(await op("recuperar", ...aislado(), "--ejecutar")).toMatchObject({ codigo: 0 })
+  expect(await op("terminar", ...aislado(), "--ejecutar")).toMatchObject({ codigo: 0, datos: { recuperada: true, apertura: { abre: true } } })
+  expect([await completa(r, p.id), await historia(r, p.id), (await verificarM85(r)).ok]).toEqual([true, await historia(o.db, p.id), true])
+  for (const t of Object.values(TEXTOS)) expect([t, await buscarEnTodaLaBase(r, t)]).toEqual([t, []])
   await cli.$disconnect()
 })

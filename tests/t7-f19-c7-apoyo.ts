@@ -214,13 +214,24 @@ export async function adjunto(db: PrismaClient, p: { id: string; sesionId: strin
 
 export interface Plazos { acceso: number; datos: number; vinculos: number; auditoria: number; negocio?: boolean }
 
+/** Anota una simulación como la aplicación: con su constancia, en la misma transacción (M91). `hace`: horas de antigüedad, salteando los triggers. */
+export async function simulada(db: PrismaClient, hace = 0) {
+  await db.$transaction(async (tx) => {
+    const { version } = await tx.retencionInvitadosControl.findUniqueOrThrow({ where: { id: 1 } })
+    const a = await tx.auditLog.create({ data: { userId: "prueba", userType: "sistema", accion: "retencion_invitados.simulacion", recurso: "retencion_invitados", recursoId: "1", detalle: JSON.stringify({ valida: true, version }) } })
+    if (hace > 0) await sql(tx, `SET LOCAL session_replication_role = replica`)
+    await tx.retencionInvitadosControl.update({ where: { id: 1 }, data: { ultimaSimulacionEn: new Date(Date.now() - hace * 3_600_000), simulacionVersion: version, simulacionAuditoriaId: a.id } })
+  })
+}
+
 export async function encender(db: PrismaClient, p: Plazos) {
   if (!(await db.registroControl.findUniqueOrThrow({ where: { id: 1 } })).iniciadoEn) await iniciarRegistro(db, "local")
   await db.retencionInvitadosControl.update({ where: { id: 1 }, data: { modo: "APAGADO" } })
   await db.retencionInvitadosControl.update({
     where: { id: 1 },
-    data: { modo: "SIMULACION", diasAcceso: p.acceso, diasDatos: p.datos, diasVinculos: p.vinculos, diasAuditoria: p.auditoria, enmascararNegocio: p.negocio ?? false, ultimaSimulacionEn: new Date() },
+    data: { modo: "SIMULACION", diasAcceso: p.acceso, diasDatos: p.datos, diasVinculos: p.vinculos, diasAuditoria: p.auditoria, enmascararNegocio: p.negocio ?? false },
   })
+  await simulada(db)
   await db.retencionInvitadosControl.update({ where: { id: 1 }, data: { modo: "ACTIVO" } })
 }
 

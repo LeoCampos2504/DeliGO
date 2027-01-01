@@ -1,7 +1,7 @@
 // ============================================
-// T7-F19-C7 — Verificador de M85 a M90 (SOLO LECTURA)
+// T7-F19-C7 — Verificador de M85 a M91 (SOLO LECTURA)
 // ============================================
-// Comprueba, sin escribir nada, que M85 a M90 quedaron completas (tablas, columnas, restricciones validadas, triggers habilitados y
+// Comprueba, sin escribir nada, que M85 a M91 quedaron completas (tablas, columnas, restricciones validadas, triggers habilitados y
 // el cuerpo exacto de sus funciones, incluidas las tres que reemplaza de M80, M82 y M84), que nació apagada y que los
 // datos cumplen las invariantes de las fases y del registro. Cada invariante debe devolver 0 filas.
 import type { LectorSql } from "../adjuntos-chat/verificador-m80"
@@ -15,6 +15,7 @@ export const TRIGGERS_M85 = [
   ["chat_mensajes", "c7_mensaje_sanitizado"],
   ["claves_recuperacion_invitado", "c7_clave_cerrada"],
   ["clientes", "rd_cuenta_baja"],
+  ["denuncias", "c7_denuncia"],
   ["intenciones_decision", "rd_intencion"],
   ["intenciones_decision", "rd_intencion_anulada"],
   ["intenciones_decision", "rd_intencion_permanente"],
@@ -54,13 +55,14 @@ export const FUNCIONES_M85: Readonly<Record<string, string>> = {
   fn_c3_mensaje_autoria_inmutable: "7cd957e506c658bfdb594e043887e6df",
   fn_c6_pedido_invitado_transicion: "92a13b766393efb38d7d30252d7fc584",
   fn_c7_acceso_cerrado: "f042bb48f05c2d05b60905bc8c2f1472",
-  fn_c7_activacion: "c4d6161e89a1df2114947c532bb71fc1",
+  fn_c7_activacion: "d6408af16e39b9e5676ec1bd1c7193df",
   fn_c7_alta_sin_marcas: "9466692a33f1034f93f83d0020a17d5b",
   fn_c7_candado: "f5adb56ed04aaa86a8636bd6c0a3a55c",
   fn_c7_control: "172d390c04c41a293e2063cf100a0cd9",
   fn_c7_control_cambios: "1b78d0e69578626c773332ece5a3d9d2",
   fn_c7_datos_pendientes: "1c89a0dd97f94f966a39f850a5db6f9b",
-  fn_c7_impedimento: "d39da0d89ded38da6f5fb4007d2086e2",
+  fn_c7_denuncia: "92f08703ea565c9529a943e0852c763f",
+  fn_c7_impedimento: "ea3a30316eb89efb7f0e5c1b7d8464e3",
   fn_c7_marcas: "b70d0ccecc93bd1536411108950c5526",
   fn_c7_mensaje_sanitizado: "691eb0db9b98cdf6b223fb6ee761cee4",
   fn_c7_motivo_rechazo: "001cc5b444d395ed9dfc7170fb46377a",

@@ -122,11 +122,11 @@ describe("T7-F1 — migración aditiva", () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "decision_recupero_retiro_items_vigente_key" ON "decision_recupero_retiro_items"("retiroId") WHERE "vigente";')
   })
 
-  test("es la migración 71 (las anteriores siguen siendo 70) y conserva el orden hasta la migración 90", () => {
+  test("es la migración 71 (las anteriores siguen siendo 70) y conserva el orden hasta la migración 91", () => {
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations")).filter((d) => /^\d+_/.test(d)).sort()
     expect(dirs[70]).toBe("20261127200000_t7_retiros_personales")
     expect(dirs[69]).toBe("20261127120000_f10_d1_conciliacion_recupero_egresos")
-    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial", "20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado", "20261205000000_t7_f19_a_limite_y_renovacion", "20261205150000_t7_f19_b_resolver_intentos", "20261210000000_t7_f19_c2_estado_revisado", "20261213000000_t7_f19_c3_a0_adjuntos_privados", "20261213120000_t7_f19_c3_a1_endurecimiento_borrado", "20261214200000_t7_f19_c3_c_chat_invitado", "20261216200000_t7_f19_c5_recuperacion_invitado", "20261220120000_t7_f19_c6_vinculacion_invitado", "20261229150000_t7_f19_c7_retencion_y_registro", "20261230120000_t7_f19_c7_apertura_y_bajas", "20261231120000_t7_f19_c7_integridad_registro", "20270101120000_t7_f19_c7_orden_del_bloqueo", "20270102120000_t7_f19_c7_sobres_y_reposicion", "20270103120000_t7_f19_c7_guarda_de_activacion"])
+    expect(dirs.slice(71)).toEqual(["20261130120000_t7_f2_terminal_caja", "20261201120000_t7_f4_stock_inicial", "20261203120000_t7_f18_bcd_cobertura_comercial", "20261203130000_t7_f18_p5_alta_en_enforce", "20261204190000_t7_f19_a_fundamentos_invitado", "20261205000000_t7_f19_a_limite_y_renovacion", "20261205150000_t7_f19_b_resolver_intentos", "20261210000000_t7_f19_c2_estado_revisado", "20261213000000_t7_f19_c3_a0_adjuntos_privados", "20261213120000_t7_f19_c3_a1_endurecimiento_borrado", "20261214200000_t7_f19_c3_c_chat_invitado", "20261216200000_t7_f19_c5_recuperacion_invitado", "20261220120000_t7_f19_c6_vinculacion_invitado", "20261229150000_t7_f19_c7_retencion_y_registro", "20261230120000_t7_f19_c7_apertura_y_bajas", "20261231120000_t7_f19_c7_integridad_registro", "20270101120000_t7_f19_c7_orden_del_bloqueo", "20270102120000_t7_f19_c7_sobres_y_reposicion", "20270103120000_t7_f19_c7_guarda_de_activacion", "20270104120000_t7_f19_c7_simulacion_y_denuncias"])
   })
 })
 
