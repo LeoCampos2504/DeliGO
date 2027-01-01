@@ -1,7 +1,7 @@
 # T7-F19-C7 — Registro externo de decisiones: contrato
 
-**Estado: revisión 9 (2026-12-31). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con las correcciones de sus
-dos revisiones aprobadas (§17 y §18) y la reposición de objetos perdidos, aprobada (§19). Ejecutor de las fases A, B y C (§20), implementado y en revisión. Todo APAGADO y sin desplegar. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
+**Estado: revisión 10 (2027-01-01). Etapa 1 aprobada (§12 y §13). Etapa 2 implementada en la rama funcional (§16), con las correcciones de sus
+dos revisiones aprobadas (§17 y §18) y la reposición de objetos perdidos, aprobada (§19). Ejecutor de las fases A, B y C (§20), aprobado. Tres correcciones suyas (M91), el panel de SuperAdmin y el aviso al vincular (§21), implementados y en revisión. Todo APAGADO y sin desplegar. El almacenamiento es simulado y las claves son de prueba.** Precisa lo pedido sobre D-C7-16. R2 está aprobado sólo como **proveedor
 candidato**: no se creó ningún bucket, credencial ni servicio ([diseño de C7](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Para qué existe
@@ -1026,8 +1026,8 @@ puede pagar la lectura completa.
 
 - **Un pedido abierto nunca se cierra solo:** se cuenta y nada más.
 - **Con una retención en efecto no se toca ninguna parte** de B ni de C. Terminada la gracia, sigue solo.
-- **Denuncias.** Hoy denunciar no crea una retención; lo hará F19-D. Hasta entonces, un pedido denunciado que nunca tuvo retención no se toca (M90). Cuando la tenga,
-  manda la retención, que vence: no queda una excepción permanente.
+- **Denuncias.** Hoy denunciar no crea una retención; lo hará F19-D. Hasta entonces, un pedido con una denuncia que ninguna retención cubrió no se toca (M90, precisado por M91: §21.2).
+  Cuando la tenga, manda la retención, que vence: no queda una excepción permanente.
 - **Restricciones de sesión.** Todavía no existen. Entran en `fn_c7_impedimento` con F19-D. Criterio provisorio de D-C7-15: frenan sólo C.
 - **D-C7-8, criterio provisorio:** la baja de cuenta con una retención vigente sigue como hoy.
 - **Mensajes del negocio (D-C7-6):** las dos opciones están hechas y probadas. Sin elegir una, no se puede encender.
@@ -1047,7 +1047,7 @@ Si no, su resultado es incierto y lo decide una persona.
 | Hace falta una simulación con **los mismos** plazos y la misma política. Cambiar cualquiera la descarta | `DELIGO_C7_SIN_SIMULACION` |
 | Las de M85 siguen: plazos completos, simulación de menos de 24 horas, registro iniciado y sin conflicto | Los de M85 |
 
-El entorno se guarda una sola vez, al iniciar el registro, y no se puede cambiar. Nadie en la aplicación cambia todavía el modo ni los plazos: la pantalla es la etapa 3.
+El entorno se guarda una sola vez, al iniciar el registro, y no se puede cambiar. El modo y los plazos se cambian sólo desde el panel de SuperAdmin (§21.4). M91 cambió qué simulación vale: §21.1.
 
 ### 20.5 Repetir las fases al recuperar
 
@@ -1103,3 +1103,92 @@ minutos en volver de un corte forzado, porque sincroniza todos sus archivos ante
 recuperar.
 
 **No probado:** Railway, R2 y volúmenes grandes de pedidos.
+
+## 21. Etapa 3: panel de SuperAdmin, y tres correcciones del ejecutor (M91)
+
+Revisión de `a8fd2822` (CI 53077281241, 219/219): aprobó §20 y pidió tres comprobaciones. **Las tres fallaban.** Se reprodujeron sobre `a8fd2822` antes de corregir.
+Migración `20270104120000_t7_f19_c7_simulacion_y_denuncias`: agrega tres columnas a `retencion_invitados_control`, una función y un trigger, y reemplaza `fn_c7_activacion` y `fn_c7_impedimento`. M85 a M90 no cambian.
+
+### 21.1 Una simulación vale para una versión de la configuración
+
+| Caso | Con `a8fd2822` | Ahora |
+|---|---|---|
+| Plazos A → B → A mientras se cuenta: lo contado es de B | Quedaba válida y dejaba encender con A | No vale |
+| Corte entre marcar la simulación y escribir su auditoría | Quedaba válida, sin constancia, y dejaba encender | Quedan las dos cosas o ninguna |
+
+- La configuración tiene un **número de versión** que sólo aumenta la base, con cada cambio de plazos o de política. Volver a los mismos valores es otra versión.
+- El conteo y la configuración se leen de la misma foto de la base. Después, en **una** transacción: bloquear la configuración, comparar versión y modo, escribir la constancia y marcar.
+- **La base lo exige.** Rechaza una marca sin una constancia recién escrita, de esa versión y válida (`DELIGO_C7_SIMULACION_INVALIDA`), y no deja encender con una simulación de otra versión.
+
+### 21.2 Denuncias
+
+| Caso | Con `a8fd2822` | Ahora |
+|---|---|---|
+| Retención ya vencida y, después, una denuncia nueva sin retención | Se retiraban los datos | El pedido no se toca |
+| Denuncia que llega mientras corre la fase B o C | Ninguna esperaba a la otra: la denuncia quedaba sobre datos recién retirados, sin que nadie lo notara | Van en orden |
+
+- **Una retención cubre sólo las denuncias anteriores o iguales a su comienzo.** Una posterior frena B y C hasta que alguien decida.
+- **Crear una denuncia bloquea su pedido** (trigger `c7_denuncia`), en el mismo lugar del orden global. Si la denuncia llega primero, la fase saltea el pedido. Si la fase ya lo tiene, la denuncia
+  espera, se crea igual y el panel la cuenta como incidencia. Se probó también junto con el borrado de la cuenta, sin interbloqueos.
+- **Al recuperar un respaldo no rige.** Una denuncia que SuperAdmin borró después del respaldo volvía con él y detenía la recuperación: la fase ya se había decidido.
+- **No anticipa F19-D:** denunciar sigue sin crear retenciones ni restricciones.
+
+### 21.3 La simulación decía de menos
+
+Se vio al usar el panel. Un pedido viejo pasa por varias fases seguidas en la misma corrida, pero la simulación lo contaba una sola vez, en la primera. Con cinco pedidos de prueba decía «fase A: 4, fase B:
+ninguno», y la corrida retiró los datos de 3 y los vínculos de 2.
+
+Ahora informa además el **alcance**: cuántos pedidos perderían el acceso, los datos y los vínculos si se activara en ese momento. Una prueba compara ese número con lo que hace la corrida (J14). Sigue siendo una
+foto: lo que venza entre la simulación y la corrida se suma. Una corrida tiene un tope de 256 fases, así que el alcance puede repartirse en varios días.
+
+### 21.4 Panel
+
+Pestaña «Datos de invitados» de SuperAdmin. Rutas en `/api/superadmin/retencion-invitados`:
+
+| Ruta | Qué hace |
+|---|---|
+| `GET` | Modo, plazos, lo que falta para activar, última simulación válida, pedidos abiertos, incidencias, registro externo e historial |
+| `PATCH` | Cambiar los plazos o el modo |
+| `POST …/simulacion` | Simular. Sólo en modo simulación |
+| `GET …/conteo` | Contar en cualquier modo. No vale como simulación |
+
+- **Autorización:** sesión de SuperAdmin vigente; las escrituras, sólo desde el mismo sitio. Sin caché y con tope de pedidos.
+- **Cada cambio** lleva motivo y queda en la auditoría con la persona, lo anterior y la versión, en la misma transacción. Nombra además la versión que se estaba viendo: si otra persona cambió algo, se rechaza.
+- **Encender** pide motivo y escribir `ACTIVO`. La pantalla muestra lo que falta, pero **quien decide es la base**: llamar a la ruta sin la pantalla no saltea nada, y en Production se rechaza siempre.
+- **Apagar** se puede siempre, también con una pantalla vieja, con el registro caído o bloqueado y sin tope de pedidos. Espera a la fase en curso. Con el servicio cerrado por el control de apertura
+  el panel tampoco responde, pero ahí no corre ninguna fase.
+- **Modos:** APAGADO → SIMULACION → ACTIVO. Desde cualquiera se vuelve a APAGADO.
+- **Sin datos personales.** De un pedido abierto se ve el negocio, el estado, la fecha y el final de su número. Del resto, sólo cantidades.
+- **No recupera, no repone ni levanta bloqueos.** Los muestra, y remite a la herramienta del operador.
+- **El registro caído no rompe el panel:** espera 5 segundos y muestra lo que sabe la base.
+
+**Aviso al vincular (D-C7-3).** Antes de confirmar, el cliente lee que lo que cargó como invitado sigue sujeto a la política de conservación, y que después de un tiempo tampoco lo vería desde su cuenta. No dice
+un plazo, porque no hay ninguno aprobado.
+
+### 21.5 Pruebas y piso
+
+| Suite | Qué cubre |
+|---|---|
+| `t7-f19-c7-ejecutor` (16) | Suma J12 (versión y cortes), J13 (denuncias en los dos órdenes, por la ruta real) y J14 (alcance igual a lo retirado) |
+| `t7-f19-c7-ejecutor-recuperacion` (5) | Suma Y5: una denuncia borrada después del respaldo |
+| `t7-f19-c7-panel` (7, nueva) | Autorización, auditoría, lo que la pantalla no puede saltear, Production, datos personales, dos personas a la vez, apagado con una fase en curso y registro caído |
+| `t7-f19-c7-retencion-tab` (7, nueva) | La pantalla: qué ofrece cada modo, confirmación, doble toque, plazos, errores y que no haya acciones de recuperación |
+
+**Contrato ajustado.** `formato` admite el interruptor también en la ruta del panel, exige que sus tres rutas autoricen y sigue fallando ante cualquier otro uso.
+
+**CI:** 53090732265 SUCCESS 221/221 (`d08201eb`).
+
+| Sólo en local | Resultado |
+|---|---|
+| Suites de C1 a C7, M84, cuentas, adjuntos, mantenimiento, pantallas y contratos, con `pg_dump` y `pg_restore` en las de recuperación | 909 pasan, seis al repetirlas |
+| Piso `b98002b0` sobre M85 a M91 | 374 pasan. Falla B1, que espera una tabla menos, como antes |
+| Servidor compilado: fases, cortes reales, pérdida y recuperación con la herramienta del operador | 56 comprobaciones, todas pasan al repetirlo |
+
+**Repeticiones.** Tres pruebas de reposición superaron los 2 minutos y, en el primer ensayo, PostgreSQL tardó más de un minuto en volver de un corte forzado: las bases de prueba acumuladas habían saturado el disco de esa PC.
+Se repitieron en una instancia nueva. Otras tres, de `chat-historical-cleanup`, necesitan `CLEANUP_SECRET` o `NODE_ENV=development`.
+
+**Revisado en el navegador,** en PC y en móvil (375 px), con el servidor compilado y datos ficticios: plazos, simulación, activación, corrida del mantenimiento real y apagado.
+
+**Piso de rollback.** Sin cambios (§20.7).
+
+**No probado:** Railway, R2, volúmenes grandes de pedidos y teléfonos reales. El aviso al vincular se comprobó con pruebas de la pantalla, no a mano en el navegador.

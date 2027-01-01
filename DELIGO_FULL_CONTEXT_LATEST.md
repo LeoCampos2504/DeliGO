@@ -1,4 +1,4 @@
-## LATEST UPDATE — T7-F19-C7: etapas 1, 2A y 2B aprobadas, 2C (ejecutor) en revisión, todo apagado; C6 certificada (2026-12-31)
+## LATEST UPDATE — T7-F19-C7: etapas 1, 2A, 2B y 2C aprobadas, 3 (panel de SuperAdmin) en revisión, todo apagado; C6 certificada (2027-01-01)
 
 - `testing-codex` = `c276e672` (código `04de21da`), CI 51835574332 SUCCESS 202/202, 84 migraciones (M84), compras
   invitadas y cobertura OFF, G1-A apagada. **Production** intacta (`35c3b2d8`).
@@ -7,7 +7,7 @@
 - Push 400/403: previo a C6, muy probablemente por suscripciones creadas con una clave VAPID anterior (F-T7-27). Prueba con
   una suscripción renovada autorizada y pendiente; corrección sin autorizar.
 - El operador aprobó el cierre de C6 tras la revisión independiente. F-C3-12 y F-C3-17, cerrados.
-- **C7 (retención de datos invitados):** **etapas 1, 2A y 2B aprobadas, 2C en revisión, todo en la rama funcional; nada desplegado.** M85 (apagada, plazos sin valor) y un registro de
+- **C7 (retención de datos invitados):** **etapas 1, 2A, 2B y 2C aprobadas, 3 en revisión, todo en la rama funcional; nada desplegado.** M85 (apagada, plazos sin valor) y un registro de
   decisiones irreversibles con almacenamiento simulado, para poder recuperar un respaldo sin revivir cuentas ni perder retenciones. La revisión de `dd2b8dd7` pidió una corrección
   complementaria (contrato §13); la de `eda46b9b` la aprobó salvo un residuo sobre bajas de cuentas ausentes del respaldo, ya corregido y
   aprobado (§13.1). La etapa 2 suma M86, firma Ed25519, latidos, control de apertura (servidor, chat y procesos programados), herramienta del operador
@@ -16,8 +16,9 @@
   H-C6-16. La revisión de `b64a6e20` (CI 52635236502, 215/215) pidió otra, aprobada en la de `fdeba88b` (CI 52644747368, 216/216):
   contrato §18, M88 y `/api/internal/vivo` (H-C7-20), sin tocar Railway. **D-C7-22 implementada** (M89, contrato §19): sobres originales guardados antes de salir, copia
   cifrada, preflight de durabilidad y comando para [reponer un objeto perdido](codex-reports/T7_F19_C7_REPOSICION_OBJETOS.md); CI 53016688995 SUCCESS 217/217 (`a454bb55`). Aprobada sobre `395d74ed` (CI 53024551709, 217/217).
-  **Etapa 2C, en revisión** (M90, contrato §20): ejecutor de las fases A, B y C en `src/lib/retencion-invitados`, apagado y sin plazos; la base no deja encenderlo en Production. Recuperar un
-  respaldo repite las fases. CI 53070991943 SUCCESS 219/219 (`7c7da0df`). Lo que falta y qué depende de lo legal: diseño §10. D-C7-23 decidida: con pérdida total, el servicio sigue cerrado. [Diseño](codex-reports/T7_F19_C7_DISENO_TECNICO.md) §5.7 y [contrato](codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
+  **Etapa 2C, aprobada** sobre `a8fd2822` (M90, contrato §20): ejecutor de las fases A, B y C en `src/lib/retencion-invitados`, apagado y sin plazos; la base no deja encenderlo en Production. Recuperar un
+  respaldo repite las fases. CI 53077281241 SUCCESS 219/219 (`a8fd2822`). **Etapa 3, en revisión** (M91, contrato §21): pestaña «Datos de invitados» de SuperAdmin, aviso al vincular y correcciones de la simulación y de
+  las denuncias; CI 53090732265 SUCCESS 221/221 (`d08201eb`). Copia diaria: diseño aprobado, sin implementar. Lo que falta y qué depende de lo legal: diseño §10. D-C7-23 decidida: con pérdida total, el servicio sigue cerrado. [Diseño](codex-reports/T7_F19_C7_DISENO_TECNICO.md) §5.7 y [contrato](codex-reports/T7_F19_C7_REGISTRO_DECISIONES.md). F19-D sigue sin empezar (con F-C5-04). H-C6-15 antes de G1-A; F-LEGAL-01 y F-LEGAL-02 antes de
   Production; F-OPS-01 antes del 11/01/2027. El piso de rollback `b98002b0` rige en TESTING.
 - Detalle: [T7_F19_C6_CERTIFICACION_TESTING.md](codex-reports/T7_F19_C6_CERTIFICACION_TESTING.md).
 

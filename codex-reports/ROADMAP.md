@@ -27,15 +27,15 @@
      vivo) corregido y certificado (`15acee70`). Pendientes menores: F-C3-15 (no leídos) y F-C3-16 (mensaje de compra
      invitada con cookie de cuenta). **F-C4-03** (paso del CI trabado 6 h, ahora con límite de tiempo; abierto). Antes de
      Production también: contar las réplicas del chat en vivo y revisar su memoria (diseño C4 §16.5).
-     **C7, etapas conciliadas el 2026-12-31** (la autoridad es el [diseño §10](T7_F19_C7_DISENO_TECNICO.md); la etapa 2 original incluía el ejecutor, que
+     **C7, etapas conciliadas el 2026-12-31 y actualizadas el 2027-01-01** (la autoridad es el [diseño §10](T7_F19_C7_DISENO_TECNICO.md); la etapa 2 original incluía el ejecutor, que
      se hizo después, como 2C):
-     - **Hecho y aprobado:** 1 (M85, [registro de decisiones](T7_F19_C7_REGISTRO_DECISIONES.md) y recuperación) , 2A (apertura, firma, latidos y reintento de bajas; M86 a M88) y
-       2B (sobres originales, copia cifrada y [reposición de objetos](T7_F19_C7_REPOSICION_OBJETOS.md); M89).
-     - **Hecho, en revisión:** 2C, ejecutor de las fases A, B y C con simulación e interruptor (M90; apagado y sin plazos), y dos correcciones de 2B.
-     - **Falta, en este orden:** 3, panel de SuperAdmin y aviso al vincular → 4B, TESTING y MC7 →
-       4C, Production → 5, activar la retención. 4A, almacenamiento real y claves, va antes de 4B y puede hacerse en paralelo con 3; incluye automatizar la [copia diaria](T7_F19_C7_COPIA_DIARIA.md), sólo diseñada.
+     - **Hecho y aprobado:** 1 (M85, [registro de decisiones](T7_F19_C7_REGISTRO_DECISIONES.md) y recuperación), 2A (apertura, firma, latidos y reintento de bajas; M86 a M88),
+       2B (sobres originales, copia cifrada y [reposición de objetos](T7_F19_C7_REPOSICION_OBJETOS.md); M89) y 2C (ejecutor de las fases A, B y C; M90; apagado y sin plazos).
+     - **Hecho, en revisión:** 3, panel de SuperAdmin y aviso al vincular, con tres correcciones de 2C (M91).
+     - **Falta, en este orden:** 4B, TESTING y MC7 →
+       4C, Production → 5, activar la retención. 4A, almacenamiento real y claves, va antes de 4B; incluye elegir proveedores y automatizar la [copia diaria](T7_F19_C7_COPIA_DIARIA.md), con el diseño aprobado.
      - **Depende de lo legal:** sólo **activar** (D-C7-4, 5, 6, 8, 14 y 15, más F-LEGAL-02) y, para Production, el plazo del registro y de los respaldos (D-C7-9) y el
-       máximo de una baja en espera. Construir 3 y certificar en TESTING **no** depende. En Production la base impide activar hasta
+       máximo de una baja en espera. Certificar en TESTING **no** depende. En Production la base impide activar hasta
        otra migración, posterior a F19-D y a los plazos.
      - **D-C7-23, decidida:** si se pierden la base y el registro y no se demuestra una recuperación íntegra, el servicio sigue cerrado. Sin apertura forzada.
      - Ninguna etapa pendiente está autorizada.

@@ -2,6 +2,13 @@
 
 > El título conserva el nombre histórico del registro. Las secciones T7 están ordenadas de la más reciente a la más antigua, y la vigente de F19 es la siguiente. Las secciones F19-B posteriores registran etapas previas (implementación, primer despliegue, M78) y se conservan como antecedente.
 
+## T7-F19-C7 etapa 3 — panel de SuperAdmin y M91 (2027-01-01, sólo rama funcional)
+
+- **Autoridad:** CI 53090732265 SUCCESS 221/221 (`d08201eb`).
+- **CI, pasos nuevos:** `t7-f19-c7-panel` (7) y `t7-f19-c7-retencion-tab` (7). `t7-f19-c7-ejecutor` pasó de 12 a 16 y `t7-f19-c7-ejecutor-recuperacion` de 4 a 5.
+- **Contratos actualizados:** 91 migraciones. `formato` admite el interruptor también en la ruta del panel y exige que sus tres rutas autoricen. V3 de `m85` exige la constancia de la simulación.
+- **Sólo en local:** 909 pasan, seis al repetirlas (tres superaron los 2 minutos con el disco saturado y tres de `chat-historical-cleanup` necesitan una variable) · piso `b98002b0` sobre M85 a M91: 374 pasan, falla B1, que espera una tabla menos · ensayo con el servidor compilado: 56 comprobaciones, todas pasan al repetirlo.
+
 ## T7-F19-C7 etapa 2C — ejecutor de las fases (2026-12-31, sólo rama funcional)
 
 - **Autoridad:** CI 53070991943 SUCCESS 219/219 (`7c7da0df`).

@@ -1,6 +1,6 @@
 # T7-F19-C7 — Copia diaria cifrada del registro: automatización
 
-**Estado: DISEÑO (2026-12-31), para revisar. No se implementó, contrató ni configuró nada.** La copia en sí ya existe y se hace a mano con el comando `copiar`
+**Estado: DISEÑO APROBADO (2027-01-01). No se implementó, contrató ni configuró nada: los proveedores se eligen y contratan en la etapa 4A, con otra autorización.** La copia en sí ya existe y se hace a mano con el comando `copiar`
 ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §19.5). Acá se define cómo correrla sola. Pertenece a la etapa 4A ([diseño](T7_F19_C7_DISENO_TECNICO.md) §10).
 
 ## 1. Qué tiene que cumplir
@@ -77,12 +77,15 @@ Falta un comando de sólo lectura para hacerlo. Hoy el archivo sólo se abre des
 **Código, en la etapa 4A:** subir la copia a un almacenamiento (hoy escribe un archivo local), la señal al monitor, el comando para probarla y el usuario limitado de la
 base. Hoy `copiar` también compara el registro con las cuentas y los pedidos; con ese usuario hay que dejar esa comparación en el servidor, que ya la hace.
 
-**Decisiones del operador:**
+**Decidido por el operador (2027-01-01):**
 
-| Decisión | Recomendación |
+| Tema | Decisión |
 |---|---|
-| Dónde corre | Un servicio programado aparte de la aplicación. Si comparte proveedor con ella, el monitor tiene que ser de otro |
-| Dónde se guarda | Un proveedor distinto de Cloudflare y de Railway, con bloqueo contra borrado |
-| Cuánto se conserva | Depende de D-C7-9 (legal). Mientras tanto, no borrar ninguna |
-| Frecuencia | Empezar diaria. Cada 6 horas, si el volumen y el costo lo permiten |
-| Quién recibe las alertas, y un suplente | Dos personas, si es posible |
+| Dónde corre | Un proceso independiente de DeliGO |
+| Dónde se guarda | Otro proveedor, separado de Railway y de Cloudflare |
+| Frecuencia | Diaria, y antes de cada migración |
+| Alertas | Externas. Al principio, sólo al operador |
+| Clave privada | Bajo custodia exclusiva del operador |
+| Prueba de recuperación | Cada tres meses |
+
+**Abierto:** los proveedores (4A) y cuánto se conserva, que depende de D-C7-9 (legal). Mientras tanto, no borrar ninguna.

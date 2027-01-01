@@ -1,7 +1,7 @@
 # T7-F19-C7 — Retención de datos de compradores invitados: análisis y diseño técnico
 
 **Estado: revisión 3, actualizada el 2026-12-31. Etapas 1 (M85, §5.7), 2A (registro, apertura y bajas; M86 a M88) y 2B (reposición de objetos, M89) aprobadas en la rama
-funcional. Ejecutor de las fases (2C, M90, §5.8) implementado, en revisión. Todo apagado y sin desplegar. §10 dice qué falta y en qué orden.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
+funcional. Ejecutor de las fases (2C, M90, §5.8), aprobado. Panel de SuperAdmin y aviso al vincular (3, M91), en revisión. Todo apagado y sin desplegar. §10 dice qué falta y en qué orden.** D-C7-1, D-C7-2, D-C7-3, D-C7-7, D-C7-10 y D-C7-11 están aprobadas, y R2 es proveedor
 candidato para D-C7-16. La revisión 3 reemplaza el procedimiento de §7.2 por el
 [contrato del registro externo](T7_F19_C7_REGISTRO_DECISIONES.md). **Ningún plazo está aprobado:** son parámetros sin valor (§5.1).
 
@@ -287,10 +287,10 @@ Sigue §5.1 a §5.6. Qué hace cada modo, los límites y qué frena a un pedido:
 | Tema | Cómo quedó |
 |---|---|
 | Registro externo | Se relee entero antes de cada corrida, y cada fase se anuncia antes de ejecutarse |
-| Interruptor | Lo cambia una función con auditoría. Todavía nadie la llama: la pantalla es la etapa 3 |
-| Simulación | Vale sólo para los plazos y la política con los que se hizo (M90) |
+| Interruptor | Se cambia sólo desde el panel de SuperAdmin, con motivo y auditoría (etapa 3) |
+| Simulación | Vale sólo para la versión de la configuración con la que se hizo (M91), e informa a cuántos pedidos alcanzaría cada fase |
 | Production | La base no deja encender (M90) |
-| Denuncias | Un pedido denunciado que nunca tuvo retención no se toca. Con F19-D manda la retención |
+| Denuncias | Un pedido con una denuncia que ninguna retención cubrió no se toca (M91). Con F19-D manda la retención |
 | Archivos al recuperar | Se vuelven a borrar antes de repetir la fase B; sin almacén configurado, la recuperación se detiene |
 
 ## 6. Dependencias y concurrencia
@@ -399,7 +399,7 @@ mismas respuestas con pedidos en A, B y C, y los verificadores de M80 y M82 pasa
 
 | ID | Decisión | Recomendación |
 |---|---|---|
-| D-C7-3 | En un pedido **vinculado con cuenta activa**, ¿el cliente deja de ver su dirección y sus mensajes de invitado al vencer el plazo? | Aprobada conceptualmente: sí, con un aviso al vincular |
+| D-C7-3 | En un pedido **vinculado con cuenta activa**, ¿el cliente deja de ver su dirección y sus mensajes de invitado al vencer el plazo? | Sí, con un aviso al vincular. **Aviso implementado** (etapa 3) |
 | D-C7-4 | ¿Cuánto tiempo necesita el negocio el alias y la dirección para reclamos? | Definirlo junto con D-C7-5 |
 | D-C7-7 | Pedidos que nunca se cierran | Aprobada conceptualmente: mostrarlos; no cerrarlos solos |
 
@@ -470,11 +470,11 @@ registro, la apertura y las bajas. El ejecutor de A, B y C se hizo después, com
 | 0 | Revisión del diseño y D-C7-16 | Hecha | — |
 | 1 | M85, registro con almacenamiento simulado, recuperación | **Aprobada** | — |
 | 2A | Firma, latidos, control de apertura, reintento de bajas, herramienta del operador (M86 a M88) | **Aprobada** (`fdeba88b`) | — |
-| 2B | Sobres originales, copia cifrada y reposición de objetos (M89) | **Aprobada** (`395d74ed`). Dos casos más, corregidos y en revisión con 2C | — |
-| 2C | **Ejecutor de las fases A, B y C**, con simulación, interruptor, límites por lote, auditoría de cada corrida y repetición de las fases al recuperar (M90) | **Implementada, en revisión** ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §20). Apagada y sin plazos | — |
-| 3 | Panel de SuperAdmin (plazos, simulación, resultados, incidencias) y aviso al vincular (D-C7-3) | Sin empezar | 2C revisada |
+| 2B | Sobres originales, copia cifrada y reposición de objetos (M89) | **Aprobada** (`395d74ed`). Dos casos más, corregidos y aprobados con 2C | — |
+| 2C | **Ejecutor de las fases A, B y C**, con simulación, interruptor, límites por lote, auditoría de cada corrida y repetición de las fases al recuperar (M90) | **Aprobada** (`a8fd2822`; [contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §20). Tres correcciones (M91), en revisión con 3. Apagada y sin plazos | — |
+| 3 | Panel de SuperAdmin (plazos, simulación, resultados, incidencias) y aviso al vincular (D-C7-3) | **Implementada, en revisión** ([contrato](T7_F19_C7_REGISTRO_DECISIONES.md) §21) | — |
 | 4A | Adaptador de almacenamiento real, claves, dónde corren `vigia` y la copia diaria ([diseño](T7_F19_C7_COPIA_DIARIA.md)) | Sin empezar | Autorización de Cloudflare y de credenciales. Independiente de 2C y 3 |
-| 4B | TESTING: M85 a M90, ruta «vivo» en Railway, preflight, iniciar el registro, MC7 con la retención en `APAGADO` y simulación | Sin empezar | 2C, 3 y 4A |
+| 4B | TESTING: M85 a M91, ruta «vivo» en Railway, preflight, iniciar el registro, MC7 con la retención en `APAGADO` y simulación | Sin empezar | 2C, 3 y 4A |
 | 4C | Production, igual que 4B | Sin empezar | 4B certificada, D-C7-9 y la regla general de F19 |
 | 5 | **Activar la retención** | Sin empezar. En Production la base lo impide hasta otra migración (M90) | 4C, F19-D certificada, plazos legales y F-LEGAL-02 |
 

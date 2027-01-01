@@ -58,14 +58,19 @@
   formato v3; aprobado en la revisión de `395d74ed`).** Contrato §19.1.
 - **H-C7-31 — Una vigilancia en curso volvía a abrir el servicio después de invalidarse la apertura (CORREGIDO; aprobado en la revisión de `395d74ed`).**
   Contrato §19.8.
-- **H-C7-32 — Un respaldo tomado entre la autorización y la reposición de un objeto perdía la constancia de lo repuesto (CORREGIDO en la rama funcional, pendiente
-  de revisión).** `importarActas` salteaba una autorización que la base ya tenía. Contrato §20.1.
-- **H-C7-33 — Restaurada una base anterior a una reposición, el objeto repuesto volvía a servir de testigo independiente (CORREGIDO en la rama funcional, pendiente de
-  revisión).** Contrato §20.2.
+- **H-C7-32 — Un respaldo tomado entre la autorización y la reposición de un objeto perdía la constancia de lo repuesto (CORREGIDO; aprobado en la revisión de
+  `a8fd2822`).** `importarActas` salteaba una autorización que la base ya tenía. Contrato §20.1.
+- **H-C7-33 — Restaurada una base anterior a una reposición, el objeto repuesto volvía a servir de testigo independiente (CORREGIDO; aprobado en la revisión de
+  `a8fd2822`).** Contrato §20.2.
 - **H-C7-34 — La comprobación rápida del registro no ve una alteración al principio de la cadena (CONOCIDO; el ejecutor no la usa).** Ya constaba para las bajas, que la
   descubren en la relectura diaria. El ejecutor relee todo antes de cada corrida. Contrato §20.3.
 - **H-C7-35 — Una denuncia no protege los datos de su pedido (MITIGADO en C7 con M90; falta F19-D).** Denunciar no crea una retención. C7 no toca un pedido denunciado
-  que nunca tuvo una. El borrado de adjuntos y el de cuenta siguen sin mirar denuncias. Contrato §20.3.
+  que nunca tuvo una. El borrado de adjuntos y el de cuenta siguen sin mirar denuncias. Contrato §20.3 y §21.2.
+- **H-C7-36 — Una simulación podía valer para plazos con los que no se hizo: A → B → A mientras contaba (CORREGIDO en la rama funcional con M91, pendiente de revisión).** Contrato §21.1.
+- **H-C7-37 — Un corte dejaba una simulación válida sin auditoría, y alcanzaba para encender (CORREGIDO en la rama funcional con M91, pendiente de revisión).** Contrato §21.1.
+- **H-C7-38 — Una retención ya vencida dejaba sin protección a una denuncia posterior (CORREGIDO en la rama funcional con M91, pendiente de revisión).** Contrato §21.2.
+- **H-C7-39 — Denunciar y retirar datos a la vez no se esperaban (CORREGIDO en la rama funcional con M91, pendiente de revisión).** Contrato §21.2.
+- **H-C7-40 — La simulación contaba sólo la próxima fase de cada pedido y decía de menos (CORREGIDO en la rama funcional, pendiente de revisión).** Visto al probar el panel. Contrato §21.3.
 - **D-C7-23 — Pérdida simultánea de la base, el registro externo y lo posterior a la última copia (DECIDIDA).** El servicio sigue cerrado, sin apertura
   forzada. Puede haber hasta un día de bajas que nadie recuerde. Contrato §19.7.
 - **D-C7-22 — Reponer un objeto perdido del registro (IMPLEMENTADO con M89; aprobado en la revisión de `395d74ed`).** Sobres originales guardados antes de salir, copia cifrada y comando
