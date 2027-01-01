@@ -100,6 +100,30 @@ test("J1 · nace apagado y sin plazos: el mantenimiento real no lee pedidos ni e
   expect(await marcas(p.id)).toEqual(NADA)
 })
 
+const CERO = { fase_a: 0, fase_b: 0, fase_c: 0 }
+const TODO = { fase_a: 1, fase_b: 1, fase_c: 1 }
+
+test("J14 · lo que la simulación dice que retiraría es lo que la corrida retira: con pedidos en cada fase, frenados y con espera después del último acceso", async () => {
+  for (const diasAuditoria of [0, 10]) {
+    await abrirNueva()
+    await configurarPlazos(db, { ...PLAZOS, diasAuditoria }, "ana")
+    for (const dias of [120, 100, 95, 70, 65, 40, 5]) await viejo({ dias })
+    await pedidoInvitado(db, neg)
+    const [b, sinAcceso] = [await viejo(), await pedidoInvitado(db, neg, { cerradoHaceMs: 120 * DIA, sinAcceso: true })]
+    await sql(db, `UPDATE "accesos_pedido_invitado" SET "revocadoEn" = now() - interval '50 days', "motivoRevocacion" = 'sesion' WHERE "pedidoId" = $1`, sinAcceso.id)
+    await conIntencion(db, s, "retencion_creada", b.id, (tx) => retencion(tx, b.id, { desde: 1, hasta: 30 }))
+    await cambiarModo(db, "SIMULACION", "ana")
+    const { alcance } = await correrRetencionInvitados(db)
+    await cambiarModo(db, "ACTIVO", "ana")
+    const c = await correrRetencionInvitados(db)
+    expect([diasAuditoria, { ...CERO, ...c.ejecutadas }, c.fallidas]).toEqual([diasAuditoria, alcance!, 0])
+    expect(alcance!.fase_b).toBeGreaterThan(alcance!.fase_c)
+    // Una segunda corrida no encuentra nada más, y el conteo lo dice antes.
+    expect((await contarSituaciones(db)).alcance).toEqual(CERO)
+    expect((await correrRetencionInvitados(db)).ejecutadas).toEqual({})
+  }
+})
+
 test("J2 · simulación: cuenta por fase y motivo sin tocar ningún pedido, y sólo vale con los plazos completos con los que se hizo", async () => {
   await viejo()
   await viejo({ dias: 40 })
@@ -109,18 +133,19 @@ test("J2 · simulación: cuenta por fase y motivo sin tocar ningún pedido, y s�
   await sql(db, `UPDATE "pedidos" SET "entregadoFecha" = NULL WHERE "id" = $1`, sinFecha.id)
   await cambiarModo(db, "SIMULACION", "ana")
   const control = () => db.retencionInvitadosControl.findUniqueOrThrow({ where: { id: 1 } })
-  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { sin_plazo: 3, pedido_abierto: 1, sin_fecha_de_cierre: 1 } }, invalida: "plazos_incompletos" })
+  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { sin_plazo: 3, pedido_abierto: 1, sin_fecha_de_cierre: 1 } }, alcance: CERO, invalida: "plazos_incompletos" })
   expect((await control()).ultimaSimulacionEn).toBeNull() // sin plazos no hay nada que validar
 
   await configurarPlazos(db, PLAZOS, "ana")
   const antes = await foto(db)
   const situacion = { fase_a: { lista: 2, en_plazo: 1, pedido_abierto: 1, sin_fecha_de_cierre: 1 } }
-  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion, invalida: null })
+  const alcance = { fase_a: 2, fase_b: 1, fase_c: 1 } // el más viejo haría las tres
+  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion, alcance, invalida: null })
   const despues = await foto(db)
   expect(Object.keys(antes).filter((t) => antes[t] !== despues[t])).toEqual(["audit_logs", "retencion_invitados_control"]) // la constancia de la corrida
   expect((await control()).ultimaSimulacionEn).not.toBeNull()
   const constancia = await db.auditLog.findFirstOrThrow({ where: { accion: "retencion_invitados.simulacion" }, orderBy: { fecha: "desc" } })
-  expect(JSON.parse(constancia.detalle)).toEqual({ valida: true, invalida: null, version: 2, plazos: PLAZOS, situacion })
+  expect(JSON.parse(constancia.detalle)).toEqual({ valida: true, invalida: null, version: 2, plazos: PLAZOS, situacion, alcance })
   expect([(await control()).simulacionVersion, (await control()).simulacionAuditoriaId]).toEqual([2, constancia.id])
 
   // Cambiar cualquier valor la descarta, también por SQL directo.
@@ -146,7 +171,7 @@ test("J3 · encender exige plazos, simulación, registro y una persona; en Produ
   const p = await viejo()
   await configurarPlazos(db, PLAZOS, "ana")
   await cambiarModo(db, "SIMULACION", "ana")
-  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { lista: 1 } }, invalida: null }) // contar sí
+  expect(await correrRetencionInvitados(db)).toEqual({ modo: "SIMULACION", situacion: { fase_a: { lista: 1 } }, alcance: TODO, invalida: null }) // contar sí
   expect(await codigo(cambiarModo(db, "ACTIVO", "ana"))).toBe("DELIGO_C7_PRODUCTION_SIN_HABILITAR")
   expect(await codigo(sql(db, `UPDATE "retencion_invitados_control" SET "modo" = 'ACTIVO'`))).toBe("DELIGO_C7_PRODUCTION_SIN_HABILITAR")
   expect(await codigo(sql(db, `UPDATE "registro_control" SET "entorno" = 'testing'`))).toBe("DELIGO_RD_INMUTABLE")
@@ -391,10 +416,10 @@ test("J12 · una simulación vale para una sola versión de la configuración: c
   const nada = async () => {}
   // A → B antes de contar y B → A después: lo contado es de B, aunque al terminar los valores sean otra vez los de A.
   const r = await correrRetencionInvitados(mientrasCuenta(() => configurarPlazos(otra, PLAZOS, "eva"), () => configurarPlazos(otra, A, "eva")))
-  expect(r).toEqual({ modo: "SIMULACION", situacion: { fase_a: { lista: 1 } }, invalida: "configuracion_cambiada" })
+  expect(r).toEqual({ modo: "SIMULACION", situacion: { fase_a: { lista: 1 } }, alcance: { ...CERO, fase_a: 1 }, invalida: "configuracion_cambiada" }) // 40 días: sólo la A
   // A → B → A entero después de contar: los valores coinciden, la versión no.
   const r2 = await correrRetencionInvitados(mientrasCuenta(nada, async () => { await configurarPlazos(otra, PLAZOS, "eva"); await configurarPlazos(otra, A, "eva") }))
-  expect(r2).toEqual({ modo: "SIMULACION", situacion: { fase_a: { en_plazo: 1 } }, invalida: "configuracion_cambiada" })
+  expect(r2).toEqual({ modo: "SIMULACION", situacion: { fase_a: { en_plazo: 1 } }, alcance: CERO, invalida: "configuracion_cambiada" })
   expect([(await control()).diasAcceso, (await control()).ultimaSimulacionEn, await codigo(cambiarModo(db, "ACTIVO", "ana"))]).toEqual([50, null, "DELIGO_C7_SIN_SIMULACION"])
   // Apagada en el medio tampoco vale. Las tres dejaron constancia de que no sirven.
   expect((await correrRetencionInvitados(mientrasCuenta(nada, () => cambiarModo(otra, "APAGADO", "eva")))).invalida).toBe("fuera_de_simulacion")

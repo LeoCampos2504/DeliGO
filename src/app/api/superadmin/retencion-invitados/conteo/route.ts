@@ -11,7 +11,8 @@ export async function GET(req: NextRequest) {
     if ("respuesta" in a) return a.respuesta
     const limite = limitarRetencion(req, a.admin.id)
     if (limite) return limite
-    return retencionJson({ situacion: (await contarSituaciones(db)).conteo })
+    const { conteo: situacion, alcance } = await contarSituaciones(db)
+    return retencionJson({ situacion, alcance })
   } catch (error) {
     return errorRetencion(error, "conteo")
   }

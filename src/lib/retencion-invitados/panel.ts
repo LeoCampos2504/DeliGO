@@ -10,7 +10,7 @@ import { saludRegistro, type Alerta } from "@/lib/registro-decisiones/estado"
 import { conLimite } from "@/lib/registro-decisiones/limite"
 import { leerControl, type Modo, type Plazos } from "./control"
 import type { Corrida } from "./ejecutor"
-import type { Conteo } from "./situacion"
+import type { Alcance, Conteo } from "./situacion"
 
 /** Lo mismo que exige la base (M85). */
 export const SIMULACION_VALE_MS = 24 * 60 * 60_000
@@ -51,7 +51,7 @@ export interface EstadoRetencion {
   plazos: Plazos
   actualizadoEn: string | null
   impedimentos: Impedimento[]
-  simulacion: { en: string; vence: string; situacion: Conteo } | null
+  simulacion: { en: string; vence: string; situacion: Conteo; alcance: Alcance | null } | null
   abiertos: { total: number; pedidos: Array<{ id: string; negocio: string; estado: string; creadoEn: string }> }
   incidencias: {
     /** Retenciones en efecto y denuncias que llegaron cuando los datos ya se habían retirado. */
@@ -106,8 +106,9 @@ export async function estadoRetencion(db: PrismaClient, ahora = new Date()): Pro
 
   const plazos = soloPlazos(control as unknown as Record<string, unknown>)
   const constancia = control.simulacionAuditoriaId ? await db.auditLog.findUnique({ where: { id: control.simulacionAuditoriaId }, select: { detalle: true } }) : null
+  const contado = constancia ? leer(constancia.detalle) : {}
   const simulacion = control.ultimaSimulacionEn && constancia
-    ? { en: control.ultimaSimulacionEn.toISOString(), vence: new Date(control.ultimaSimulacionEn.getTime() + SIMULACION_VALE_MS).toISOString(), situacion: (leer(constancia.detalle).situacion ?? {}) as Conteo }
+    ? { en: control.ultimaSimulacionEn.toISOString(), vence: new Date(control.ultimaSimulacionEn.getTime() + SIMULACION_VALE_MS).toISOString(), situacion: (contado.situacion ?? {}) as Conteo, alcance: (contado.alcance ?? null) as Alcance | null }
     : null
 
   const bloqueo = registro.estado !== "NORMAL" ? "recuperacion" : registro.conflictoEn ? "conflicto" : registro.alteracionEn ? "alteracion" : null

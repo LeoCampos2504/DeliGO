@@ -16,7 +16,7 @@ import { conAnuncio, RegistroNoDisponibleError } from "@/lib/registro-decisiones
 import { anularIntencion, controlRegistro, usarIntencion } from "@/lib/registro-decisiones/registro"
 import { leerControl, type Modo } from "./control"
 import { aplicarFase, bloquearPedidoInvitado, FASES, type Fase, type Tx } from "./fases"
-import { contarSituaciones, pedidosListos, situacionDe, type Conteo, type Motivo } from "./situacion"
+import { contarSituaciones, pedidosListos, situacionDe, type Alcance, type Conteo, type Motivo } from "./situacion"
 
 /** Fases por corrida, y tiempo total. Lo que no entra queda para la próxima. */
 export const LOTE_FASES = 256
@@ -42,8 +42,9 @@ export type SimulacionInvalida =
 
 export interface Corrida {
   modo: Modo
-  /** Sólo en SIMULACION. `invalida`: por qué no sirve para encender; null si sirve. */
+  /** Sólo en SIMULACION. `alcance`: pedidos que pasarían por cada fase al encender. `invalida`: por qué no sirve para encender; null si sirve. */
   situacion?: Conteo
+  alcance?: Alcance
   invalida?: SimulacionInvalida | null
   /** Sólo en ACTIVO. */
   ejecutadas?: Partial<Record<Fase, number>>
@@ -76,20 +77,20 @@ export async function correrRetencionInvitados(db: PrismaClient, p: { lote?: num
  * `persona`: quién la pidió desde el panel; sin ella es la del mantenimiento diario.
  */
 export async function simularRetencion(db: PrismaClient, persona?: string): Promise<Corrida> {
-  const { control, conteo: situacion } = await contarSituaciones(db)
+  const { control, conteo: situacion, alcance } = await contarSituaciones(db)
   const { version, diasAcceso, diasDatos, diasVinculos, diasAuditoria, enmascararNegocio } = control
   const plazos = { diasAcceso, diasDatos, diasVinculos, diasAuditoria, enmascararNegocio }
   return db.$transaction(async (tx) => {
     const [ahora] = await tx.$queryRaw<Array<{ modo: Modo; version: number }>>(Prisma.sql`SELECT "modo", "version" FROM "retencion_invitados_control" WHERE "id" = 1 FOR UPDATE`)
     const invalida: SimulacionInvalida | null = Object.values(plazos).some((x) => x === null) ? "plazos_incompletos"
       : ahora.version !== version ? "configuracion_cambiada" : ahora.modo !== "SIMULACION" ? "fuera_de_simulacion" : null
-    const constancia = await auditar(tx, "retencion_invitados.simulacion", { valida: invalida === null, invalida, version, plazos, situacion }, persona)
+    const constancia = await auditar(tx, "retencion_invitados.simulacion", { valida: invalida === null, invalida, version, plazos, situacion, alcance }, persona)
     if (invalida === null) {
       await tx.$executeRaw(Prisma.sql`
         UPDATE "retencion_invitados_control" SET "ultimaSimulacionEn" = "fn_c3_ahora_utc"(), "simulacionVersion" = ${version}::int, "simulacionAuditoriaId" = ${constancia.id}
         WHERE "id" = 1`)
     }
-    return { modo: ahora.modo, situacion, invalida }
+    return { modo: ahora.modo, situacion, alcance, invalida }
   }, { timeout: 20_000 })
 }
 

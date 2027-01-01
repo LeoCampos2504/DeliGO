@@ -19,8 +19,12 @@ export type Motivo =
 
 export interface Situacion { pedidoId: string; fase: Fase; motivo: Motivo; modo: string; enmascararNegocio: boolean | null }
 
-const consulta = (filtro: Prisma.Sql) => Prisma.sql`
-  SELECT s."pedidoId", s."fase", s."modo", s."enmascararNegocio", s."cierre", CASE
+/**
+ * Una fila por pedido, con la fase que le toca ahora. `siguientes`: también las que vienen después, como si las anteriores se hicieran en este
+ * momento. Si todavía tiene un acceso o una clave sin revocar, la fase A los revocaría ahora, y desde ahí corre la espera de la fase C.
+ */
+const consulta = (filtro: Prisma.Sql, siguientes = false) => Prisma.sql`
+  SELECT s."pedidoId", s."fase", s."actual", s."modo", s."enmascararNegocio", s."cierre", CASE
     WHEN s."estado" NOT IN ('entregado', 'cancelado') THEN 'pedido_abierto'
     WHEN s."cierre" IS NULL THEN 'sin_fecha_de_cierre'
     WHEN s."vence" IS NULL THEN 'sin_plazo'
@@ -37,14 +41,19 @@ const consulta = (filtro: Prisma.Sql) => Prisma.sql`
       WHEN 'fase_a' THEN f."cierre" + make_interval(days => f."diasAcceso")
       WHEN 'fase_b' THEN CASE WHEN f."enmascararNegocio" IS NOT NULL THEN f."cierre" + make_interval(days => f."diasDatos") END
       ELSE CASE WHEN f."diasVinculos" IS NOT NULL AND f."diasAuditoria" IS NOT NULL THEN
-        GREATEST(f."cierre" + make_interval(days => f."diasVinculos"), f."ultimaRevocacionEn" + make_interval(days => f."diasAuditoria")) END
+        GREATEST(f."cierre" + make_interval(days => f."diasVinculos"), f."revocacion" + make_interval(days => f."diasAuditoria")) END
       END AS "vence"
     FROM (
-      SELECT i."pedidoId", i."ultimaRevocacionEn", p."estado",
+      SELECT i."pedidoId", p."estado", g."fase", a."actual",
+        CASE WHEN i."accesoCerradoEn" IS NOT NULL THEN i."ultimaRevocacionEn" WHEN g."fase" = 'fase_c' THEN GREATEST(
+          (SELECT max(COALESCE("revocadoEn", "fn_c3_ahora_utc"())) FROM "accesos_pedido_invitado" WHERE "pedidoId" = i."pedidoId"),
+          (SELECT max(CASE WHEN "estado" = 'ACTIVA' THEN "fn_c3_ahora_utc"() ELSE GREATEST("revocadaEn", "consumidaEn") END)
+            FROM "claves_recuperacion_invitado" WHERE "pedidoId" = i."pedidoId")) END AS "revocacion",
         CASE p."estado" WHEN 'entregado' THEN p."entregadoFecha" WHEN 'cancelado' THEN p."canceladoFecha" END AS "cierre",
-        CASE WHEN i."accesoCerradoEn" IS NULL THEN 'fase_a' WHEN i."sanitizadoEn" IS NULL THEN 'fase_b' ELSE 'fase_c' END AS "fase",
         c."modo", c."enmascararNegocio", c."diasAcceso", c."diasDatos", c."diasVinculos", c."diasAuditoria"
       FROM "pedidos_invitado" i JOIN "pedidos" p ON p."id" = i."pedidoId" JOIN "retencion_invitados_control" c ON c."id" = 1
+      CROSS JOIN LATERAL (SELECT CASE WHEN i."accesoCerradoEn" IS NULL THEN 'fase_a' WHEN i."sanitizadoEn" IS NULL THEN 'fase_b' ELSE 'fase_c' END AS "actual") a
+      JOIN (VALUES ('fase_a'), ('fase_b'), ('fase_c')) g("fase") ON ${siguientes ? Prisma.sql`g."fase" >= a."actual"` : Prisma.sql`g."fase" = a."actual"`}
       WHERE i."desvinculadoEn" IS NULL AND ${filtro}
     ) f
   ) s`
@@ -63,20 +72,28 @@ export async function pedidosListos(db: PrismaClient, limite: number, menos: rea
 }
 
 export type Conteo = Partial<Record<Fase, Partial<Record<Motivo, number>>>>
+/** Cuántos pedidos pasarían por cada fase si se activara ahora. Un pedido viejo hace varias seguidas: el conteo por situación sólo muestra la primera. */
+export type Alcance = Record<Fase, number>
 
 /**
  * Cuántos pedidos hay en cada fase y motivo, y con qué configuración se contaron: las dos lecturas ven la misma foto de la base. En una
  * transacción de sólo lectura: la base rechazaría cualquier escritura.
  */
-export async function contarSituaciones(db: PrismaClient): Promise<{ control: Control; conteo: Conteo }> {
+export async function contarSituaciones(db: PrismaClient): Promise<{ control: Control; conteo: Conteo; alcance: Alcance }> {
   const { control, filas } = await db.$transaction(async (tx) => {
     await tx.$executeRaw(Prisma.sql`SET TRANSACTION READ ONLY`)
     const control = await leerControl(tx)
-    const filas = await tx.$queryRaw<Array<{ fase: Fase; motivo: Motivo; n: number }>>(Prisma.sql`
-      SELECT x."fase", x."motivo", count(*)::int AS "n" FROM (${consulta(Prisma.sql`true`)}) x GROUP BY 1, 2 ORDER BY 1, 2`)
+    const filas = await tx.$queryRaw<Array<{ fase: Fase; motivo: Motivo; n: number; harian: number }>>(Prisma.sql`
+      SELECT y."fase", y."motivo", (count(*) FILTER (WHERE y."fase" = y."actual"))::int AS "n", (count(*) FILTER (WHERE y."llega"))::int AS "harian" FROM (
+        SELECT x.*, bool_and(x."motivo" = 'lista') OVER (PARTITION BY x."pedidoId" ORDER BY x."fase") AS "llega" FROM (${consulta(Prisma.sql`true`, true)}) x
+      ) y GROUP BY 1, 2 ORDER BY 1, 2`)
     return { control, filas }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 })
   const conteo: Conteo = {}
-  for (const f of filas) (conteo[f.fase] ??= {})[f.motivo] = f.n
-  return { control, conteo }
+  const alcance: Alcance = { fase_a: 0, fase_b: 0, fase_c: 0 }
+  for (const f of filas) {
+    if (f.n > 0) (conteo[f.fase] ??= {})[f.motivo] = f.n
+    alcance[f.fase] += f.harian
+  }
+  return { control, conteo, alcance }
 }

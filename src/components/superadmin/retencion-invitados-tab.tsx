@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import type { Modo, Plazos } from "@/lib/retencion-invitados/control"
 import type { EstadoRetencion, Impedimento, Suceso } from "@/lib/retencion-invitados/panel"
-import type { Conteo } from "@/lib/retencion-invitados/situacion"
+import type { Alcance, Conteo } from "@/lib/retencion-invitados/situacion"
 
 // ============================================
 // T7-F19-C7 etapa 3 — Conservación de datos de invitados
@@ -70,7 +70,7 @@ const CAMPOS: Array<[Exclude<keyof Plazos, "enmascararNegocio">, string, string,
   ["diasAuditoria", "Espera después del último acceso", "Días desde que se cerró el último acceso. También demora C.", 0],
 ]
 
-const fecha = (x: string) => new Date(x).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })
+const fecha = (x: string) => new Date(x).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" })
 const hace = (ms: number) => { const min = Math.round(ms / 60_000); return min < 1 ? "hace menos de un minuto" : min < 120 ? `hace ${min} min` : `hace ${Math.round(min / 60)} h` }
 const politica = (x: boolean | null) => (x === null ? "sin definir" : x ? "se ocultan" : "se conservan")
 
@@ -102,7 +102,7 @@ export function RetencionInvitadosTab() {
     onSettled: () => { unaVez.listo(); return refrescar() },
   })
   const contar = useMutation({
-    mutationFn: () => pedir<{ situacion: Conteo }>(`${RUTA}/conteo`),
+    mutationFn: () => pedir<{ situacion: Conteo; alcance: Alcance }>(`${RUTA}/conteo`),
     onError: (e: Error) => toast.error("No se pudo contar", { description: e.message }),
   })
 
@@ -162,7 +162,7 @@ export function RetencionInvitadosTab() {
         {r.simulacion
           ? <p className="text-sm text-muted-foreground">Última válida: {fecha(r.simulacion.en)}. Sirve para activar hasta el {fecha(r.simulacion.vence)}.</p>
           : <p className="text-sm text-muted-foreground">No hay ninguna simulación válida para la configuración actual.</p>}
-        {r.simulacion && <TablaConteo conteo={r.simulacion.situacion} />}
+        {r.simulacion && <TablaConteo conteo={r.simulacion.situacion} alcance={r.simulacion.alcance} />}
         <Button size="sm" onClick={() => unaVez.enviar(() => simular.mutate())} disabled={r.modo !== "SIMULACION" || simular.isPending}>
           {simular.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden="true" />}{simular.isPending ? "Contando…" : "Simular ahora"}
         </Button>
@@ -170,7 +170,7 @@ export function RetencionInvitadosTab() {
       </Seccion>
 
       <Seccion titulo="Pedidos por fase, hoy" id="conteo">
-        {contar.data ? <TablaConteo conteo={contar.data.situacion} /> : <p className="text-sm text-muted-foreground">Recorre todos los pedidos invitados. No cambia nada y no reemplaza a la simulación.</p>}
+        {contar.data ? <TablaConteo conteo={contar.data.situacion} alcance={contar.data.alcance} /> : <p className="text-sm text-muted-foreground">Recorre todos los pedidos invitados. No cambia nada y no reemplaza a la simulación.</p>}
         <Button size="sm" variant="outline" onClick={() => contar.mutate()} disabled={contar.isPending}>
           {contar.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden="true" />}{contar.data ? "Contar de nuevo" : "Contar ahora"}
         </Button>
@@ -268,8 +268,17 @@ function Dato({ titulo, valor, alerta = false }: { titulo: string; valor: string
   )
 }
 
-function TablaConteo({ conteo }: { conteo: Conteo }) {
+/** «Listos» es la próxima fase de cada pedido; un pedido viejo sigue con las otras en la misma corrida. Lo que se retiraría es el alcance. */
+function TablaConteo({ conteo, alcance }: { conteo: Conteo; alcance: Alcance | null }) {
   return (
+    <div className="space-y-2">
+    {alcance && (
+      <p className="text-sm" data-alcance="">
+        Si se activara ahora: <strong>{alcance.fase_a}</strong> {alcance.fase_a === 1 ? "pedido perdería" : "pedidos perderían"} el acceso, <strong>{alcance.fase_b}</strong> los datos
+        y <strong>{alcance.fase_c}</strong> los vínculos.
+      </p>
+    )}
+    <p className="text-xs text-muted-foreground">Abajo, cada pedido aparece una vez, en la fase que le toca ahora.</p>
     <div className="grid gap-2 sm:grid-cols-3">
       {FASES.map(([fase, titulo, que]) => {
         const filas = Object.entries(conteo[fase] ?? {}).sort(([a], [b]) => Number(b === "lista") - Number(a === "lista"))
@@ -287,6 +296,7 @@ function TablaConteo({ conteo }: { conteo: Conteo }) {
           </div>
         )
       })}
+    </div>
     </div>
   )
 }
@@ -306,7 +316,7 @@ function FormularioPlazos({ estado, alTerminar }: { estado: EstadoRetencion; alT
       accion: "plazos", version: estado.version, motivo: motivo.trim(),
       plazos: { ...Object.fromEntries(CAMPOS.map(([k]) => [k, dias[k] === "" ? null : Number(dias[k])])), enmascararNegocio: mensajes === "" ? null : mensajes === "ocultar" },
     }),
-    onSuccess: () => toast.success("Configuración guardada", { description: "La simulación anterior ya no sirve: hacé otra antes de activar." }),
+    onSuccess: () => toast.success("Configuración guardada", { description: "Antes de activar hace falta una simulación nueva." }),
     onError: (e: Error) => toast.error("No se guardó", { description: e.message }),
     onSettled: () => { unaVez.listo(); return alTerminar() },
   })
@@ -364,7 +374,7 @@ function CambiarModo({ estado, hasta, alCerrar, alTerminar }: { estado: EstadoRe
     onSettled: () => { unaVez.listo(); return alTerminar() },
   })
   const motivoOk = motivo.trim().length >= MOTIVO_MIN || (apaga && motivo.trim() === "")
-  const listos = Object.values(estado.simulacion?.situacion ?? {}).reduce((a, f) => a + (f?.lista ?? 0), 0)
+  const alcance = estado.simulacion?.alcance
   return (
     <Dialog open onOpenChange={(abierto) => { if (!abierto && !cambiar.isPending) alCerrar() }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -383,7 +393,7 @@ function CambiarModo({ estado, hasta, alCerrar, alTerminar }: { estado: EstadoRe
               <div>
                 <p className="font-semibold">Es irreversible.</p>
                 <p>Los nombres, destinos, notas y mensajes que se retiren no se recuperan, tampoco desde un respaldo. Apagarla después no los devuelve.</p>
-                <p className="mt-1">En la última simulación había {listos} {listos === 1 ? "pedido listo" : "pedidos listos"}.</p>
+                {alcance && <p className="mt-1">Según la última simulación: {alcance.fase_a} sin acceso, {alcance.fase_b} sin datos y {alcance.fase_c} sin vínculos, entre pedidos ya vencidos.</p>}
               </div>
             </div>
           )}

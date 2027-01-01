@@ -13,8 +13,8 @@ export async function POST(req: NextRequest) {
     const limite = limitarRetencion(req, a.admin.id)
     if (limite) return limite
     if ((await leerControl(db)).modo !== "SIMULACION") return retencionJson({ error: "Primero pasá a modo SIMULACION.", code: "FUERA_DE_SIMULACION" }, 409)
-    const { situacion, invalida } = await simularRetencion(db, a.admin.id)
-    return retencionJson({ situacion, invalida })
+    const { situacion, alcance, invalida } = await simularRetencion(db, a.admin.id)
+    return retencionJson({ situacion, alcance, invalida })
   } catch (error) {
     return errorRetencion(error, "simulación")
   }

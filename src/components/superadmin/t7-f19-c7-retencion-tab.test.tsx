@@ -20,7 +20,7 @@ type Estado = import("@/lib/retencion-invitados/panel").EstadoRetencion
 const RUTA = "/api/superadmin/retencion-invitados"
 const PLAZOS = { diasAcceso: 30, diasDatos: 90, diasVinculos: 120, diasAuditoria: 0, enmascararNegocio: false }
 const VACIOS = { diasAcceso: null, diasDatos: null, diasVinculos: null, diasAuditoria: null, enmascararNegocio: null }
-const SIMULACION = { en: "2027-01-01T12:00:00.000Z", vence: "2027-01-02T12:00:00.000Z", situacion: { fase_a: { lista: 3, pedido_abierto: 2 }, fase_b: { lista: 1, denunciado: 4 } } }
+const SIMULACION = { en: "2027-01-01T12:00:00.000Z", vence: "2027-01-02T12:00:00.000Z", situacion: { fase_a: { lista: 3, pedido_abierto: 2 }, fase_b: { lista: 1, denunciado: 4 } }, alcance: { fase_a: 3, fase_b: 2, fase_c: 1 } }
 const fetchOriginal = globalThis.fetch
 let root: ReturnType<typeof createRoot> | undefined
 let host: HTMLDivElement
@@ -112,7 +112,7 @@ test("U1 · recién instalado: apagado, sin plazos y con lo que falta; cada modo
 test("U2 · activar: avisa que es irreversible y exige motivo y escribir ACTIVO; cancelar no manda nada; apagar es directo", async () => {
   await montar({ modo: "SIMULACION", plazos: PLAZOS, impedimentos: [], simulacion: SIMULACION })
   await tocar("Activar")
-  for (const t of ["irreversible", "tampoco desde un respaldo", "4 pedidos listos"]) expect(dialogo()!.textContent).toContain(t)
+  for (const t of ["irreversible", "tampoco desde un respaldo", "3 sin acceso, 2 sin datos y 1 sin vínculos"]) expect(dialogo()!.textContent).toContain(t)
   const confirmar = () => boton("Activar", dialogo()!)!
   expect(confirmar().disabled).toBe(true)
   await escribir("#modo-motivo", "probado en local")
@@ -164,6 +164,7 @@ test("U3 · plazos: pide motivo, rechaza lo que no es un entero válido, manda l
 test("U4 · simular y contar: dicen si la simulación sirve, y contar no se confunde con simular", async () => {
   await montar({ modo: "SIMULACION", plazos: PLAZOS, simulacion: SIMULACION, impedimentos: [] })
   expect(texto('[data-seccion="simulacion"] [data-fase="fase_a"]')).toContain("Listos3Pedido abierto2")
+  expect(texto('[data-seccion="simulacion"] [data-alcance]')).toMatch(/3 pedidos perderían el acceso, 2 los datos\s*y 1 los vínculos/)
   expect(texto('[data-seccion="simulacion"] [data-fase="fase_c"]')).toContain("Ningún pedido")
   respuestas[`POST ${RUTA}/simulacion`] = { status: 200, body: { situacion: {}, invalida: "configuracion_cambiada" } }
   await tocar("Simular ahora")
@@ -171,7 +172,7 @@ test("U4 · simular y contar: dicen si la simulación sirve, y contar no se conf
   respuestas[`POST ${RUTA}/simulacion`] = { status: 200, body: { situacion: {}, invalida: null } }
   await tocar("Simular ahora")
   expect(toasts.at(-1)).toContain("Sirve para activar durante 24 horas")
-  respuestas[`GET ${RUTA}/conteo`] = { status: 200, body: { situacion: { fase_b: { retenido: 9 } } } }
+  respuestas[`GET ${RUTA}/conteo`] = { status: 200, body: { situacion: { fase_b: { retenido: 9 } }, alcance: { fase_a: 0, fase_b: 0, fase_c: 0 } } }
   await tocar("Contar ahora")
   expect([seccion("conteo").includes("Con retención o en gracia9"), seccion("simulacion").includes("9")]).toEqual([true, false])
 })

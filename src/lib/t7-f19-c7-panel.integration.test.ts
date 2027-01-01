@@ -96,16 +96,17 @@ test("S1 · sólo una sesión de SuperAdmin vigente, y las escrituras sólo desd
 
 test("S2 · recorrido completo: plazos, simulación, encendido, corrida y apagado, cada paso con persona, motivo y valores anteriores en la auditoría", async () => {
   const p = await pedidoInvitado(db, neg, { cerradoHaceMs: 120 * DIA })
+  const alcance = { fase_a: 1, fase_b: 1, fase_c: 1 } // las tres seguidas, aunque hoy le toque la primera
   expect(await estado()).toMatchObject({ modo: "APAGADO", version: 1, plazos: { diasAcceso: null, enmascararNegocio: null }, simulacion: null, impedimentos: ["plazos_incompletos", "sin_simulacion"], historial: [] })
   expect(corto(await pedir(simular, "POST"))).toEqual([409, "FUERA_DE_SIMULACION"])
   expect((await plazos()).status).toBe(200)
   expect((await modo("SIMULACION")).status).toBe(200)
   const antes = await foto(db)
   const r = await pedir(simular, "POST")
-  expect(r.json).toEqual({ situacion: { fase_a: { lista: 1 } }, invalida: null })
+  expect(r.json).toEqual({ situacion: { fase_a: { lista: 1 } }, alcance, invalida: null } as never)
   const despues = await foto(db)
   expect(Object.keys(antes).filter((t) => antes[t] !== despues[t])).toEqual(["audit_logs", "retencion_invitados_control"])
-  expect(await estado()).toMatchObject({ impedimentos: [], simulacion: { situacion: { fase_a: { lista: 1 } } } })
+  expect(await estado()).toMatchObject({ impedimentos: [], simulacion: { situacion: { fase_a: { lista: 1 } }, alcance } })
   expect((await modo("ACTIVO")).status).toBe(200)
   expect(corto(await plazos({ diasDatos: 61 }))).toEqual([409, "DELIGO_C7_PLAZOS_EN_ACTIVO"])
   expect((await correrRetencionInvitados(db)).ejecutadas).toEqual({ fase_a: 1, fase_b: 1, fase_c: 1 })
@@ -147,7 +148,7 @@ test("S3 · llamar a la ruta sin la pantalla no saltea nada: confirmación, moti
 
   await abrirNueva("production")
   await pedidoInvitado(db, neg, { cerradoHaceMs: 120 * DIA })
-  expect([(await plazos()).status, (await modo("SIMULACION")).status, (await pedir(simular, "POST")).json]).toEqual([200, 200, { situacion: { fase_a: { lista: 1 } }, invalida: null } as never])
+  expect([(await plazos()).status, (await modo("SIMULACION")).status, (await pedir(simular, "POST")).json]).toEqual([200, 200, { situacion: { fase_a: { lista: 1 } }, alcance: { fase_a: 1, fase_b: 1, fase_c: 1 }, invalida: null } as never])
   const antes = await quieto()
   expect([(await estado()).impedimentos, corto(await modo("ACTIVO"))]).toEqual([["production"], [409, "DELIGO_C7_PRODUCTION_SIN_HABILITAR"]])
   expect(await quieto()).toEqual(antes) // ni siquiera una constancia de algo que no pasó
