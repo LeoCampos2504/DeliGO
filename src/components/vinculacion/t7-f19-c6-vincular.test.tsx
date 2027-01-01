@@ -199,6 +199,8 @@ describe("dónde aparece y qué avisa", () => {
     for (const aviso of [
       "Deja de verse como invitado en este y en cualquier otro dispositivo", "clave de recuperación, deja de funcionar",
       "No cambian el estado, los importes ni la tarifa", "enviados como invitado", "no vas a poder borrar tu cuenta", "Es irreversible",
+      // D-C7-3: vincular no saca los datos de invitado de su política de conservación.
+      "política de conservación de datos de invitados", "tampoco lo verías desde tu cuenta",
     ]) expect(texto()).toContain(aviso)
     await tocar("Cancelar")
     await esperar(() => paso() === null, "diálogo cerrado")

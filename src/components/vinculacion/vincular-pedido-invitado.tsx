@@ -206,6 +206,10 @@ export function VincularPedidoInvitado({ pedidoId, enCurso: pedidoEnCurso, abrir
                 <li>Si guardaste una clave de recuperación, deja de funcionar.</li>
                 <li>No cambian el estado, los importes ni la tarifa.</li>
                 <li>Los mensajes que ya mandaste quedan marcados como enviados como invitado.</li>
+                <li>
+                  Lo que cargaste como invitado (nombre, dirección, notas y mensajes) sigue sujeto a la política de conservación de datos de
+                  invitados: un tiempo después de que el pedido termine se puede retirar, y tampoco lo verías desde tu cuenta. El pedido y sus importes quedan.
+                </li>
                 {pedidoEnCurso && <li>Mientras el pedido siga en curso no vas a poder borrar tu cuenta.</li>}
               </ul>
               <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 p-2.5 text-sm font-semibold text-amber-900 dark:text-amber-200">
