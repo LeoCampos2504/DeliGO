@@ -31,7 +31,8 @@ export type ElementoDestino =
 
 export type PedidoDestino = { entregadoFecha: Date | null; canceladoFecha: Date | null }
 
-export type MotivoDestino = "cleanup" | "cuenta"
+/** «fase_b» (T7-F19-C7): el pedido ya cumplió el plazo de retiro de datos. Como «cuenta», no espera ningún otro plazo. */
+export type MotivoDestino = "cleanup" | "cuenta" | "fase_b"
 
 export type Destino =
   | { destino: "conservar"; hastaGracia: Date }
@@ -75,7 +76,7 @@ export function decidirDestinoEvidencia(p: {
   }
 
   // El borrado de cuenta y el fin de la retención de una cuenta eliminada no esperan plazo.
-  if (motivo === "cuenta" || elemento.clase === "mensaje_retenido") return { destino: "eliminar_ahora" }
+  if (motivo !== "cleanup" || elemento.clase === "mensaje_retenido") return { destino: "eliminar_ahora" }
 
   // 2. Sin cobertura: el plazo normal.
   let plazo: Date

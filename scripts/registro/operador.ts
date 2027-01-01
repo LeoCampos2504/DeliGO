@@ -14,7 +14,8 @@
 //   vigia                         SIN base: mira sólo el almacenamiento y avisa si no hay latido en 15 minutos (código 1)
 // Escriben, y sólo con --ejecutar (sin él, dicen qué harían y qué condición falta):
 //   iniciar                       inicia el registro y exige anunciar bajas, vinculaciones y retenciones. Si se cortó, se repite y sigue
-//   recuperar                     importa y vuelve a aplicar las decisiones posteriores al respaldo, y cierra todos los accesos
+//   recuperar                     importa y vuelve a aplicar las decisiones posteriores al respaldo, y cierra todos los accesos. Si hay que
+//                                 repetir el retiro de datos de un pedido con archivos, necesita el almacén de adjuntos configurado
 //   anular <intención>            «no se ejecutó»            --persona <quién decide>
 //   confirmar <intención>         «se ejecuta ahora» (bajas) --persona <quién decide>
 //   revisar <decisión>            vinculación sin titular    --persona <quién decide>
@@ -52,16 +53,13 @@ import { anularIntencion, confirmarIntencion, controlRegistro, FirmaNoDisponible
 import { planear, reponer } from "@/lib/registro-decisiones/reposicion"
 import {
   cerrarAccesos, completarBajaConfirmada, evaluarApertura, importarRegistro, reaplicarDecisiones, revisarVinculacionSinTitular, terminarRestauracion,
-  vinculacionesSinTitular, type Aplicador,
+  vinculacionesSinTitular,
 } from "@/lib/registro-decisiones/restauracion"
+import { APLICADORES_DE_FASES, prepararFases } from "@/lib/retencion-invitados/recuperacion"
 
 const LECTURA = ["estado", "verificar", "pendientes", "vigia", "preflight"]
 const ESCRITURA = ["iniciar", "recuperar", "anular", "confirmar", "revisar", "terminar", "levantar-bloqueo", "reintentar-bajas", "copiar", "reponer"]
 const CON_PERSONA = ["anular", "confirmar", "revisar", "levantar-bloqueo"]
-
-/** C7 no tiene todavía un ejecutor de fases en la aplicación. Si aparece una fase, la recuperación se detiene ahí. */
-const sinEjecutor: Aplicador = async () => { throw new Error("SIN_EJECUTOR_DE_FASES") }
-const APLICADORES = { fase_a: sinEjecutor, fase_b: sinEjecutor, fase_c: sinEjecutor }
 
 interface Salida { codigo: number; datos: object }
 
@@ -182,7 +180,7 @@ async function escribir(comando: string, db: PrismaClient, reg: ContextoRegistro
     case "recuperar": {
       const importacion = await importarRegistro(db, reg)
       await p.aislar() // ya en RESTAURACION: un servidor que arranque ahora no abre
-      const aplicadas = await reaplicarDecisiones(db, APLICADORES)
+      const aplicadas = await reaplicarDecisiones(db, APLICADORES_DE_FASES, prepararFases(db))
       await cerrarAccesos(db)
       // Con un bloqueo heredado del respaldo no se exporta nada hasta que alguien lo levante, ya con lo importado a la vista.
       const bloqueada = (await controlRegistro(db)).alteracionEn !== null

@@ -305,7 +305,9 @@ async function importarActas(db: PrismaClient, reg: ContextoRegistro, r: Extract
  */
 type ResultadoAplicador = "aplicada" | "sin_efecto" | "sin_titular" | "aplicada_sin_cuenta"
 export type Aplicador = (tx: Tx, d: { sujetoId: string; datos: Record<string, unknown>; decididaEn: Date }) => Promise<ResultadoAplicador>
-/** Las fases las aporta su ejecutor (etapa 2). Lo demás se repite con las operaciones propias de este módulo. */
+/** Trabajo previo a una decisión, fuera de su transacción y repetible: por ejemplo, borrar archivos en el almacén. */
+export type Preparador = (d: { tipo: TipoDecision; sujetoId: string; datos: Record<string, unknown> }) => Promise<void>
+/** Las fases las aporta su ejecutor (src/lib/retencion-invitados/recuperacion.ts). Lo demás se repite con las operaciones propias de este módulo. */
 export type Aplicadores = Record<"fase_a" | "fase_b" | "fase_c", Aplicador> & Partial<Record<TipoDecision, Aplicador>>
 
 export class ReaplicacionDetenidaError extends Error {
@@ -459,7 +461,7 @@ export async function revisarVinculacionSinTitular(db: PrismaClient, decisionId:
 const SIN_APLICAR: readonly TipoDecision[] = ["inicio_registro", "control", "rotacion_clave", "intencion_anulada", "objeto_repuesto"]
 
 /** Aplica lo importado en su orden histórico, una transacción por decisión. Se puede reanudar y repetir. */
-export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicadores): Promise<Record<string, number>> {
+export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicadores, preparar?: Preparador): Promise<Record<string, number>> {
   const propios: Partial<Record<TipoDecision, Aplicador>> = {
     cuenta_eliminada: reaplicarBaja, retencion_creada: reaplicarRetencion, retencion_ampliada: reaplicarAmpliacion,
     retencion_resuelta: reaplicarResolucion, vinculacion: reaplicarVinculacion, ...aplicadores,
@@ -475,6 +477,7 @@ export async function reaplicarDecisiones(db: PrismaClient, aplicadores: Aplicad
         resultado = "omitida"
         await db.registroDecision.update({ where: { id: d.id }, data: { reaplicadaEn: new Date(), resultadoReaplicacion: resultado } })
       } else {
+        await preparar?.({ tipo, sujetoId: d.sujetoId, datos: d.datos as Record<string, unknown> })
         resultado = await db.$transaction(async (tx) => {
           await tx.$executeRaw(Prisma.sql`SELECT set_config('deligo.reaplica', ${d.decisionId}, true)`)
           const r = await propios[tipo]!(tx, { sujetoId: d.sujetoId, datos: d.datos as Record<string, unknown>, decididaEn: d.decididaEn })

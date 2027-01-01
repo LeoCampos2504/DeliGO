@@ -10,7 +10,7 @@
 //   reaparece después de un job ya verificado); un objeto que reaparece tras el borrado verificado de su adjunto se
 //   vuelve a borrar y se cuenta.
 // Las respuestas sólo llevan conteos.
-import { Prisma } from "@prisma/client"
+import { Prisma, type PrismaClient } from "@prisma/client"
 import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { descartarEn, encolarBorradoEn } from "./autoridad"
@@ -44,8 +44,8 @@ export type ResultadoWorker = {
   agotados: number
 }
 
-async function registrarFallo(jobId: string): Promise<boolean> {
-  const [f] = await db.$queryRaw<Array<{ agotado: boolean }>>(Prisma.sql`
+async function registrarFallo(jobId: string, cliente: PrismaClient): Promise<boolean> {
+  const [f] = await cliente.$queryRaw<Array<{ agotado: boolean }>>(Prisma.sql`
     UPDATE "chat_attachment_deletion_jobs" SET "attempts" = "attempts" + 1, "lastAttemptAt" = "fn_c3_ahora_utc"(),
       "agotadoEn" = CASE WHEN "attempts" + 1 >= ${INTENTOS_MAX} THEN "fn_c3_ahora_utc"() ELSE NULL END
     WHERE "id" = ${jobId} RETURNING ("agotadoEn" IS NOT NULL) AS "agotado"`)
@@ -53,8 +53,8 @@ async function registrarFallo(jobId: string): Promise<boolean> {
 }
 
 /** Reclamo bajo el bloqueo del pedido. "revertido": una retención lo cubre y todavía no estaba reclamado. */
-async function reclamar(job: JobPrivado): Promise<"reclamado" | "revertido" | "retenido" | "omitido"> {
-  return db.$transaction(async (tx) => {
+async function reclamar(job: JobPrivado, cliente: PrismaClient): Promise<"reclamado" | "revertido" | "retenido" | "omitido"> {
+  return cliente.$transaction(async (tx) => {
     if (job.pedidoId) await bloquearPedidos(tx, [job.pedidoId])
     const [vivo] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "chat_attachment_deletion_jobs" WHERE "id" = ${job.id} AND "reclamadoEn" IS NULL FOR UPDATE SKIP LOCKED`)
@@ -96,16 +96,20 @@ async function borrarConfirmado(almacen: AlmacenAdjuntos, storageKey: string): P
   }
 }
 
-/** Reclamo, borrado confirmado, completado y verificación diferida de los jobs privados. */
-export async function procesarBorradosPrivados(almacen: AlmacenAdjuntos, limite = 50): Promise<ResultadoWorker> {
+/**
+ * Reclamo, borrado confirmado, completado y verificación diferida de los jobs privados. Con `pedidoId`, sólo los de ese pedido que
+ * falten completar y sin esperar el próximo reintento: lo usa la recuperación de una base (T7-F19-C7), con su propia conexión.
+ */
+export async function procesarBorradosPrivados(almacen: AlmacenAdjuntos, limite = 50, p: { cliente?: PrismaClient; pedidoId?: string } = {}): Promise<ResultadoWorker> {
+  const cliente = p.cliente ?? db
   const r: ResultadoWorker = { reclamados: 0, revertidosPorRetencion: 0, retenidos: 0, completados: 0, verificados: 0, fallidos: 0, agotados: 0 }
-  const jobs = await db.$queryRaw<JobPrivado[]>(Prisma.sql`
+  const jobs = await cliente.$queryRaw<JobPrivado[]>(Prisma.sql`
     SELECT j."id", j."identifier", j."adjuntoId", a."pedidoId", j."reclamadoEn", j."completadoEn"
     FROM "chat_attachment_deletion_jobs" j LEFT JOIN "adjuntos_chat" a ON a."id" = j."adjuntoId"
-    WHERE j."provider" = ${PROVEEDOR_PRIVADO} AND j."agotadoEn" IS NULL AND j."verificadoEn" IS NULL
+    WHERE j."provider" = ${PROVEEDOR_PRIVADO} AND ${p.pedidoId === undefined ? Prisma.sql`j."agotadoEn" IS NULL AND j."verificadoEn" IS NULL
       AND (j."completadoEn" IS NULL OR j."verificarDespuesDe" <= "fn_c3_ahora_utc"())
       AND (j."lastAttemptAt" IS NULL
-        OR j."lastAttemptAt" + LEAST(power(2, LEAST(j."attempts", 12)) * INTERVAL '1 minute', INTERVAL '24 hours') <= "fn_c3_ahora_utc"())
+        OR j."lastAttemptAt" + LEAST(power(2, LEAST(j."attempts", 12)) * INTERVAL '1 minute', INTERVAL '24 hours') <= "fn_c3_ahora_utc"())` : Prisma.sql`a."pedidoId" = ${p.pedidoId} AND j."completadoEn" IS NULL`}
     ORDER BY j."createdAt" ASC, j."id" ASC
     LIMIT ${limite}`)
 
@@ -113,7 +117,7 @@ export async function procesarBorradosPrivados(almacen: AlmacenAdjuntos, limite 
     if (!job.reclamadoEn) {
       let paso: Awaited<ReturnType<typeof reclamar>>
       try {
-        paso = await reclamar(job)
+        paso = await reclamar(job, cliente)
       } catch (e) {
         // La base rechazó el reclamo (p. ej. una retención entró entre la lectura y el bloqueo): se reintenta luego.
         if (String((e as Error)?.message).includes("DELIGO_C3_EVIDENCIA_RETENIDA")) {
@@ -122,7 +126,7 @@ export async function procesarBorradosPrivados(almacen: AlmacenAdjuntos, limite 
         }
         // Cualquier otro rechazo: se cuenta y se reintenta con espera; nunca frena el resto del lote.
         r.fallidos++
-        if (await registrarFallo(job.id).catch(() => false)) r.agotados++
+        if (await registrarFallo(job.id, cliente).catch(() => false)) r.agotados++
         continue
       }
       if (paso === "revertido") r.revertidosPorRetencion++
@@ -132,12 +136,12 @@ export async function procesarBorradosPrivados(almacen: AlmacenAdjuntos, limite 
 
     if (!(await borrarConfirmado(almacen, job.identifier))) {
       r.fallidos++
-      if (await registrarFallo(job.id)) r.agotados++
+      if (await registrarFallo(job.id, cliente)) r.agotados++
       continue
     }
 
     if (!job.completadoEn) {
-      await db.$transaction(async (tx) => {
+      await cliente.$transaction(async (tx) => {
         await tx.$executeRaw(Prisma.sql`
           UPDATE "chat_attachment_deletion_jobs" SET "completadoEn" = "fn_c3_ahora_utc"() WHERE "id" = ${job.id} AND "completadoEn" IS NULL`)
         if (job.adjuntoId) {
@@ -148,7 +152,7 @@ export async function procesarBorradosPrivados(almacen: AlmacenAdjuntos, limite 
       })
       r.completados++
     } else {
-      await db.$transaction(async (tx) => {
+      await cliente.$transaction(async (tx) => {
         await tx.$executeRaw(Prisma.sql`
           UPDATE "chat_attachment_deletion_jobs" SET "verificadoEn" = "fn_c3_ahora_utc"() WHERE "id" = ${job.id} AND "verificadoEn" IS NULL`)
         if (job.adjuntoId) {
