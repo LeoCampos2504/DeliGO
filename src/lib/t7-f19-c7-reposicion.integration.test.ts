@@ -16,7 +16,7 @@ import { deleteClientAccountInTransaction } from "@/lib/client-account-deletion"
 import { usarRegistroParaPruebas } from "@/lib/registro-decisiones/configuracion"
 import { descifrarCopia, reunirCopia } from "@/lib/registro-decisiones/copia"
 import { saludRegistro } from "@/lib/registro-decisiones/estado"
-import { canonico, claveActa, claveDecision, claveIntencion, claveLatido, hashSobre, ranuraDe, type ObjetoRegistro } from "@/lib/registro-decisiones/formato"
+import { canonico, claveActa, claveDecision, claveIntencion, hashSobre, type ObjetoRegistro } from "@/lib/registro-decisiones/formato"
 import { completarInicio } from "@/lib/registro-decisiones/inicio"
 import { comprobarIntegridad, levantarBloqueo } from "@/lib/registro-decisiones/integridad"
 import { emitirLatido } from "@/lib/registro-decisiones/latidos"
@@ -42,6 +42,8 @@ const k = (n: number) => claveDecision("local", n)
 const ki = (id: string) => claveIntencion("local", id)
 const HACE = (min: number) => new Date(Date.now() - min * 60_000)
 const baja = (db: PrismaClient, s: RegistroDePrueba, id: string) => conIntencion(db, s, "cuenta_eliminada", id, (tx) => deleteClientAccountInTransaction(tx, id))
+/** El último latido que hay, por su nombre: la ranura es de cuando se emitió, no de cuando se mira. */
+const ultimoDe = (s: RegistroDePrueba) => [...s.objetos.keys()].filter((x) => x.includes("/latidos/")).sort().at(-1)!
 const sinLatidos = (s: RegistroDePrueba) => { for (const x of [...s.objetos.keys()]) if (x.includes("/latidos/")) s.objetos.delete(x) }
 const copiarAlmacen = (s: RegistroDePrueba) => { const x = s.con(() => {}); x.firmantes = []; return x }
 const sinEllos = (s: RegistroDePrueba, ...claves: string[]) => { const x = copiarAlmacen(s); for (const c of claves) { if (!x.objetos.has(c)) throw new Error(`no estaba: ${c}`); x.objetos.delete(c) } return x }
@@ -167,7 +169,7 @@ test("E2 · reintentar sube el mismo sobre, sin la clave privada; con su clave r
 
 test("P1 · primera, del medio, última, varias, rotación e intenciones: se reponen con su ancla, y el simulacro no escribe nada", async () => {
   const o = await historia()
-  const latido = claveLatido("local", ranuraDe(HACE(20)))
+  const latido = ultimoDe(H.s)
   const casos: Array<[string, string[], string[]]> = [
     ["primera", [k(1)], [k(2)]],
     ["del medio", [k(4)], [k(5)]],
@@ -586,11 +588,11 @@ test("C6 · lo repuesto antes no confirma nada después, aunque la base restaura
   const vieja = await historia(undefined, H.antes)
   for (const db of [o.db, vieja.db]) { // la que lo hizo, y una restaurada de antes, que sólo tiene el acta
     expect(await anclas(db, faltando(k(3)))).toEqual([k(5)]) // no la 4
-    expect(await anclas(db, faltando(k(7)))).toEqual([claveLatido("local", ranuraDe(HACE(20)))]) // no la 8
+    expect(await anclas(db, faltando(k(7)))).toEqual([ultimoDe(H.s)]) // no la 8
     expect(await anclas(db, faltando(k(7), sinLatidos))).toEqual(["SIN_ANCLA"])
   }
   // Con un acta ilegible no se sabe qué más se repuso: sólo sirve un latido, que esta herramienta nunca escribe.
-  expect(await anclas(vieja.db, faltando(k(3), (s) => s.objetos.set(claveActa("local", "rota"), "{")))).toEqual([claveLatido("local", ranuraDe(HACE(20)))])
+  expect(await anclas(vieja.db, faltando(k(3), (s) => s.objetos.set(claveActa("local", "rota"), "{")))).toEqual([ultimoDe(H.s)])
   // Y cuando ya está asentado, lo dice la propia cadena, aunque alguien haya borrado las actas.
   await registro.anularIntencion(o.db, H.abierta, "ana")
   expect((await levantarBloqueo(o.db, o.s, "ana")).estado).toBe("integro")
@@ -659,10 +661,10 @@ test("O2 · reponer desde la herramienta: cada condición que falta lo frena; co
   expect(await codigo(op(...args))).toBe("REGISTRO_CLAVE_PRIVADA_PRESENTE")
   o.s.firmantes = []
   // Un servidor que late después de la falla sigue vivo.
-  const vivo = claveLatido("local", ranuraDe(HACE(1)))
   const servidor = o.s.con(() => {})
   servidor.firmantes = [CLAVE_B]
   await emitirLatido(cli, servidor, HACE(1))
+  const vivo = ultimoDe(servidor)
   for (const [contenido, resultado] of [["x", { codigo: 1, datos: { estado: "BLOQUEADO" } }], [servidor.objetos.get(vivo)!, ["SERVIDOR_ANTERIOR_ACTIVO"]]] as const) {
     o.s.objetos.set(vivo, contenido)
     expect(await faltas(op(...args))).toMatchObject(resultado)
