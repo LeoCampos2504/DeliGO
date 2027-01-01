@@ -9,7 +9,7 @@
 //   incompatible     el registro externo está sano, pero ESTA base no lo refleja: respaldo viejo, un efecto que falta, un conflicto.
 //   alterado         se leyó, DOS veces, y no cuenta la misma historia. Se guarda en la base y sólo lo levanta una persona.
 import type { PrismaClient } from "@prisma/client"
-import { evaluarApertura, type MotivoCierre } from "./restauracion"
+import { conciliarConElRegistro, evaluarApertura, type MotivoCierre } from "./restauracion"
 import { controlRegistro, type ContextoRegistro } from "./registro"
 
 const CONFIRMAR_MS = 2_000
@@ -80,9 +80,13 @@ export async function confirmarAlteracion(db: PrismaClient, reg: ContextoRegistr
 /**
  * La persona corrigió el registro externo. Se levanta sólo si la lectura completa ahora cierra: nada pendiente, o nada más que los
  * pasos de una recuperación en curso. Con una base incompatible NO: que afuera esté sano no hace segura a esta base.
+ * Antes, lo que se haya repuesto y esta base no sepa: al levantar se asienta en la cadena, y después ya nadie lo buscaría.
  */
 export async function levantarBloqueo(db: PrismaClient, reg: ContextoRegistro, persona: string): Promise<Integridad> {
   const i = await mirar(db, reg, true)
-  if (i.estado === "integro" || i.estado === "en_recuperacion") await db.registroControl.updateMany({ where: { id: 1, alteracionEn: { not: null } }, data: { alteracionEn: null, alteracionMotivos: null, alteracionResueltaPor: persona } })
+  if (i.estado === "integro" || i.estado === "en_recuperacion") {
+    await conciliarConElRegistro(db, reg)
+    await db.registroControl.updateMany({ where: { id: 1, alteracionEn: { not: null } }, data: { alteracionEn: null, alteracionMotivos: null, alteracionResueltaPor: persona } })
+  }
   return i
 }

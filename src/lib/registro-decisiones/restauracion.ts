@@ -8,7 +8,7 @@ import { Prisma, type PrismaClient } from "@prisma/client"
 import { deleteClientAccountInTransaction, sanearVinculosDeCuentaInexistente } from "@/lib/client-account-deletion"
 import type { AlmacenRegistro } from "./almacen"
 import { abrirSobre } from "./firma"
-import { leerActas } from "./actas"
+import { cerrarConciliadas, conciliarReposiciones, leerConstancias } from "./conciliacion"
 import {
   claveDecision, claveIntencion, conciliarIntenciones, hashSobre, prefijoDecisiones, prefijoIntenciones, verificarCadena,
   revisarLatidos, type CuerpoDecision, type CuerpoIntencion, type DecisionExterna, type LatidoLeido, type ObjetoRegistro, type ProblemaRegistro, type TipoDecision,
@@ -253,18 +253,35 @@ export async function importarRegistro(db: PrismaClient, reg: ContextoRegistro):
   return { importadas, inciertas: await db.intencionDecision.count({ where: { cerradaEn: null } }), ...reposiciones }
 }
 
+/** Antes de levantar un bloqueo: lo que consta afuera de una reposición que esta base cree sin hacer. Exige el registro íntegro. */
+export async function conciliarConElRegistro(db: PrismaClient, reg: ContextoRegistro): Promise<void> {
+  if ((await db.registroReposicionObjeto.count({ where: { asentadoEn: null } })) === 0) return
+  const r = await leerRegistro(db, reg, true)
+  if (!r.ok) throw new RecuperacionRechazadaError(r.motivos)
+  const afuera = new Map(r.objetos.map((o) => [o.clave, hashSobre(o.contenido)]))
+  await conciliarReposiciones(db, await leerConstancias(reg, r.decisiones), (ruta) => afuera.get(ruta))
+  await cerrarConciliadas(db)
+}
+
 /**
  * Reposiciones hechas después del respaldo cuya constancia no llegó a la cadena: se conocen por su acta externa, y quedan asentadas al
  * terminar la recuperación. El acta no está firmada: sólo se toman los objetos que hoy están afuera, verificados, con ese mismo hash.
+ * Las que el respaldo ya tenía autorizadas no se crean: se ponen al día (conciliacion.ts).
  */
 async function importarActas(db: PrismaClient, reg: ContextoRegistro, r: Extract<Lectura, { ok: true }>): Promise<{ reposicionesPorActa: number; actasSinUsar: number }> {
-  const { actas, ilegibles } = await leerActas(reg)
+  const c = await leerConstancias(reg, r.decisiones)
+  const { actas, ilegibles, asentados } = c
   const afuera = new Map(r.objetos.map((o) => [o.clave, hashSobre(o.contenido)]))
-  const asentados = new Set(r.decisiones.filter((d) => d.tipo === "objeto_repuesto").map((d) => `${d.datos.reposicion} ${d.datos.ruta}`))
+  await conciliarReposiciones(db, c, (ruta) => afuera.get(ruta))
+  await cerrarConciliadas(db)
   let porActa = 0
   let sinUsar = ilegibles
   for (const a of actas) {
-    if (await db.registroReposicion.findUnique({ where: { id: a.id }, select: { id: true } })) continue
+    const propia = await db.registroReposicion.findUnique({ where: { id: a.id }, select: { plan: true } })
+    if (propia) {
+      if (propia.plan !== a.plan) sinUsar++ // manda la base: el acta no está firmada
+      continue
+    }
     const faltan = a.objetos.filter((o) => !asentados.has(`${a.id} ${o.ruta}`))
     if (faltan.length === 0) continue
     const objetos = faltan.filter((o) => afuera.get(o.ruta) === o.hash)

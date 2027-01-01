@@ -8,6 +8,7 @@ import type { PrismaClient } from "@prisma/client"
 import { CAUSAS, cuerpoActa, type Causa, type ObjetoRepuesto } from "./actas"
 import { otrasConexiones } from "./aislamiento"
 import type { AlmacenRegistro } from "./almacen"
+import { conciliarReposiciones, leerConstancias, rutasRepuestas, type Constancias } from "./conciliacion"
 import {
   canonico, claveActa, claveDecision, claveIntencion, claveLatido, conciliarIntenciones, hashCuerpo, hashSobre, prefijoDecisiones, prefijoIntenciones,
   revisarLatidos, verificarCadena, type CuerpoDecision, type ObjetoRegistro,
@@ -41,7 +42,7 @@ export interface Plan {
   /** Identificador de la reposición ya autorizada con este mismo plan. */
   autorizada: string | null
 }
-interface PlanCompleto extends Plan { contenidos: Map<string, string>; previsto: ContextoRegistro }
+interface PlanCompleto extends Plan { contenidos: Map<string, string>; previsto: ContextoRegistro; afuera: Map<string, string>; constancias: Constancias | null }
 
 /** Una demora no es una ausencia: pasado el límite, falla. */
 function conPlazo(a: AlmacenRegistro, ms = LIMITE_MS): AlmacenRegistro {
@@ -70,7 +71,8 @@ export async function planear(db: PrismaClient, contexto: ContextoRegistro, p: {
   const contenidos = new Map<string, string>()
   const previsto: ContextoRegistro = { ...reg, almacen: superponer(reg.almacen, contenidos) }
   const soloEnCopia: string[] = []
-  const no = (problemas: Problema[], objetos: ObjetoRepuesto[] = []): PlanCompleto => ({ plan: null, objetos, problemas, soloEnCopia, autorizada: null, contenidos, previsto })
+  const fuera = new Map<string, string>()
+  const no = (problemas: Problema[], objetos: ObjetoRepuesto[] = []): PlanCompleto => ({ plan: null, objetos, problemas, soloEnCopia, autorizada: null, contenidos, previsto, afuera: fuera, constancias: null })
 
   const control = await controlRegistro(db)
   if (!control.iniciadoEn) return no([{ problema: "REGISTRO_NO_INICIADO" }])
@@ -78,7 +80,6 @@ export async function planear(db: PrismaClient, contexto: ContextoRegistro, p: {
   if (control.conflictoEn) return no([{ problema: "CONFLICTO" }])
 
   // 1. Lo que hay afuera. Cualquier error o demora: no se sabe, y entonces no falta nada.
-  const fuera = new Map<string, string>()
   let l: Awaited<ReturnType<typeof leerLatidos>>
   try {
     l = await leerLatidos(reg, p.falla, Infinity)
@@ -158,9 +159,18 @@ export async function planear(db: PrismaClient, contexto: ContextoRegistro, p: {
   })
   if (enLatidos) return no([{ problema: enLatidos }], parciales())
 
-  // 4. El ancla: algo que siga afuera y que no haya puesto esta misma herramienta.
-  const puestas = new Set((await db.registroReposicionObjeto.findMany({ where: { intentadoEn: { not: null } }, select: { ruta: true } })).map((o) => o.ruta))
-  const originales = cadena.decisiones.filter((d) => { const k = claveDecision(entorno, d.secuencia); return fuera.has(k) && !puestas.has(k) })
+  // 4. El ancla: algo que siga afuera y que no haya puesto esta misma herramienta. Lo que puso consta en la base, pero una restaurada
+  // de antes no lo tiene: cuentan también la cadena y las actas. Con un acta ilegible no se sabe qué más puso, y ninguna decisión
+  // sirve; queda un latido, que esta herramienta nunca escribe.
+  let constancias: Constancias
+  try {
+    constancias = await leerConstancias(reg, cadena.decisiones)
+  } catch {
+    return no([{ problema: "REGISTRO_INACCESIBLE" }], parciales())
+  }
+  const puestas = rutasRepuestas(constancias)
+  for (const o of await db.registroReposicionObjeto.findMany({ where: { intentadoEn: { not: null } }, select: { ruta: true } })) puestas.add(o.ruta)
+  const originales = constancias.ilegibles > 0 ? [] : cadena.decisiones.filter((d) => { const k = claveDecision(entorno, d.secuencia); return fuera.has(k) && !puestas.has(k) })
   const anclaDeDecision = (n: number) => {
     const posterior = originales.find((d) => d.secuencia > n)
     if (posterior) return claveDecision(entorno, posterior.secuencia)
@@ -191,7 +201,7 @@ export async function planear(db: PrismaClient, contexto: ContextoRegistro, p: {
   const sigue = abierta !== null
     && objetos.every((o) => abierta.objetos.some((x) => x.ruta === o.ruta && x.hash === o.hash))
     && abierta.objetos.every((x) => !["distinto", "no_creado"].includes(x.resultado ?? "") && hashSobre(contenidos.get(x.ruta) ?? fuera.get(x.ruta) ?? "") === x.hash)
-  return { plan: sigue ? abierta.plan : huellaDePlan(entorno, objetos), objetos, problemas, soloEnCopia, autorizada: sigue ? abierta.id : null, contenidos, previsto }
+  return { plan: sigue ? abierta.plan : huellaDePlan(entorno, objetos), objetos, problemas, soloEnCopia, autorizada: sigue ? abierta.id : null, contenidos, previsto, afuera: fuera, constancias }
 }
 
 export type ResultadoReposicion =
@@ -222,9 +232,11 @@ export async function reponer(
   const s = await planear(db, contexto, p)
   if (s.plan === null) return { estado: "BLOQUEADO", problemas: s.problemas }
   if (s.plan !== p.plan) return { estado: "PLAN_DISTINTO" }
-  const abierta = await abiertaCon(db)
-  if (s.objetos.length === 0 && !abierta) return { estado: "NADA_QUE_REPONER" }
+  if (s.objetos.length === 0 && !(await abiertaCon(db))) return { estado: "NADA_QUE_REPONER" }
   await p.aislar(s.previsto)
+  // La base puede ser un respaldo de antes de ejecutar esta misma autorización: lo que ya se escribió no puede pasar por ajeno.
+  await conciliarReposiciones(db, s.constancias!, (ruta) => (s.afuera.has(ruta) ? hashSobre(s.afuera.get(ruta)!) : undefined))
+  const abierta = await abiertaCon(db)
 
   if (!s.autorizada) {
     if (abierta) await reemplazar(db, reg, abierta)

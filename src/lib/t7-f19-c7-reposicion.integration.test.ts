@@ -471,6 +471,134 @@ test("C3 · se perdieron la base y un objeto: la restaurada no se importa hasta 
   expect((await repuestos(o.db)).map((d) => d.fuente)).toEqual(["copia", "copia"])
 })
 
+/** Autoriza con esos objetos perdidos y devuelve además un respaldo tomado en ese momento, antes de ejecutar nada. */
+async function autorizadaConRespaldo(perdidos: string[]) {
+  const o = await historia(sinEllos(H.s, ...perdidos))
+  const plan = await autorizar(o)
+  await o.db.$disconnect()
+  return { o: await historia(o.s, o.base), plan, respaldo: o.base }
+}
+const filas = async (db: PrismaClient) => (await db.registroReposicion.findMany({ include: { objetos: { orderBy: { ruta: "asc" } } } })).map((r) => [r.estado, r.persona, r.objetos.map((x) => [x.ruta, x.resultado, x.intentadoEn !== null, x.asentadoEn !== null])])
+const terminar = async (db: PrismaClient, s: RegistroDePrueba) => {
+  await registro.anularIntencion(db, H.abierta, "ana")
+  s.firmantes = [CLAVE_B]
+  if ((await registro.controlRegistro(db)).alteracionEn) expect(["integro", "en_recuperacion"]).toContain((await levantarBloqueo(db, s, "ana")).estado)
+  await registro.sincronizarRegistro(db, s)
+  await terminarRestauracion(db, s, { momento: HACE(18), silencioMaximoMs: 900_000 })
+  await registro.sincronizarRegistro(db, s)
+  expect(await evaluarApertura(db, s, { completa: true })).toMatchObject({ abrir: true })
+  expect((await verificarM85(db)).ok).toBe(true)
+}
+
+/** Autorizada, respaldada, ejecutada, y se pierde la base antes de levantar el bloqueo. */
+const preparada = (() => { let p: Promise<{ perdidos: string[]; plan: string; respaldo: string; s: RegistroDePrueba }> | undefined; return () => (p ??= (async () => {
+  const perdidos = [k(4), ki(H.ia)].sort()
+  const { o, plan, respaldo } = await autorizadaConRespaldo(perdidos)
+  expect((await pedir(o, plan)).estado).toBe("REPUESTO")
+  return { perdidos, plan, respaldo, s: o.s }
+})()) })()
+const caminos: Array<[string, (x: Base, plan: string, perdidos: string[]) => Promise<unknown>]> = [
+    ["importar", async (x, _plan, perdidos) => {
+      await recuperar(x.db, x.s)
+      expect(await filas(x.db)).toEqual([["VERIFICADA", "ana", perdidos.map((c) => [c, "ya_estaba", true, false])]])
+      await importarRegistro(x.db, x.s) // repetir no cambia nada
+      await terminar(x.db, x.s)
+    }],
+    ["repetir el pedido", async (x, plan) => {
+      expect(await pedir(x, plan)).toMatchObject({ estado: "REPUESTO", objetos: 2 })
+      await registro.anularIntencion(x.db, H.abierta, "ana")
+      expect((await levantarBloqueo(x.db, x.s, "ana")).estado).toBe("integro")
+    }],
+    ["levantar el bloqueo directamente", async (x) => {
+      await registro.anularIntencion(x.db, H.abierta, "ana")
+      expect((await levantarBloqueo(x.db, x.s, "ana")).estado).toBe("integro")
+    }],
+    ["otro plan, porque falta algo más", async (x, _plan, perdidos) => {
+      x.s.objetos.delete(k(7))
+      const otro = await autorizar(x)
+      expect(await filas(x.db)).toContainEqual(["REEMPLAZADA", "ana", perdidos.map((c) => [c, "ya_estaba", true, false])])
+      expect((await pedir(x, otro)).estado).toBe("REPUESTO")
+      await registro.anularIntencion(x.db, H.abierta, "ana")
+      expect((await levantarBloqueo(x.db, x.s, "ana")).estado).toBe("integro")
+    }],
+]
+for (const [nombre, camino] of caminos) test(`C4 · respaldo entre autorizar y ejecutar: la autorización restaurada se concilia con el acta al ${nombre}`, async () => {
+  const { perdidos, plan, respaldo, s } = await preparada()
+  const x = await historia(s.con(() => {}), respaldo)
+  x.s.firmantes = []
+  await camino(x, plan, perdidos)
+  expect((await repuestos(x.db)).filter((d) => d.plan === plan).map((d) => [d.ruta, d.hash, d.porActa])).toEqual(perdidos.map((ruta) => [ruta, hashSobre(H.s.objetos.get(ruta)!), false]))
+})
+
+test("C4 · sin acta no se inventa nada; con el acta dañada, no se pierde lo que la base había autorizado", async () => {
+  const { perdidos, respaldo, s } = await preparada()
+  // Sin acta no se ejecutó nada: la autorización sigue como estaba y no se inventa una constancia.
+  const x = await historia(copiarAlmacen(H.s), respaldo)
+  await recuperar(x.db, x.s)
+  expect(await filas(x.db)).toEqual([["AUTORIZADA", "ana", perdidos.map((c) => [c, null, false, false])]])
+  // El acta no está firmada: aunque la hayan dañado, que exista basta para no perder la constancia de lo que la base autorizó.
+  const y = await historia(s.con((m) => { for (const c of m.keys()) if (c.includes("/reposiciones/")) m.set(c, "{") }), respaldo)
+  expect(await recuperar(y.db, y.s)).toMatchObject({ actasSinUsar: 1 })
+  expect(await filas(y.db)).toEqual([["VERIFICADA", "ana", perdidos.map((c) => [c, "ya_estaba", true, false])]])
+})
+
+test("C5 · el mismo respaldo, con la ejecución a medias o con la constancia ya en la cadena: se completa y no se duplica", async () => {
+  const perdidos = [k(4), ki(H.ib)].sort()
+  // A medias: se escribió el primero y se perdió la base.
+  const a = await autorizadaConRespaldo(perdidos)
+  const crear = a.o.s.crear.bind(a.o.s)
+  a.o.s.crear = async (c, v) => { if (c === perdidos[1]) throw new Error("CORTE"); return crear(c, v) }
+  expect(await pedir(a.o, a.plan)).toMatchObject({ estado: "DETENIDO", ruta: perdidos[1] })
+  a.o.s.crear = crear
+  const x = await historia(a.o.s, a.respaldo)
+  expect(await codigo(importarRegistro(x.db, x.s))).toMatch(/INCOMPLETA|AUSENTE|PERDIDA/)
+  expect(await pedir(x, a.plan)).toMatchObject({ estado: "REPUESTO", objetos: 2 })
+  await registro.anularIntencion(x.db, H.abierta, "ana")
+  expect((await levantarBloqueo(x.db, x.s, "ana")).estado).toBe("integro")
+  expect((await repuestos(x.db)).map((d) => d.ruta)).toEqual(perdidos)
+
+  // Asentada y exportada antes de perder la base; un respaldo es de antes de ejecutar y el otro, de después.
+  const b = await autorizadaConRespaldo(perdidos)
+  expect((await pedir(b.o, b.plan)).estado).toBe("REPUESTO")
+  await b.o.db.$disconnect()
+  const ejecutada = await historia(b.o.s, b.o.base)
+  await registro.anularIntencion(ejecutada.db, H.abierta, "ana")
+  expect((await levantarBloqueo(ejecutada.db, ejecutada.s, "ana")).estado).toBe("integro")
+  ejecutada.s.firmantes = [CLAVE_B]
+  await registro.sincronizarRegistro(ejecutada.db, ejecutada.s)
+  for (const [nombre, respaldo] of [["autorizada", b.respaldo], ["verificada", b.o.base]]) {
+    const r = await historia(ejecutada.s.con(() => {}), respaldo)
+    await recuperar(r.db, r.s)
+    expect([nombre, (await filas(r.db))[0][2]]).toEqual([nombre, perdidos.map((c) => [c, "creado", true, true])])
+    r.s.firmantes = [CLAVE_B]
+    if ((await registro.controlRegistro(r.db)).alteracionEn) expect((await levantarBloqueo(r.db, r.s, "ana")).estado).toBe("en_recuperacion")
+    await registro.sincronizarRegistro(r.db, r.s)
+    await terminarRestauracion(r.db, r.s, { momento: HACE(18), silencioMaximoMs: 900_000 })
+    expect([nombre, (await repuestos(r.db)).map((d) => d.ruta)]).toEqual([nombre, perdidos])
+  }
+})
+
+test("C6 · lo repuesto antes no confirma nada después, aunque la base restaurada no lo sepa", async () => {
+  const o = await historia(sinEllos(H.s, k(4), k(8)))
+  expect((await pedir(o, await autorizar(o))).estado).toBe("REPUESTO")
+  const anclas = async (db: PrismaClient, s: RegistroDePrueba) => { const p = await planear(db, s, { falla: falla(), copia: como(H.s) }); return p.plan ? p.objetos.map((x) => x.ancla) : p.problemas.map((x) => x.problema) }
+  const faltando = (c: string, f: (s: RegistroDePrueba) => void = () => {}) => { const s = sinEllos(o.s, c); f(s); return s }
+  const vieja = await historia(undefined, H.antes)
+  for (const db of [o.db, vieja.db]) { // la que lo hizo, y una restaurada de antes, que sólo tiene el acta
+    expect(await anclas(db, faltando(k(3)))).toEqual([k(5)]) // no la 4
+    expect(await anclas(db, faltando(k(7)))).toEqual([claveLatido("local", ranuraDe(HACE(20)))]) // no la 8
+    expect(await anclas(db, faltando(k(7), sinLatidos))).toEqual(["SIN_ANCLA"])
+  }
+  // Con un acta ilegible no se sabe qué más se repuso: sólo sirve un latido, que esta herramienta nunca escribe.
+  expect(await anclas(vieja.db, faltando(k(3), (s) => s.objetos.set(claveActa("local", "rota"), "{")))).toEqual([claveLatido("local", ranuraDe(HACE(20)))])
+  // Y cuando ya está asentado, lo dice la propia cadena, aunque alguien haya borrado las actas.
+  await registro.anularIntencion(o.db, H.abierta, "ana")
+  expect((await levantarBloqueo(o.db, o.s, "ana")).estado).toBe("integro")
+  o.s.firmantes = [CLAVE_B]
+  await registro.sincronizarRegistro(o.db, o.s)
+  expect(await anclas(vieja.db, faltando(k(3), (s) => { for (const c of [...s.objetos.keys()]) if (c.includes("/reposiciones/")) s.objetos.delete(c) }))).toEqual([k(5)])
+})
+
 // ------------------------------------------------------------------------------------------------ O
 
 const parX = () => { const p = generateKeyPairSync("x25519"); return { publica: p.publicKey.export({ format: "der", type: "spki" }).toString("base64"), privada: p.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64") } }

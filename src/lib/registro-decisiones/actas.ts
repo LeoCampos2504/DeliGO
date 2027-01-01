@@ -15,11 +15,12 @@ export interface Acta { id: string; plan: string; causa: Causa; autorizadaEn: st
 
 export const cuerpoActa = (entorno: Entorno, a: Acta) => canonico({ v: VERSION_REGISTRO, entorno, ...a, objetos: a.objetos.map(({ ruta, hash, fuente, ancla }) => ({ ruta, hash, fuente, ancla })) })
 
-export async function leerActas(reg: ContextoRegistro): Promise<{ actas: Acta[]; ilegibles: number }> {
+export async function leerActas(reg: ContextoRegistro): Promise<{ actas: Acta[]; ilegibles: number; claves: string[] }> {
   const actas: Acta[] = []
   let ilegibles = 0
   const hash = (x: unknown) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x)
-  for (const clave of await reg.almacen.listar(prefijoActas(reg.entorno))) {
+  const claves = await reg.almacen.listar(prefijoActas(reg.entorno))
+  for (const clave of claves) {
     const contenido = await reg.almacen.leer(clave)
     try {
       const { v, entorno, ...a } = JSON.parse(contenido ?? "") as Acta & { v: number; entorno: Entorno }
@@ -31,5 +32,5 @@ export async function leerActas(reg: ContextoRegistro): Promise<{ actas: Acta[];
       ilegibles++
     }
   }
-  return { actas, ilegibles }
+  return { actas, ilegibles, claves }
 }
