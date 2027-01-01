@@ -140,7 +140,12 @@ test("etapa 2: apagado por defecto, sin almacenamiento ni claves reales, y nadie
       if (statSync(ruta).isDirectory()) { recorrer(ruta); continue }
       if (!/\.tsx?$/.test(n) || /\.test\.tsx?$/.test(n) || ruta.includes("registro-decisiones")) continue
       const texto = readFileSync(ruta, "utf8")
-      if (/retencionInvitadosControl|retencion_invitados_control/.test(texto)) usos.push(`fases: ${ruta}`)
+      // Etapa 2C: el interruptor y las fases viven en un solo módulo. Afuera, sólo el mantenimiento puede correrlo, y nadie lo enciende
+      // ni le pone plazos: eso llega con la pantalla de la etapa 3.
+      const modulo = ruta.includes("retencion-invitados")
+      if (!modulo && /retencionInvitadosControl|retencion_invitados_control/.test(texto)) usos.push(`fases: ${ruta}`)
+      if ((modulo || /retencion-invitados\//.test(texto)) && /\b(configurarPlazos|cambiarModo)\b/.test(texto) && !/retencion-invitados.control\.ts$/.test(ruta)) usos.push(`interruptor: ${ruta}`)
+      if (!modulo && /retencion-invitados\//.test(texto) && !/chat.cleanup.route\.ts$/.test(ruta)) usos.push(`ejecutor: ${ruta}`)
       if (/env\??\.REGISTRO_/.test(texto) && !ruta.endsWith("apertura-estado.ts")) usos.push(`variables: ${ruta}`)
       if (/AlmacenRegistro(Simulado|Carpeta)/.test(texto)) usos.push(`almacenamiento simulado: ${ruta}`)
     }
